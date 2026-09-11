@@ -1,0 +1,195 @@
+import { useState } from 'react';
+import { useCreateQuote, useValidateCoupon } from '@/features/bookings/hooks/useBookings';
+import { Button } from '@/shared/components/ui/Button';
+import { Input } from '@/shared/components/ui/Input';
+import { Badge } from '@/shared/components/ui/Badge';
+import type { WizardApi } from '@/features/bookings/hooks/useBookingWizard';
+
+/** Trip days for driver billing: return date wins, else estimated hours, min 1. */
+export function driverDaysFor(state: {
+  withDriver: boolean;
+  scheduledAt: string;
+  returnAt: string;
+  estimatedHours: string;
+}): number {
+  if (!state.withDriver) return 0;
+  if (state.scheduledAt && state.returnAt) {
+    const days = Math.ceil(
+      (new Date(state.returnAt).getTime() - new Date(state.scheduledAt).getTime()) / 86400000,
+    );
+    if (Number.isFinite(days) && days > 0) return days;
+  }
+  if (state.estimatedHours && Number(state.estimatedHours) > 0) {
+    return Math.max(1, Math.ceil(Number(state.estimatedHours) / 24));
+  }
+  return 1;
+}
+
+export function PricingSection({ wizard }: { wizard: WizardApi }) {
+  const { state, patch, trip, quote, setQuote, setStep } = wizard;
+  const { mutate: createQuote, isPending } = useCreateQuote();
+  const [customizing, setCustomizing] = useState(false);
+
+  const num = (v: string) => (v && Number(v) > 0 ? Number(v) : undefined);
+
+  const calculate = () =>
+    createQuote(
+      {
+        customerId: state.customerId || undefined,
+        leadId: state.leadId || undefined,
+        trip: {
+          pickup: state.pickup,
+          drop: state.drop,
+          ...(state.returnAt ? { returnAt: new Date(state.returnAt).toISOString() } : {}),
+          ...(state.flightNumber ? { flightNumber: state.flightNumber } : {}),
+        },
+        vehicleCategory: state.vehicleCategory,
+        packageId: state.packageId || undefined,
+        estimatedKm: state.estimatedKm ? Number(state.estimatedKm) : undefined,
+        estimatedHours: state.estimatedHours ? Number(state.estimatedHours) : undefined,
+        withDriver: state.withDriver,
+        driverDays: driverDaysFor(state),
+        driverCharge: num(state.driverCharge),
+        toll: num(state.toll),
+        parking: num(state.parking),
+        airportFee: num(state.airportFee),
+        nightCharge: num(state.nightCharge),
+        taxRate: state.taxRate ? Number(state.taxRate) / 100 : undefined,
+      },
+      { onSuccess: (q) => setQuote(q) },
+    );
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-sm text-ink-soft">
+          {trip.pickup || '—'} → {trip.drop || '—'} · {state.vehicleCategory}
+          {state.withDriver ? '' : ' · self-drive'}
+          {state.withDriver && <span> · driver × {driverDaysFor(state)} day(s)</span>}
+        </p>
+        <Button variant="secondary" size="sm" onClick={calculate} disabled={isPending || !state.pickup || !state.drop}>
+          {isPending ? 'Calculating…' : quote ? 'Recalculate' : 'Calculate price'}
+        </Button>
+        {quote && (
+          <Button variant="ghost" size="sm" onClick={() => setStep(2)}>
+            Edit vehicle & inputs
+          </Button>
+        )}
+      </div>
+      <p className="text-xs text-ink-mute">
+        Totals always come from the server — never computed locally. Custom tweaks below apply to
+        this booking only; the master plan stays untouched.
+      </p>
+
+      <button
+        type="button"
+        aria-expanded={customizing}
+        onClick={() => setCustomizing((v) => !v)}
+        className="text-sm font-semibold text-brand-700 hover:underline"
+      >
+        {customizing ? 'Hide booking tweaks' : 'Customize for this booking (driver, toll, tax…)'}
+      </button>
+      {customizing && (
+        <div className="grid grid-cols-2 gap-3 rounded-lg border border-line bg-[#f7f9f8] p-3 sm:grid-cols-3">
+          <div>
+            <label htmlFor="bw-c-driver" className="field-label">Driver charge (₹)</label>
+            <Input id="bw-c-driver" type="number" min={0} value={state.driverCharge} onChange={(e) => patch({ driverCharge: e.target.value })} placeholder="Plan default" />
+          </div>
+          <div>
+            <label htmlFor="bw-c-toll" className="field-label">Toll (₹)</label>
+            <Input id="bw-c-toll" type="number" min={0} value={state.toll} onChange={(e) => patch({ toll: e.target.value })} placeholder="0" />
+          </div>
+          <div>
+            <label htmlFor="bw-c-park" className="field-label">Parking (₹)</label>
+            <Input id="bw-c-park" type="number" min={0} value={state.parking} onChange={(e) => patch({ parking: e.target.value })} placeholder="0" />
+          </div>
+          <div>
+            <label htmlFor="bw-c-air" className="field-label">Airport fee (₹)</label>
+            <Input id="bw-c-air" type="number" min={0} value={state.airportFee} onChange={(e) => patch({ airportFee: e.target.value })} placeholder="0" />
+          </div>
+          <div>
+            <label htmlFor="bw-c-night" className="field-label">Night charge (₹)</label>
+            <Input id="bw-c-night" type="number" min={0} value={state.nightCharge} onChange={(e) => patch({ nightCharge: e.target.value })} placeholder="0" />
+          </div>
+          <div>
+            <label htmlFor="bw-c-tax" className="field-label">Tax %</label>
+            <Input id="bw-c-tax" type="number" min={0} value={state.taxRate} onChange={(e) => patch({ taxRate: e.target.value })} placeholder="0" />
+          </div>
+        </div>
+      )}
+
+      {quote && (
+        <ul className="rounded-lg border border-line bg-surface p-3 text-sm">
+          {quote.lineItems.map((l, i) => (
+            <li key={i} className="flex justify-between gap-4 py-0.5">
+              <span className="text-ink-soft">{l.label}</span>
+              <span className="font-medium">₹{Number(l.amount).toLocaleString()}</span>
+            </li>
+          ))}
+          <li className="mt-2 flex justify-between border-t border-line pt-2 text-base font-bold">
+            <span>Total</span>
+            <span>₹{quote.total.toLocaleString()}</span>
+          </li>
+        </ul>
+      )}
+      {quote && quote.total <= 0 && (
+        <p role="status" className="rounded-md bg-warn/10 p-3 text-sm font-medium text-warn">
+          Total is ₹0 — pick a package or add KM/hour estimates, then recalculate.
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function DiscountSection({ wizard }: { wizard: WizardApi }) {
+  const { state, patch, quote } = wizard;
+  const { mutate, data, isPending, reset } = useValidateCoupon();
+
+  const apply = () => {
+    if (!state.coupon.trim() || !quote) return;
+    mutate(
+      {
+        code: state.coupon.trim(),
+        amount: quote.total,
+        customerId: state.customerId || undefined,
+        vehicleCategory: state.vehicleCategory,
+        packageId: state.packageId || undefined,
+      },
+      {
+        onSuccess: (r) => patch({ couponDiscount: r.eligible ? r.discount : 0 }),
+        onError: () => patch({ couponDiscount: 0 }),
+      },
+    );
+  };
+
+  return (
+    <div className="space-y-2">
+      <label htmlFor="bw-coupon" className="field-label">Coupon (validated server-side)</label>
+      <div className="flex gap-2">
+        <Input
+          id="bw-coupon"
+          value={state.coupon}
+          onChange={(e) => {
+            patch({ coupon: e.target.value, couponDiscount: 0 });
+            reset();
+          }}
+          placeholder="SAVE10"
+          className="uppercase"
+        />
+        <Button variant="secondary" onClick={apply} disabled={isPending || !state.coupon.trim() || !quote}>
+          {isPending ? '…' : 'Apply'}
+        </Button>
+      </div>
+      {!quote && <p className="text-xs text-ink-mute">Calculate a price first.</p>}
+      {data && (
+        <p role="status" className="text-sm font-medium">
+          {data.eligible ? (
+            <Badge tone="ok">−₹{data.discount.toLocaleString()} · new total ₹{data.total.toLocaleString()}</Badge>
+          ) : (
+            <Badge tone="danger">{data.reason}</Badge>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}

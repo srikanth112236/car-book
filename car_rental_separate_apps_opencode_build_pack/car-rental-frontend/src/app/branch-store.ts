@@ -1,0 +1,176 @@
+import { create } from 'zustand';
+import { api } from '@/lib/api-client';
+import { readPersistedSession, useAuthStore } from '@/app/store';
+
+export interface BranchHub {
+  id: string;
+  name: string;
+  code: string;
+  city: string;
+  isDefault?: boolean;
+}
+
+export const DEFAULT_ALL_BRANCH: BranchHub = {
+  id: 'all',
+  name: '🌐 All Cities & Multi-Branch View',
+  code: 'ALL',
+  city: 'All Cities',
+};
+
+interface BranchState {
+  branches: BranchHub[];
+  activeBranchId: string;
+  activeBranchName: string;
+  activeCity: string;
+  loaded: boolean;
+  setBranch: (id: string, syncServer?: boolean) => void;
+  reset: () => void;
+  fetchBranches: () => Promise<void>;
+  syncWithServerUser: (user: any) => void;
+}
+
+let isFetchingBranches = false;
+let lastFetchedAt = 0;
+
+export const useBranchStore = create<BranchState>((set, get) => {
+  const getStorageKey = () => {
+    const user = useAuthStore.getState().user;
+    return user?.companyId ? `wh-active-branch:${user.companyId}` : 'wh-active-branch:default';
+  };
+
+  const getSaved = (): { id: string; name: string; city: string } | null => {
+    try {
+      const raw = localStorage.getItem(getStorageKey());
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const saved = getSaved();
+
+  return {
+    branches: [DEFAULT_ALL_BRANCH],
+    activeBranchId: saved?.id || 'all',
+    activeBranchName: saved?.name || DEFAULT_ALL_BRANCH.name,
+    activeCity: saved?.city || DEFAULT_ALL_BRANCH.city,
+    loaded: false,
+
+    fetchBranches: async () => {
+      const now = Date.now();
+      if (isFetchingBranches || (get().loaded && now - lastFetchedAt < 3000)) return;
+      isFetchingBranches = true;
+      try {
+        const session = readPersistedSession();
+        if (!session?.accessToken) return;
+
+        const serverBranches = await api<any[]>('/branches', { token: session.accessToken });
+        lastFetchedAt = Date.now();
+        if (Array.isArray(serverBranches) && serverBranches.length > 0) {
+          const user = useAuthStore.getState().user;
+          const userBranchIds = (user && user.branchIds) || [];
+          const isRestrictedStaff = Boolean(user && user.allBranches === false && userBranchIds.length > 0);
+          const mapped: BranchHub[] = serverBranches
+            .filter((b) => {
+              if (!isRestrictedStaff) return true;
+              return userBranchIds.includes(String(b._id || b.id));
+            })
+            .map((b) => ({
+              id: String(b._id || b.id),
+              name: `${b.isDefault ? '⭐ ' : '🏙️ '}${b.name}`,
+              code: b.code || '',
+              city: b.city || b.name,
+              isDefault: Boolean(b.isDefault),
+            }));
+
+          const fullList = isRestrictedStaff ? mapped : [DEFAULT_ALL_BRANCH, ...mapped];
+          const currentId = isRestrictedStaff && user?.activeBranchId ? user.activeBranchId : get().activeBranchId;
+          const match = fullList.find((b) => b.id === currentId) || mapped[0] || DEFAULT_ALL_BRANCH;
+
+          set({
+            branches: fullList.length > 0 ? fullList : [DEFAULT_ALL_BRANCH],
+            activeBranchId: match.id,
+            activeBranchName: match.name,
+            activeCity: match.city,
+            loaded: true,
+          });
+        }
+      } catch (err) {
+        console.warn('Could not fetch dynamic company branches; using default branch hub', err);
+        set({ loaded: true });
+      } finally {
+        isFetchingBranches = false;
+      }
+    },
+
+    setBranch: (id: string, syncServer = true) => {
+      const currentList = get().branches;
+      const user = useAuthStore.getState().user;
+      const userBranchIds = (user && (user as any).branchIds) || [];
+      const isRestricted = Boolean(user && (user as any).allBranches === false);
+      // Restricted users may never select 'all'
+      if (id === 'all' && isRestricted) {
+        const fallback =
+          currentList.find((b) => userBranchIds.includes(b.id)) ??
+          currentList.find((b) => b.id !== 'all') ??
+          DEFAULT_ALL_BRANCH;
+        id = fallback.id;
+      }
+      // Validate the id against the fetched list; fall back safely
+      const match =
+        currentList.find((b) => b.id === id) ??
+        (isRestricted
+          ? (currentList.find((b) => userBranchIds.includes(b.id)) ?? currentList.find((b) => b.id !== 'all'))
+          : currentList[0]) ??
+        DEFAULT_ALL_BRANCH;
+      try {
+        localStorage.setItem(getStorageKey(), JSON.stringify({ id: match.id, name: match.name, city: match.city }));
+      } catch {
+        /* ignore */
+      }
+      set({
+        activeBranchId: match.id,
+        activeBranchName: match.name,
+        activeCity: match.city,
+      });
+      window.dispatchEvent(new CustomEvent('hubChanged', { detail: match }));
+
+      if (syncServer) {
+        api('/users/me/active-branch', {
+          method: 'PATCH',
+          body: { branchId: match.id },
+        }).catch(() => {
+          /* ignore if offline */
+        });
+      }
+    },
+
+    reset: () => {
+      try {
+        localStorage.removeItem(getStorageKey());
+        localStorage.removeItem('wh-active-branch');
+      } catch {
+        /* ignore */
+      }
+      set({
+        branches: [DEFAULT_ALL_BRANCH],
+        activeBranchId: 'all',
+        activeBranchName: DEFAULT_ALL_BRANCH.name,
+        activeCity: DEFAULT_ALL_BRANCH.city,
+        loaded: false,
+      });
+    },
+
+    syncWithServerUser: (user: any) => {
+      if (user) {
+        if (user.allBranches === false && Array.isArray(user.branchIds) && user.branchIds.length > 0) {
+          const targetBranchId = user.activeBranchId || user.branchIds[0];
+          get().setBranch(targetBranchId, false);
+        } else if (user.activeBranchId) {
+          get().setBranch(user.activeBranchId, false);
+        }
+        get().fetchBranches();
+      }
+    },
+  };
+});

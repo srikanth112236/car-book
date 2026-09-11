@@ -1,0 +1,11 @@
+import { AccessDenied } from '@/shared/components/feedback/AccessDenied';
+
+export function ForbiddenPage() {
+  return (
+    <div className="flex min-h-screen items-center justify-center p-6">
+      <div className="w-full max-w-md">
+        <AccessDenied />
+      </div>
+    </div>
+  );
+}

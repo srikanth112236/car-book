@@ -1,0 +1,33 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { HydratedDocument } from 'mongoose';
+
+export type InvoiceDocument = HydratedDocument<Invoice>;
+
+@Schema({ timestamps: true })
+export class Invoice {
+  @Prop({ required: true }) invoiceNumber: string;
+  @Prop({ required: true, index: true }) companyId: string;
+  @Prop({ index: true }) bookingId?: string;
+  @Prop({ index: true }) customerId?: string;
+  @Prop({ type: [Object], default: [] }) lineItems: any[];
+  @Prop({ default: 0 }) subtotal: number;
+  @Prop({ default: 0 }) discount: number;
+  @Prop({ default: 0 }) tax: number;
+  @Prop({ default: 0 }) total: number;
+  @Prop({ default: 0 }) paid: number;
+  @Prop({ default: 0 }) balance: number;
+  @Prop({ default: '9966' }) sacCode: string;
+  @Prop({ default: 0 }) cgst: number;
+  @Prop({ default: 0 }) sgst: number;
+  @Prop({ default: 0 }) igst: number;
+  @Prop({ default: false }) isInterstate: boolean;
+  @Prop() gstin?: string;
+  @Prop({ default: 'Issued', enum: ['Draft', 'Issued', 'Paid', 'Partially Paid', 'Cancelled'] })
+  status: string;
+  @Prop() issuedAt?: Date;
+  @Prop() createdBy?: string;
+}
+
+export const InvoiceSchema = SchemaFactory.createForClass(Invoice);
+InvoiceSchema.index({ companyId: 1, bookingId: 1 }, { unique: true, sparse: true });
+InvoiceSchema.index({ companyId: 1, invoiceNumber: 1 }, { unique: true });

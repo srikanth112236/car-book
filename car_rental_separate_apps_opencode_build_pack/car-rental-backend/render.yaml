@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: car-rental-backend
+    env: node
+    region: singapore # or oregon, frankfurt, etc.
+    rootDir: car_rental_separate_apps_opencode_build_pack/car-rental-backend
+    buildCommand: npm install && npm run build
+    startCommand: npm run start:prod
+    healthCheckPath: /api/v1/health # or /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 4000
+      - key: MONGODB_URI
+        sync: false # Set in Render dashboard (e.g. MongoDB Atlas URI)
+      - key: REDIS_URL
+        sync: false # Set in Render dashboard (e.g. Upstash Redis URI)
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: JWT_ACCESS_EXPIRES
+        value: 15m
+      - key: JWT_REFRESH_EXPIRES
+        value: 30d
+      - key: WEB_URL
+        sync: false # Set to frontend URL on Render (e.g. https://car-rental-frontend.onrender.com)

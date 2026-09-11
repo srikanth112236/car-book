@@ -1,0 +1,171 @@
+/**
+ * Persistent IndexedDB Storage Helper for Handover Media & Inspection Records
+ * Bypasses 5MB localStorage quota limits to guarantee persistence of 360° videos & photos.
+ */
+
+const DB_NAME = 'CarRentalHandoverDB';
+const DB_VERSION = 1;
+const STORE_NAME = 'handover_records';
+
+function openDB(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof window === 'undefined' || !window.indexedDB) {
+      return reject(new Error('IndexedDB not supported'));
+    }
+    const request = window.indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = (e) => {
+      const db = (e.target as IDBOpenDBRequest).result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME, { keyPath: 'key' });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+export async function saveHandoverMedia(key: string, data: any): Promise<boolean> {
+  return saveHandoverMediaRaw(namespacedKey(key), data);
+}
+
+async function saveHandoverMediaRaw(key: string, data: any): Promise<boolean> {
+  try {
+    const db = await openDB();
+    return new Promise((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      store.put({ key, data, updatedAt: new Date().toISOString() });
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    });
+  } catch (err) {
+    console.warn('IndexedDB saveHandoverMedia warning:', err);
+    return false;
+  }
+}
+
+export async function getHandoverMedia<T = any>(key: string): Promise<T | null> {
+  return getHandoverMediaRaw(namespacedKey(key));
+}
+
+/** Resolve the current tenant and user identity from active storage safely */
+export function resolveActiveScope(): { companyId: string; userId: string } {
+  try {
+    const rawStaff = localStorage.getItem('wh-staff-user');
+    if (rawStaff) {
+      const u = JSON.parse(rawStaff);
+      if (u?.companyId) return { companyId: u.companyId, userId: u._id || 'staff' };
+    }
+    const rawCust = localStorage.getItem('wh-customer-session');
+    if (rawCust) {
+      const c = JSON.parse(rawCust);
+      const companyId = c?.companyId || c?.user?.companyId;
+      const userId = c?.customerId || c?.user?._id || c?.phone || 'customer';
+      if (companyId) return { companyId, userId };
+    }
+  } catch {
+    /* ignore */
+  }
+  return { companyId: 'unassigned', userId: 'anon' };
+}
+
+/** Tenant-namespaced key: `company:user:booking:key`. Strictly binds to tenant scope. */
+export function namespacedKey(key: string, scope?: { companyId?: string; userId?: string; bookingId?: string }): string {
+  if (key.includes(':') && key.split(':').length >= 4) return key; // already namespaced
+  const active = resolveActiveScope();
+  const company = scope?.companyId || active.companyId;
+  const user = scope?.userId || active.userId;
+  const booking = scope?.bookingId ?? 'general';
+  return `${company}:${user}:${booking}:${key}`;
+}
+
+async function getHandoverMediaRaw<T = any>(key: string): Promise<T | null> {  try {
+    const db = await openDB();
+    return new Promise((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.get(key);
+      req.onsuccess = () => {
+        resolve(req.result ? (req.result.data as T) : null);
+      };
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Delete the whole handover DB on logout so no tenant data leaks across sessions.
+ */
+export async function purgeTenantData(): Promise<void> {
+  try {
+    if (typeof window !== 'undefined' && window.indexedDB?.deleteDatabase) {
+      await new Promise<void>((resolve) => {
+        try {
+          const req = window.indexedDB.deleteDatabase(DB_NAME);
+          req.onsuccess = () => resolve();
+          req.onerror = () => resolve();
+          req.onblocked = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Image compressor utility using canvas resize (1000px max dimension, 0.75 quality)
+ * Reduces 5MB photos down to ~80-120KB for seamless storage and transmission.
+ * Phase 5 harden (fallback safe): never resolve with the raw uncompressed data URL —
+ * on any decode/canvas failure resolve '' so callers can surface an error instead
+ * of persisting a multi-MB string. Rejects non-image inputs.
+ */
+export function compressImageFile(file: File): Promise<string> {
+  return new Promise((resolve) => {
+    if (!file.type.startsWith('image/')) return resolve('');
+    if (file.size > 10 * 1024 * 1024) return resolve('');
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const rawUrl = e.target?.result as string;
+      if (!rawUrl) return resolve('');
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          let width = img.width;
+          let height = img.height;
+          if (!width || !height) return resolve('');
+          const maxDim = 1000;
+          if (width > maxDim || height > maxDim) {
+            if (width > height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL('image/jpeg', 0.75));
+          } else {
+            resolve('');
+          }
+        } catch {
+          resolve('');
+        }
+      };
+      img.onerror = () => resolve('');
+      img.src = rawUrl;
+    };
+    reader.onerror = () => resolve('');
+    reader.readAsDataURL(file);
+  });
+}

@@ -1,0 +1,63 @@
+import 'reflect-metadata';
+import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
+import { ValidationPipe, VersioningType } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import helmet from 'helmet';
+import { join } from 'path';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { json, urlencoded } from 'express';
+import { AppModule } from './app.module';
+
+async function bootstrap() {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false, bufferLogs: false });
+  const config = app.get(ConfigService);
+
+  app.use(json({ limit: '2mb' }));
+  app.use(urlencoded({ limit: '2mb', extended: true }));
+
+  app.use(helmet());
+  app.enableCors({
+    origin: (config.get<string>('app.webUrl') ?? 'http://localhost:5173').split(','),
+    credentials: true,
+  });
+
+  app.setGlobalPrefix('api');
+  app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
+
+  // Uploaded files (RC scans, insurance PDFs, photos) served at /uploads/*.
+  app.useStaticAssets(join(process.cwd(), config.get<string>('app.uploadDir') ?? './uploads'), {
+    prefix: '/uploads/',
+    dotfiles: 'deny',
+    index: false,
+  });
+
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+      transformOptions: { enableImplicitConversion: true },
+    }),
+  );
+
+  const swagger = new DocumentBuilder()
+    .setTitle('Car Rental Backend')
+    .setDescription('Car Rental Management System API (Phases 1-5)')
+    .setVersion('1.0')
+    .addBearerAuth()
+    .addApiKey({ type: 'apiKey', name: 'x-api-key', in: 'header' }, 'api-key')
+    .build();
+  // Phase 5 harden: Swagger docs only in non-production.
+  const nodeEnv = config.get<string>('app.nodeEnv') ?? process.env.NODE_ENV ?? 'development';
+  if (nodeEnv !== 'production') {
+    const doc = SwaggerModule.createDocument(app, swagger);
+    SwaggerModule.setup('api/docs', app, doc);
+  }
+
+  const port = config.get<number>('app.port') ?? 4000;
+  await app.listen(port);
+  // eslint-disable-next-line no-console
+  console.log(`Backend listening on :${port} (api/v1)`);
+}
+bootstrap();

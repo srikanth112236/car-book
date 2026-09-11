@@ -1,0 +1,227 @@
+import { useState } from 'react';
+import { useCan } from '@/app/permissions';
+import { useCompanySettings, useSaveSettings } from '@/features/settings/hooks/useSettings';
+import { PageHeader } from '@/shared/components/layout/PageHeader';
+import { Card } from '@/shared/components/ui/Card';
+import { Button } from '@/shared/components/ui/Button';
+import { Input } from '@/shared/components/ui/Input';
+import { Textarea } from '@/shared/components/ui/Textarea';
+import { Tabs } from '@/shared/components/ui/Tabs';
+import { FileUpload } from '@/shared/components/ui/FileUpload';
+import { Skeleton } from '@/shared/components/feedback/Skeleton';
+import { AccessDenied } from '@/shared/components/feedback/AccessDenied';
+import { isSafeImageUrl } from '@/shared/utils/safe-url';
+import { useBranchStore } from '@/app/branch-store';
+
+function str(v: unknown): string {
+  return typeof v === 'string' ? v : '';
+}
+
+function num(v: unknown): string {
+  return typeof v === 'number' ? String(v) : '';
+}
+
+function Field({ id, label, value, onChange, placeholder }: { id: string; label: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
+  return (
+    <div>
+      <label htmlFor={id} className="field-label">{label}</label>
+      <Input id={id} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
+    </div>
+  );
+}
+
+const DEFAULT_SETTINGS = {
+  companyName: 'VedaSynk Chauffeured Car Rental Services',
+  contactPhone: '+91 98765 43210',
+  contactEmail: 'support@vedasynk.com',
+  address: 'Main Corporate Hub, Financial District, Nanakramguda, Hyderabad, TG - 500032',
+  taxId: '36AAAAA0000A1Z5',
+  currency: 'INR',
+  timezone: 'Asia/Kolkata',
+};
+
+export function CompanySettingsPage() {
+  const can = useCan();
+  const { activeBranchName } = useBranchStore();
+  const { data, isLoading } = useCompanySettings();
+  const { mutate: save, isPending } = useSaveSettings();
+
+  if (!can('settings.manage')) return <AccessDenied permission="settings.manage" />;
+  if (isLoading) return <Skeleton className="h-64 w-full" />;
+
+  const settingsData = data && Object.keys(data).length > 0 ? data : DEFAULT_SETTINGS;
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title="Company Settings"
+        description={`Profile, billing defaults and integrations — Active Hub: ${activeBranchName}`}
+        actions={
+          <div className="flex items-center gap-2">
+            <span className="px-3 py-1 bg-amber-100 text-amber-900 border border-amber-300 font-extrabold text-xs rounded-full">
+              📍 Hub: {activeBranchName}
+            </span>
+            <span className="text-xs text-slate-500">Each section saves together seamlessly.</span>
+          </div>
+        }
+      />
+      <Card className="p-6">
+        <SettingsFormInner data={settingsData} save={(patch) => save(patch)} saving={isPending} />
+      </Card>
+    </div>
+  );
+}
+
+function SettingsFormInner({
+  data,
+  save,
+  saving,
+}: {
+  data: Record<string, unknown>;
+  save: (patch: Record<string, unknown>) => void;
+  saving: boolean;
+}) {
+  const [form, setForm] = useState<Record<string, string>>({
+    companyName: str(data.companyName) || DEFAULT_SETTINGS.companyName,
+    logoUrl: str(data.logoUrl),
+    address: str(data.address) || DEFAULT_SETTINGS.address,
+    contactEmail: str(data.contactEmail) || DEFAULT_SETTINGS.contactEmail,
+    contactPhone: str(data.contactPhone) || DEFAULT_SETTINGS.contactPhone,
+    taxId: str(data.taxId) || DEFAULT_SETTINGS.taxId,
+    taxRate: num(data.taxRate) || '18',
+    currency: str(data.currency) || 'INR',
+    timezone: str(data.timezone) || 'Asia/Kolkata',
+    googleReviewUrl: str((data.integrations as Record<string, unknown> | undefined)?.googleReviewUrl),
+    smtpHost: str((data.integrations as Record<string, unknown> | undefined)?.smtpHost),
+  });
+  const set = (k: string) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // Phase 5 harden: URL validation, currency enum INR/USD, taxRate 0–28.
+  const validate = (): string | null => {
+    if (form.logoUrl) {
+      try {
+        const u = new URL(form.logoUrl);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'Logo URL must use http(s).';
+      } catch {
+        // Allow relative /uploads/... paths issued by the backend.
+        if (!form.logoUrl.startsWith('/uploads/')) return 'Logo URL must be a valid http(s) URL or /uploads/ path.';
+      }
+    }
+    if (form.currency && !['INR', 'USD'].includes(form.currency.trim().toUpperCase())) {
+      return 'Currency must be INR or USD.';
+    }
+    if (form.taxRate) {
+      const t = Number(form.taxRate);
+      if (!Number.isFinite(t) || t < 0 || t > 28) return 'Tax rate must be between 0 and 28.';
+    }
+    if (form.googleReviewUrl) {
+      try {
+        const u = new URL(form.googleReviewUrl);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'Google review URL must use http(s).';
+      } catch {
+        return 'Google review URL must be a valid http(s) URL.';
+      }
+    }
+    if (form.contactEmail && !/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(form.contactEmail)) {
+      return 'Contact email is invalid.';
+    }
+    return null;
+  };
+
+  const submit = () => {
+    const err = validate();
+    setFormError(err);
+    if (err) return;
+    save({
+      companyName: form.companyName || undefined,
+      logoUrl: form.logoUrl || undefined,
+      address: form.address || undefined,
+      contactEmail: form.contactEmail || undefined,
+      contactPhone: form.contactPhone || undefined,
+      taxId: form.taxId || undefined,
+      taxRate: form.taxRate ? Number(form.taxRate) : undefined,
+      currency: form.currency || undefined,
+      timezone: form.timezone || undefined,
+      integrations: {
+        ...((data.integrations as Record<string, unknown>) ?? {}),
+        googleReviewUrl: form.googleReviewUrl || undefined,
+        smtpHost: form.smtpHost || undefined,
+      },
+    });
+  };
+
+  return (
+    <div className="space-y-4">
+      {formError && (
+        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{formError}</div>
+      )}
+      <SettingsFormFields form={form} set={set} />
+      <div className="flex justify-end pt-4 border-t border-slate-100">
+        <Button onClick={submit} loading={saving} className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
+          Save Settings ✓
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function SettingsFormFields({ form, set }: { form: Record<string, string>; set: (k: string) => (v: string) => void }) {
+  return (
+    <Tabs
+      defaultTab="company"
+      tabs={[
+        {
+          id: 'company',
+          label: 'Company Profile',
+          content: (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field id="st-name" label="Company name" value={form.companyName} onChange={set('companyName')} />
+              <Field id="st-phone" label="Contact phone (+91)" value={form.contactPhone} onChange={set('contactPhone')} />
+              <Field id="st-email" label="Contact email" value={form.contactEmail} onChange={set('contactEmail')} />
+              <Field id="st-taxid" label="Tax ID / GSTIN" value={form.taxId} onChange={set('taxId')} />
+              <div className="sm:col-span-2">
+                <label htmlFor="st-addr" className="field-label">Address</label>
+                <Textarea id="st-addr" value={form.address} onChange={(e) => set('address')(e.target.value)} />
+              </div>
+              <div className="sm:col-span-2">
+                <span className="field-label">Company logo (prints on invoices)</span>
+                {form.logoUrl && isSafeImageUrl(form.logoUrl) ? (
+                  <div className="flex items-center gap-3">
+                    <img src={form.logoUrl} alt="Company logo" className="h-14 w-14 rounded-lg border border-line bg-white object-contain p-1" />
+                    <Button variant="ghost" size="sm" onClick={() => set('logoUrl')('')}>
+                      Remove
+                    </Button>
+                  </div>
+                ) : (
+                  <FileUpload label="Drop logo or click to browse (PNG/JPG/WebP)" onUploaded={(f) => set('logoUrl')(f.url)} />
+                )}
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'billing',
+          label: 'Billing Defaults',
+          content: (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <Field id="st-cur" label="Currency" value={form.currency} onChange={set('currency')} />
+              <Field id="st-tax" label="Default tax % (e.g. 18)" value={form.taxRate} onChange={set('taxRate')} />
+              <Field id="st-tz" label="Timezone" value={form.timezone} onChange={set('timezone')} />
+            </div>
+          ),
+        },
+        {
+          id: 'integrations',
+          label: 'Integrations',
+          content: (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field id="st-review" label="Google review URL (customer portal CTA)" value={form.googleReviewUrl} onChange={set('googleReviewUrl')} placeholder="https://…" />
+              <Field id="st-smtp" label="SMTP host (enables email channel)" value={form.smtpHost} onChange={set('smtpHost')} placeholder="smtp.example.com" />
+            </div>
+          ),
+        },
+      ]}
+    />
+  );
+}

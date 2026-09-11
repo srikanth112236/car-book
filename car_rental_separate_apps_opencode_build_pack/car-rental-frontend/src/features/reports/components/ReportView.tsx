@@ -1,0 +1,205 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/lib/api-client';
+import { useCan } from '@/app/permissions';
+import { REPORTS, getCell, toCsv, MAX_CSV_ROWS, type ReportDef } from '@/features/reports/reports-config';
+import { DataTable } from '@/shared/components/data/DataTable';
+import { Button } from '@/shared/components/ui/Button';
+import { Input } from '@/shared/components/ui/Input';
+import { Select } from '@/shared/components/ui/Select';
+import { DatePicker } from '@/shared/components/ui/DatePicker';
+import { useToast } from '@/shared/components/feedback/Toast';
+import type { ColumnDef } from '@tanstack/react-table';
+import { inr, fmtDate } from '@/lib/format';
+
+function buildColumns(def: ReportDef): ColumnDef<unknown>[] {
+  return def.columns.map((c) => ({
+    header: c.label,
+    accessorKey: c.key,
+    cell: (info) => {
+      const raw = (info.row.original as Record<string, unknown>)[c.key.split('.')[0]];
+      if (c.money) return inr(Number(raw ?? 0));
+      if (c.date) return fmtDate(String(raw ?? ''));
+      return getCell(info.row.original, c.key);
+    },
+  }));
+}
+
+async function fetchAllPages(endpoint: string, params: URLSearchParams): Promise<unknown[]> {
+  const out: unknown[] = [];
+  let page = 1;
+  for (;;) {
+    const p = new URLSearchParams(params);
+    p.set('page', String(page));
+    p.set('limit', '200');
+    const r = await api<{ success: boolean; data: unknown[]; meta?: { pages: number } }>(
+      `${endpoint}?${p.toString()}`,
+    );
+    out.push(...(r.data ?? []));
+    if (!r.meta || page >= (r.meta.pages ?? 1)) break;
+    page += 1;
+    if (page > 25) break;
+  }
+  return out;
+}
+
+import { useBranchStore } from '@/app/branch-store';
+import { useMemo } from 'react';
+
+export function ReportView({ reportKey }: { reportKey: string }) {
+  const can = useCan();
+  const toast = useToast();
+  const { activeBranchId, activeBranchName, activeCity } = useBranchStore();
+  const def = REPORTS.find((r) => r.key === reportKey);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [status, setStatus] = useState('');
+  const [search, setSearch] = useState('');
+  const [exporting, setExporting] = useState(false);
+
+  const params = new URLSearchParams();
+  if (activeBranchId) params.set('branchId', activeBranchId);
+  if (from) params.set('from', new Date(from).toISOString());
+  if (to) params.set('to', new Date(to).toISOString());
+  if (status) params.set('status', status);
+  // Phase 5 harden: cap search at 100 chars (backend enforces the same).
+  if (search) params.set('search', search.slice(0, 100));
+
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ['report', reportKey, activeBranchId, from, to, status, search],
+    queryFn: () => api<{ success: boolean; data: unknown; summary?: unknown }>(`${def!.endpoint}?${params.toString()}`),
+    enabled: Boolean(def),
+  });
+
+  if (!def) return <p>Unknown report.</p>;
+
+  // fleet-utilization returns an object, not rows
+  const rawRows = Array.isArray(data?.data) ? (data.data as unknown[]) : [];
+  const rows = useMemo(() => {
+    if (activeBranchId === 'all') return rawRows;
+    return rawRows.filter((r: any) => {
+      if (r.branchId) return r.branchId.toLowerCase() === activeBranchId.toLowerCase();
+      if (r.city) return r.city.toLowerCase().includes(activeCity.toLowerCase());
+      if (r.location) return r.location.toLowerCase().includes(activeCity.toLowerCase());
+      if (r.hubLocation) return r.hubLocation.toLowerCase().includes(activeCity.toLowerCase());
+      return true;
+    });
+  }, [rawRows, activeBranchId, activeCity]);
+  const summary = (data as { summary?: unknown } | undefined)?.summary;
+
+  const exportCsv = async () => {
+    if (!can('reports.export')) {
+      toast('Export needs the reports.export permission', 'danger');
+      return;
+    }
+    setExporting(true);
+    try {
+      const all = await fetchAllPages(def.endpoint, params);
+      // Phase 5 harden: cap at 5000 rows; toCsv also sanitizes formula prefixes.
+      const capped = all.slice(0, MAX_CSV_ROWS);
+      const csv = toCsv(def.columns, capped);
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${def.key}-report.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      // Phase 5 harden: revoke the object URL after download starts.
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      toast(`Exported ${capped.length} rows${all.length > capped.length ? ` (capped at ${MAX_CSV_ROWS})` : ''}`, 'ok');
+    } catch {
+      toast('Export failed', 'danger');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="card flex flex-wrap items-end gap-3 p-4">
+        {def.filters.includes('dates') && (
+          <>
+            <div>
+              <label htmlFor={`rep-from-${def.key}`} className="field-label">From</label>
+              <DatePicker id={`rep-from-${def.key}`} value={from} onChange={setFrom} />
+            </div>
+            <div>
+              <label htmlFor={`rep-to-${def.key}`} className="field-label">To</label>
+              <DatePicker id={`rep-to-${def.key}`} value={to} onChange={setTo} />
+            </div>
+          </>
+        )}
+        {def.filters.includes('status') && def.statusOptions && (
+          <div className="min-w-44">
+            <label htmlFor={`rep-status-${def.key}`} className="field-label">Status</label>
+            <Select
+              id={`rep-status-${def.key}`}
+              placeholder="All"
+              value={status}
+              options={def.statusOptions.map((s) => ({ value: s, label: s }))}
+              onChange={setStatus}
+            />
+          </div>
+        )}
+        {def.filters.includes('search') && (
+          <div className="min-w-52 flex-1">
+            <label htmlFor={`rep-search-${def.key}`} className="field-label">Search</label>
+            <Input
+              id={`rep-search-${def.key}`}
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Name, phone…"
+            />
+          </div>
+        )}
+        <Button variant="secondary" disabled={exporting} onClick={() => void exportCsv()}>
+          {exporting ? 'Exporting…' : 'Export CSV'}
+        </Button>
+      </div>
+      {def.key === 'fleet-utilization' ? (
+        <FleetUtilizationBlock data={(data?.data ?? {}) as Record<string, unknown>} loading={isLoading} />
+      ) : (
+        <DataTable
+          columns={buildColumns(def)}
+          data={rows}
+          loading={isLoading}
+          error={error}
+          onRetry={() => void refetch()}
+          emptyTitle="No rows"
+          emptyDescription="Adjust filters or dates."
+        />
+      )}
+      {summary !== undefined && summary !== null && typeof summary === 'object' && (
+        <p className="text-sm text-ink-soft">Summary: {JSON.stringify(summary)}</p>
+      )}
+    </div>
+  );
+}
+
+function FleetUtilizationBlock({ data, loading }: { data: Record<string, unknown>; loading: boolean }) {
+  if (loading) return <p className="text-sm text-ink-mute">Loading…</p>;
+  const byStatus = (data.byStatus ?? {}) as Record<string, number>;
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="card p-4">
+        <p className="text-sm text-ink-soft">Fleet size</p>
+        <p className="text-3xl font-bold">{String(data.total ?? 0)}</p>
+      </div>
+      <div className="card p-4">
+        <p className="text-sm text-ink-soft">Active bookings</p>
+        <p className="text-3xl font-bold">{String(data.activeBookings ?? 0)}</p>
+      </div>
+      <div className="card p-4">
+        <p className="text-sm text-ink-soft">By status</p>
+        <ul className="mt-1 space-y-1 text-sm">
+          {Object.entries(byStatus).map(([k, v]) => (
+            <li key={k} className="flex justify-between"><span>{k}</span><strong>{v}</strong></li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}

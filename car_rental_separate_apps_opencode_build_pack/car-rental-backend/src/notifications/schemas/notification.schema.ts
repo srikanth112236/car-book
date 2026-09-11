@@ -1,0 +1,28 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { HydratedDocument } from 'mongoose';
+
+export type NotificationDocument = HydratedDocument<AppNotification>;
+
+@Schema({ timestamps: true })
+export class AppNotification {
+  @Prop({ required: true, index: true }) companyId: string;
+  @Prop() userId?: string; // target staff user (in-app)
+  @Prop() customerId?: string;
+  @Prop({ required: true }) event: string;
+  @Prop({ required: true }) channel: string; // in-app | email | sms | whatsapp | push
+  @Prop({ required: true }) title: string;
+  @Prop() body?: string;
+  @Prop({ type: Object }) data?: Record<string, any>;
+  @Prop({ default: 'pending', enum: ['pending', 'sent', 'failed', 'read'] })
+  status: string;
+  @Prop({ default: 0 }) attempts: number;
+  @Prop() sentAt?: Date;
+  @Prop() readAt?: Date;
+  @Prop() lastError?: string;
+  @Prop({ index: true }) idempotencyKey?: string;
+}
+
+export const AppNotificationSchema = SchemaFactory.createForClass(AppNotification);
+AppNotificationSchema.index({ companyId: 1, idempotencyKey: 1 }, { sparse: true });
+AppNotificationSchema.index({ companyId: 1, status: 1 });
+AppNotificationSchema.index({ readAt: 1 }, { expireAfterSeconds: 604800, sparse: true });

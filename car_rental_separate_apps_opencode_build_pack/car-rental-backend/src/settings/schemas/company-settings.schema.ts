@@ -1,0 +1,27 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { HydratedDocument } from 'mongoose';
+
+export type CompanySettingsDocument = HydratedDocument<CompanySettings>;
+
+@Schema({ timestamps: true })
+export class CompanySettings {
+  @Prop({ required: true, unique: true, index: true }) companyId: string;
+  @Prop() companyName?: string;
+  @Prop() logoUrl?: string;
+  @Prop() address?: string;
+  @Prop() contactEmail?: string;
+  @Prop() contactPhone?: string;
+  @Prop() taxId?: string;
+  @Prop({ default: 0 }) taxRate?: number;
+  @Prop({ default: 'INR' }) currency?: string;
+  @Prop({ default: 'Asia/Kolkata' }) timezone?: string;
+  @Prop({ type: Object, default: {} }) bookingRules?: Record<string, any>;
+  @Prop({ type: Object, default: {} }) cancellationPolicy?: Record<string, any>;
+  @Prop({ type: Object, default: {} }) rewardRules?: Record<string, any>;
+  @Prop({ type: Object, default: {} }) referralRules?: Record<string, any>;
+  @Prop({ type: Object, default: {} }) paymentSettings?: Record<string, any>;
+  @Prop({ type: Object, default: {} }) notificationSettings?: Record<string, any>;
+  @Prop({ type: Object, default: {} }) integrations?: Record<string, any>;
+}
+
+export const CompanySettingsSchema = SchemaFactory.createForClass(CompanySettings);

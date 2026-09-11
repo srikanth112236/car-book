@@ -1,0 +1,36 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { HydratedDocument } from 'mongoose';
+
+export type UserDocument = HydratedDocument<User>;
+
+@Schema({ timestamps: true })
+export class User {
+  @Prop({ required: true, index: true }) companyId: string;
+  @Prop({ type: [String], default: [] }) branchIds: string[];
+  @Prop({ default: false }) allBranches: boolean;
+  @Prop({ required: true }) name: string;
+  @Prop({ required: true, lowercase: true, trim: true }) email: string;
+  @Prop({ required: true }) phone: string;
+  @Prop({ required: true, select: false }) passwordHash: string;
+  @Prop() avatar?: string;
+  @Prop({ default: 'active', enum: ['active', 'inactive', 'suspended'] })
+  status: string;
+  @Prop({ type: [String], default: [] }) roleIds: string[];
+  @Prop() lastLoginAt?: Date;
+  @Prop({ default: 0 }) tokenVersion: number;
+  @Prop({ default: 'all' }) activeBranchId?: string;
+  @Prop({ default: 'TENANT_ADMIN' }) role?: string;
+  @Prop({ default: false }) isPlatformSuperAdmin?: boolean;
+  @Prop({ default: false }) mustChangePassword?: boolean;
+  @Prop({ default: false }) isTemporaryPassword?: boolean;
+  @Prop() passwordChangedAt?: Date;
+  @Prop({ default: true }) dpdpConsentGiven?: boolean;
+  @Prop({ default: () => new Date() }) dpdpConsentAt?: Date;
+  @Prop({ default: 0 }) failedLoginAttempts: number;
+  @Prop({ default: false }) isLocked: boolean;
+  @Prop() lockedAt?: Date;
+  @Prop({ default: false }) lockedBySuperAdminOnly: boolean;
+}
+
+export const UserSchema = SchemaFactory.createForClass(User);
+UserSchema.index({ companyId: 1, email: 1 }, { unique: true });

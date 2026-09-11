@@ -1,0 +1,88 @@
+/**
+ * Target route matrix — single source of truth for route permissions and roles.
+ * Governs app/router.tsx and app/nav.ts.
+ */
+
+export const ROUTE_PERMISSIONS = {
+  // Operational Staff / Tenant Admin Base
+  dashboard: [
+    'bookings.view',
+    'leads.view',
+    'customers.view',
+    'vehicles.view',
+    'drivers.view',
+    'payments.view',
+    'reports.view',
+    'settings.manage',
+  ],
+  profile: [
+    'bookings.view',
+    'leads.view',
+    'customers.view',
+    'vehicles.view',
+    'drivers.view',
+    'payments.view',
+    'reports.view',
+    'settings.manage',
+  ],
+
+  // CRM
+  leads: 'leads.view',
+  leadCreate: 'leads.create',
+  leadPipeline: 'leads.view',
+  customers: 'customers.view',
+  customerCreate: 'customers.create',
+  followups: 'leads.view',
+
+  // Bookings & Dispatch
+  bookings: 'bookings.view',
+  bookingCreate: 'bookings.create',
+  contracts: 'bookings.view',
+  handover: 'bookings.view',
+  aiOptimizer: 'bookings.view',
+  contractManager: 'bookings.view',
+  quotes: 'quotes.view',
+  packages: 'quotes.view',
+  calendar: 'bookings.view',
+  availability: 'bookings.view',
+  dispatch: 'bookings.view',
+
+  // Fleet & Drivers
+  fleet: 'vehicles.view',
+  vehicles: 'vehicles.view',
+  categories: 'vehicles.view',
+  features: 'vehicles.view',
+  documents: 'vehicles.view',
+  drivers: 'drivers.view',
+  driverConsole: 'drivers.view',
+
+  // Subscriptions & Finance
+  subscriptions: 'payments.view',
+  finance: 'payments.view',
+  payments: 'payments.view',
+  invoices: 'invoices.view',
+  discounts: 'discounts.manage',
+  offers: 'offers.manage',
+  vendorPayouts: 'payments.view',
+  saasInvoices: 'settings.manage',
+  saasBilling: 'settings.manage',
+
+  // Marketing & Loyalty
+  rewards: 'rewards.view',
+  referrals: 'referrals.view',
+
+  // Reports
+  reports: 'reports.view',
+
+  // Settings & RBAC
+  companySettings: 'settings.manage',
+  branches: 'settings.manage',
+  featureFlags: 'settings.manage',
+  team: 'users.view',
+  roles: 'roles.view',
+  tenantSupport: 'settings.manage',
+  platformOffers: 'settings.manage',
+  notifications: 'notifications.view',
+} as const;
+
+export type RoutePermissionKey = keyof typeof ROUTE_PERMISSIONS;
