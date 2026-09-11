@@ -16,7 +16,7 @@ async function bootstrap() {
   app.use(json({ limit: '2mb' }));
   app.use(urlencoded({ limit: '2mb', extended: true }));
 
-  app.use(helmet());
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   const configuredWebUrl = config.get<string>('app.webUrl') ?? process.env.WEB_URL ?? 'https://car-rental-frontend-fsc3.onrender.com';
   const allowedOrigins = [
     'https://car-rental-frontend-fsc3.onrender.com',
