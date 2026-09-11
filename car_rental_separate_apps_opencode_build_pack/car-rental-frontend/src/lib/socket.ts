@@ -1,7 +1,16 @@
 import { useEffect, useRef } from 'react';
 import { io, type Socket } from 'socket.io-client';
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL ?? import.meta.env.VITE_API_URL?.replace('/api/v1', '') ?? import.meta.env.VITE_API_BASE_URL?.replace('/api/v1', '') ?? 'https://car-rental-backend-2fat.onrender.com';
+function getSocketUrl(): string {
+  const envUrl = import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_URL?.replace('/api/v1', '') || import.meta.env.VITE_API_BASE_URL?.replace('/api/v1', '') || 'https://car-rental-backend-2fat.onrender.com';
+  let cleanUrl = envUrl.trim();
+  if (cleanUrl.includes('car-rental-backend.onrender.com')) {
+    cleanUrl = cleanUrl.replace('car-rental-backend.onrender.com', 'car-rental-backend-2fat.onrender.com');
+  }
+  return cleanUrl;
+}
+
+const SOCKET_URL = getSocketUrl();
 
 let socket: Socket | null = null;
 let currentToken: string | null = null;

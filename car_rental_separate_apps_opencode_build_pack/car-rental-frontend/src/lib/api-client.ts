@@ -1,4 +1,13 @@
-const BASE_URL = import.meta.env.VITE_API_URL ?? import.meta.env.VITE_API_BASE_URL ?? 'https://car-rental-backend-2fat.onrender.com/api/v1';
+function getBackendUrl(): string {
+  const envUrl = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || 'https://car-rental-backend-2fat.onrender.com/api/v1';
+  let cleanUrl = envUrl.trim();
+  if (cleanUrl.includes('car-rental-backend.onrender.com')) {
+    cleanUrl = cleanUrl.replace('car-rental-backend.onrender.com', 'car-rental-backend-2fat.onrender.com');
+  }
+  return cleanUrl;
+}
+
+const BASE_URL = getBackendUrl();
 
 export class ApiError extends Error {
   status: number;

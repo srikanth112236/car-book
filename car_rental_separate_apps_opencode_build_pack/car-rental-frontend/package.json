@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node -e \"import('fs').then(m => m.copyFileSync('dist/index.html', 'dist/404.html'))\"",
     "preview": "vite preview --port 5173",
     "lint": "eslint src --ext .ts,.tsx",
     "test": "vitest run"
