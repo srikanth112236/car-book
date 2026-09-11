@@ -49,8 +49,8 @@ frontend-*.log
 ehthumbs.db
 Thumbs.db
 
-# Dynamic / Upload directories
-uploads/
+# Dynamic / Upload directories (Root runtime uploads folder only)
+/uploads/
 tmp/
 temp/
 coverage/

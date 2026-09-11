@@ -8,4 +8,4 @@ backend-*.log
 .git
 .vscode
 .idea
-uploads
+/uploads
