@@ -14,7 +14,7 @@ services:
       - key: PORT
         value: 4000
       - key: MONGODB_URI
-        sync: false
+        value: mongodb+srv://mallikarjunasrikanth112236_db_user:3yxaUR9cfvWofTs9@cluster0.r3oif5k.mongodb.net/car-rental?retryWrites=true&w=majority&appName=Cluster0
       - key: REDIS_URL
         sync: false
       - key: JWT_ACCESS_SECRET
@@ -26,7 +26,7 @@ services:
       - key: JWT_REFRESH_EXPIRES
         value: 30d
       - key: WEB_URL
-        sync: false
+        value: https://car-rental-frontend-fsc3.onrender.com
 
   # React / Vite Static Frontend
   - type: static
@@ -40,4 +40,6 @@ services:
         destination: /index.html
     envVars:
       - key: VITE_API_BASE_URL
-        sync: false
+        value: https://car-rental-backend-2fat.onrender.com/api/v1
+      - key: VITE_API_URL
+        value: https://car-rental-backend-2fat.onrender.com/api/v1

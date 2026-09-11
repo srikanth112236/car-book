@@ -30,9 +30,8 @@ export function RealtimeSocketProvider({ children }: { children: ReactNode }) {
     const session = readSession();
     const token = session?.accessToken ?? null;
 
-    const apiOrigin = import.meta.env.VITE_API_URL
-      ? new URL(import.meta.env.VITE_API_URL).origin
-      : 'http://localhost:4000';
+    const rawApi = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || 'https://car-rental-backend-2fat.onrender.com';
+    const apiOrigin = new URL(rawApi).origin;
 
     // Recreate the socket whenever the token changes (login/logout/tenant switch).
     if (socketRef.current) {

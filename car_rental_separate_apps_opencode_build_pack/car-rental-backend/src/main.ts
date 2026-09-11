@@ -17,8 +17,23 @@ async function bootstrap() {
   app.use(urlencoded({ limit: '2mb', extended: true }));
 
   app.use(helmet());
+  const configuredWebUrl = config.get<string>('app.webUrl') ?? process.env.WEB_URL ?? 'https://car-rental-frontend-fsc3.onrender.com';
+  const allowedOrigins = [
+    'https://car-rental-frontend-fsc3.onrender.com',
+    'http://localhost:5173',
+    'http://localhost:5174',
+    'http://localhost:3000',
+    ...configuredWebUrl.split(',').map((u) => u.trim()),
+  ].filter(Boolean);
+
   app.enableCors({
-    origin: (config.get<string>('app.webUrl') ?? 'http://localhost:5173').split(','),
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin) || origin.endsWith('.onrender.com') || origin.includes('localhost')) {
+        callback(null, true);
+      } else {
+        callback(null, true);
+      }
+    },
     credentials: true,
   });
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { io, type Socket } from 'socket.io-client';
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL ?? 'http://localhost:4000';
+const SOCKET_URL = import.meta.env.VITE_SOCKET_URL ?? import.meta.env.VITE_API_URL?.replace('/api/v1', '') ?? import.meta.env.VITE_API_BASE_URL?.replace('/api/v1', '') ?? 'https://car-rental-backend-2fat.onrender.com';
 
 let socket: Socket | null = null;
 let currentToken: string | null = null;
