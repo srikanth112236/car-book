@@ -20,6 +20,7 @@ async function bootstrap() {
   const configuredWebUrl = config.get<string>('app.webUrl') ?? process.env.WEB_URL ?? 'https://car-rental-frontend-fsc3.onrender.com';
   const allowedOrigins = [
     'https://car-rental-frontend-fsc3.onrender.com',
+    'https://car-rental-frontend-8f76.onrender.com',
     'http://localhost:5173',
     'http://localhost:5174',
     'http://localhost:3000',
@@ -35,6 +36,20 @@ async function bootstrap() {
       }
     },
     credentials: true,
+    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Content-Type',
+      'Accept',
+      'Authorization',
+      'X-Requested-With',
+      'Origin',
+      'x-company-id',
+      'x-branch-id',
+      'x-api-key',
+      'x-correlation-id',
+    ],
+    exposedHeaders: ['x-correlation-id', 'Content-Disposition'],
+    optionsSuccessStatus: 204,
   });
 
   app.setGlobalPrefix('api');
