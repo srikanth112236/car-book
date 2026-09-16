@@ -26,6 +26,7 @@ export default registerAs('app', () => {
     jwtAccessExpires: process.env.JWT_ACCESS_EXPIRES ?? '15m',
     jwtRefreshExpires: process.env.JWT_REFRESH_EXPIRES ?? '30d',
     publicLeadApiKey: process.env.PUBLIC_LEAD_API_KEY ?? '',
+    metaWebhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN ?? '',
     uploadDir: process.env.UPLOAD_DIR ?? './uploads',
     maxUploadMb: parseInt(process.env.MAX_UPLOAD_MB ?? '10', 10),
     seedAdminEmail: process.env.SEED_ADMIN_EMAIL ?? 'admin@company.local',

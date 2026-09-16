@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
-import { ValidationPipe, VersioningType } from '@nestjs/common';
+import { RequestMethod, ValidationPipe, VersioningType } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import helmet from 'helmet';
 import { join } from 'path';
@@ -13,7 +13,23 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false, bufferLogs: false });
   const config = app.get(ConfigService);
 
-  app.use(json({ limit: '2mb' }));
+  // Preserve the raw body for /webhook so future Meta signature verification
+  // (X-Hub-Signature-256 HMAC over raw bytes) can use req.rawBody.
+  app.use(
+    json({
+      limit: '2mb',
+      verify: (req: any, _res, buf: Buffer) => {
+        try {
+          const url: string = req.originalUrl || req.url || '';
+          if (url === '/webhook' || url.startsWith('/webhook?') || url.startsWith('/webhook/')) {
+            req.rawBody = Buffer.from(buf);
+          }
+        } catch {
+          // Never break body parsing because of raw-body capture.
+        }
+      },
+    }),
+  );
   app.use(urlencoded({ limit: '2mb', extended: true }));
 
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
@@ -52,7 +68,10 @@ async function bootstrap() {
     optionsSuccessStatus: 204,
   });
 
-  app.setGlobalPrefix('api');
+  // Meta requires the webhook at root /webhook (not /api/v1/webhook).
+  app.setGlobalPrefix('api', {
+    exclude: [{ path: 'webhook', method: RequestMethod.ALL }],
+  });
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
 
   // Uploaded files (RC scans, insurance PDFs, photos) served at /uploads/*.

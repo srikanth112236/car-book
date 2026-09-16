@@ -18,6 +18,7 @@ import { AuditModule } from './common/audit/audit.module';
 import { RedisModule } from './redis/redis.module';
 import { EventsModule } from './events/events.module';
 import { HealthModule } from './health/health.module';
+import { MetaWebhookModule } from './meta-webhook/meta-webhook.module';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { RolesModule } from './roles/roles.module';
@@ -82,6 +83,7 @@ import { Tenant, TenantSchema } from './tenants/schemas/tenant.schema';
     EventsModule,
     AuditModule,
     HealthModule,
+    MetaWebhookModule,
     AuthModule,
     UsersModule,
     RolesModule,

@@ -26,3 +26,5 @@ services:
         value: 30d
       - key: WEB_URL
         sync: false # Set to frontend URL on Render (e.g. https://car-rental-frontend.onrender.com)
+      - key: META_WEBHOOK_VERIFY_TOKEN
+        sync: false # Set in Render dashboard (Meta webhook verify token for GET /webhook)
