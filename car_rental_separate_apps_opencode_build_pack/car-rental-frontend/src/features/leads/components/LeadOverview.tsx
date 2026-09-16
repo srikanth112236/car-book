@@ -7,6 +7,7 @@ import { StatusBadge } from '@/shared/components/ui/Badge';
 import { Select } from '@/shared/components/ui/Select';
 import { Button } from '@/shared/components/ui/Button';
 import { Card, CardTitle } from '@/shared/components/ui/Card';
+import { LeadScoreBadge } from '@/features/leads/components/LeadScoreBadge';
 import { nextLeadStatuses, type Lead } from '@/features/leads/types';
 
 export function LeadOverview({ lead }: { lead: Lead }) {
@@ -33,8 +34,16 @@ export function LeadOverview({ lead }: { lead: Lead }) {
   return (
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
       <Card>
-        <CardTitle>
-          {lead.leadNumber} <StatusBadge status={lead.status} />
+        <CardTitle className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span>{lead.leadNumber}</span>
+            <StatusBadge status={lead.status} />
+          </div>
+          <LeadScoreBadge
+            score={lead.score ?? 0}
+            grade={lead.scoreGrade ?? 'Cold'}
+            breakdown={lead.scoreBreakdown}
+          />
         </CardTitle>
         <dl className="mt-4 space-y-2.5 text-sm">
           <div className="flex justify-between gap-4"><dt className="text-ink-mute">Customer</dt><dd className="font-medium">{lead.name} · {lead.phone}</dd></div>

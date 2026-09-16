@@ -97,7 +97,9 @@ export function validateWizard(state: WizardState): string[] {
       }
     }
   }
-  if (!state.vehicleId.trim()) errors.push('Vehicle is required');
+  if (!state.vehicleCategory && !state.vehicleId.trim()) {
+    errors.push('Vehicle category or vehicle is required');
+  }
   return errors;
 }
 
@@ -136,8 +138,8 @@ export function useBookingWizard(initial?: Partial<WizardState>) {
         return true;
       }
       case 2:
-        // Vehicle required.
-        return Boolean(state.vehicleId.trim());
+        // Vehicle category or specific vehicle required (can assign vehicle later).
+        return Boolean(state.vehicleCategory || state.vehicleId.trim());
       case 3:
         // Discount comes from the server only (validated coupon); never typed manually.
         return quote !== null;
@@ -152,15 +154,112 @@ export function useBookingWizard(initial?: Partial<WizardState>) {
     const errors = validateWizard(state);
     if (step === 0) return errors.includes('Customer is required') ? 'Select a customer to continue' : null;
     if (step === 1) {
-      const tripErrors = errors.filter((e) => e !== 'Customer is required' && e !== 'Vehicle is required');
+      const tripErrors = errors.filter((e) => e !== 'Customer is required' && e !== 'Vehicle is required' && e !== 'Vehicle category or vehicle is required');
       return tripErrors.length ? tripErrors[0] : null;
     }
-    if (step === 2) return errors.includes('Vehicle is required') ? 'Select a vehicle to continue' : null;
+    if (step === 2) return !state.vehicleCategory && !state.vehicleId.trim() ? 'Select a vehicle category or vehicle to continue' : null;
     if (step === 3) return quote ? null : 'Calculate the server price first (discounts apply from validated coupons only)';
     return null;
   }, [step, state, quote]);
 
-  return { state, patch, step, setStep, quote, setQuote, booking, setBooking, trip, canNext, blockReason };
+  const isDirty = useMemo(() => {
+    return Boolean(
+      state.customerId ||
+      state.pickup ||
+      state.drop ||
+      state.scheduledAt ||
+      state.vehicleId ||
+      state.notes
+    );
+  }, [state]);
+
+  const patchFromLead = (lead: any, customerIdOverride?: string) => {
+    const custId = customerIdOverride || lead.customerId || '';
+    
+    // Combine travelDate and pickupTime if available
+    let scheduledAt = '';
+    if (lead.travelDate) {
+      try {
+        const d = new Date(lead.travelDate);
+        if (lead.pickupTime && /^\d{1,2}:\d{2}/.test(lead.pickupTime)) {
+          const [hh, mm] = lead.pickupTime.split(':');
+          d.setHours(parseInt(hh, 10), parseInt(mm, 10), 0, 0);
+        }
+        if (!isNaN(d.getTime())) {
+          // If scheduledAt is in the past, adjust to 1 hour from now
+          const now = Date.now();
+          if (d.getTime() < now) {
+            d.setTime(now + 60 * 60 * 1000);
+          }
+          scheduledAt = d.toISOString().slice(0, 16);
+        }
+      } catch {
+        /* fallback */
+      }
+    }
+    if (!scheduledAt) {
+      // Default to 2 hours from now
+      const d = new Date(Date.now() + 2 * 60 * 60 * 1000);
+      scheduledAt = d.toISOString().slice(0, 16);
+    }
+
+    // Map lead.tripType
+    let bType = 'one-way';
+    if (lead.tripType) {
+      const lt = lead.tripType.toLowerCase();
+      if (lt.includes('round')) bType = 'round-trip';
+      else if (lt.includes('hour')) bType = 'hourly';
+      else if (lt.includes('local') || lt.includes('package')) bType = 'local package';
+      else if (lt.includes('airport')) bType = 'airport transfer';
+      else if (lt.includes('outstation')) bType = 'outstation';
+    } else if (!lead.drop) {
+      bType = 'local package';
+    }
+
+    // Normalize lead.vehicleCategory to standard category
+    let category = state.vehicleCategory || 'Sedan';
+    if (lead.vehicleCategory) {
+      const raw = lead.vehicleCategory.toLowerCase();
+      if (raw.includes('lux')) category = 'Luxury';
+      else if (raw.includes('suv') || raw.includes('muv')) category = 'SUV';
+      else if (raw.includes('sedan') || raw.includes('ev')) category = 'Sedan';
+      else if (raw.includes('hatch')) category = 'Hatchback';
+      else if (raw.includes('tempo')) category = 'Tempo';
+      else if (raw.includes('bus')) category = 'Bus';
+      else category = lead.vehicleCategory;
+    }
+
+    const nextState: Partial<WizardState> = {
+      leadId: lead._id,
+      customerId: custId,
+      bookingType: bType,
+      pickup: lead.pickup || '',
+      drop: lead.drop || '',
+      scheduledAt,
+      vehicleCategory: category,
+      notes: lead.notes || (lead.leadNumber ? `Converted from Lead ${lead.leadNumber}` : ''),
+    };
+
+    setState((prev) => ({ ...prev, ...nextState }));
+
+    // Smart step landing:
+    // If customer is populated and pickup is populated:
+    // If drop is populated (or local/hourly) -> step 2 (Vehicle selection)
+    // Else -> step 1 (Trip details to fill missing drop/time)
+    if (custId && lead.pickup) {
+      if (bType === 'local package' || bType === 'hourly' || lead.drop) {
+        setStep(2);
+      } else {
+        setStep(1);
+      }
+    } else if (custId) {
+      setStep(1);
+    } else {
+      setStep(0);
+    }
+  };
+
+  return { state, patch, patchFromLead, isDirty, step, setStep, quote, setQuote, booking, setBooking, trip, canNext, blockReason };
 }
 
 export type WizardApi = ReturnType<typeof useBookingWizard>;

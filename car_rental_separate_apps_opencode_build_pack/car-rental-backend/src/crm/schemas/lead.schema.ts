@@ -34,10 +34,14 @@ export class Lead {
   @Prop() lastContactedAt?: Date;
   @Prop() nextFollowUpAt?: Date;
   @Prop() lostReason?: string;
+  @Prop({ default: 0 }) score?: number;
+  @Prop({ default: 'Cold', enum: ['Hot', 'Warm', 'Cold'] }) scoreGrade?: string;
+  @Prop({ type: Object, default: {} }) scoreBreakdown?: Record<string, number>;
 }
 
 export const LeadSchema = SchemaFactory.createForClass(Lead);
 LeadSchema.index({ companyId: 1, status: 1 });
 LeadSchema.index({ companyId: 1, assignedUserId: 1 });
 LeadSchema.index({ companyId: 1, phone: 1 });
+LeadSchema.index({ companyId: 1, score: -1 });
 LeadSchema.index({ companyId: 1, leadNumber: 1 }, { unique: true });

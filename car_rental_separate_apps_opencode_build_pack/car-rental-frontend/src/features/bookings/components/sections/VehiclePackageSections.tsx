@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api } from '@/lib/api-client';
@@ -7,9 +8,44 @@ import { Select } from '@/shared/components/ui/Select';
 import { Input } from '@/shared/components/ui/Input';
 import { Badge } from '@/shared/components/ui/Badge';
 import { usePackages } from '@/features/bookings/hooks/useBookings';
+import { useVehicleAvailability } from '@/features/bookings/hooks/useVehicleAvailability';
 import type { WizardApi } from '@/features/bookings/hooks/useBookingWizard';
 
 const CATEGORIES = ['Hatchback', 'Sedan', 'SUV', 'Luxury', 'Tempo', 'Bus'];
+
+/** Normalized category matching shared by vehicle + package filters.
+ * Backend seeds use rich names ("Executive Sedan", "Premium SUV", "Luxury Sedan",
+ * "Multi-Utility Van") while the wizard dropdown uses short names
+ * ("Sedan", "SUV", ...). Strict `===` therefore hid every plan.
+ * This matches when either normalized string contains the other
+ * OR any significant token overlaps (e.g. "Sedan" ↔ "Executive Sedan",
+ * "SUV" ↔ "Premium SUV", "Luxury" ↔ "Luxury Sedan"). */
+export function normCategory(s?: string) {
+  return (s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function categoryTokens(s: string): string[] {
+  return s
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2);
+}
+
+export function matchPackageCategory(pkgCategory?: string, target?: string): boolean {
+  if (!target) return true;
+  if (!pkgCategory) return true; // universal plan (no category) applies everywhere
+  const a = normCategory(pkgCategory);
+  const b = normCategory(target);
+  if (!a || !b) return true;
+  if (a.includes(b) || b.includes(a)) return true;
+  const at = new Set(categoryTokens(pkgCategory));
+  const bt = new Set(categoryTokens(target));
+  for (const t of at) {
+    if (bt.has(t)) return true;
+  }
+  return false;
+}
 
 interface VehicleOption {
   _id: string;
@@ -22,22 +58,64 @@ interface VehicleOption {
 export function VehicleSection({ wizard }: { wizard: WizardApi }) {
   const can = useCan();
   const { state, patch } = wizard;
+  const [showAllVehicles, setShowAllVehicles] = useState(false);
 
-  const { data: vehicles, isLoading: loadingVehicles } = useQuery({
-    queryKey: ['lookup', 'vehicles', state.vehicleCategory],
+  const { data: allVehicles = [], isLoading: loadingVehicles } = useQuery({
+    queryKey: ['lookup', 'vehicles'],
     queryFn: () =>
-      api<{ success: boolean; data: VehicleOption[] }>('/vehicles?page=1&limit=200').then((r) =>
-        r.data.filter((v) => !state.vehicleCategory || v.categoryId === state.vehicleCategory),
+      api<{ success: boolean; data: VehicleOption[] }>('/vehicles?page=1&limit=200').then(
+        (r) => r.data ?? [],
       ),
     enabled: can('vehicles.view'),
   });
 
-  const filtered = (vehicles ?? []).filter(
-    (v) => !state.vehicleCategory || v.categoryId === state.vehicleCategory,
+  const matchCategory = (catId?: string, target?: string) => {
+    if (!target) return true;
+    if (!catId) return false;
+    const c1 = catId.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const c2 = target.toLowerCase().replace(/[^a-z0-9]/g, '');
+    return c1.includes(c2) || c2.includes(c1);
+  };
+
+  const filteredBase = allVehicles.filter(
+    (v) => !state.vehicleCategory || matchCategory(v.categoryId, state.vehicleCategory),
   );
+
+  const isAvailableStatus = (s?: string) => (s || '').toLowerCase() === 'available';
+
+  // Available-only: status must read Available AND the vehicle must be free in
+  // the selected trip window (live /availability/check). Reserved / Assigned /
+  // On Trip vehicles are hidden to avoid confusion — "Show all fleet" reveals
+  // everything if dispatch ever needs it.
+  const estHrsNum = Number(state.estimatedHours) || undefined;
+  const { availableIds, pending: checkingAvail } = useVehicleAvailability(
+    filteredBase.map((v) => v._id),
+    state.scheduledAt,
+    estHrsNum,
+    can('bookings.create'),
+  );
+
+  const freeCount = filteredBase.filter(
+    (v) => isAvailableStatus(v.status) && (!state.scheduledAt || checkingAvail || availableIds.has(v._id)),
+  ).length;
+
+  const filtered = showAllVehicles
+    ? allVehicles
+    : filteredBase.filter(
+        (v) =>
+          v._id === state.vehicleId ||
+          (isAvailableStatus(v.status) && (!state.scheduledAt || checkingAvail || availableIds.has(v._id))),
+      );
+
   const selectedVehicle =
     filtered.find((v) => v._id === state.vehicleId) ??
-    (vehicles ?? []).find((v) => v._id === state.vehicleId);
+    allVehicles.find((v) => v._id === state.vehicleId);
+
+  const availNote = !state.scheduledAt
+    ? `${freeCount} Available in this category — pick a trip time to verify live`
+    : checkingAvail
+      ? 'Checking live availability…'
+      : `${freeCount} of ${filteredBase.length} Available & free for ${new Date(state.scheduledAt).toLocaleString()}`;
 
   return (
     <div className="space-y-4">
@@ -48,10 +126,10 @@ export function VehicleSection({ wizard }: { wizard: WizardApi }) {
             id="bw-cat"
             value={state.vehicleCategory}
             onChange={(v) => {
-              patch({ vehicleCategory: v });
+              patch({ vehicleCategory: v, packageId: '' });
               if (state.vehicleId) {
-                const ok = (vehicles ?? []).some(
-                  (veh) => veh._id === state.vehicleId && veh.categoryId === v,
+                const ok = allVehicles.some(
+                  (veh) => veh._id === state.vehicleId && matchCategory(veh.categoryId, v),
                 );
                 if (!ok) patch({ vehicleId: '' });
               }
@@ -90,33 +168,67 @@ export function VehicleSection({ wizard }: { wizard: WizardApi }) {
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
-          <span className="field-label">
-            Vehicle (optional — dispatcher can assign later)
-            {selectedVehicle && (
-              <span className="ml-2">
-                <span className={selectedVehicle.status === 'Available' ? 'text-ok' : 'text-danger'}>
-                  {selectedVehicle.status}
+          <div className="flex items-center justify-between">
+            <span className="field-label mb-0">
+              Vehicle (optional — dispatcher can assign later)
+              {selectedVehicle && (
+                <span className="ml-2">
+                  <span className={selectedVehicle.status === 'Available' ? 'text-ok font-semibold' : 'text-danger font-semibold'}>
+                    {selectedVehicle.status}
+                  </span>
                 </span>
-              </span>
-            )}
-          </span>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowAllVehicles((v) => !v)}
+              className="text-xs font-semibold text-brand-700 hover:underline"
+            >
+              {showAllVehicles ? 'Filter by category' : 'Show all fleet'}
+            </button>
+          </div>
           {loadingVehicles ? (
             <p className="py-2 text-sm text-ink-mute">Loading vehicles…</p>
           ) : filtered.length === 0 ? (
-            <p className="rounded-md border border-line bg-[#f7f9f8] px-3 py-2.5 text-sm text-ink-mute">
-              No vehicles in {state.vehicleCategory || 'this category'}
-            </p>
+            <div className="mt-1 flex items-center justify-between rounded-md border border-line bg-[#f7f9f8] px-3 py-2.5 text-sm">
+              <span className="text-ink-mute">
+                {filteredBase.length === 0
+                  ? `No vehicles in ${state.vehicleCategory || 'this category'}`
+                  : `No Available vehicles free for the selected time — Reserved / Assigned / On Trip are hidden`}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowAllVehicles(true)}
+                className="ml-2 font-semibold text-brand-700 hover:underline text-xs"
+              >
+                View all {allVehicles.length} vehicles
+              </button>
+            </div>
           ) : (
-            <Combobox
-              label="Vehicle"
-              value={state.vehicleId}
-              onChange={(v) => patch({ vehicleId: v })}
-              placeholder={`Choose from ${filtered.length} ${state.vehicleCategory} vehicle(s)`}
-              options={filtered.map((v) => ({
-                value: v._id,
-                label: `${v.registrationNumber}${v.model ? ` · ${v.model}` : ''} · ${v.status}`,
-              }))}
-            />
+            <div className="mt-1">
+              {availNote && !showAllVehicles && (
+                <p className="mb-1 text-xs font-medium text-ink-soft" aria-live="polite">{availNote}</p>
+              )}
+              <Combobox
+                label="Vehicle"
+                value={state.vehicleId}
+                onChange={(v) => {
+                  const picked = allVehicles.find((veh) => veh._id === v);
+                  if (picked?.categoryId && state.vehicleCategory && !matchPackageCategory(picked.categoryId, state.vehicleCategory) && !matchPackageCategory(state.vehicleCategory, picked.categoryId)) {
+                    // Vehicle belongs to a different family (e.g. picked SUV while
+                    // dropdown says Sedan) — follow the vehicle so its plans/prices show.
+                    patch({ vehicleId: v, vehicleCategory: picked.categoryId, packageId: '' });
+                  } else {
+                    patch({ vehicleId: v });
+                  }
+                }}
+                placeholder={`Choose from ${filtered.length} Available ${showAllVehicles ? 'fleet' : state.vehicleCategory} vehicle(s)`}
+                options={filtered.map((v) => ({
+                  value: v._id,
+                  label: `${v.registrationNumber}${v.model ? ` · ${v.model}` : ''}${v.categoryId ? ` (${v.categoryId})` : ''} · ${v.status}`,
+                }))}
+              />
+            </div>
           )}
         </div>
         <div>
@@ -300,19 +412,64 @@ export function VehicleLiveStatus({ vehicleId, scheduledAt }: { vehicleId: strin
 export function PackageSection({ wizard }: { wizard: WizardApi }) {
   const { state, patch } = wizard;
   const { data: packages, isLoading } = usePackages((state as any).branchId);
-  const relevant = ((packages as any[]) ?? []).filter(
-    (p: any) => !state.vehicleCategory || p.vehicleCategory === state.vehicleCategory,
-  );
+
+  // Selected vehicle's real family (e.g. "Sedan" from "Nexon EV (Sedan)").
+  // Packages must follow the VEHICLE when one is picked, not just the dropdown.
+  const { data: allVehicles = [] } = useQuery({
+    queryKey: ['lookup', 'vehicles'],
+    queryFn: () =>
+      api<{ success: boolean; data: VehicleOption[] }>('/vehicles?page=1&limit=200').then(
+        (r) => r.data ?? [],
+      ),
+  });
+  const selectedVehicleCategory =
+    allVehicles.find((v) => v._id === state.vehicleId)?.categoryId ?? '';
+
+  const targets = [state.vehicleCategory, selectedVehicleCategory].filter(Boolean);
+  const all = ((packages as any[]) ?? []).filter((p: any) => p.active !== false);
+  const relevant =
+    targets.length === 0
+      ? all
+      : all.filter((p: any) => targets.some((t) => matchPackageCategory(p.vehicleCategory, t)));
+
+  const selectedPkg = (all as any[]).find((p: any) => p._id === state.packageId) ?? null;
+  const staleSelection =
+    Boolean(state.packageId && selectedPkg) &&
+    targets.length > 0 &&
+    !targets.some((t) => matchPackageCategory(selectedPkg.vehicleCategory, t));
+  // If a stale plan is selected (e.g. category switched), drop it so pricing
+  // never quotes against the wrong family.
+  useEffect(() => {
+    if (staleSelection) patch({ packageId: '' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [staleSelection]);
+
+  const scopeLabel = selectedVehicleCategory || state.vehicleCategory || 'All categories';
 
   return (
     <div>
       <span className="field-label">
-        Package {relevant.length > 0 ? '' : '(none for this category — quote uses ad-hoc pricing)'}
+        Package {relevant.length > 0 ? `(${relevant.length} for ${scopeLabel})` : '(none for this category — quote uses ad-hoc pricing)'}
       </span>
+      {selectedPkg && (
+        <p className="mt-1 text-sm font-semibold text-brand-700">
+          Selected: {selectedPkg.name} · {selectedPkg.hours}h · {selectedPkg.km}km · ₹
+          {Number(selectedPkg.basePrice ?? 0).toLocaleString()} base
+          {state.packageId && (
+            <button
+              type="button"
+              onClick={() => patch({ packageId: '' })}
+              className="ml-2 text-xs font-semibold text-ink-mute hover:underline"
+            >
+              Clear
+            </button>
+          )}
+        </p>
+      )}
       {isLoading ? (
         <p className="text-sm text-ink-mute">Loading packages…</p>
       ) : (
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-2">
           {relevant.map((p: any) => (
             <button
               key={p._id}
@@ -327,11 +484,44 @@ export function PackageSection({ wizard }: { wizard: WizardApi }) {
             >
               <span className="block text-sm font-bold text-ink">{p.name}</span>
               <span className="mt-0.5 block text-xs text-ink-soft">
-                {p.hours}h · {p.km}km · ₹{p.basePrice.toLocaleString()} base
+                {p.vehicleCategory ? `${p.vehicleCategory} · ` : ''}
+                {p.hours}h · {p.km}km · ₹{Number(p.basePrice ?? 0).toLocaleString()} base
+              </span>
+              <span className="mt-0.5 block text-xs font-semibold text-brand-700">
+                + ₹{Number(p.extraKmRate ?? 0)}/km extra · ₹{Number(p.extraHourRate ?? 0)}/hr extra
+                {p.driverPerDay ? ` · driver ₹${Number(p.driverPerDay).toLocaleString()}/day` : ''}
               </span>
             </button>
           ))}
-          {relevant.length === 0 && <p className="text-sm text-ink-mute">No packages — continue without one.</p>}
+          {relevant.length === 0 && (
+            <p className="text-sm text-ink-mute">
+              No packages for {scopeLabel} — continue without one
+              {all.length > 0 ? ` or pick from all ${all.length} plans below.` : '.'}
+            </p>
+          )}
+        </div>
+      )}
+      {relevant.length === 0 && all.length > 0 && !isLoading && (
+        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {all.slice(0, 6).map((p: any) => (
+            <button
+              key={p._id}
+              type="button"
+              aria-pressed={state.packageId === p._id}
+              onClick={() => patch({ packageId: state.packageId === p._id ? '' : p._id })}
+              className={
+                state.packageId === p._id
+                  ? 'rounded-lg border-2 border-brand-600 bg-brand-50 p-3 text-left'
+                  : 'rounded-lg border border-dashed border-line bg-surface p-3 text-left hover:border-brand-500'
+              }
+            >
+              <span className="block text-sm font-bold text-ink">{p.name}</span>
+              <span className="mt-0.5 block text-xs text-ink-soft">
+                {p.vehicleCategory ? `${p.vehicleCategory} · ` : ''}
+                {p.hours}h · {p.km}km · ₹{Number(p.basePrice ?? 0).toLocaleString()} base
+              </span>
+            </button>
+          ))}
         </div>
       )}
     </div>

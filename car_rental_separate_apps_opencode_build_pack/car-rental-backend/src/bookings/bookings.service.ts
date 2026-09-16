@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import * as crypto from 'crypto';
@@ -31,6 +31,8 @@ const ACTIVE_BOOKING_STATUSES = [
 
 @Injectable()
 export class BookingsService {
+  private readonly logger = new Logger(BookingsService.name);
+
   constructor(
     @InjectModel(Booking.name) private bookings: Model<BookingDocument>,
     @InjectModel(Quote.name) private quotes: Model<QuoteDocument>,
@@ -499,16 +501,28 @@ export class BookingsService {
   }
 
   async getAvailabilityDashboard(companyId: string, from: Date, to: Date, branchId?: string) {
-    // 1. Build base filter for bookings in the date range with active statuses
+    // 1. Base filter: OPEN trips that could overlap the range. A trip that
+    // STARTED BEFORE `from` but is still running (vehicle "On Trip") must be
+    // included — filtering scheduledAt >= from hid ongoing trips and made
+    // busy resources look "100% available". The active-status set is
+    // inherently bounded (finished trips leave it), so no lower date bound.
     const bookingFilter: any = {
       companyId,
       status: { $in: ACTIVE_BOOKING_STATUSES },
-      scheduledAt: { $gte: from, $lte: to },
+      scheduledAt: { $lte: to },
     };
     if (branchId && branchId !== 'all') bookingFilter.branchId = branchId;
 
-    // 2. Fetch all matching bookings
-    const bookings = await this.bookings.find(bookingFilter).sort({ scheduledAt: 1 }).lean();
+    // 2. Fetch candidates, then keep those whose [start, start+duration)
+    // window actually overlaps [from, to].
+    const candidates = await this.bookings.find(bookingFilter).sort({ scheduledAt: 1 }).lean();
+    const fromMs = new Date(from).getTime();
+    const bookings = (candidates as any[]).filter((b) => {
+      const s = b.scheduledAt ? new Date(b.scheduledAt).getTime() : NaN;
+      if (!Number.isFinite(s)) return true;
+      const durHrs = Math.min(72, Math.max(0.5, Number(b.estimatedHours ?? b.trip?.estimatedHours ?? 4) || 4));
+      return s + durHrs * 3600 * 1000 >= fromMs;
+    });
 
     // 3. Fetch all drivers and vehicles for the company (with optional branch filter)
     const driverFilter: any = { companyId, status: { $ne: 'deleted' } };
@@ -688,8 +702,49 @@ export class BookingsService {
     const scheduledAt = asUtc(dto.scheduledAt ? new Date(dto.scheduledAt) : new Date())!;
     const force = dto.force === true;
     const estimatedHours = Number((dto as any).estimatedHours ?? (quote as any)?.estimatedHours ?? 4) || 4;
+    // Self-heal the counter: seeded/manual BK numbers can sit ahead of the
+    // counter (which would then re-issue an existing number -> 409
+    // DUPLICATE_ENTRY). Atomically raise it past the max before creating.
+    // Runs unconditionally (not only when a clash is seen) so the very first
+    // attempt already uses a fresh reference.
+    try {
+      const existing = await this.bookings
+        .find({ companyId: user.companyId })
+        .select('bookingNumber')
+        .lean();
+      let maxExisting = 0;
+      for (const b of existing as any[]) {
+        const m = String(b.bookingNumber ?? '').match(/BK-(\d+)/i);
+        if (m) {
+          const n = parseInt(m[1], 10);
+          if (!isNaN(n) && n > maxExisting) maxExisting = n;
+        }
+      }
+      const healed = await this.counters.ensureMin(`booking:${user.companyId}`, maxExisting + 1);
+      if (healed > 1 || maxExisting > 0) {
+        this.logger.log(`booking counter for ${user.companyId}: max=${maxExisting} counter=${healed}`);
+      }
+    } catch {
+      /* counter self-heal is best-effort; retry loop below still protects */
+    }
     // Phase 3: availability check + create must be atomic (mongoose transaction when supported).
-    return withTransaction(this.bookings.db, async (session) => {
+    // Retry on duplicate bookingNumber races so bookings never 409 for the user.
+    const isDupNumber = (e: any) => {
+      if (!e) return false;
+      if (e?.code === 11000) {
+        const msg = String(e?.message ?? e?.response?.message ?? '');
+        const kp = (e?.keyPattern ?? e?.response?.conflicts ?? {}) as any;
+        return msg.includes('bookingNumber') || kp?.bookingNumber !== undefined || msg.includes('BK-');
+      }
+      const status = e?.status ?? e?.response?.statusCode;
+      const code = e?.response?.code ?? e?.code;
+      const msg = String(e?.message ?? e?.response?.message ?? '');
+      return status === 409 && (code === 'DUPLICATE_ENTRY' || msg.includes('bookingNumber'));
+    };
+    let lastErr: any = null;
+    for (let attempt = 0; attempt < 12; attempt++) {
+    try {
+    return await withTransaction(this.bookings.db, async (session) => {
       let forcedConflicts: any[] = [];
       if (dto.vehicleId || dto.driverId) {
         const avail = await this.checkAvailability(user.companyId, dto.vehicleId, dto.driverId, scheduledAt, undefined, estimatedHours, session);
@@ -744,12 +799,34 @@ export class BookingsService {
         }
         await this.cleanupAlternateQuotes(quote, session);
       }
+      if (dto.leadId) {
+        await this.leads.updateOne(
+          { _id: dto.leadId, companyId: user.companyId },
+          {
+            $set: { status: 'Confirmed' },
+            $addToSet: { tags: `Booking ${bookingNumber}` },
+          },
+          session ? { session } : {},
+        );
+      }
       this.events.publish('booking.created', user.companyId, {
         bookingId: String(booking._id), bookingNumber,
         customerId: booking.customerId, summary: `Booking ${bookingNumber} created`,
       });
       return booking;
     });
+    } catch (e: any) {
+      lastErr = e;
+      if (isDupNumber(e) && attempt < 11) {
+        this.logger.warn(
+          `bookingNumber collision for company ${user.companyId} (attempt ${attempt + 1}) — retrying with next reference`,
+        );
+        continue;
+      }
+      throw e;
+    }
+    }
+    throw lastErr;
   }
 
   async listBookings(user: AuthUser, q: any) {

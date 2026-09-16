@@ -1279,6 +1279,13 @@ async function runSeeder() {
   await db.collection('referrals').insertMany(referralDocs);
   console.log(`  -> Seeded ${rewardAccounts.length} loyalty accounts, ${rewardTxns.length} txns, and ${referralDocs.length} referrals.`);
 
+  // Reports must show REAL operational data only. Every collection reseeded
+  // above is wiped-then-inserted, so stamp the whole set as demo seed rows.
+  for (const col of ['customers', 'leads', 'bookings', 'rides', 'payments', 'rewardtxns', 'referrals']) {
+    await db.collection(col).updateMany({ companyId: TARGET_COMPANY_ID }, { $set: { demoSeed: true } });
+  }
+  console.log('  -> Stamped demoSeed on transactional seed rows (excluded from reports).');
+
   // -------------------------------------------------------------
   // 15. CAAS SUBSCRIPTIONS (5 Plans & 10 Customer Subscriptions)
   // -------------------------------------------------------------

@@ -5,6 +5,7 @@ import { StatusBadge } from '@/shared/components/ui/Badge';
 import { Badge } from '@/shared/components/ui/Badge';
 import { Pagination } from '@/shared/components/data/Pagination';
 import { useStaffMap } from '@/features/leads/hooks/useLeads';
+import { LeadScoreBadge } from '@/features/leads/components/LeadScoreBadge';
 import type { Lead, Paged } from '@/features/leads/types';
 
 export function LeadTable({
@@ -33,6 +34,17 @@ export function LeadTable({
           </Link>
           <p className="text-xs text-ink-mute">{row.original.name} · {row.original.phone}</p>
         </div>
+      ),
+    },
+    {
+      header: 'Score',
+      id: 'score',
+      cell: ({ row }) => (
+        <LeadScoreBadge
+          score={row.original.score ?? 0}
+          grade={row.original.scoreGrade ?? 'Cold'}
+          breakdown={row.original.scoreBreakdown}
+        />
       ),
     },
     {
@@ -66,6 +78,21 @@ export function LeadTable({
       header: 'Follow-up',
       accessorKey: 'nextFollowUpAt',
       cell: (i) => (i.getValue() ? new Date(String(i.getValue())).toLocaleDateString() : '—'),
+    },
+    {
+      header: 'Actions',
+      id: 'actions',
+      cell: ({ row }) => (
+        <div className="flex items-center gap-1.5">
+          <Link
+            to={`/admin/bookings/new?leadId=${row.original._id}`}
+            className="inline-flex items-center rounded bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-100 hover:text-brand-800"
+            title="Step into booking wizard with this lead"
+          >
+            ⚡ Book
+          </Link>
+        </div>
+      ),
     },
   ];
 

@@ -53,7 +53,16 @@ export function PackagesPage() {
 
   const selectedVehicle = (vehicles ?? []).find((v) => v._id === vehicleId);
   const plans = (data ?? []).filter((p: any) => {
-    if (selectedVehicle?.categoryId && p.vehicleCategory !== selectedVehicle.categoryId) return false;
+    if (selectedVehicle?.categoryId) {
+      const norm = (s?: string) => (s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const a = norm(p.vehicleCategory);
+      const b = norm(selectedVehicle.categoryId);
+      const overlap =
+        !p.vehicleCategory ||
+        !selectedVehicle.categoryId ||
+        (a && b && (a.includes(b) || b.includes(a)));
+      if (!overlap) return false;
+    }
     if (activeBranchId === 'all') return true;
     if (p.branchId) return p.branchId.toLowerCase() === activeBranchId.toLowerCase();
     return true;

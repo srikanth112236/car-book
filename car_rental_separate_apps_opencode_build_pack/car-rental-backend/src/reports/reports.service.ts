@@ -62,8 +62,13 @@ export class ReportsService {
   ) {}
 
   private scope(user: AuthUser, q: any, dateField = 'createdAt') {
-    const filter: any = { companyId: user.companyId };
-    if (q.branchId) {
+    const filter: any = {
+      companyId: user.companyId,
+      // Reports show REAL operational data only — seeded demo rows
+      // (stamped demoSeed by migration/seed script) are always excluded.
+      demoSeed: { $ne: true },
+    };
+    if (q.branchId && q.branchId !== 'all') {
       assertBranchAccess(user, q.branchId);
       filter.branchId = q.branchId;
     } else if (!user.allBranches && user.branchIds.length) {
@@ -133,7 +138,7 @@ export class ReportsService {
     const vFilter = this.scope(user, q);
     const vehicles = await this.vehicles.find(vFilter).lean();
     const activeStatuses = ['Driver Assigned', 'Driver Accepted', 'Driver Arrived', 'Ride Started', 'Ride In Progress'];
-    const onTrip = await this.bookings.countDocuments({ companyId: user.companyId, status: { $in: activeStatuses } });
+    const onTrip = await this.bookings.countDocuments({ companyId: user.companyId, demoSeed: { $ne: true }, status: { $in: activeStatuses } });
     const byStatus: Record<string, number> = {};
     for (const v of vehicles as any[]) byStatus[v.status] = (byStatus[v.status] ?? 0) + 1;
     return { success: true, data: { total: vehicles.length, byStatus, activeBookings: onTrip } };
@@ -142,7 +147,7 @@ export class ReportsService {
   async driverPerformance(user: AuthUser, q: any) {
     const filter: any = { companyId: user.companyId };
     const d = dates(q);
-    const match: any = { companyId: user.companyId, status: 'Completed' };
+    const match: any = { companyId: user.companyId, demoSeed: { $ne: true }, status: 'Completed' };
     if (d) match.endedAt = d;
     if (q.driverId) match.driverId = q.driverId;
     const agg: any[] = await this.rides.aggregate([
@@ -159,7 +164,7 @@ export class ReportsService {
   }
 
   customersReport(user: AuthUser, q: any) {
-    const filter: any = { companyId: user.companyId };
+    const filter: any = { companyId: user.companyId, demoSeed: { $ne: true } };
     if (q.search) {
       // Phase 5 harden: escape regex + cap search length at 100 chars.
       const s = String(q.search).slice(0, 100);
@@ -171,7 +176,7 @@ export class ReportsService {
   }
 
   rewardsReport(user: AuthUser, q: any) {
-    const filter: any = { companyId: user.companyId };
+    const filter: any = { companyId: user.companyId, demoSeed: { $ne: true } };
     if (q.type) filter.type = q.type;
     if (q.customerId) filter.customerId = q.customerId;
     const d = dates(q);
@@ -180,13 +185,13 @@ export class ReportsService {
   }
 
   referralsReport(user: AuthUser, q: any) {
-    const filter: any = { companyId: user.companyId };
+    const filter: any = { companyId: user.companyId, demoSeed: { $ne: true } };
     if (q.status) filter.status = q.status;
     return this.query(this.referrals, filter, q);
   }
 
   followupsDue(user: AuthUser, q: any) {
-    const filter: any = { companyId: user.companyId, status: 'pending', dueAt: { $lte: q.before ? new Date(q.before) : new Date() } };
+    const filter: any = { companyId: user.companyId, demoSeed: { $ne: true }, status: 'pending', dueAt: { $lte: q.before ? new Date(q.before) : new Date() } };
     return this.query(this.followups, filter, q, { dueAt: 1 });
   }
 }

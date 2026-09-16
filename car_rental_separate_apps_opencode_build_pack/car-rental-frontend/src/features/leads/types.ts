@@ -74,6 +74,9 @@ export interface Lead {
   nextFollowUpAt?: string;
   branchId?: string;
   createdAt: string;
+  score?: number;
+  scoreGrade?: 'Hot' | 'Warm' | 'Cold';
+  scoreBreakdown?: Record<string, number>;
 }
 
 export interface LeadTimelineEntry {

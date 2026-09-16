@@ -250,6 +250,7 @@ export function useAvailabilityDashboard(from: string, to: string, branchId?: st
     queryKey: ['availability-dashboard', from, to, branchId],
     queryFn: () => bookingsApi.getAvailabilityDashboard({ from, to, branchId }),
     enabled: Boolean(from && to),
+    refetchInterval: 30_000,
   });
 }
 

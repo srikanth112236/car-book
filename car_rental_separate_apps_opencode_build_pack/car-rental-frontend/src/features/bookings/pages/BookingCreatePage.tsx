@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useCan } from '@/app/permissions';
 import { useBookingWizard } from '@/features/bookings/hooks/useBookingWizard';
@@ -6,6 +6,7 @@ import { useCreateBooking, useRecordPayment, useQuotes } from '@/features/bookin
 import { leadsApi } from '@/features/leads/api/leads.api';
 import { bookingsApi, pricingApi } from '@/features/bookings/api/bookings.api';
 import { BookingWizard } from '@/features/bookings/components/BookingWizard';
+import { BookingSuccessOverlay } from '@/features/bookings/components/BookingSuccessOverlay';
 import { PageHeader } from '@/shared/components/layout/PageHeader';
 import { AccessDenied } from '@/shared/components/feedback/AccessDenied';
 import { ConflictConfirmModal, type Conflict } from '@/shared/components/feedback/ConflictConfirmModal';
@@ -35,24 +36,60 @@ export function BookingCreatePage() {
   const { mutate: create, isPending: creating } = useCreateBooking();
   const { mutate: recordPayment } = useRecordPayment();
   const [conflicts, setConflicts] = useState<Conflict[] | null>(null);
+  const [successOpen, setSuccessOpen] = useState(false);
+  const retryRef = useRef(0);
+  const finderPrefillDone = useRef(false);
 
-  // Lead → booking: prefill trip + customer from the lead
+  // Lead → booking: prefill trip + customer from the lead with smart step landing
   useEffect(() => {
     if (!leadIdParam || !can('leads.view')) return;
-    leadsApi
-      .get(leadIdParam)
-      .then((lead) =>
-        wizard.patch({
-          leadId: lead._id,
-          customerId: lead.customerId ?? '',
-          pickup: lead.pickup ?? '',
-          drop: lead.drop ?? '',
-          vehicleCategory: lead.vehicleCategory ?? wizard.state.vehicleCategory,
-        }),
-      )
-      .catch(() => toast('Could not load lead details', 'danger'));
+    (async () => {
+      try {
+        const lead = await leadsApi.get(leadIdParam);
+        let customerId = lead.customerId;
+        // If lead is not yet converted to a customer, auto-convert it seamlessly
+        if (!customerId && can('leads.edit')) {
+          try {
+            const conv = await leadsApi.convert(lead._id);
+            customerId = (conv as any)?.customer?._id || conv._id;
+          } catch (cErr) {
+            console.warn('Auto-convert on deep link notice:', cErr);
+          }
+        }
+        wizard.patchFromLead(lead, customerId);
+        toast(`Imported from Lead ${lead.leadNumber} — proceed to vehicle selection`, 'ok');
+      } catch {
+        toast('Could not load lead details', 'danger');
+      }
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leadIdParam]);
+
+  // "Find free" deep-link from Availability: prefill verified-free vehicle + time.
+  useEffect(() => {
+    if (finderPrefillDone.current) return;
+    const fv = params.get('fv');
+    if (!fv) return;
+    finderPrefillDone.current = true;
+    const fat = params.get('fat');
+    const patch: Record<string, string | boolean> = { vehicleId: fv };
+    const fcat = params.get('fcat');
+    if (fcat) patch.vehicleCategory = fcat;
+    if (fat) {
+      const d = new Date(fat);
+      if (Number.isFinite(d.getTime())) {
+        const p = (n: number) => String(n).padStart(2, '0');
+        patch.scheduledAt = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+      }
+    }
+    const fmode = params.get('fmode');
+    if (fmode === 'self') patch.withDriver = false;
+    const fhrs = params.get('fhrs');
+    if (fhrs && Number(fhrs) > 0) patch.estimatedHours = fhrs;
+    wizard.patch(patch as any);
+    toast('Vehicle & time prefilled from Availability — pick a customer to continue', 'ok');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
 
   if (!can('bookings.create')) return <AccessDenied permission="bookings.create" />;
 
@@ -81,6 +118,11 @@ export function BookingCreatePage() {
     };
   };
 
+  const isDuplicateNumber = (err: unknown) =>
+    err instanceof ApiError &&
+    (err.code === 'DUPLICATE_ENTRY' ||
+      (err.status === 409 && /bookingNumber|duplicate|BK-/i.test(err.message)));
+
   const confirm = (force = false) => {
     const s = wizard.state;
     if (!wizard.quote && !quoteId) {
@@ -91,6 +133,14 @@ export function BookingCreatePage() {
       buildInput(force),
       {
         onError: async (err: unknown) => {
+          // Server now self-heals + retries bookingNumbers, but if a stale
+          // counter still 409s, retry once more client-side instead of failing.
+          if (isDuplicateNumber(err) && retryRef.current < 2) {
+            retryRef.current += 1;
+            toast('Reference clashed — retrying with next reference…', 'ok');
+            confirm(force);
+            return;
+          }
           // If the server blocked on availability, surface the structured
           // conflicts in the shared modal instead of a bare error.
           if (force || !s.vehicleId) return;
@@ -110,6 +160,7 @@ export function BookingCreatePage() {
           }
         },
         onSuccess: async (booking) => {
+          retryRef.current = 0;
           wizard.setBooking(booking);
           // redeem AFTER creation so points link to the booking (server re-validates)
           if (s.rewardPoints && Number(s.rewardPoints) > 0 && s.customerId && can('rewards.manage')) {
@@ -135,10 +186,17 @@ export function BookingCreatePage() {
             });
           }
           toast(`Booking ${booking.bookingNumber} created`, 'ok');
-          navigate(`/admin/bookings/${booking._id}`);
+          // Show the 5s confirmation screen (PDF + share) before redirecting.
+          setSuccessOpen(true);
         },
       },
     );
+  };
+
+  const goToBooking = () => {
+    const b = wizard.booking;
+    setSuccessOpen(false);
+    navigate(b ? `/admin/bookings/${b._id}` : '/admin/bookings');
   };
 
   return (
@@ -148,6 +206,20 @@ export function BookingCreatePage() {
         description={preset ? `From quote ${preset.quoteNumber} — server totals carry over.` : 'Every total is calculated by the server before you confirm.'}
       />
       <BookingWizard wizard={wizard} onConfirm={() => confirm(false)} confirming={creating} />
+      {successOpen && wizard.booking && (
+        <BookingSuccessOverlay
+          booking={wizard.booking}
+          customerName={(wizard.booking.customer as any)?.name}
+          customerPhone={(wizard.booking.customer as any)?.phone}
+          customerEmail={(wizard.booking.customer as any)?.email}
+          payable={
+            wizard.quote
+              ? Math.max(0, wizard.quote.total - wizard.state.couponDiscount - wizard.state.rewardValue)
+              : wizard.booking.pricingSnapshot.total
+          }
+          onDone={goToBooking}
+        />
+      )}
       <ConflictConfirmModal
         open={conflicts !== null}
         onClose={() => setConflicts(null)}

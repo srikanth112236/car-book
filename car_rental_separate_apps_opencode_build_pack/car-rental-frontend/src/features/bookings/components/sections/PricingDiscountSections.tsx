@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useCreateQuote, useValidateCoupon } from '@/features/bookings/hooks/useBookings';
 import { Button } from '@/shared/components/ui/Button';
 import { Input } from '@/shared/components/ui/Input';
@@ -29,10 +29,40 @@ export function PricingSection({ wizard }: { wizard: WizardApi }) {
   const { state, patch, trip, quote, setQuote, setStep } = wizard;
   const { mutate: createQuote, isPending } = useCreateQuote();
   const [customizing, setCustomizing] = useState(false);
+  const [calcSig, setCalcSig] = useState<string | null>(null);
+  const [autoTried, setAutoTried] = useState(false);
+  const [everCalculated, setEverCalculated] = useState(false);
+  const quoteRef = useRef(quote);
+  quoteRef.current = quote;
 
   const num = (v: string) => (v && Number(v) > 0 ? Number(v) : undefined);
 
-  const calculate = () =>
+  // Every input that affects the server total. If any of these change after a
+  // calculation, the old numbers are stale and must NOT be used — the user
+  // must press Calculate/Recalculate so totals always come from the server.
+  const pricingSig = JSON.stringify({
+    pickup: state.pickup,
+    drop: state.drop,
+    returnAt: state.returnAt,
+    flightNumber: state.flightNumber,
+    customerId: state.customerId,
+    leadId: state.leadId,
+    vehicleCategory: state.vehicleCategory,
+    packageId: state.packageId,
+    estimatedKm: state.estimatedKm,
+    estimatedHours: state.estimatedHours,
+    withDriver: state.withDriver,
+    driverDays: driverDaysFor(state),
+    driverCharge: state.driverCharge,
+    toll: state.toll,
+    parking: state.parking,
+    airportFee: state.airportFee,
+    nightCharge: state.nightCharge,
+    taxRate: state.taxRate,
+  });
+
+  const calculate = () => {
+    const sigAtClick = pricingSig;
     createQuote(
       {
         customerId: state.customerId || undefined,
@@ -56,8 +86,39 @@ export function PricingSection({ wizard }: { wizard: WizardApi }) {
         nightCharge: num(state.nightCharge),
         taxRate: state.taxRate ? Number(state.taxRate) / 100 : undefined,
       },
-      { onSuccess: (q) => setQuote(q) },
+      {
+        onSuccess: (q) => {
+          setQuote(q);
+          setCalcSig(sigAtClick);
+          setEverCalculated(true);
+          patch({ couponDiscount: 0 });
+        },
+      },
     );
+  };
+
+  // Auto-calculate once when landing on this step with a complete trip and no
+  // price yet — numbers still come from the server via the same Calculate path.
+  const canCalc = Boolean(state.pickup && state.drop);
+  useEffect(() => {
+    if (!autoTried && !quoteRef.current && canCalc && !isPending) {
+      setAutoTried(true);
+      calculate();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoTried, canCalc]);
+
+  // Invalidate stale server totals the moment any pricing input changes.
+  useEffect(() => {
+    if (quote && calcSig !== null && calcSig !== pricingSig) {
+      setQuote(null);
+      setCalcSig(null);
+      patch({ couponDiscount: 0 });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pricingSig]);
+
+  const inputsChanged = everCalculated && !quote && !isPending;
 
   return (
     <div className="space-y-3">
@@ -68,14 +129,24 @@ export function PricingSection({ wizard }: { wizard: WizardApi }) {
           {state.withDriver && <span> · driver × {driverDaysFor(state)} day(s)</span>}
         </p>
         <Button variant="secondary" size="sm" onClick={calculate} disabled={isPending || !state.pickup || !state.drop}>
-          {isPending ? 'Calculating…' : quote ? 'Recalculate' : 'Calculate price'}
+          {isPending ? 'Calculating…' : quote ? 'Recalculate' : everCalculated ? 'Calculate price' : 'Calculate price'}
         </Button>
+        {quote && (
+          <Badge tone="ok">Server price · {quote.quoteNumber ?? 'calculated'} · via Calculate price</Badge>
+        )}
         {quote && (
           <Button variant="ghost" size="sm" onClick={() => setStep(2)}>
             Edit vehicle & inputs
           </Button>
         )}
       </div>
+      {!quote && !isPending && (
+        <p role="status" className="rounded-md border border-line bg-[#f7f9f8] p-3 text-sm text-ink-soft">
+          {inputsChanged
+            ? 'Inputs changed — press “Calculate price” to fetch fresh server totals before continuing.'
+            : 'No price yet — press “Calculate price” (totals always come from the server, never pre-filled).'}
+        </p>
+      )}
       <p className="text-xs text-ink-mute">
         Totals always come from the server — never computed locally. Custom tweaks below apply to
         this booking only; the master plan stays untouched.

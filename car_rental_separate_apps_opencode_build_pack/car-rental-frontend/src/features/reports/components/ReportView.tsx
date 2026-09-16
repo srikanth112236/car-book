@@ -4,6 +4,7 @@ import { api } from '@/lib/api-client';
 import { useCan } from '@/app/permissions';
 import { REPORTS, getCell, toCsv, MAX_CSV_ROWS, type ReportDef } from '@/features/reports/reports-config';
 import { DataTable } from '@/shared/components/data/DataTable';
+import { StatusBadge } from '@/shared/components/ui/Badge';
 import { Button } from '@/shared/components/ui/Button';
 import { Input } from '@/shared/components/ui/Input';
 import { Select } from '@/shared/components/ui/Select';
@@ -58,7 +59,8 @@ export function ReportView({ reportKey }: { reportKey: string }) {
   const [exporting, setExporting] = useState(false);
 
   const params = new URLSearchParams();
-  if (activeBranchId) params.set('branchId', activeBranchId);
+  // 'all' means every branch — never send it as a literal branch id.
+  if (activeBranchId && activeBranchId !== 'all') params.set('branchId', activeBranchId);
   if (from) params.set('from', new Date(from).toISOString());
   if (to) params.set('to', new Date(to).toISOString());
   if (status) params.set('status', status);
@@ -169,14 +171,63 @@ export function ReportView({ reportKey }: { reportKey: string }) {
           error={error}
           onRetry={() => void refetch()}
           emptyTitle="No rows"
-          emptyDescription="Adjust filters or dates."
+          emptyDescription="Real operational data only — adjust filters or dates."
         />
       )}
-      {summary !== undefined && summary !== null && typeof summary === 'object' && (
-        <p className="text-sm text-ink-soft">Summary: {JSON.stringify(summary)}</p>
-      )}
+      <SummaryBlock reportKey={def.key} data={data?.data} summary={summary} />
     </div>
   );
+}
+
+function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div className="card p-4">
+      <p className="text-xs font-semibold uppercase tracking-wide text-ink-mute">{label}</p>
+      <p className="mt-1 text-2xl font-black text-ink">{value}</p>
+      {sub && <p className="mt-0.5 text-xs text-ink-soft">{sub}</p>}
+    </div>
+  );
+}
+
+/** Clean stat cards per report — never raw JSON. */
+function SummaryBlock({ reportKey, data, summary }: { reportKey: string; data: unknown; summary: unknown }) {
+  if (reportKey === 'revenue' && summary && typeof summary === 'object') {
+    const s = summary as { total?: number; count?: number };
+    return (
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <StatCard label="Collected" value={inr(Number(s.total ?? 0))} sub="Paid + partially refunded, net" />
+        <StatCard label="Payments" value={String(s.count ?? 0)} sub="In the selected window" />
+      </div>
+    );
+  }
+  if (reportKey === 'lead-conversion' && summary && typeof summary === 'object') {
+    const s = summary as { total?: number; converted?: number; rate?: number };
+    const stages = (Array.isArray(data) ? data : []) as { _id?: string; count?: number }[];
+    const max = Math.max(1, ...stages.map((r) => Number(r.count ?? 0)));
+    return (
+      <div className="space-y-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <StatCard label="Leads" value={String(s.total ?? 0)} />
+          <StatCard label="Converted" value={String(s.converted ?? 0)} />
+          <StatCard label="Conversion rate" value={`${Math.round(Number(s.rate ?? 0) * 100)}%`} />
+        </div>
+        {stages.length > 0 && (
+          <div className="card space-y-2 p-4">
+            {stages.map((r) => (
+              <div key={String(r._id ?? '?')} className="flex items-center gap-3 text-sm">
+                <span className="w-32 shrink-0 font-semibold text-ink">{String(r._id ?? '—')}</span>
+                <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-line">
+                  <div className="h-full rounded-full bg-brand-600" style={{ width: `${Math.min(100, Math.round((Number(r.count ?? 0) / max) * 100))}%` }} />
+                </div>
+                <span className="w-10 shrink-0 text-right font-bold text-ink">{Number(r.count ?? 0)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+  return null;
 }
 
 function FleetUtilizationBlock({ data, loading }: { data: Record<string, unknown>; loading: boolean }) {
@@ -194,10 +245,16 @@ function FleetUtilizationBlock({ data, loading }: { data: Record<string, unknown
       </div>
       <div className="card p-4">
         <p className="text-sm text-ink-soft">By status</p>
-        <ul className="mt-1 space-y-1 text-sm">
+        <ul className="mt-2 space-y-1.5 text-sm">
           {Object.entries(byStatus).map(([k, v]) => (
-            <li key={k} className="flex justify-between"><span>{k}</span><strong>{v}</strong></li>
+            <li key={k} className="flex items-center justify-between gap-2">
+              <StatusBadge status={k} />
+              <strong>{v}</strong>
+            </li>
           ))}
+          {Object.keys(byStatus).length === 0 && (
+            <li className="text-ink-mute">No vehicles in scope.</li>
+          )}
         </ul>
       </div>
     </div>

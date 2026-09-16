@@ -46,6 +46,7 @@ export class SettingsService {  constructor(
       'taxId', 'taxRate', 'currency', 'timezone', 'bookingRules',
       'cancellationPolicy', 'rewardRules', 'referralRules',
       'paymentSettings', 'notificationSettings', 'integrations',
+      'leadScoringRules',
     ];
     const safe: Record<string, any> = {};
     for (const k of allowed) if (patch[k] !== undefined) safe[k] = patch[k];

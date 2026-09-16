@@ -188,7 +188,11 @@ export function DriverSchedulePanel({ driver, onClose }: Props) {
             ) : (
               <div className="py-12 border border-dashed border-line rounded-lg text-center text-ink-mute text-xs">
                 <p className="font-semibold text-ink">No bookings scheduled in this period.</p>
-                <p className="mt-1">This chauffeur is completely available for immediate dispatch or duty assignment.</p>
+                <p className="mt-1">
+                  {['Assigned', 'On Duty'].includes(driver.status)
+                    ? `This chauffeur reads ${driver.status} but has no trips in the loaded period — the flag may be stale or the trip lies outside it. Verify before dispatch.`
+                    : 'This chauffeur is completely available for immediate dispatch or duty assignment.'}
+                </p>
               </div>
             )}
           </div>

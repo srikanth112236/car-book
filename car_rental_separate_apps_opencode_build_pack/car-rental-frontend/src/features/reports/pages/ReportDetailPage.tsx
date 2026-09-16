@@ -1,4 +1,4 @@
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { useCan } from '@/app/permissions';
 import { REPORTS } from '@/features/reports/reports-config';
 import { ReportView } from '@/features/reports/components/ReportView';
@@ -17,6 +17,12 @@ export function ReportDetailPage() {
 
   return (
     <div className="space-y-5">
+      <Link
+        to="/admin/reports"
+        className="inline-flex w-fit items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline"
+      >
+        ← Back to Reports
+      </Link>
       <PageHeader
         title={`${def.label} report`}
         description={`${def.description} — Active Hub: ${activeBranchName}`}

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge } from '@/shared/components/ui/Badge';
 import { Select } from '@/shared/components/ui/Select';
+import { LeadScoreBadge } from '@/features/leads/components/LeadScoreBadge';
 import { nextLeadStatuses, type Lead } from '@/features/leads/types';
 
 export function PipelineCard({
@@ -25,15 +26,32 @@ export function PipelineCard({
       }}
       className="cursor-grab rounded-lg border border-line bg-surface p-3 shadow-card active:cursor-grabbing"
     >
-      <Link to={`/admin/leads/${lead._id}`} className="text-sm font-bold text-brand-700 hover:underline">
-        {lead.leadNumber}
-      </Link>
+      <div className="flex items-center justify-between gap-1">
+        <Link to={`/admin/leads/${lead._id}`} className="text-sm font-bold text-brand-700 hover:underline">
+          {lead.leadNumber}
+        </Link>
+        <LeadScoreBadge
+          compact
+          score={lead.score ?? 0}
+          grade={lead.scoreGrade ?? 'Cold'}
+          breakdown={lead.scoreBreakdown}
+        />
+      </div>
       <p className="mt-0.5 truncate text-sm text-ink">{lead.name}</p>
       <p className="truncate text-xs text-ink-mute">
         {[lead.pickup, lead.drop].filter(Boolean).join(' → ') || lead.phone}
       </p>
       <div className="mt-2 flex items-center justify-between gap-2">
-        <Badge tone={lead.priority === 'urgent' ? 'danger' : 'neutral'}>{lead.priority}</Badge>
+        <div className="flex items-center gap-1.5">
+          <Badge tone={lead.priority === 'urgent' ? 'danger' : 'neutral'}>{lead.priority}</Badge>
+          <Link
+            to={`/admin/bookings/new?leadId=${lead._id}`}
+            className="rounded bg-brand-50 px-1.5 py-0.5 text-[11px] font-bold text-brand-700 hover:bg-brand-100"
+            title="Convert and Book"
+          >
+            ⚡ Book
+          </Link>
+        </div>
         {canEdit &&
           (moving ? (
             <Select

@@ -125,12 +125,25 @@ export function QuoteCreatePage() {
     }
   };
 
-  // Filter packages based on vehicle category
+  // Filter packages based on vehicle category (fuzzy: "Sedan" matches
+  // "Executive Sedan"/"Luxury Sedan", "SUV" matches "Premium SUV", etc.)
   const categoryPackages = useMemo(() => {
     if (!packages) return [];
-    return packages.filter(
-      (p) => !p.vehicleCategory || p.vehicleCategory.toLowerCase() === vehicleCategory.toLowerCase(),
-    );
+    const norm = (s?: string) => (s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const toks = (s: string) =>
+      s.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length >= 2);
+    const match = (pkgCat?: string, target?: string) => {
+      if (!target) return true;
+      if (!pkgCat) return true;
+      const a = norm(pkgCat);
+      const b = norm(target);
+      if (!a || !b) return true;
+      if (a.includes(b) || b.includes(a)) return true;
+      const at = new Set(toks(pkgCat));
+      for (const t of toks(target)) if (at.has(t)) return true;
+      return false;
+    };
+    return packages.filter((p) => match(p.vehicleCategory, vehicleCategory));
   }, [packages, vehicleCategory]);
 
   // When package selection changes

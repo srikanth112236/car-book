@@ -17,6 +17,7 @@ import { EventsService } from '../events/events.service';
 
 import { User, UserDocument } from '../users/schemas/user.schema';
 import * as bcrypt from 'bcryptjs';
+import { computeLeadScore } from './utils/lead-scoring.util';
 
 const TRANSITIONS: Record<string, string[]> = {
   New: ['Contacted', 'Lost', 'Cancelled'],
@@ -47,6 +48,15 @@ export class CrmService {
     return this.activities.create({ companyId, leadId, type, message, createdBy, meta });
   }
 
+  private async getLeadScoringRules(companyId: string) {
+    try {
+      const settings = await this.leads.db.collection('companysettings').findOne({ companyId });
+      return settings?.leadScoringRules || null;
+    } catch {
+      return null;
+    }
+  }
+
   // ---- Leads ----
   async createLead(user: AuthUser, dto: CreateLeadDto) {
     const targetBranchId =
@@ -57,6 +67,10 @@ export class CrmService {
           : undefined;
     if (targetBranchId) assertBranchAccess(user, targetBranchId);
     const leadNumber = await this.counters.next(`lead:${user.companyId}`, 'LD-', 6);
+
+    const scoringRules = await this.getLeadScoringRules(user.companyId);
+    const scoreResult = computeLeadScore({ ...dto, status: 'New' }, scoringRules);
+
     const lead = await this.leads.create({
       companyId: user.companyId,
       branchId: targetBranchId,
@@ -77,6 +91,9 @@ export class CrmService {
       status: 'New',
       tags: dto.tags ?? [],
       notes: dto.notes,
+      score: scoreResult.score,
+      scoreGrade: scoreResult.scoreGrade,
+      scoreBreakdown: scoreResult.breakdown,
     });
     await this.log(user.companyId, String(lead._id), 'created', `Lead ${leadNumber} created`, user.sub);
     this.events.publish('lead.created', user.companyId, {
@@ -122,20 +139,28 @@ export class CrmService {
     } else if (!user.allBranches && user.branchIds?.length) {
       filter.branchId = { $in: user.branchIds };
     }
+    const sort: any = q.sortBy === 'score' ? { score: -1, createdAt: -1 } : { createdAt: -1 };
     const [items, total] = await Promise.all([
-      this.leads.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+      this.leads.find(filter).sort(sort).skip((page - 1) * limit).limit(limit).lean(),
       this.leads.countDocuments(filter),
     ]);
 
+    const scoringRules = await this.getLeadScoringRules(user.companyId);
     const userIds = [...new Set(items.map((i: any) => i.assignedUserId).filter(Boolean))];
     const users = userIds.length
       ? await this.users.find({ _id: { $in: userIds } }).select('_id name email phone role').lean()
       : [];
     const userMap = new Map(users.map((u: any) => [String(u._id), u]));
-    const enriched = items.map((item: any) => ({
-      ...item,
-      assignedUser: item.assignedUserId ? userMap.get(String(item.assignedUserId)) || null : null,
-    }));
+    const enriched = items.map((item: any) => {
+      const scoreResult = computeLeadScore(item, scoringRules);
+      return {
+        ...item,
+        score: typeof item.score === 'number' && item.score > 0 ? item.score : scoreResult.score,
+        scoreGrade: item.scoreGrade || scoreResult.scoreGrade,
+        scoreBreakdown: item.scoreBreakdown && Object.keys(item.scoreBreakdown).length > 0 ? item.scoreBreakdown : scoreResult.breakdown,
+        assignedUser: item.assignedUserId ? userMap.get(String(item.assignedUserId)) || null : null,
+      };
+    });
     return toPaged(enriched, total, page, limit);
   }
 
@@ -277,7 +302,18 @@ export class CrmService {
       assignedUser = await this.users.findById(lead.assignedUserId).select('_id name email phone role').lean();
     }
     const timeline = await this.activities.find({ leadId: id }).sort({ createdAt: 1 }).lean();
-    return { ...lead, assignedUser, timeline };
+
+    const scoringRules = await this.getLeadScoringRules(user.companyId);
+    const scoreResult = computeLeadScore(lead, scoringRules);
+
+    return {
+      ...lead,
+      score: typeof lead.score === 'number' && lead.score > 0 ? lead.score : scoreResult.score,
+      scoreGrade: lead.scoreGrade || scoreResult.scoreGrade,
+      scoreBreakdown: lead.scoreBreakdown && Object.keys(lead.scoreBreakdown).length > 0 ? lead.scoreBreakdown : scoreResult.breakdown,
+      assignedUser,
+      timeline,
+    };
   }
 
   async updateLead(user: AuthUser, id: string, dto: UpdateLeadDto) {
@@ -297,6 +333,13 @@ export class CrmService {
       nextFollowUpAt: dto.nextFollowUpAt ? new Date(dto.nextFollowUpAt) : lead.nextFollowUpAt,
       lastContactedAt: dto.status === 'Contacted' ? new Date() : lead.lastContactedAt,
     });
+
+    const scoringRules = await this.getLeadScoringRules(user.companyId);
+    const scoreResult = computeLeadScore(lead, scoringRules);
+    lead.score = scoreResult.score;
+    lead.scoreGrade = scoreResult.scoreGrade;
+    lead.scoreBreakdown = scoreResult.breakdown;
+
     await lead.save();
     await this.log(user.companyId, id, 'status_changed', `Updated lead`, user.sub, dto);
 
@@ -390,9 +433,39 @@ export class CrmService {
       if (lead.companyId === 'company_default') {
         lead.companyId = user.companyId;
       }
+      const cleanPhone = lead.phone ? lead.phone.trim() : '';
+
       if (lead.customerId) {
-        return this.customers.findById(lead.customerId).lean();
+        const existing = await this.customers.findById(lead.customerId).lean();
+        if (existing) {
+          return {
+            ...existing,
+            customer: existing,
+            lead: lead.toObject ? lead.toObject() : lead,
+          };
+        }
       }
+
+      // Check if a customer with the same phone already exists in this company
+      if (cleanPhone) {
+        const matchingCustomer: any = await this.customers.findOne({
+          companyId: user.companyId,
+          phone: cleanPhone,
+        }).lean();
+        if (matchingCustomer) {
+          lead.customerId = String(matchingCustomer._id);
+          lead.status = 'Confirmed';
+          if (session) await lead.save({ session });
+          else await lead.save();
+          await this.log(user.companyId, id, 'booking_created', `Linked to existing customer ${matchingCustomer.customerNumber}`, user.sub);
+          return {
+            ...matchingCustomer,
+            customer: matchingCustomer,
+            lead: lead.toObject ? lead.toObject() : lead,
+          };
+        }
+      }
+
       const customerNumber = await this.counters.next(`customer:${user.companyId}`, 'CU-', 6);
       const [customer] = await this.customers.create(
         [
@@ -418,7 +491,6 @@ export class CrmService {
       await this.log(user.companyId, id, 'booking_created', `Converted to customer ${customerNumber}`, user.sub);
 
       // Auto-create/sync user login credentials for Customer Portal
-      const cleanPhone = lead.phone ? lead.phone.trim() : '';
       const email =
         lead.email && lead.email.trim()
           ? lead.email.trim().toLowerCase()
@@ -448,7 +520,12 @@ export class CrmService {
         console.warn('Customer user auto-sync notice:', err);
       }
 
-      return customer;
+      const custObj = customer.toObject ? customer.toObject() : customer;
+      return {
+        ...custObj,
+        customer: custObj,
+        lead: lead.toObject ? lead.toObject() : lead,
+      };
     });
   }
 
@@ -877,6 +954,9 @@ export class CrmService {
     if (dto.pickupTime) extraNotes.push(`Pickup Time: ${dto.pickupTime}`);
     if (dto.notes) extraNotes.push(dto.notes);
 
+    const scoringRules = await this.getLeadScoringRules(effectiveCompanyId);
+    const scoreResult = computeLeadScore({ ...dto, status: 'New', priority: 'medium' }, scoringRules);
+
     const lead = await this.leads.create({
       companyId: effectiveCompanyId,
       customerId: existingCustomer ? String(existingCustomer._id) : undefined,
@@ -898,6 +978,9 @@ export class CrmService {
       status: 'New',
       priority: 'medium',
       tags: ['Website Quote'],
+      score: scoreResult.score,
+      scoreGrade: scoreResult.scoreGrade,
+      scoreBreakdown: scoreResult.breakdown,
     });
 
     const routeText = [dto.pickup, dto.drop].filter(Boolean).join(' → ');

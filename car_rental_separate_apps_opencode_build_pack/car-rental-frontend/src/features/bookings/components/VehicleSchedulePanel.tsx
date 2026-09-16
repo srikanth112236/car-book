@@ -180,7 +180,11 @@ export function VehicleSchedulePanel({ vehicle, onClose }: Props) {
             ) : (
               <div className="py-12 border border-dashed border-line rounded-lg text-center text-ink-mute text-xs">
                 <p className="font-semibold text-ink">No bookings scheduled in this period.</p>
-                <p className="mt-1">This vehicle is 100% available for immediate allocation.</p>
+                <p className="mt-1">
+                  {['On Trip', 'Reserved', 'Assigned'].includes(vehicle.status)
+                    ? `This vehicle reads ${vehicle.status} but has no trips in the loaded period — the flag may be stale or the trip lies outside it. Verify in Fleet before allocating.`
+                    : 'This vehicle is 100% available for immediate allocation.'}
+                </p>
               </div>
             )}
           </div>

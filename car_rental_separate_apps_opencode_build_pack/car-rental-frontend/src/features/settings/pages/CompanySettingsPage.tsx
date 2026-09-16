@@ -12,6 +12,11 @@ import { Skeleton } from '@/shared/components/feedback/Skeleton';
 import { AccessDenied } from '@/shared/components/feedback/AccessDenied';
 import { isSafeImageUrl } from '@/shared/utils/safe-url';
 import { useBranchStore } from '@/app/branch-store';
+import {
+  LeadScoringSettingsTab,
+  DEFAULT_LEAD_SCORING_CONFIG,
+  type LeadScoringConfig,
+} from '@/features/settings/components/LeadScoringSettingsTab';
 
 function str(v: unknown): string {
   return typeof v === 'string' ? v : '';
@@ -94,6 +99,13 @@ function SettingsFormInner({
     googleReviewUrl: str((data.integrations as Record<string, unknown> | undefined)?.googleReviewUrl),
     smtpHost: str((data.integrations as Record<string, unknown> | undefined)?.smtpHost),
   });
+
+  const initialScoring = (data.leadScoringRules as Partial<LeadScoringConfig> | undefined) || {};
+  const [scoringRules, setScoringRules] = useState<LeadScoringConfig>({
+    ...DEFAULT_LEAD_SCORING_CONFIG,
+    ...initialScoring,
+  });
+
   const set = (k: string) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -148,6 +160,7 @@ function SettingsFormInner({
         googleReviewUrl: form.googleReviewUrl || undefined,
         smtpHost: form.smtpHost || undefined,
       },
+      leadScoringRules: scoringRules,
     });
   };
 
@@ -156,7 +169,12 @@ function SettingsFormInner({
       {formError && (
         <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{formError}</div>
       )}
-      <SettingsFormFields form={form} set={set} />
+      <SettingsFormFields
+        form={form}
+        set={set}
+        scoringRules={scoringRules}
+        setScoringRules={setScoringRules}
+      />
       <div className="flex justify-end pt-4 border-t border-slate-100">
         <Button onClick={submit} loading={saving} className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
           Save Settings ✓
@@ -166,7 +184,17 @@ function SettingsFormInner({
   );
 }
 
-function SettingsFormFields({ form, set }: { form: Record<string, string>; set: (k: string) => (v: string) => void }) {
+function SettingsFormFields({
+  form,
+  set,
+  scoringRules,
+  setScoringRules,
+}: {
+  form: Record<string, string>;
+  set: (k: string) => (v: string) => void;
+  scoringRules: LeadScoringConfig;
+  setScoringRules: React.Dispatch<React.SetStateAction<LeadScoringConfig>>;
+}) {
   return (
     <Tabs
       defaultTab="company"
@@ -209,6 +237,17 @@ function SettingsFormFields({ form, set }: { form: Record<string, string>; set: 
               <Field id="st-tax" label="Default tax % (e.g. 18)" value={form.taxRate} onChange={set('taxRate')} />
               <Field id="st-tz" label="Timezone" value={form.timezone} onChange={set('timezone')} />
             </div>
+          ),
+        },
+        {
+          id: 'scoring',
+          label: 'Lead Scoring Parameters',
+          content: (
+            <LeadScoringSettingsTab
+              config={scoringRules}
+              onChange={(patch) => setScoringRules((prev) => ({ ...prev, ...patch }))}
+              onReset={() => setScoringRules(DEFAULT_LEAD_SCORING_CONFIG)}
+            />
           ),
         },
         {

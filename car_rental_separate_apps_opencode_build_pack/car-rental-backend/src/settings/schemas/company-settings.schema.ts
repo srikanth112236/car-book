@@ -22,6 +22,7 @@ export class CompanySettings {
   @Prop({ type: Object, default: {} }) paymentSettings?: Record<string, any>;
   @Prop({ type: Object, default: {} }) notificationSettings?: Record<string, any>;
   @Prop({ type: Object, default: {} }) integrations?: Record<string, any>;
+  @Prop({ type: Object, default: {} }) leadScoringRules?: Record<string, any>;
 }
 
 export const CompanySettingsSchema = SchemaFactory.createForClass(CompanySettings);
