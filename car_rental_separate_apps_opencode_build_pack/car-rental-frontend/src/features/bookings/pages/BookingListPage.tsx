@@ -9,6 +9,8 @@ import { Select } from '@/shared/components/ui/Select';
 import { AccessDenied } from '@/shared/components/feedback/AccessDenied';
 import type { BookingFilters } from '@/features/bookings/api/bookings.api';
 import { useBranchStore } from '@/app/branch-store';
+import { BookingQuotaWidget } from '@/features/bookings/components/BookingQuotaWidget';
+import { useBookingQuota } from '@/features/bookings/hooks/useBookingQuota';
 
 const STATUSES = [
   'Draft', 'Pending', 'Confirmed', 'Driver Assigned', 'Driver Accepted', 'Driver Arrived',
@@ -20,6 +22,8 @@ export function BookingListPage() {
   const [filters, setFilters] = useState<BookingFilters>({ page: 1 });
   const { activeBranchId, activeBranchName, activeCity } = useBranchStore();
   const { data, isLoading, error, refetch } = useBookings(filters);
+  const quota = useBookingQuota();
+  const quotaLocked = Boolean(quota.data?.isTrial && quota.data.reached);
 
   const filteredPage = useMemo(() => {
     if (!data) return data;
@@ -48,13 +52,14 @@ export function BookingListPage() {
         title="Bookings"
         description={`Quotes, trips and ride execution in one queue — Active Hub: ${activeBranchName}`}
         actions={
-          can('bookings.create') ? (
+          can('bookings.create') && !quotaLocked ? (
             <Link to="/admin/bookings/new">
               <Button>New booking</Button>
             </Link>
           ) : undefined
         }
       />
+      <BookingQuotaWidget />
       <div className="card flex flex-wrap items-end gap-3 p-4">
         <div className="min-w-48">
           <label htmlFor="bk-status" className="field-label">Status</label>

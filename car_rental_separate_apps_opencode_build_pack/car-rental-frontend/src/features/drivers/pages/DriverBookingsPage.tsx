@@ -168,12 +168,6 @@ export const DriverBookingsPage: React.FC = () => {
           >
             🚖 Open Duty Console &rarr;
           </Button>
-          <Button
-            onClick={() => navigate('/driver/inspection')}
-            className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-slate-700"
-          >
-            📋 Vehicle Inspection Desk
-          </Button>
         </div>
       </div>
 
@@ -448,15 +442,6 @@ export const DriverBookingsPage: React.FC = () => {
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
               <Button variant="ghost" onClick={() => setSelectedBooking(null)}>
                 Close
-              </Button>
-              <Button
-                onClick={() => {
-                  setSelectedBooking(null);
-                  navigate('/driver/inspection');
-                }}
-                className="bg-slate-800 hover:bg-slate-700 text-white font-bold"
-              >
-                📋 Pre-Trip Checklist
               </Button>
               <Button
                 onClick={() => {

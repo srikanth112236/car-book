@@ -33,6 +33,11 @@ export class UsersService {
       : generateDefaultPassword(dto.name, dto.phone, dto.roleIds?.length ? 'STAFF' : 'ADMIN');
     const passwordHash = await bcrypt.hash(rawPassword, 10);
     const branchIds = dto.branchIds ?? (dto.branchId ? [dto.branchId] : []);
+    const allBranches = dto.allBranches ?? branchIds.length === 0;
+    // A restricted member with zero branches would see nothing — reject it.
+    if (!allBranches && branchIds.length === 0) {
+      throw new BadRequestException('Select at least one branch, or grant all-branches access');
+    }
     const roleIds = dto.roleIds ?? [];
     const created = await this.model.create({
       companyId,
@@ -41,7 +46,7 @@ export class UsersService {
       phone: dto.phone,
       passwordHash,
       branchIds,
-      allBranches: dto.allBranches ?? branchIds.length === 0,
+      allBranches,
       roleIds,
       role: await this.roleLabelFor(companyId, roleIds),
       status: dto.status ?? 'active',
@@ -114,11 +119,29 @@ export class UsersService {
     const existing: any = await this.model.findById(id).lean();
     if (!existing) throw new NotFoundException('User not found');
     assertSameCompany(me, existing.companyId);
-    // Whitelist only name, phone, branchIds, roleIds (no status/allBranches/isPlatformSuperAdmin)
+    // Whitelist only name, phone, branchIds, allBranches, roleIds
+    // (no status/allBranches/isPlatformSuperAdmin → status has its own route;
+    // allBranches is handled with consistency rules below).
     const safe: any = {};
     if (dto.name !== undefined) safe.name = dto.name;
     if (dto.phone !== undefined) safe.phone = dto.phone;
     if (dto.branchIds !== undefined) safe.branchIds = dto.branchIds;
+    // Assigning concrete branches implies restricted access (unless the
+    // caller explicitly keeps global access on).
+    if (dto.branchIds !== undefined && dto.allBranches === undefined && dto.branchIds.length > 0) {
+      safe.allBranches = false;
+    }
+    if (dto.allBranches !== undefined) {
+      const nextAll = dto.allBranches === true;
+      const nextBranches = dto.branchIds !== undefined ? dto.branchIds : (existing.branchIds ?? []);
+      if (!nextAll && nextBranches.length === 0) {
+        throw new BadRequestException('Select at least one branch, or grant all-branches access');
+      }
+      safe.allBranches = nextAll;
+      // Keep the pair consistent: global access carries no branch list.
+      if (nextAll) safe.branchIds = [];
+      else if (dto.branchIds === undefined) safe.branchIds = nextBranches;
+    }
     if (dto.roleIds !== undefined) {
       // Validate roleIds belong to same companyId
       const roles: any[] = await this.roles.find({ _id: { $in: dto.roleIds } }).lean();
@@ -232,7 +255,12 @@ export class UsersService {
 
   async setActiveBranch(me: AuthUser, branchId: string) {
     if (!branchId) throw new BadRequestException('branchId is required');
-    if (!me.allBranches && !(me.branchIds || []).includes(branchId)) {
+    const assigned = me.branchIds || [];
+    // 'all' is allowed for global users AND for staff assigned to 2+ branches
+    // (server still scopes every query to their branchIds). Single-branch
+    // staff can never select it.
+    const multiView = me.allBranches || assigned.length > 1;
+    if (!me.allBranches && !assigned.includes(branchId) && !(multiView && branchId === 'all')) {
       throw new ForbiddenException('You do not have access to this branch');
     }
     await this.model.updateOne({ _id: me.sub, companyId: me.companyId }, { $set: { activeBranchId: branchId } });

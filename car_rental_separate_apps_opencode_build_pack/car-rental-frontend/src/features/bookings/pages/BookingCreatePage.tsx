@@ -4,6 +4,7 @@ import { useCan } from '@/app/permissions';
 import { useBookingWizard } from '@/features/bookings/hooks/useBookingWizard';
 import { useCreateBooking, useRecordPayment, useQuotes } from '@/features/bookings/hooks/useBookings';
 import { leadsApi } from '@/features/leads/api/leads.api';
+import { useBranchStore } from '@/app/branch-store';
 import { bookingsApi, pricingApi } from '@/features/bookings/api/bookings.api';
 import { BookingWizard } from '@/features/bookings/components/BookingWizard';
 import { BookingSuccessOverlay } from '@/features/bookings/components/BookingSuccessOverlay';
@@ -12,6 +13,8 @@ import { AccessDenied } from '@/shared/components/feedback/AccessDenied';
 import { ConflictConfirmModal, type Conflict } from '@/shared/components/feedback/ConflictConfirmModal';
 import { useToast } from '@/shared/components/feedback/Toast';
 import { ApiError } from '@/lib/api-client';
+import { BookingQuotaWidget } from '@/features/bookings/components/BookingQuotaWidget';
+import { useBookingQuota } from '@/features/bookings/hooks/useBookingQuota';
 
 export function BookingCreatePage() {
   const can = useCan();
@@ -21,6 +24,8 @@ export function BookingCreatePage() {
   const quoteId = params.get('quoteId');
   const leadIdParam = params.get('leadId');
   const { data: quotes } = useQuotes();
+  const quota = useBookingQuota();
+  const quotaLocked = Boolean(quota.data?.isTrial && quota.data.reached);
   const preset = quotes?.find((q) => q._id === quoteId);
 
   const wizard = useBookingWizard(
@@ -35,6 +40,7 @@ export function BookingCreatePage() {
   );
   const { mutate: create, isPending: creating } = useCreateBooking();
   const { mutate: recordPayment } = useRecordPayment();
+  const { activeBranchId } = useBranchStore();
   const [conflicts, setConflicts] = useState<Conflict[] | null>(null);
   const [successOpen, setSuccessOpen] = useState(false);
   const retryRef = useRef(0);
@@ -93,10 +99,32 @@ export function BookingCreatePage() {
 
   if (!can('bookings.create')) return <AccessDenied permission="bookings.create" />;
 
+  if (quotaLocked) {
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          title="New booking"
+          description="Your free trial booking quota has been reached — upgrade to resume creating trips."
+        />
+        <BookingQuotaWidget />
+        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
+          <div className="text-4xl mb-2">🔒</div>
+          <h2 className="text-base font-black text-slate-900">Trial Booking Quota Reached</h2>
+          <p className="text-xs text-slate-600 mt-1 max-w-md mx-auto">
+            Your free trial allows {quota.data?.trialBookingLimit ?? 'a limited number of'} bookings.
+            Upgrade to an active SaaS plan to unlock unlimited trips.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   const buildInput = (force: boolean) => {
     const s = wizard.state;
     return {
       bookingType: s.bookingType,
+      // Stamp the active hub so hub-scoped staff see their bookings.
+      branchId: activeBranchId && activeBranchId !== 'all' ? activeBranchId : undefined,
       trip: {
         pickup: s.pickup,
         drop: s.drop,

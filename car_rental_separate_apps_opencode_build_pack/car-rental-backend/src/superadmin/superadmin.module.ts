@@ -23,6 +23,7 @@ import { SupportTicket, SupportTicketSchema } from './schemas/support-ticket.sch
 import { EnterpriseContract, EnterpriseContractSchema } from './schemas/enterprise-contract.schema';
 import { Settlement, SettlementSchema } from './schemas/settlement.schema';
 import { PlatformOffer, PlatformOfferSchema } from './schemas/platform-offer.schema';
+import { PlatformSettings, PlatformSettingsSchema } from './schemas/platform-settings.schema';
 import { TenantCustomDiscount, TenantCustomDiscountSchema } from '../saas-billing/schemas/tenant-custom-discount.schema';
 import { RolesModule } from '../roles/roles.module';
 import { CounterService } from '../common/utils/counter.service';
@@ -48,12 +49,13 @@ import { CounterService } from '../common/utils/counter.service';
       { name: Settlement.name, schema: SettlementSchema },
       { name: PlatformOffer.name, schema: PlatformOfferSchema },
       { name: TenantCustomDiscount.name, schema: TenantCustomDiscountSchema },
+      { name: PlatformSettings.name, schema: PlatformSettingsSchema },
     ]),
     NotificationsModule,
     RolesModule,
   ],
   controllers: [SuperadminController],
   providers: [SuperadminService, CounterService],
-  exports: [SuperadminService],
+  exports: [SuperadminService, MongooseModule],
 })
 export class SuperadminModule {}

@@ -8,6 +8,9 @@ export class CustomerSubscription {
   @Prop({ required: true, index: true })
   companyId: string;
 
+  @Prop({ index: true })
+  branchId?: string;
+
   @Prop({ required: true, index: true })
   customerId: string;
 
@@ -103,3 +106,4 @@ export class CustomerSubscription {
 
 export const CustomerSubscriptionSchema = SchemaFactory.createForClass(CustomerSubscription);
 CustomerSubscriptionSchema.index({ companyId: 1, customerId: 1 });
+CustomerSubscriptionSchema.index({ companyId: 1, branchId: 1 });

@@ -225,13 +225,8 @@ export function handleSessionExpired() {
   } catch {
     /* storage unavailable */
   }
-  try {
-    if (typeof window !== 'undefined' && (window as any).indexedDB?.deleteDatabase) {
-      (window as any).indexedDB.deleteDatabase('CarRentalHandoverDB');
-    }
-  } catch {
-    /* ignore */
-  }
+  // NOTE: We no longer nuke IndexedDB (CarRentalHandoverDB) on session expiry.
+  // Handover media is tenant-namespaced, so it won't leak across sessions.
   window.dispatchEvent(new Event('wh-session-expired'));
 }
 

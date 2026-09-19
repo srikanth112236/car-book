@@ -16,6 +16,8 @@ import { Lead, LeadDocument } from '../crm/schemas/lead.schema';
 import { Driver, DriverDocument } from '../fleet/schemas/driver.schema';
 import { Booking, BookingDocument } from '../bookings/schemas/booking.schema';
 import { RentalPackage, PackageDocument } from '../bookings/schemas/package.schema';
+import { PlatformSettings, PlatformSettingsDocument } from '../superadmin/schemas/platform-settings.schema';
+import { EventsService } from '../events/events.service';
 
 @Injectable()
 export class SaasTenantBillingService {
@@ -32,7 +34,9 @@ export class SaasTenantBillingService {
     @InjectModel(Driver.name) private driverModel: Model<DriverDocument>,
     @InjectModel(Booking.name) private bookingModel: Model<BookingDocument>,
     @InjectModel(RentalPackage.name) private packageModel: Model<PackageDocument>,
+    @InjectModel(PlatformSettings.name) private platformSettingsModel: Model<PlatformSettingsDocument>,
     private razorpay: RazorpayService,
+    private events: EventsService,
   ) {}
 
   /**
@@ -65,61 +69,73 @@ export class SaasTenantBillingService {
   }
 
   /**
-   * Enforce Tenant Trial & Grace Period Lifecycle, wiping data if 24h grace expires
+   * Safe Freeze Lifecycle Handler - Retains 100% of operational data
    */
   async wipeExpiredTenantData(companyId: string) {
-    // Purge operational portal data for companyId
-    await Promise.all([
-      this.vehicleModel.deleteMany({ companyId }),
-      this.customerModel.deleteMany({ companyId }),
-      this.leadModel.deleteMany({ companyId }),
-      this.driverModel.deleteMany({ companyId }),
-      this.bookingModel.deleteMany({ companyId }),
-      this.packageModel.deleteMany({ companyId }),
-    ]);
-
-    // Retain tenant record in SuperAdmin logs marked as 'expired_wiped'
-    await this.tenantModel.updateOne(
-      { companyId },
-      { $set: { status: 'expired_wiped', dataWipedAt: new Date() } },
-    );
-    return { success: true, message: `Operational data for company ${companyId} wiped due to expired trial.` };
+    // SAFE MODE: Data is never wiped. It is preserved in Freeze Mode.
+    return { success: true, message: `Operational data for company ${companyId} preserved in Freeze Mode.` };
   }
 
   /**
-   * Check & Enforce Trial Expiration and 24h Grace Period
+   * Check & Enforce Trial Expiration, 7-Day Warning Alerts, and Safe Freeze Lifecycle
    */
   async checkAndEnforceTenantLifecycle(u: AuthUser) {
     const tenant = await this.tenantModel.findOne({ companyId: u.companyId });
     if (!tenant) return { status: 'unknown' };
 
-    // Active paid subscriptions skip trial enforcement
-    if (tenant.status === 'active' || (tenant.subscriptionExpiresAt && new Date(tenant.subscriptionExpiresAt) > new Date())) {
-      return { status: 'active', tenant };
-    }
+    const globalConfig = await this.platformSettingsModel.findOne({ configKey: 'global_config' }).lean();
+    const warningDays = globalConfig?.warningNoticeDays ?? 7;
+    const graceDays = globalConfig?.gracePeriodDays ?? 3;
 
+    // Active paid subscriptions check
+    const isPaidActive = tenant.status === 'active' && tenant.subscriptionExpiresAt && new Date(tenant.subscriptionExpiresAt) > new Date();
+
+    // Trial/subscription deadline, regardless of current trial status.
+    const subExpDate = tenant.subscriptionExpiresAt ? new Date(tenant.subscriptionExpiresAt).getTime() : 0;
+    const trialExpDate = tenant.trialExpiresAt ? new Date(tenant.trialExpiresAt).getTime() : 0;
+    const expDate = subExpDate > 0 && !isPaidActive ? new Date(subExpDate) : trialExpDate > 0 && !isPaidActive ? new Date(trialExpDate) : null;
     const now = Date.now();
-    const trialExp = tenant.trialExpiresAt ? new Date(tenant.trialExpiresAt).getTime() : 0;
 
-    // Detect Trial Expiration
-    if (trialExp > 0 && now > trialExp) {
-      if (tenant.status !== 'expired_wiped') {
-        if (!tenant.gracePeriodStartedAt) {
-          tenant.gracePeriodStartedAt = new Date();
-          tenant.status = 'trial_expired';
+    // 1. 7-Day Pre-Expiry Notification Check (Daily once) — in-app only (no SMTP installed).
+    if (expDate) {
+      const msUntilExp = new Date(expDate).getTime() - now;
+      if (msUntilExp > 0 && msUntilExp <= warningDays * 86400000) {
+        const lastSent = tenant.lastExpiryAlertSentAt ? new Date(tenant.lastExpiryAlertSentAt).getTime() : 0;
+        if (now - lastSent > 24 * 3600 * 1000) {
+          tenant.lastExpiryAlertSentAt = new Date();
           await tenant.save();
-        }
-
-        const graceStart = new Date(tenant.gracePeriodStartedAt).getTime();
-        const graceEnd = graceStart + 24 * 3600 * 1000;
-
-        if (now > graceEnd) {
-          // Grace Period Expired: Execute Data Wipe!
-          await this.wipeExpiredTenantData(tenant.companyId);
-          return { status: 'expired_wiped', dataWiped: true };
+          const daysLeft = Math.max(1, Math.ceil(msUntilExp / 86400000));
+          this.events.publish(
+            'billing.trial_expiring_soon',
+            u.companyId,
+            {
+              summary: `${daysLeft} day${daysLeft === 1 ? '' : 's'} left before your trial/subscription expires on ${new Date(expDate).toLocaleDateString()}.`,
+              expiresAt: String(tenant.subscriptionExpiresAt || tenant.trialExpiresAt || ''),
+              daysLeft,
+            },
+            `trial-expiring:${u.companyId}:${Math.floor(now / 86400000)}`,
+          );
         }
       }
     }
+
+    // 2. Trial Expiration & Subscription Expiration -> Freeze Mode (NEVER WIPE)
+    const trialExp = tenant.trialExpiresAt ? new Date(tenant.trialExpiresAt).getTime() : 0;
+    const subExp = tenant.subscriptionExpiresAt ? new Date(tenant.subscriptionExpiresAt).getTime() : 0;
+
+    const isTrialExpired = trialExp > 0 && now > trialExp && tenant.status !== 'active';
+    const isSubExpired = subExp > 0 && now > subExp && !isPaidActive;
+
+    if (isTrialExpired || isSubExpired) {
+      if (tenant.status !== 'frozen' && tenant.status !== 'suspended') {
+        tenant.status = 'frozen';
+        if (!tenant.gracePeriodStartedAt) {
+          tenant.gracePeriodStartedAt = new Date();
+        }
+        await tenant.save();
+      }
+    }
+
     return { status: tenant.status, tenant };
   }
 
@@ -129,6 +145,13 @@ export class SaasTenantBillingService {
   async getMySubscription(u: AuthUser) {
     await this.checkAndEnforceTenantLifecycle(u);
     let tenant = await this.tenantModel.findOne({ companyId: u.companyId }).lean();
+
+    const globalConfig = await this.platformSettingsModel.findOne({ configKey: 'global_config' }).lean();
+    const warningDays = globalConfig?.warningNoticeDays ?? 7;
+    const graceDays = globalConfig?.gracePeriodDays ?? 3;
+    const trialLimit = tenant?.customTrialBookingLimit ?? globalConfig?.trialBookingLimit ?? 10;
+    const whitelistedRoutes = globalConfig?.whitelistedRoutes || ['/saas', '/auth', '/settings/export', '/tenant-support'];
+    const whitelistedActions = globalConfig?.whitelistedActions || ['pay', 'export', 'support', 'logout', 'view'];
 
     if (!tenant) {
       // Fallback for SuperAdmin platform account
@@ -151,10 +174,18 @@ export class SaasTenantBillingService {
             branchLimit: 999999,
             vehiclesUsed: 0,
             vehicleLimit: 'Unlimited',
+            bookingsUsed: 0,
+            trialBookingLimit: 999999,
           },
           currentPlan: { name: 'Platform Master Control', locationAccessMode: 'multi', maxLocations: 999 },
           customDiscount: null,
           trialTimer: { trialActive: false, daysLeft: 0, hoursLeft: 0, msLeft: 0, expired: false, gracePeriodActive: false, graceMsLeft: 0 },
+          isFrozen: false,
+          isLockedOut: false,
+          daysPastExpiry: 0,
+          graceDays,
+          whitelistedRoutes,
+          whitelistedActions,
         };
       }
 
@@ -179,13 +210,14 @@ export class SaasTenantBillingService {
 
     const branchCount = await this.branchModel.countDocuments({ companyId: u.companyId });
     const vehicleCount = await this.vehicleModel.countDocuments({ companyId: u.companyId });
+    const bookingCount = await this.bookingModel.countDocuments({ companyId: u.companyId });
 
     let currentPlan: any = null;
     if (tenant.currentPlanId) {
       currentPlan = await this.planModel.findById(tenant.currentPlanId).lean();
     }
 
-    // Check for targeted custom discount for this company (keyed by companyId, fallback legacy email)
+    // Check for targeted custom discount for this company
     const customDiscount =
       (await this.customDiscountModel.findOne({ companyId: u.companyId, active: true }).lean()) ||
       (await this.customDiscountModel.findOne({ adminEmail: u.email.toLowerCase(), active: true }).lean());
@@ -193,13 +225,16 @@ export class SaasTenantBillingService {
     // Calculate trial timer state & grace period
     const now = Date.now();
     const trialExp = tenant.trialExpiresAt ? new Date(tenant.trialExpiresAt).getTime() : 0;
-    const msLeft = Math.max(0, trialExp - now);
+    const subExp = tenant.subscriptionExpiresAt ? new Date(tenant.subscriptionExpiresAt).getTime() : 0;
+    const expDateMs = subExp > 0 ? subExp : trialExp;
+
+    const msLeft = Math.max(0, expDateMs - now);
     const daysLeft = Math.floor(msLeft / (24 * 3600 * 1000));
     const hoursLeft = Math.floor((msLeft % (24 * 3600 * 1000)) / (3600 * 1000));
 
-    const graceStart = tenant.gracePeriodStartedAt ? new Date(tenant.gracePeriodStartedAt).getTime() : 0;
-    const graceEnd = graceStart ? graceStart + 24 * 3600 * 1000 : 0;
-    const graceMsLeft = Math.max(0, graceEnd - now);
+    const isFrozen = tenant.status === 'frozen';
+    const daysPastExpiry = expDateMs > 0 && now > expDateMs ? Math.floor((now - expDateMs) / (24 * 3600 * 1000)) : 0;
+    const isLockedOut = !tenant.isLockoutBypassed && (tenant.isFrozenOverride || (isFrozen && daysPastExpiry >= graceDays));
 
     return {
       tenant: {
@@ -221,6 +256,8 @@ export class SaasTenantBillingService {
         branchLimit: tenant.locationAccessMode === 'single' ? 1 : (tenant.locationLimit || 5),
         vehiclesUsed: vehicleCount,
         vehicleLimit: 'Unlimited',
+        bookingsUsed: bookingCount,
+        trialBookingLimit: trialLimit,
       },
       currentPlan,
       customDiscount,
@@ -229,11 +266,18 @@ export class SaasTenantBillingService {
         daysLeft,
         hoursLeft,
         msLeft,
-        expired: trialExp > 0 && now >= trialExp,
-        gracePeriodActive: tenant.status === 'trial_expired' && graceMsLeft > 0,
-        graceMsLeft,
-        dataWiped: tenant.status === 'expired_wiped',
+        expired: expDateMs > 0 && now >= expDateMs,
+        gracePeriodActive: isFrozen && !isLockedOut,
+        graceDays,
+        dataWiped: false,
       },
+      isFrozen,
+      isLockedOut,
+      daysPastExpiry,
+      graceDays,
+      warningDays,
+      whitelistedRoutes,
+      whitelistedActions,
     };
   }
 

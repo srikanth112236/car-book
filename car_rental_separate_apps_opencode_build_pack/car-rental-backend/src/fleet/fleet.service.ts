@@ -9,7 +9,7 @@ import { Booking, BookingDocument } from '../bookings/schemas/booking.schema';
 import { Customer, CustomerDocument } from '../crm/schemas/customer.schema';
 import { CreateDriverDto, CreateRideDto, CreateVehicleDto, RideActionDto } from './dto/fleet.dto';
 import { AuthUser } from '../common/decorators/current-user.decorator';
-import { assertBranchAccess, assertSameCompany, toPaged } from '../common/utils/scope.util';
+import { applyBranchFence, assertBranchAccess, assertSameCompany, branchFenceOr, toPaged } from '../common/utils/scope.util';
 import { CounterService } from '../common/utils/counter.service';
 import { EventsService } from '../events/events.service';
 
@@ -45,6 +45,8 @@ export class FleetService {
     if (q.branchId && q.branchId !== 'all') {
       assertBranchAccess(user, q.branchId);
       filter.branchId = q.branchId;
+    } else {
+      applyBranchFence(filter, user);
     }
     if (q.search) filter.registrationNumber = new RegExp(q.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').slice(0, 100), 'i');
     const [items, total] = await Promise.all([
@@ -212,10 +214,15 @@ export class FleetService {
     if (q.status) filter.status = q.status;
     if (q.available === 'true') filter.availability = true;
     if (q.branchId && q.branchId !== 'all') {
+      assertBranchAccess(user, q.branchId);
       filter.$or = [
         { branchId: q.branchId },
         { branchIds: q.branchId },
       ];
+    } else {
+      // Restricted staff never see other branches' drivers, even unfiltered.
+      const or = branchFenceOr(user, ['branchId', 'branchIds']);
+      if (or) filter.$or = or;
     }
     return this.drivers.find(filter).sort({ createdAt: -1 }).limit(100).lean();
   }

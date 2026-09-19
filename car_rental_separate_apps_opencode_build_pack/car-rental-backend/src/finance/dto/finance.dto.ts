@@ -12,6 +12,8 @@ export class CreatePaymentDto {
   @ApiProperty({ required: false }) @IsOptional() @IsString() idempotencyKey?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsString() couponCode?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsString() notes?: string;
+  @ApiProperty({ required: false }) @IsOptional() @IsString() proofUrl?: string;
+  @ApiProperty({ required: false }) @IsOptional() @IsString() receiptUrl?: string;
 }
 
 export class CreateDiscountDto {

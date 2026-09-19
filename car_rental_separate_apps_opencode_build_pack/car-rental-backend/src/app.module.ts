@@ -49,6 +49,7 @@ import { Booking, BookingSchema } from './bookings/schemas/booking.schema';
 import { RentalPackage, RentalPackageSchema } from './bookings/schemas/package.schema';
 
 import { Tenant, TenantSchema } from './tenants/schemas/tenant.schema';
+import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/platform-settings.schema';
 
 @Module({
   imports: [
@@ -78,6 +79,7 @@ import { Tenant, TenantSchema } from './tenants/schemas/tenant.schema';
       { name: Lead.name, schema: LeadSchema },
       { name: Booking.name, schema: BookingSchema },
       { name: RentalPackage.name, schema: RentalPackageSchema },
+      { name: PlatformSettings.name, schema: PlatformSettingsSchema },
     ]),
     RedisModule,
     EventsModule,

@@ -9,7 +9,7 @@ import { LeadActivity, LeadActivityDocument } from './schemas/lead-activity.sche
 import { FollowUp, FollowUpDocument } from './schemas/followup.schema';
 import { CreateCustomerDto, CreateFollowUpDto, CreateLeadDto, PublicLeadDto, UpdateLeadDto } from './dto/crm.dto';
 import { AuthUser } from '../common/decorators/current-user.decorator';
-import { assertBranchAccess, assertSameCompany, toPaged } from '../common/utils/scope.util';
+import { applyBranchFence, assertBranchAccess, assertSameCompany, toPaged } from '../common/utils/scope.util';
 import { CounterService } from '../common/utils/counter.service';
 import { withTransaction } from '../common/utils/transaction.util';
 import { generateDefaultPassword } from '../common/utils/password.util';
@@ -136,8 +136,8 @@ export class CrmService {
     if (q.branchId && q.branchId !== 'all') {
       assertBranchAccess(user, q.branchId);
       filter.branchId = q.branchId;
-    } else if (!user.allBranches && user.branchIds?.length) {
-      filter.branchId = { $in: user.branchIds };
+    } else {
+      applyBranchFence(filter, user);
     }
     const sort: any = q.sortBy === 'score' ? { score: -1, createdAt: -1 } : { createdAt: -1 };
     const [items, total] = await Promise.all([
@@ -591,8 +591,8 @@ export class CrmService {
     if (q.branchId && q.branchId !== 'all') {
       assertBranchAccess(user, q.branchId);
       filter.branchId = q.branchId;
-    } else if (!user.allBranches && user.branchIds?.length) {
-      filter.branchId = { $in: user.branchIds };
+    } else {
+      applyBranchFence(filter, user);
     }
     const [items, total] = await Promise.all([
       this.customers.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),

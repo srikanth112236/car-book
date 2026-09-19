@@ -81,10 +81,12 @@ export function ReportView({ reportKey }: { reportKey: string }) {
     if (activeBranchId === 'all') return rawRows;
     return rawRows.filter((r: any) => {
       if (r.branchId) return r.branchId.toLowerCase() === activeBranchId.toLowerCase();
-      if (r.city) return r.city.toLowerCase().includes(activeCity.toLowerCase());
-      if (r.location) return r.location.toLowerCase().includes(activeCity.toLowerCase());
-      if (r.hubLocation) return r.hubLocation.toLowerCase().includes(activeCity.toLowerCase());
-      return true;
+      if (activeCity) {
+        if (r.city) return r.city.toLowerCase().includes(activeCity.toLowerCase());
+        if (r.location) return r.location.toLowerCase().includes(activeCity.toLowerCase());
+        if (r.hubLocation) return r.hubLocation.toLowerCase().includes(activeCity.toLowerCase());
+      }
+      return false;
     });
   }, [rawRows, activeBranchId, activeCity]);
   const summary = (data as { summary?: unknown } | undefined)?.summary;

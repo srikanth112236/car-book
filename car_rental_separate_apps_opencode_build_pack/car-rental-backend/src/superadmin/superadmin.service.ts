@@ -27,6 +27,7 @@ import { TenantCustomDiscount, TenantCustomDiscountDocument } from '../saas-bill
 import { RolesService } from '../roles/roles.service';
 import { CounterService } from '../common/utils/counter.service';
 import { generateDefaultPassword } from '../common/utils/password.util';
+import { PlatformSettings, PlatformSettingsDocument } from './schemas/platform-settings.schema';
 import { ALL_PERMISSIONS } from '../roles/dto/role.dto';
 
 @Injectable()
@@ -49,6 +50,7 @@ export class SuperadminService implements OnModuleInit {
     @InjectModel(Settlement.name) private settlementModel: Model<SettlementDocument>,
     @InjectModel(PlatformOffer.name) private offerModel: Model<PlatformOfferDocument>,
     @InjectModel(TenantCustomDiscount.name) private discountModel: Model<TenantCustomDiscountDocument>,
+    @InjectModel(PlatformSettings.name) private platformSettingsModel: Model<PlatformSettingsDocument>,
     private emailCredentials: EmailCredentialsService,
     private jwt: JwtService,
     private config: ConfigService,
@@ -1817,6 +1819,186 @@ export class SuperadminService implements OnModuleInit {
       { id: 'dlt-3', provider: 'WhatsApp Cloud API', templateName: 'rental_agreement_signed', category: 'UTILITY', language: 'en_US', sampleText: 'Hello {{1}}, your digital rental contract for vehicle {{2}} is ready.', status: 'APPROVED' },
       { id: 'dlt-4', provider: 'WhatsApp Cloud API', templateName: 'payment_reminder_v2', category: 'PAYMENT', language: 'en_US', sampleText: 'Dear {{1}}, your monthly subscription invoice of {{2}} is due.', status: 'PENDING_APPROVAL' },
     ];
+  }
+
+  /**
+   * SuperAdmin: Get Global Platform Free Trial & Expiration Policies
+   */
+  async getPlatformSettings(): Promise<PlatformSettingsDocument> {
+    let settings = await this.platformSettingsModel.findOne({ configKey: 'global_config' });
+    if (!settings) {
+      settings = await this.platformSettingsModel.create({
+        configKey: 'global_config',
+        trialBookingLimit: 10,
+        defaultTrialBookingLimit: 10,
+        trialVehicleLimit: 3,
+        defaultTrialVehicleLimit: 3,
+        trialDriverLimit: 2,
+        defaultTrialDriverLimit: 2,
+        trialBranchLimit: 1,
+        defaultTrialBranchLimit: 1,
+        trialStaffLimit: 2,
+        defaultTrialStaffLimit: 2,
+        defaultTrialCustomerLimit: 25,
+        defaultTrialLeadLimit: 30,
+        defaultTrialMonthlyRevenueCapINR: 50000,
+        trialDurationDays: 7,
+        trialFeeRequired: true,
+        trialFeeAmountINR: 11,
+        trialMarketingAllowed: 'test_only',
+        trialExportAllowed: 'sample_only',
+        warningNoticeDays: 7,
+        expiryWarningDays: 7,
+        gracePeriodDays: 3,
+        freezeGraceDays: 3,
+        autoLockoutSuspensionDays: 14,
+        enableDailyExpiryAlertCron: true,
+        allowDataExportInFreezeMode: true,
+        allowPromotionsInTrial: false,
+        allowWhatsAppDispatchGlobally: false,
+        allowCustomDiscountsInTrial: true,
+        allowCustomerPortalInTrial: true,
+        allowOnlinePaymentGatewayInTrial: false,
+        whitelistedRoutes: ['/saas', '/auth', '/settings/export', '/tenant-support', '/users/profile', '/users/me'],
+        whitelistedActions: ['pay', 'export', 'support', 'logout', 'view'],
+      });
+    } else {
+      // Ensure defaults for any newly added governance fields on existing records
+      let changed = false;
+      const defaults: Partial<PlatformSettings> = {
+        defaultTrialBookingLimit: settings.defaultTrialBookingLimit ?? settings.trialBookingLimit ?? 10,
+        defaultTrialVehicleLimit: settings.defaultTrialVehicleLimit ?? settings.trialVehicleLimit ?? 3,
+        defaultTrialDriverLimit: settings.defaultTrialDriverLimit ?? settings.trialDriverLimit ?? 2,
+        defaultTrialBranchLimit: settings.defaultTrialBranchLimit ?? settings.trialBranchLimit ?? 1,
+        defaultTrialStaffLimit: settings.defaultTrialStaffLimit ?? settings.trialStaffLimit ?? 2,
+        defaultTrialCustomerLimit: settings.defaultTrialCustomerLimit ?? 25,
+        defaultTrialLeadLimit: settings.defaultTrialLeadLimit ?? 30,
+        defaultTrialMonthlyRevenueCapINR: settings.defaultTrialMonthlyRevenueCapINR ?? 50000,
+        expiryWarningDays: settings.expiryWarningDays ?? settings.warningNoticeDays ?? 7,
+        freezeGraceDays: settings.freezeGraceDays ?? settings.gracePeriodDays ?? 3,
+        autoLockoutSuspensionDays: settings.autoLockoutSuspensionDays ?? 14,
+        enableDailyExpiryAlertCron: settings.enableDailyExpiryAlertCron ?? true,
+        allowDataExportInFreezeMode: settings.allowDataExportInFreezeMode ?? true,
+        allowPromotionsInTrial: settings.allowPromotionsInTrial ?? false,
+        allowWhatsAppDispatchGlobally: settings.allowWhatsAppDispatchGlobally ?? false,
+        allowCustomDiscountsInTrial: settings.allowCustomDiscountsInTrial ?? true,
+        allowCustomerPortalInTrial: settings.allowCustomerPortalInTrial ?? true,
+        allowOnlinePaymentGatewayInTrial: settings.allowOnlinePaymentGatewayInTrial ?? false,
+      };
+
+      for (const [k, v] of Object.entries(defaults)) {
+        if ((settings as any)[k] === undefined) {
+          (settings as any)[k] = v;
+          changed = true;
+        }
+      }
+      if (changed) {
+        await settings.save();
+      }
+    }
+    return settings;
+  }
+
+  /**
+   * SuperAdmin: Update Global Platform Free Trial & Expiration Policies
+   */
+  async updatePlatformSettings(dto: Partial<PlatformSettings>, updatedBy?: string): Promise<PlatformSettingsDocument> {
+    let settings = await this.platformSettingsModel.findOne({ configKey: 'global_config' });
+    
+    // Synchronize aliases between legacy and UI keys
+    if (dto.defaultTrialBookingLimit !== undefined) dto.trialBookingLimit = dto.defaultTrialBookingLimit;
+    if (dto.trialBookingLimit !== undefined && dto.defaultTrialBookingLimit === undefined) dto.defaultTrialBookingLimit = dto.trialBookingLimit;
+
+    if (dto.defaultTrialVehicleLimit !== undefined) dto.trialVehicleLimit = dto.defaultTrialVehicleLimit;
+    if (dto.trialVehicleLimit !== undefined && dto.defaultTrialVehicleLimit === undefined) dto.defaultTrialVehicleLimit = dto.trialVehicleLimit;
+
+    if (dto.defaultTrialDriverLimit !== undefined) dto.trialDriverLimit = dto.defaultTrialDriverLimit;
+    if (dto.trialDriverLimit !== undefined && dto.defaultTrialDriverLimit === undefined) dto.defaultTrialDriverLimit = dto.trialDriverLimit;
+
+    if (dto.defaultTrialBranchLimit !== undefined) dto.trialBranchLimit = dto.defaultTrialBranchLimit;
+    if (dto.trialBranchLimit !== undefined && dto.defaultTrialBranchLimit === undefined) dto.defaultTrialBranchLimit = dto.trialBranchLimit;
+
+    if (dto.defaultTrialStaffLimit !== undefined) dto.trialStaffLimit = dto.defaultTrialStaffLimit;
+    if (dto.trialStaffLimit !== undefined && dto.defaultTrialStaffLimit === undefined) dto.defaultTrialStaffLimit = dto.trialStaffLimit;
+
+    if (dto.expiryWarningDays !== undefined) dto.warningNoticeDays = dto.expiryWarningDays;
+    if (dto.warningNoticeDays !== undefined && dto.expiryWarningDays === undefined) dto.expiryWarningDays = dto.warningNoticeDays;
+
+    if (dto.freezeGraceDays !== undefined) dto.gracePeriodDays = dto.freezeGraceDays;
+    if (dto.gracePeriodDays !== undefined && dto.freezeGraceDays === undefined) dto.freezeGraceDays = dto.gracePeriodDays;
+
+    if (!settings) {
+      settings = new this.platformSettingsModel({ configKey: 'global_config', ...dto, updatedBy });
+    } else {
+      Object.assign(settings, dto);
+      if (updatedBy) settings.updatedBy = updatedBy;
+    }
+    await settings.save();
+    return settings;
+  }
+
+  /**
+   * SuperAdmin: Update Custom Free Trial Quotas & Overrides for a Specific Tenant
+   */
+  async updateTenantTrialOverrides(
+    companyId: string,
+    dto: {
+      customTrialBookingLimit?: number | null;
+      customTrialVehicleLimit?: number | null;
+      customTrialDriverLimit?: number | null;
+      customTrialBranchLimit?: number | null;
+      customTrialStaffLimit?: number | null;
+      extendTrialDays?: number;
+      unfreeze?: boolean;
+      bypassLockout?: boolean;
+    },
+  ) {
+    const tenant = await this.tenants.findOne({ companyId });
+    if (!tenant) throw new NotFoundException(`Tenant ${companyId} not found`);
+
+    // null clears the override so the tenant inherits the global default again.
+    const applyOverride = (key: 'customTrialBookingLimit' | 'customTrialVehicleLimit' | 'customTrialDriverLimit' | 'customTrialBranchLimit' | 'customTrialStaffLimit', value?: number | null) => {
+      if (value === undefined) return;
+      if (value === null) {
+        (tenant as any)[key] = undefined;
+      } else {
+        (tenant as any)[key] = value;
+      }
+    };
+    applyOverride('customTrialBookingLimit', dto.customTrialBookingLimit);
+    applyOverride('customTrialVehicleLimit', dto.customTrialVehicleLimit);
+    applyOverride('customTrialDriverLimit', dto.customTrialDriverLimit);
+    applyOverride('customTrialBranchLimit', dto.customTrialBranchLimit);
+    applyOverride('customTrialStaffLimit', dto.customTrialStaffLimit);
+
+    // extendTrialDays drives tenant.trialExpiresAt into the future and revives
+    // an expired/frozen trial so extended tenants keep working.
+    if (dto.extendTrialDays !== undefined && dto.extendTrialDays > 0) {
+      const currentExp = tenant.trialExpiresAt ? new Date(tenant.trialExpiresAt).getTime() : Date.now();
+      const baseTime = Math.max(currentExp, Date.now());
+      tenant.trialExpiresAt = new Date(baseTime + dto.extendTrialDays * 86400000);
+      if (tenant.status === 'frozen' || tenant.status === 'trial_expired' || tenant.status === 'expired_wiped') {
+        tenant.status = 'trial_active';
+      }
+    }
+
+    // unfreeze: true stays explicit and also clears the freeze override;
+    // unfreeze: false forces Freeze Mode for this tenant.
+    if (dto.unfreeze === true) {
+      if (tenant.status === 'frozen' || tenant.status === 'past_due' || tenant.status === 'trial_expired') {
+        tenant.status = tenant.trialExpiresAt && new Date(tenant.trialExpiresAt).getTime() > Date.now() ? 'trial_active' : 'active';
+      }
+      tenant.isFrozenOverride = false;
+    } else if (dto.unfreeze === false) {
+      tenant.isFrozenOverride = true;
+    }
+
+    if (dto.bypassLockout !== undefined) {
+      tenant.isLockoutBypassed = dto.bypassLockout;
+    }
+
+    await tenant.save();
+    return { success: true, message: `Tenant ${companyId} trial limits updated successfully`, tenant };
   }
 }
 

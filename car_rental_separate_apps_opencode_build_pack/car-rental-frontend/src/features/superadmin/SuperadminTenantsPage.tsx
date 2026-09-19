@@ -24,6 +24,13 @@ interface TenantRecord {
   currentPlanName?: string;
   lastPayment?: any;
   createdAt: string;
+  customTrialBookingLimit?: number;
+  customTrialVehicleLimit?: number;
+  customTrialDriverLimit?: number;
+  customTrialBranchLimit?: number;
+  customTrialStaffLimit?: number;
+  isFrozenOverride?: boolean;
+  isLockoutBypassed?: boolean;
 }
 
 const tenantMobileOf = (t: TenantRecord): string => t.adminPhone || t.adminMobile || '';
@@ -40,9 +47,10 @@ const TenantActionsMenu: React.FC<{
   onActivate: () => void;
   onEdit: () => void;
   onLocation: () => void;
+  onTrialLimits: () => void;
   onToggleStatus: () => void;
   onDelete: () => void;
-}> = ({ tenant, onImpersonate, onActivate, onEdit, onLocation, onToggleStatus, onDelete }) => {
+}> = ({ tenant, onImpersonate, onActivate, onEdit, onLocation, onTrialLimits, onToggleStatus, onDelete }) => {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState({ top: 0, left: 0 });
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -130,6 +138,9 @@ const TenantActionsMenu: React.FC<{
               <button type="button" role="menuitem" onClick={() => { setOpen(false); onLocation(); }} className={`${itemCls} font-medium text-amber-800`}>
                 <span aria-hidden="true">📍</span> Location Access ({tenant.locationAccessMode})
               </button>
+              <button type="button" role="menuitem" onClick={() => { setOpen(false); onTrialLimits(); }} className={`${itemCls} font-medium text-cyan-700`}>
+                <span aria-hidden="true">⚙️</span> Custom Trial & Expiry Overrides
+              </button>
             </div>
             <div className="border-t border-slate-100 py-1">
               <button
@@ -197,6 +208,16 @@ export const SuperadminTenantsPage: React.FC = () => {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showLocationModal, setShowLocationModal] = useState<TenantRecord | null>(null);
   const [showEditModal, setShowEditModal] = useState<TenantRecord | null>(null);
+  const [showTrialLimitsModal, setShowTrialLimitsModal] = useState<TenantRecord | null>(null);
+  const [customTrialBookings, setCustomTrialBookings] = useState<number | ''>('');
+  const [customTrialVehicles, setCustomTrialVehicles] = useState<number | ''>('');
+  const [customTrialDrivers, setCustomTrialDrivers] = useState<number | ''>('');
+  const [customTrialBranches, setCustomTrialBranches] = useState<number | ''>('');
+  const [customTrialStaff, setCustomTrialStaff] = useState<number | ''>('');
+  const [extendTrialDays, setExtendTrialDays] = useState<number | ''>('');
+  const [isFrozenOverride, setIsFrozenOverride] = useState<boolean>(false);
+  const [isLockoutBypassed, setIsLockoutBypassed] = useState<boolean>(false);
+  const [savingTrialLimits, setSavingTrialLimits] = useState<boolean>(false);
 
   // Form State for New Admin Creation
   const [name, setName] = useState('');
@@ -421,6 +442,48 @@ export const SuperadminTenantsPage: React.FC = () => {
     setEditLimit(t.locationLimit);
   };
 
+  const openTrialLimitsModal = (tenant: TenantRecord) => {
+    setShowTrialLimitsModal(tenant);
+    setCustomTrialBookings(tenant.customTrialBookingLimit !== undefined ? tenant.customTrialBookingLimit : '');
+    setCustomTrialVehicles(tenant.customTrialVehicleLimit !== undefined ? tenant.customTrialVehicleLimit : '');
+    setCustomTrialDrivers(tenant.customTrialDriverLimit !== undefined ? tenant.customTrialDriverLimit : '');
+    setCustomTrialBranches(tenant.customTrialBranchLimit !== undefined ? tenant.customTrialBranchLimit : '');
+    setCustomTrialStaff(tenant.customTrialStaffLimit !== undefined ? tenant.customTrialStaffLimit : '');
+    setExtendTrialDays('');
+    setIsFrozenOverride(Boolean(tenant.isFrozenOverride));
+    setIsLockoutBypassed(Boolean(tenant.isLockoutBypassed));
+  };
+
+  const handleSaveTrialLimits = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!showTrialLimitsModal) return;
+    setSavingTrialLimits(true);
+    try {
+      const session = readPersistedSession();
+      await api(`/superadmin/tenants/${showTrialLimitsModal._id}/trial-limits`, {
+        method: 'PATCH',
+        token: session?.accessToken,
+        body: {
+          customTrialBookingLimit: customTrialBookings === '' ? null : Number(customTrialBookings),
+          customTrialVehicleLimit: customTrialVehicles === '' ? null : Number(customTrialVehicles),
+          customTrialDriverLimit: customTrialDrivers === '' ? null : Number(customTrialDrivers),
+          customTrialBranchLimit: customTrialBranches === '' ? null : Number(customTrialBranches),
+          customTrialStaffLimit: customTrialStaff === '' ? null : Number(customTrialStaff),
+          extendTrialDays: extendTrialDays === '' ? undefined : Number(extendTrialDays),
+          unfreeze: !isFrozenOverride,
+          bypassLockout: isLockoutBypassed,
+        },
+      });
+      alert('Tenant custom trial & expiry rules saved successfully!');
+      setShowTrialLimitsModal(null);
+      fetchTenants();
+    } catch (err: any) {
+      alert(err?.message || 'Failed to update tenant trial limits');
+    } finally {
+      setSavingTrialLimits(false);
+    }
+  };
+
   const resetForm = () => {
     setName('');
     setAdminEmail('');
@@ -554,6 +617,7 @@ export const SuperadminTenantsPage: React.FC = () => {
                           onActivate={() => handleManualActivateSubscription(t)}
                           onEdit={() => openEditModal(t)}
                           onLocation={() => openLocationModal(t)}
+                          onTrialLimits={() => openTrialLimitsModal(t)}
                           onToggleStatus={() => handleToggleStatus(t)}
                           onDelete={() => handleDeleteTenant(t)}
                         />
@@ -643,6 +707,13 @@ export const SuperadminTenantsPage: React.FC = () => {
                     className="py-1.5 px-2.5 bg-slate-100 text-slate-700 rounded-xl font-bold text-xs hover:bg-slate-200 transition"
                   >
                     ✏️ Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openTrialLimitsModal(t)}
+                    className="py-1.5 px-2.5 bg-cyan-50 text-cyan-700 border border-cyan-200 rounded-xl font-bold text-xs hover:bg-cyan-100 transition"
+                  >
+                    ⚙️ Limits
                   </button>
                   <button
                     type="button"
@@ -945,6 +1016,196 @@ export const SuperadminTenantsPage: React.FC = () => {
                   className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow"
                 >
                   Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Custom Trial & Expiry Limits Modal */}
+      {showTrialLimitsModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
+          <div className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl p-6 shadow-xl space-y-4 text-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-base font-bold">Custom Trial & Expiry Overrides</h2>
+                <p className="text-xs text-slate-500 font-mono mt-0.5">{showTrialLimitsModal.name} ({showTrialLimitsModal.companyId})</p>
+              </div>
+              <button onClick={() => setShowTrialLimitsModal(null)} className="text-slate-400 hover:text-slate-600">
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveTrialLimits} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Custom Trial Booking Limit
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={1000}
+                    value={customTrialBookings}
+                    onChange={(e) => setCustomTrialBookings(e.target.value === '' ? '' : Number(e.target.value))}
+                    placeholder="Platform default (10)"
+                    className="w-full bg-white border border-slate-300 rounded-xl px-4 py-2 text-xs text-slate-900 font-bold"
+                  />
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Leave blank to inherit global limit (10).
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Custom Trial Vehicle Limit
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={customTrialVehicles}
+                    onChange={(e) => setCustomTrialVehicles(e.target.value === '' ? '' : Number(e.target.value))}
+                    placeholder="Platform default (3)"
+                    className="w-full bg-white border border-slate-300 rounded-xl px-4 py-2 text-xs text-slate-900 font-bold"
+                  />
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Leave blank to inherit global limit (3).
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Custom Trial Driver Limit
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={customTrialDrivers}
+                    onChange={(e) => setCustomTrialDrivers(e.target.value === '' ? '' : Number(e.target.value))}
+                    placeholder="Platform default (2)"
+                    className="w-full bg-white border border-slate-300 rounded-xl px-4 py-2 text-xs text-slate-900 font-bold"
+                  />
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Leave blank to inherit global limit (2).
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Custom Trial Branch Limit
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={customTrialBranches}
+                    onChange={(e) => setCustomTrialBranches(e.target.value === '' ? '' : Number(e.target.value))}
+                    placeholder="Platform default (1)"
+                    className="w-full bg-white border border-slate-300 rounded-xl px-4 py-2 text-xs text-slate-900 font-bold"
+                  />
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Leave blank to inherit global limit (1).
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Custom Trial Staff Limit
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={customTrialStaff}
+                    onChange={(e) => setCustomTrialStaff(e.target.value === '' ? '' : Number(e.target.value))}
+                    placeholder="Platform default (2)"
+                    className="w-full bg-white border border-slate-300 rounded-xl px-4 py-2 text-xs text-slate-900 font-bold"
+                  />
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Leave blank to inherit global limit (2).
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3.5 bg-cyan-50 border border-cyan-200 rounded-xl space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700">
+                  Extend Trial by N Days
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={extendTrialDays}
+                  onChange={(e) => setExtendTrialDays(e.target.value === '' ? '' : Number(e.target.value))}
+                  placeholder="e.g. 7"
+                  className="w-full bg-white border border-slate-300 rounded-xl px-4 py-2 text-xs text-slate-900 font-bold"
+                />
+                <p className="text-[10px] text-slate-500">
+                  Pushes <strong>trialExpiresAt</strong> forward and revives an
+                  expired/frozen trial immediately. Leave blank to keep the current expiry.
+                </p>
+              </div>
+
+              <div className="space-y-3 pt-2">
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">Manually Force Freeze Mode</div>
+                    <p className="text-[10px] text-slate-500 mt-0.5">
+                      Puts this tenant in read-only Freeze Mode immediately. Data remains intact.
+                    </p>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isFrozenOverride}
+                      onChange={(e) => setIsFrozenOverride(e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-10 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-cyan-600"></div>
+                  </label>
+                </div>
+
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">Bypass Hard Lockout Exemption</div>
+                    <p className="text-[10px] text-slate-500 mt-0.5">
+                      Allows this tenant to continue write operations even after the grace period expires.
+                    </p>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isLockoutBypassed}
+                      onChange={(e) => setIsLockoutBypassed(e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-10 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
+                  </label>
+                </div>
+              </div>
+
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-800 flex items-center gap-2">
+                <span>🛡️</span>
+                <span>Tenant historical data is always 100% preserved. Upgrades will immediately restore standard quotas.</span>
+              </div>
+
+              <div className="pt-2 flex justify-end space-x-3">
+                <button
+                  type="button"
+                  onClick={() => setShowTrialLimitsModal(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingTrialLimits}
+                  className="px-5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold shadow disabled:opacity-50"
+                >
+                  {savingTrialLimits ? 'Saving...' : 'Save Tenant Overrides'}
                 </button>
               </div>
             </form>

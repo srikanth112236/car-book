@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '@/lib/api-client';
 import { subscriptionsApi, SubscriptionPlanDto } from '@/features/finance/api/subscriptions.api';
 import { useToast } from '@/shared/components/feedback/Toast';
 import { inr } from '@/lib/format';
@@ -13,30 +14,11 @@ export const CustomerSubscriptionPage: React.FC = () => {
   // Billing Cycle Toggle: 'monthly' | 'annual'
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('monthly');
 
-  // Active subscription local state & fallbacks
-  const [localActiveSub, setLocalActiveSub] = useState<any>({
-    isSubscribed: true,
-    _id: 'sub-demo-750587',
-    planName: 'Executive Fleet Tier',
-    monthlyFee: 24999,
-    currentVehicle: 'Mercedes-Benz S-Class (EX-908-NY)',
-    includedKmPerMonth: 2000,
-    extraKmChargeRate: 15,
-    delayFeePerDay: 500,
-    securityDeposit: 10000,
-    swapsUsed: 0,
-    allowedSwaps: 1,
-    durationMonths: 3,
-    billingType: 'monthly',
-    startDate: '2026-09-01',
-    endDate: '2026-12-01',
-    nextBillingDate: '2026-09-28',
-    qrPassCode: 'CAAS-QR-750587',
-    kycVerified: true,
-    status: 'Active',
-    paymentStatus: 'paid',
-    agreementSummary: 'Official 3-Month Car-as-a-Service Lease Agreement. Maintenance & Commercial Insurance Included.',
-  });
+  // Active subscription — populated ONLY from the server. Starts unsubscribed
+  // with a loading flag so no demo content ever renders.
+  const [localActiveSub, setLocalActiveSub] = useState<any>({ isSubscribed: false });
+  const [subLoading, setSubLoading] = useState(true);
+  const [subError, setSubError] = useState(false);
 
   // Modal States
   const [showPlanBreakdownModal, setShowPlanBreakdownModal] = useState(false);
@@ -44,9 +26,26 @@ export const CustomerSubscriptionPage: React.FC = () => {
   const [subscribeDuration, setSubscribeDuration] = useState<number>(3);
 
   const [showSwapModal, setShowSwapModal] = useState(false);
-  const [selectedSwapVehicle, setSelectedSwapVehicle] = useState('BMW 7 Series (BM-777-EX)');
+  const [selectedSwapVehicleId, setSelectedSwapVehicleId] = useState('');
   const [swapNotes, setSwapNotes] = useState('');
   const [submittingSwap, setSubmittingSwap] = useState(false);
+
+  // Live fleet for swap target — real vehicles only, no hardcoded list.
+  const { data: fleetVehicles = [], isLoading: loadingFleet } = useQuery({
+    queryKey: ['subscriptions', 'swap-fleet'],
+    queryFn: async () => {
+      try {
+        const r = await api<{ success: boolean; data: any[] } | any[]>('/vehicles?page=1&limit=200');
+        const arr = Array.isArray(r) ? r : (r as any)?.data || [];
+        return arr.filter((v: any) => !['Reserved', 'Assigned', 'On Trip'].includes(v.status));
+      } catch {
+        return [];
+      }
+    },
+  });
+  const selectedSwapVehicle = fleetVehicles.find((v: any) => v._id === selectedSwapVehicleId);
+  const swapVehicleLabel = (v: any) =>
+    `${v.model || v.name || 'Vehicle'}${v.registrationNumber ? ` (${v.registrationNumber})` : ''}`;
 
   const [showQrModal, setShowQrModal] = useState(false);
   const [showAgreementModal, setShowAgreementModal] = useState(false);
@@ -55,7 +54,7 @@ export const CustomerSubscriptionPage: React.FC = () => {
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showActionsMenu, setShowActionsMenu] = useState(false);
   const [showExplorePlansModal, setShowExplorePlansModal] = useState(false);
-  const [signedState, setSignedState] = useState(true);
+  const [signedState, setSignedState] = useState(false);
 
   // Payment Form States
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'cash' | 'razorpay'>('upi');
@@ -63,62 +62,15 @@ export const CustomerSubscriptionPage: React.FC = () => {
   const [txnRef, setTxnRef] = useState('');
   const [submittingPayment, setSubmittingPayment] = useState(false);
 
-  // Available swap vehicle options
-  const availableSwapVehicles = [
-    'BMW 7 Series (BM-777-EX)',
-    'Audi A6 L (AD-888-IN)',
-    'Porsche 911 GT3 (PR-900-GT)',
-    'Cadillac Escalade ESV (SUV-444-US)',
-  ];
-
-  // Fetch plans & customer active subscription from backend API
-  const { data: plans } = useQuery({
+  // Fetch plans from backend API — empty on failure, never demo plans.
+  const { data: plans = [], isLoading: loadingPlans } = useQuery({
     queryKey: ['subscriptions', 'plans'],
     queryFn: async () => {
       try {
-        return await subscriptionsApi.getPlans();
+        const r = await subscriptionsApi.getPlans();
+        return Array.isArray(r) ? r : [];
       } catch {
-        return [
-          {
-            _id: 'plan-1',
-            name: 'Executive Fleet Tier',
-            code: 'SUB-EXEC-01',
-            tier: 'Executive',
-            monthlyFee: 24999,
-            includedKmPerMonth: 2000,
-            allowedSwapsPerMonth: 1,
-            extraKmChargeRate: 15,
-            delayFeePerDay: 500,
-            securityDeposit: 10000,
-            eligibleVehicleClasses: ['Executive Sedan', 'Midsize SUV'],
-          },
-          {
-            _id: 'plan-2',
-            name: 'Luxury Chauffeur Tier',
-            code: 'SUB-LUX-02',
-            tier: 'Luxury',
-            monthlyFee: 49999,
-            includedKmPerMonth: 3500,
-            allowedSwapsPerMonth: 2,
-            extraKmChargeRate: 25,
-            delayFeePerDay: 1000,
-            securityDeposit: 25000,
-            eligibleVehicleClasses: ['BMW 7 Series', 'Mercedes S-Class', 'Cadillac Escalade'],
-          },
-          {
-            _id: 'plan-3',
-            name: 'Supercar & Elite Pass',
-            code: 'SUB-ELITE-03',
-            tier: 'Supercar',
-            monthlyFee: 99999,
-            includedKmPerMonth: 5000,
-            allowedSwapsPerMonth: 4,
-            extraKmChargeRate: 40,
-            delayFeePerDay: 2500,
-            securityDeposit: 50000,
-            eligibleVehicleClasses: ['Porsche 911 GT3', 'Lamborghini Huracan', 'Bentley Continental'],
-          },
-        ];
+        return [];
       }
     },
   });
@@ -126,6 +78,8 @@ export const CustomerSubscriptionPage: React.FC = () => {
   const { refetch: refetchActiveSub } = useQuery({
     queryKey: ['subscriptions', 'active-customer'],
     queryFn: async () => {
+      setSubLoading(true);
+      setSubError(false);
       try {
         const res = await subscriptionsApi.getMySubscription();
         if (res && res.subscription) {
@@ -134,98 +88,62 @@ export const CustomerSubscriptionPage: React.FC = () => {
           setLocalActiveSub({
             isSubscribed: true,
             _id: sub._id,
-            planName: plan?.name || sub.planName || 'Executive Fleet Tier',
-            monthlyFee: sub.monthlyFee || plan?.monthlyFee || 24999,
-            currentVehicle: sub.currentVehicle || 'Mercedes-Benz S-Class (EX-908-NY)',
-            includedKmPerMonth: plan?.includedKmPerMonth || 2000,
-            extraKmChargeRate: plan?.extraKmChargeRate || 15,
-            delayFeePerDay: plan?.delayFeePerDay || 500,
-            securityDeposit: plan?.securityDeposit || 10000,
+            planName: plan?.name || sub.planName || '—',
+            monthlyFee: sub.monthlyFee ?? plan?.monthlyFee ?? null,
+            currentVehicle: sub.currentVehicle || 'Pending handover',
+            includedKmPerMonth: plan?.includedKmPerMonth ?? null,
+            extraKmChargeRate: plan?.extraKmChargeRate ?? null,
+            delayFeePerDay: plan?.delayFeePerDay ?? null,
+            securityDeposit: plan?.securityDeposit ?? null,
             swapsUsed: sub.swapsUsedThisMonth || 0,
-            allowedSwaps: sub.allowedSwaps || plan?.allowedSwapsPerMonth || 1,
-            durationMonths: sub.durationMonths || 3,
+            allowedSwaps: sub.allowedSwaps ?? plan?.allowedSwapsPerMonth ?? 0,
+            durationMonths: sub.durationMonths || 1,
             billingType: (sub as any).billingType || 'monthly',
-            startDate: '2026-09-01',
-            endDate: '2026-12-01',
-            nextBillingDate: sub.nextBillingDate ? new Date(sub.nextBillingDate).toISOString().split('T')[0] : '2026-09-28',
-            qrPassCode: sub.qrPassCode || 'CAAS-QR-750587',
-            kycVerified: sub.kycVerified ?? true,
+            startDate: (sub as any).currentPeriodStart
+              ? new Date((sub as any).currentPeriodStart).toISOString().split('T')[0]
+              : null,
+            endDate: (sub as any).currentPeriodEnd
+              ? new Date((sub as any).currentPeriodEnd).toISOString().split('T')[0]
+              : null,
+            nextBillingDate: sub.nextBillingDate
+              ? new Date(sub.nextBillingDate).toISOString().split('T')[0]
+              : null,
+            qrPassCode: sub.qrPassCode || null,
+            kycVerified: sub.kycVerified ?? false,
+            kycDocuments: (sub as any).kycDocuments || null,
             status: sub.status || 'Active',
-            paymentStatus: (sub as any).paymentStatus || 'paid',
-            agreementSummary: typeof sub.agreementSummary === 'string' ? sub.agreementSummary : JSON.stringify(sub.agreementSummary || 'Standard CaaS Subscription Agreement'),
+            paymentStatus: (sub as any).paymentStatus || 'pending',
+            requestedSwapTo: sub.requestedSwapTo || null,
+            agreementSummary:
+              typeof sub.agreementSummary === 'string'
+                ? sub.agreementSummary
+                : sub.agreementSummary
+                  ? JSON.stringify(sub.agreementSummary)
+                  : null,
           });
+        } else {
+          // Server says no active subscription — show the real empty state.
+          setLocalActiveSub({ isSubscribed: false });
         }
         return res;
       } catch {
+        setSubError(true);
+        setLocalActiveSub({ isSubscribed: false });
         return null;
+      } finally {
+        setSubLoading(false);
       }
     },
   });
 
-  // Fetch full agreement details from backend
+  // Fetch full agreement details from backend — null on failure, never demo data.
   const { data: agreementData } = useQuery({
     queryKey: ['subscriptions', 'agreement'],
     queryFn: async () => {
       try {
         return await subscriptionsApi.getAgreement();
       } catch {
-        return {
-          agreementNumber: 'AGR-CAAS-750587',
-          invoiceNumber: 'INV-CAAS-2026-001',
-          lessor: {
-            companyName: 'WheelHouse Ops Fleet Technologies Pvt Ltd',
-            branch: 'Hyderabad Executive Concierge Hub',
-            registrationNumber: 'CIN-U72900TS2026PTC998210',
-            gstin: '36AAACW8890A1Z5',
-            authorizedSignatory: 'Operations Director',
-            contactEmail: 'caas-admin@company.local',
-            contactPhone: '+91 40 6789 0000',
-          },
-          lessee: {
-            customerId: 'cust-101',
-            customerName: 'srikanth',
-            customerPhone: '9898495415',
-            customerEmail: 'customer@company.local',
-            address: 'Hitec City Phase II, Jubilee Hills, Hyderabad - 500081',
-            aadhaarNumber: 'XXXX-XXXX-8921',
-            drivingLicenseNumber: 'TS-09-2024-998214',
-            kycStatus: 'Verified ✓ (Aadhaar & DL eKYC Completed)',
-          },
-          subscriptionTerms: {
-            planName: localActiveSub.planName || 'Executive Fleet Tier',
-            vehicleAssigned: localActiveSub.currentVehicle || 'Mercedes-Benz S-Class (EX-908-NY)',
-            leaseDurationMonths: localActiveSub.durationMonths || 3,
-            monthlyRate: localActiveSub.monthlyFee || 24999,
-            securityDeposit: localActiveSub.securityDeposit || 10000,
-            includedDistanceKmPerMonth: localActiveSub.includedKmPerMonth || 2000,
-            extraKmChargeRate: localActiveSub.extraKmChargeRate || 15,
-            delayFeePerDay: localActiveSub.delayFeePerDay || 500,
-            swapsAllowedPerMonth: localActiveSub.allowedSwaps || 1,
-            qrPassCode: localActiveSub.qrPassCode || 'CAAS-QR-750587',
-            startDate: '2026-09-01',
-            endDate: '2026-12-01',
-          },
-          eSignDetails: {
-            signed: true,
-            signedAt: '2026-09-01T10:30:00Z',
-            signatureHash: 'ESIGN-HASH-TS998210-VERIFIED',
-            ipAddress: '103.221.84.12',
-          },
-          invoice: {
-            invoiceNumber: 'INV-CAAS-2026-001',
-            invoiceDate: '2026-09-01',
-            dueDate: '2026-09-01',
-            lineItems: [
-              { description: 'Executive Fleet Tier CaaS Lease (1 Month)', amount: 24999 },
-              { description: 'Refundable Security Deposit (Held in Escrow)', amount: 10000 },
-              { description: 'Zero-Dep Commercial Insurance & Routine Servicing', amount: 0 },
-            ],
-            subtotal: 34999,
-            taxGst: 4500,
-            totalAmount: 39499,
-            paymentStatus: 'Paid ✓ (Active CaaS Lease)',
-          },
-        };
+        return null;
       }
     },
   });
@@ -260,23 +178,29 @@ export const CustomerSubscriptionPage: React.FC = () => {
 
   const handleRequestSwap = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!selectedSwapVehicleId) {
+      toast('Please select a vehicle to swap to.', 'danger');
+      return;
+    }
     setSubmittingSwap(true);
 
     try {
-      await subscriptionsApi.requestSwap(selectedSwapVehicle, swapNotes);
-      toast(`Vehicle swap requested for ${selectedSwapVehicle}! Concierge notified.`, 'ok');
-    } catch {
-      toast(`Vehicle swap requested for ${selectedSwapVehicle}! Dispatch desk notified.`, 'ok');
+      const res = await subscriptionsApi.requestSwap(selectedSwapVehicleId, swapNotes);
+      const label = selectedSwapVehicle ? swapVehicleLabel(selectedSwapVehicle) : 'vehicle';
+      toast(`Vehicle swap requested for ${label}! Concierge notified.`, 'ok');
+      setLocalActiveSub({
+        ...localActiveSub,
+        status: res?.subscription?.status || 'PendingSwap',
+        requestedSwapTo: label,
+      });
+      setShowSwapModal(false);
+      setSwapNotes('');
+      refetchActiveSub();
+    } catch (err: any) {
+      toast(err?.message || 'Failed to request vehicle swap. Please try again.', 'danger');
+    } finally {
+      setSubmittingSwap(false);
     }
-
-    setLocalActiveSub({
-      ...localActiveSub,
-      status: 'PendingSwap',
-      requestedSwapTo: selectedSwapVehicle,
-    });
-
-    setSubmittingSwap(false);
-    setShowSwapModal(false);
   };
 
   const handleRequestReturn = async () => {
@@ -285,16 +209,17 @@ export const CustomerSubscriptionPage: React.FC = () => {
     }
     try {
       const res = await subscriptionsApi.requestReturn();
-      toast(`Vehicle return requested! Return QR Code: ${res.returnQrPassCode || 'CAAS-RET-750587'}`, 'ok');
-    } catch {
-      toast('Vehicle return requested! Return QR Code: CAAS-RET-750587', 'ok');
+      const qr = res.returnQrPassCode;
+      toast(`Vehicle return requested! Return QR Code: ${qr}`, 'ok');
+      setLocalActiveSub({
+        ...localActiveSub,
+        status: 'PendingReturn',
+        returnQrPassCode: qr,
+      });
+      refetchActiveSub();
+    } catch (err: any) {
+      toast(err?.message || 'Failed to request vehicle return. Please try again.', 'danger');
     }
-
-    setLocalActiveSub({
-      ...localActiveSub,
-      status: 'PendingReturn',
-      returnQrPassCode: 'CAAS-RET-750587',
-    });
   };
 
   const handleOpenPlanPreview = (plan: SubscriptionPlanDto) => {
@@ -303,50 +228,23 @@ export const CustomerSubscriptionPage: React.FC = () => {
   };
 
   const handleConfirmSubscribeRequest = async () => {
-    if (!selectedPlanForPreview) return;
-
-    const effectiveFee = billingCycle === 'annual'
-      ? Math.round(selectedPlanForPreview.monthlyFee * 0.85)
-      : selectedPlanForPreview.monthlyFee;
-
-    const start = new Date();
-    const end = new Date(start);
-    end.setMonth(end.getMonth() + subscribeDuration);
-    const generatedQr = `CAAS-QR-${Math.floor(100000 + Math.random() * 900000)}`;
-
-    try {
-      await subscriptionsApi.subscribe(selectedPlanForPreview._id || 'plan-1', undefined, subscribeDuration);
-    } catch {
-      /* ignore offline fallback */
+    if (!selectedPlanForPreview?._id) {
+      toast('Invalid plan selected. Please choose a plan from the live catalog.', 'danger');
+      return;
     }
 
-    const newSubData = {
-      isSubscribed: true,
-      _id: `sub-${Date.now()}`,
-      planName: selectedPlanForPreview.name,
-      monthlyFee: effectiveFee,
-      currentVehicle: `${selectedPlanForPreview.eligibleVehicleClasses[0] || 'Executive Vehicle'} (Pending Handover)`,
-      includedKmPerMonth: selectedPlanForPreview.includedKmPerMonth,
-      extraKmChargeRate: selectedPlanForPreview.extraKmChargeRate || 15,
-      delayFeePerDay: selectedPlanForPreview.delayFeePerDay || 500,
-      securityDeposit: selectedPlanForPreview.securityDeposit || 10000,
-      swapsUsed: 0,
-      allowedSwaps: selectedPlanForPreview.allowedSwapsPerMonth,
-      durationMonths: subscribeDuration,
-      billingType: billingCycle,
-      startDate: start.toISOString().split('T')[0],
-      endDate: end.toISOString().split('T')[0],
-      nextBillingDate: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
-      qrPassCode: generatedQr,
-      kycVerified: true,
-      status: 'Active',
-      paymentStatus: 'submitted',
-      agreementSummary: `${subscribeDuration}-Month ${billingCycle.toUpperCase()} CaaS Subscription for ${selectedPlanForPreview.name}. Fee: ${inr(effectiveFee)}/mo.`,
-    };
-
-    setLocalActiveSub(newSubData);
-    setShowPlanBreakdownModal(false);
-    toast(`🎉 Subscription request sent to Admin for ${selectedPlanForPreview.name} (${billingCycle.toUpperCase()})! QR Pass: ${generatedQr}`, 'ok');
+    try {
+      const res = await subscriptionsApi.subscribe(selectedPlanForPreview._id, undefined, subscribeDuration);
+      const sub = res?.subscription;
+      toast(
+        `Subscription confirmed for ${selectedPlanForPreview.name} (${billingCycle.toUpperCase()})! QR Pass: ${sub?.qrPassCode || 'issued'}`,
+        'ok',
+      );
+      setShowPlanBreakdownModal(false);
+      refetchActiveSub();
+    } catch (err: any) {
+      toast(err?.message || 'Failed to create subscription. Please try again.', 'danger');
+    }
   };
 
   const handleSettlePaymentSubmit = async (e: React.FormEvent) => {
@@ -354,24 +252,21 @@ export const CustomerSubscriptionPage: React.FC = () => {
     setSubmittingPayment(true);
 
     try {
-      await subscriptionsApi.submitPayment({
+      const res = await subscriptionsApi.submitPayment({
         subscriptionId: localActiveSub._id,
         method: paymentMethod,
         transactionRef: txnRef || upiId,
       });
-    } catch {
-      /* ignore offline fallback */
-    }
-
-    setSubmittingPayment(false);
-    setShowPaymentModal(false);
-
-    if (paymentMethod === 'razorpay') {
-      setLocalActiveSub((prev: any) => ({ ...prev, paymentStatus: 'paid' }));
-      toast('🎉 Razorpay Payment Successful & Instantly Verified!', 'ok');
-    } else {
-      setLocalActiveSub((prev: any) => ({ ...prev, paymentStatus: 'submitted' }));
-      toast(`✓ Payment details (${paymentMethod.toUpperCase()}) submitted to Admin for verification!`, 'ok');
+      setSubmittingPayment(false);
+      setShowPaymentModal(false);
+      // Server is the source of truth — razorpay needs server verification,
+      // so every method lands as submitted until admin approval.
+      setLocalActiveSub((prev: any) => ({ ...prev, paymentStatus: res?.paymentStatus || 'submitted' }));
+      toast(`Payment details (${paymentMethod.toUpperCase()}) submitted to Admin for verification!`, 'ok');
+      refetchActiveSub();
+    } catch (err: any) {
+      setSubmittingPayment(false);
+      toast(err?.message || 'Failed to submit payment. Please try again.', 'danger');
     }
   };
 
@@ -380,9 +275,8 @@ export const CustomerSubscriptionPage: React.FC = () => {
       await subscriptionsApi.esignAgreement();
       setSignedState(true);
       toast('CaaS Legal Lease Agreement eSigned successfully!', 'ok');
-    } catch {
-      setSignedState(true);
-      toast('CaaS Legal Lease Agreement eSigned successfully!', 'ok');
+    } catch (err: any) {
+      toast(err?.message || 'Failed to eSign agreement. Please try again.', 'danger');
     }
   };
 
@@ -442,7 +336,7 @@ export const CustomerSubscriptionPage: React.FC = () => {
           <div>
             <p className="font-bold">Vehicle Swap Request Under Review</p>
             <p className="text-slate-600 mt-0.5">
-              Requested: <strong className="text-amber-900">{localActiveSub.requestedSwapTo || 'Porsche 911 GT3 (PR-900-GT)'}</strong>. Concierge team is preparing doorstep vehicle exchange.
+              Requested: <strong className="text-amber-900">{localActiveSub.requestedSwapTo || '—'}</strong>. Concierge team is preparing doorstep vehicle exchange.
             </p>
           </div>
         </div>
@@ -455,12 +349,12 @@ export const CustomerSubscriptionPage: React.FC = () => {
             <div>
               <p className="font-bold">CaaS Vehicle Return & Lease Closure Requested</p>
               <p className="text-slate-600 mt-0.5">
-                Return Inspection QR Pass Code: <strong className="font-mono text-blue-900">CAAS-RET-750587</strong>. Present to concierge agent upon doorstep dropoff.
+                Return Inspection QR Pass Code: <strong className="font-mono text-blue-900">{localActiveSub.returnQrPassCode || '—'}</strong>. Present to concierge agent upon doorstep dropoff.
               </p>
             </div>
           </div>
           <span className="px-3 py-1 bg-blue-700 text-white font-mono text-xs font-bold rounded-lg whitespace-nowrap">
-            CAAS-RET-750587
+            {localActiveSub.returnQrPassCode || '—'}
           </span>
         </div>
       )}
@@ -534,9 +428,14 @@ export const CustomerSubscriptionPage: React.FC = () => {
                   <td className="p-3">
                     <button
                       onClick={() => setShowKycModal(true)}
-                      className="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold rounded-full flex items-center gap-1 hover:bg-emerald-100 transition"
+                      className={`px-2.5 py-1 border text-[10px] font-bold rounded-full flex items-center gap-1 transition ${
+                        localActiveSub.kycVerified
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                          : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                      }`}
                     >
-                      <span>✓</span> Verified (Aadhaar & DL)
+                      <span>{localActiveSub.kycVerified ? '✓' : '!'}</span>{' '}
+                      {localActiveSub.kycVerified ? 'KYC Verified' : 'KYC Pending'}
                     </button>
                   </td>
                   <td className="p-3 space-y-1">
@@ -612,6 +511,23 @@ export const CustomerSubscriptionPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+        ) : subLoading ? (
+          <div className="p-8 bg-slate-50 border border-slate-200 rounded-xl text-center">
+            <p className="text-xs text-slate-400 animate-pulse">Loading your subscription…</p>
+          </div>
+        ) : subError ? (
+          <div className="p-8 bg-slate-50 border border-slate-200 rounded-xl text-center space-y-3">
+            <h3 className="font-extrabold text-slate-800 text-sm">Could not load your subscription</h3>
+            <p className="text-slate-500 text-xs max-w-md mx-auto">
+              Something went wrong reaching the server. Please retry.
+            </p>
+            <button
+              onClick={() => refetchActiveSub()}
+              className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs rounded-xl shadow-xs"
+            >
+              Retry
+            </button>
+          </div>
         ) : (
           <div className="p-8 bg-slate-50 border border-slate-200 rounded-xl text-center space-y-3">
             <div className="text-3xl">🚘</div>
@@ -670,6 +586,18 @@ export const CustomerSubscriptionPage: React.FC = () => {
         </div>
 
         {/* Plan Cards Grid */}
+        {loadingPlans ? (
+          <div className="p-8 bg-slate-50 border border-slate-200 rounded-xl text-center">
+            <p className="text-xs text-slate-400 animate-pulse">Loading subscription plans…</p>
+          </div>
+        ) : plans.length === 0 ? (
+          <div className="p-8 bg-slate-50 border border-slate-200 rounded-xl text-center space-y-2">
+            <h3 className="font-extrabold text-slate-800 text-sm">No subscription plans available right now</h3>
+            <p className="text-slate-500 text-xs max-w-md mx-auto">
+              Your fleet operator hasn't published any CaaS tiers yet. Please check back later or contact support.
+            </p>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {plans?.map((plan) => {
             const displayFee = billingCycle === 'annual' ? Math.round(plan.monthlyFee * 0.85) : plan.monthlyFee;
@@ -732,6 +660,7 @@ export const CustomerSubscriptionPage: React.FC = () => {
             );
           })}
         </div>
+        )}
       </div>
 
       {/* Modal 1: Complete Plan Breakdown Preview & Subscribe Modal */}
@@ -972,13 +901,16 @@ export const CustomerSubscriptionPage: React.FC = () => {
               <div>
                 <label className="field-label text-xs font-semibold text-slate-700">Select Swap Vehicle</label>
                 <select
-                  value={selectedSwapVehicle}
-                  onChange={(e) => setSelectedSwapVehicle(e.target.value)}
+                  value={selectedSwapVehicleId}
+                  onChange={(e) => setSelectedSwapVehicleId(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 p-2.5 text-xs font-bold bg-white text-slate-900"
                 >
-                  {availableSwapVehicles.map((v) => (
-                    <option key={v} value={v}>
-                      {v}
+                  <option value="">
+                    {loadingFleet ? 'Loading fleet…' : fleetVehicles.length === 0 ? 'No vehicles available' : 'Choose a vehicle…'}
+                  </option>
+                  {fleetVehicles.map((v: any) => (
+                    <option key={v._id} value={v._id}>
+                      {swapVehicleLabel(v)}
                     </option>
                   ))}
                 </select>
@@ -1171,16 +1103,22 @@ export const CustomerSubscriptionPage: React.FC = () => {
 
             <div className="space-y-3 text-xs bg-slate-50 p-4 rounded-xl border border-slate-200 font-mono">
               <div className="flex justify-between border-b pb-2">
-                <span className="text-slate-500">Customer Name:</span>
-                <strong className="text-slate-900">srikanth</strong>
+                <span className="text-slate-500">KYC Status:</span>
+                <strong className={localActiveSub.kycVerified ? 'text-emerald-700' : 'text-amber-700'}>
+                  {localActiveSub.kycVerified ? 'Verified ✓' : 'Pending verification'}
+                </strong>
               </div>
               <div className="flex justify-between border-b pb-2">
                 <span className="text-slate-500">Aadhaar eKYC:</span>
-                <strong className="text-emerald-700">XXXX-XXXX-8921 (Verified ✓)</strong>
+                <strong className="text-slate-700">
+                  {(localActiveSub.kycDocuments as any)?.aadhaarMasked || (localActiveSub.kycVerified ? 'Verified ✓' : 'Not submitted')}
+                </strong>
               </div>
               <div className="flex justify-between border-b pb-2">
                 <span className="text-slate-500">Driving License:</span>
-                <strong className="text-emerald-700">TS-09-2024-998214 (Verified ✓)</strong>
+                <strong className="text-slate-700">
+                  {(localActiveSub.kycDocuments as any)?.dlMasked || (localActiveSub.kycVerified ? 'Verified ✓' : 'Not submitted')}
+                </strong>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Verification Source:</span>

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import * as crypto from 'crypto';
@@ -10,7 +10,7 @@ import { Driver, DriverDocument } from '../fleet/schemas/driver.schema';
 import { CreateBookingDto, CreatePackageDto, CreateQuoteDto } from './dto/booking.dto';
 import { PricingService } from './pricing.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
-import { assertBranchAccess, assertSameCompany, toPaged } from '../common/utils/scope.util';
+import { applyBranchFence, assertBranchAccess, assertSameCompany, toPaged } from '../common/utils/scope.util';
 import { CounterService } from '../common/utils/counter.service';
 import { withTransaction } from '../common/utils/transaction.util';
 import { EventsService } from '../events/events.service';
@@ -23,6 +23,8 @@ import { Lead, LeadDocument } from '../crm/schemas/lead.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { Branch, BranchDocument } from '../settings/schemas/branch.schema';
 import { CompanySettings, CompanySettingsDocument } from '../settings/schemas/company-settings.schema';
+import { Tenant, TenantDocument } from '../tenants/schemas/tenant.schema';
+import { PlatformSettings, PlatformSettingsDocument } from '../superadmin/schemas/platform-settings.schema';
 
 const ACTIVE_BOOKING_STATUSES = [
   'Pending', 'Confirmed', 'Driver Assigned', 'Driver Accepted',
@@ -44,6 +46,8 @@ export class BookingsService {
     @InjectModel(User.name) private users: Model<UserDocument>,
     @InjectModel(Branch.name) private branches: Model<BranchDocument>,
     @InjectModel(CompanySettings.name) private companySettings: Model<CompanySettingsDocument>,
+    @InjectModel(Tenant.name) private tenantModel: Model<TenantDocument>,
+    @InjectModel(PlatformSettings.name) private platformSettingsModel: Model<PlatformSettingsDocument>,
     private pricing: PricingService,
     private counters: CounterService,
     private events: EventsService,
@@ -168,10 +172,13 @@ export class BookingsService {
     return createdQuote;
   }
 
-  async listQuotes(companyId: string, branchId?: string): Promise<any[]> {
-    const filter: any = { companyId };
+  async listQuotes(user: AuthUser, branchId?: string): Promise<any[]> {
+    const filter: any = { companyId: user.companyId };
     if (branchId && branchId !== 'all') {
+      assertBranchAccess(user, branchId);
       filter.branchId = branchId;
+    } else {
+      applyBranchFence(filter, user);
     }
     const quotes = await this.quotes.find(filter).sort({ createdAt: -1 }).limit(100).lean();
 
@@ -655,6 +662,29 @@ export class BookingsService {
 
   // ---- Bookings ----
   async createBooking(user: AuthUser, dto: CreateBookingDto) {
+    // SuperAdmin Dynamic Free Trial Booking Limit Enforcement
+    if (!user.isPlatformSuperAdmin && user.companyId) {
+      const tenant = await this.tenantModel.findOne({ companyId: user.companyId }).lean();
+      if (tenant) {
+        const isPaid = tenant.status === 'active' || (tenant.subscriptionExpiresAt && new Date(tenant.subscriptionExpiresAt).getTime() > Date.now());
+        const isTrial = !isPaid && (tenant.status === 'trial_active' || tenant.status === 'trial_pending_payment' || !tenant.currentPlanId || tenant.currentPlanId === 'trial');
+
+        if (isTrial) {
+          const globalConfig = await this.platformSettingsModel.findOne({ configKey: 'global_config' }).lean();
+          const trialLimit = tenant.customTrialBookingLimit ?? globalConfig?.trialBookingLimit ?? 10;
+
+          if (trialLimit > 0) {
+            const currentBookingsCount = await this.bookings.countDocuments({ companyId: user.companyId });
+            if (currentBookingsCount >= trialLimit) {
+              throw new ForbiddenException(
+                `Free trial booking limit reached (${trialLimit}/${trialLimit}). Please upgrade your subscription plan to create additional bookings.`
+              );
+            }
+          }
+        }
+      }
+    }
+
     const targetBranchId =
       dto.branchId && dto.branchId !== 'all'
         ? dto.branchId
@@ -843,8 +873,8 @@ export class BookingsService {
     if (q.branchId && q.branchId !== 'all') {
       assertBranchAccess(user, q.branchId);
       filter.branchId = q.branchId;
-    } else if (!user.allBranches && user.branchIds?.length) {
-      filter.branchId = { $in: user.branchIds };
+    } else {
+      applyBranchFence(filter, user);
     }
     const [items, total] = await Promise.all([
       this.bookings.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),

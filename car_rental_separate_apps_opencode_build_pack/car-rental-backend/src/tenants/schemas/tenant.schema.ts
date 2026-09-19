@@ -13,7 +13,7 @@ export class Tenant {
 
   @Prop({
     default: 'trial_pending_payment',
-    enum: ['trial_pending_payment', 'trial_active', 'active', 'past_due', 'suspended', 'trial_expired', 'expired_wiped'],
+    enum: ['trial_pending_payment', 'trial_active', 'active', 'past_due', 'suspended', 'trial_expired', 'expired_wiped', 'frozen'],
   })
   status: string;
 
@@ -43,6 +43,31 @@ export class Tenant {
 
   @Prop()
   subscriptionExpiresAt?: Date;
+
+  // SuperAdmin Dynamic Quota & Expiry Overrides
+  @Prop()
+  customTrialBookingLimit?: number;
+
+  @Prop()
+  customTrialVehicleLimit?: number;
+
+  @Prop()
+  customTrialDriverLimit?: number;
+
+  @Prop()
+  customTrialBranchLimit?: number;
+
+  @Prop()
+  customTrialStaffLimit?: number;
+
+  @Prop()
+  lastExpiryAlertSentAt?: Date;
+
+  @Prop({ default: false })
+  isFrozenOverride?: boolean;
+
+  @Prop({ default: false })
+  isLockoutBypassed?: boolean;
 
   // Phase 5 harden: removed — never store plaintext initialTempPassword.
 

@@ -91,6 +91,8 @@ export class FinanceService {
           status: 'Paid',
           paidAt: new Date(),
           notes: dto.notes,
+          proofUrl: dto.proofUrl,
+          receiptUrl: dto.receiptUrl || dto.proofUrl,
           createdBy: user.sub,
           idempotencyKey: idempotencyKey || undefined,
           couponCode: (dto as any).couponCode ? String((dto as any).couponCode).toUpperCase() : undefined,
@@ -105,7 +107,12 @@ export class FinanceService {
 
       // Atomic paid/balance update inside the same transaction.
       const newPaid = Math.round((paid + payment.amount) * 100) / 100;
-      booking.paymentSummary = { paid: newPaid, balance: Math.max(0, Math.round((total - newPaid) * 100) / 100) };
+      const newBalance = Math.max(0, Math.round((total - newPaid) * 100) / 100);
+      booking.paymentSummary = { paid: newPaid, balance: newBalance };
+      if (newBalance === 0 && (booking.status === 'Ride Started' || booking.status === 'Ride In Progress')) {
+        booking.status = 'Completed';
+        booking.completedAt = new Date();
+      }
       if (session) {
         await booking.save({ session });
       } else {

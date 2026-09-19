@@ -19,4 +19,5 @@ export class UpdateUserDto {
   @IsOptional() @IsString() phone?: string;
   @IsOptional() @IsArray() roleIds?: string[];
   @IsOptional() @IsArray() branchIds?: string[];
+  @IsOptional() @IsBoolean() allBranches?: boolean;
 }

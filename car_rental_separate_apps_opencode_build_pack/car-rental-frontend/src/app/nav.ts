@@ -99,8 +99,9 @@ export const ADMIN_NAV: NavItem[] = [
   {
     label: 'Marketing',
     icon: 'marketing',
-    permission: ['rewards.view', 'referrals.view'],
+    permission: ['rewards.view', 'referrals.view', 'offers.manage'],
     children: [
+      { label: 'Promotions & Campaigns', to: '/admin/promotions', icon: 'dot', permission: 'offers.manage' },
       { label: 'Rewards', to: '/admin/rewards', icon: 'dot', permission: 'rewards.view' },
       { label: 'Referrals', to: '/admin/referrals', icon: 'dot', permission: 'referrals.view' },
     ],
@@ -108,6 +109,7 @@ export const ADMIN_NAV: NavItem[] = [
   { label: 'Support & Help Desk', to: '/admin/tenant-support', icon: 'reports', permission: 'settings.manage' },
   { label: 'Platform Offers & Upgrades', to: '/admin/platform-offers', icon: 'bell', permission: 'settings.manage' },
   { label: 'Reports', to: '/admin/reports', icon: 'reports', permission: 'reports.view' },
+  { label: 'Export Database', to: '/admin/data-export', icon: 'finance', permission: 'settings.manage' },
   { label: 'SaaS Billing & Plan', to: '/admin/saas-billing', icon: 'finance', permission: 'settings.manage' },
   {
     label: 'Settings',
@@ -116,6 +118,7 @@ export const ADMIN_NAV: NavItem[] = [
     children: [
       { label: 'SaaS Plan & Billing', to: '/admin/saas-billing', icon: 'dot', permission: 'settings.manage' },
       { label: 'SaaS Tax Invoices', to: '/admin/saas-invoices', icon: 'dot', permission: 'settings.manage' },
+      { label: 'Export Database Backup', to: '/admin/data-export', icon: 'dot', permission: 'settings.manage' },
       { label: 'Company', to: '/admin/settings', icon: 'dot', permission: 'settings.manage' },
       { label: 'Branches', to: '/admin/branches', icon: 'dot', permission: 'settings.manage' },
       { label: 'Feature flags', to: '/admin/feature-flags', icon: 'dot', permission: 'settings.manage' },
@@ -148,7 +151,6 @@ export const DRIVER_NAV: NavItem[] = [
   { label: 'My Bookings', to: '/driver/bookings', icon: 'booking' },
   { label: 'Live Dispatch Queue', to: '/driver/dispatch', icon: 'dashboard' },
   { label: 'Duty & Fleet Roster', to: '/driver/availability', icon: 'booking' },
-  { label: 'Pre-Trip Inspection Desk', to: '/driver/inspection', icon: 'reports' },
   { label: 'Trip History Logbook', to: '/driver/trips', icon: 'crm' },
   { label: 'Batta & Payroll Ledger', to: '/driver/payroll', icon: 'finance' },
   { label: 'Driver Dossier & License', to: '/driver/profile', icon: 'dot' },

@@ -32,17 +32,6 @@ export const DriverDutyPage: React.FC = () => {
   const [showOnboardingModal, setShowOnboardingModal] = useState<boolean>(false);
   const [realtimeTick, setRealtimeTick] = useState<number>(0);
 
-  // Inspection Redirection & Operational Guide State
-  const inspectionSuccess = searchParams.get('inspectionSuccess') === 'true';
-  const inspectedBookingNumber = searchParams.get('bookingNumber') || '';
-  const [showInspectionGuide, setShowInspectionGuide] = useState(inspectionSuccess);
-
-  useEffect(() => {
-    if (inspectionSuccess) {
-      setShowInspectionGuide(true);
-    }
-  }, [inspectionSuccess]);
-
   // Modals for Ride Ops Handshake & Completion
   const [startTripItem, setStartTripItem] = useState<any | null>(null);
   const [otpInput, setOtpInput] = useState('');
@@ -339,126 +328,6 @@ export const DriverDutyPage: React.FC = () => {
         </div>
       )}
 
-      {/* Operational Inspection Next Steps Guide Banner */}
-      {showInspectionGuide && (
-        <div className="rounded-2xl border-2 border-emerald-500 bg-gradient-to-r from-emerald-950 via-slate-900 to-slate-950 text-white p-5 md:p-6 shadow-xl space-y-4 animate-in fade-in slide-in-from-top-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-emerald-500/30 pb-4">
-            <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 bg-emerald-500 text-slate-950 rounded-2xl flex items-center justify-center text-2xl font-black shadow-lg">
-                ✓
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-lg font-black text-white">Pre-Trip Vehicle Safety Inspection Verified!</h2>
-                  <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 text-[10px] font-black px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                    Ready for Passenger
-                  </span>
-                </div>
-                <p className="text-xs text-slate-300 mt-0.5">
-                  Inspection checklist & odometer reading committed to digital contract. Follow the operational workflow steps below to execute the ride.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setShowInspectionGuide(false);
-                setSearchParams({}, { replace: true });
-              }}
-              className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg border border-slate-700 self-start sm:self-center transition-colors font-bold"
-            >
-              Dismiss Guide ✕
-            </button>
-          </div>
-
-          {/* Operational Stepper Checklist */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
-            {/* Step 1 */}
-            <div className="bg-slate-800/80 border border-emerald-500/40 p-3.5 rounded-xl space-y-1 relative">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-mono font-bold text-emerald-400 uppercase">Step 1 • Completed</span>
-                <span className="text-xs font-bold text-emerald-400">✓ Verified</span>
-              </div>
-              <h4 className="text-sm font-bold text-white">Pre-Trip Inspection</h4>
-              <p className="text-[11px] text-slate-300">Exterior, tires, fuel & AC cabin safety check synced to booking contract.</p>
-            </div>
-
-            {/* Step 2 */}
-            <div className="bg-slate-800/80 border border-sky-500/40 p-3.5 rounded-xl space-y-2 relative">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-mono font-bold text-sky-400 uppercase">Step 2 • Action</span>
-                <span className="text-xs font-bold text-sky-400">🗺️ GPS Navigation</span>
-              </div>
-              <h4 className="text-sm font-bold text-white">Navigate to Pickup</h4>
-              <p className="text-[11px] text-slate-300">Drive to passenger pickup point using turn-by-turn navigation.</p>
-              {activeTrips[0] && (
-                <a
-                  href={`https://maps.google.com/?q=${encodeURIComponent(activeTrips[0].pickupAddress)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="block text-center py-1 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-lg text-xs transition-colors shadow-xs"
-                >
-                  Open Google Maps GPS &rarr;
-                </a>
-              )}
-            </div>
-
-            {/* Step 3 */}
-            <div className="bg-slate-800/80 border border-amber-500/40 p-3.5 rounded-xl space-y-2 relative">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-mono font-bold text-amber-400 uppercase">Step 3 • Handshake</span>
-                <span className="text-xs font-bold text-amber-400">📍 Arrival Signal</span>
-              </div>
-              <h4 className="text-sm font-bold text-white">Mark Arrived & Contact</h4>
-              <p className="text-[11px] text-slate-300">Signal customer upon arrival via automated alert or direct call.</p>
-              {activeTrips[0] && (
-                <div className="flex gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateTripStatus(activeTrips[0].id, 'Arrived')}
-                    className="flex-1 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-lg text-xs transition-colors shadow-xs"
-                  >
-                    Mark Arrived
-                  </button>
-                  {activeTrips[0].customerPhone && (
-                    <a
-                      href={`tel:${activeTrips[0].customerPhone}`}
-                      className="px-2.5 py-1 bg-slate-700 hover:bg-slate-600 text-white font-bold rounded-lg text-xs"
-                    >
-                      📞 Call
-                    </a>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Step 4 & 5 */}
-            <div className="bg-slate-800/80 border border-indigo-500/40 p-3.5 rounded-xl space-y-2 relative">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-mono font-bold text-indigo-400 uppercase">Step 4 & 5 • Ride & Ledger</span>
-                <span className="text-xs font-bold text-indigo-400">🏁 Billing Log</span>
-              </div>
-              <h4 className="text-sm font-bold text-white">Verify OTP & Log Duty</h4>
-              <p className="text-[11px] text-slate-300">Enter passenger 4-digit pass code to start; record final KM & tolls to finish.</p>
-              {activeTrips[0] && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCompleteTripItem(activeTrips[0]);
-                    setEndKmInput(String(Number(activeTrips[0].startKm || 45200) + 120));
-                    setTollInput('150');
-                    setParkingInput('50');
-                  }}
-                  className="w-full py-1 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-lg text-xs transition-colors shadow-xs"
-                >
-                  Open Billing Log &rarr;
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Custom Driver Navigation Bar Header */}
       <div className="bg-slate-900 text-white p-4 rounded-2xl shadow-md flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -540,12 +409,6 @@ export const DriverDutyPage: React.FC = () => {
           className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-slate-800 transition-colors flex items-center gap-1.5"
         >
           📅 Duty Roster & Fleet
-        </Link>
-        <Link
-          to="/driver/inspection"
-          className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-slate-800 transition-colors flex items-center gap-1.5"
-        >
-          🔍 Pre-Trip Inspection Desk
         </Link>
         <Link
           to="/driver/trips"
@@ -675,7 +538,7 @@ export const DriverDutyPage: React.FC = () => {
                   <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
                     Trip Execution Pipeline & Ride Ops Status:
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center text-xs">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
                     {/* 1. Assigned */}
                     <div className={`p-2 rounded-lg border font-bold flex flex-col items-center justify-center gap-0.5 ${
                       trip.status !== 'Assigned' ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-amber-50 border-amber-300 text-amber-900'
@@ -684,17 +547,7 @@ export const DriverDutyPage: React.FC = () => {
                       <span className="text-[11px] font-extrabold">{trip.status === 'Assigned' ? 'Accept Order' : 'Confirmed'}</span>
                     </div>
 
-                    {/* 2. Pre-Trip Inspection */}
-                    <div className={`p-2 rounded-lg border font-bold flex flex-col items-center justify-center gap-0.5 ${
-                      trip.isPreTripInspected ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-slate-100 border-slate-200 text-slate-600'
-                    }`}>
-                      <span className="text-[10px] uppercase">2. Inspection</span>
-                      <span className="text-[11px] font-extrabold">
-                        {trip.isPreTripInspected ? '✓ Cleared' : 'Pending Check'}
-                      </span>
-                    </div>
-
-                    {/* 3. Arrived */}
+                    {/* 2. Arrived */}
                     <div className={`p-2 rounded-lg border font-bold flex flex-col items-center justify-center gap-0.5 ${
                       ['Arrived', 'In Progress', 'Ride In Progress', 'Completed'].includes(trip.status)
                         ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
@@ -702,13 +555,13 @@ export const DriverDutyPage: React.FC = () => {
                         ? 'bg-sky-50 border-sky-300 text-sky-900'
                         : 'bg-slate-100 border-slate-200 text-slate-500'
                     }`}>
-                      <span className="text-[10px] uppercase">3. Arrival</span>
+                      <span className="text-[10px] uppercase">2. Arrival</span>
                       <span className="text-[11px] font-extrabold">
                         {['Arrived', 'In Progress', 'Ride In Progress', 'Completed'].includes(trip.status) ? '✓ Arrived' : 'En Route'}
                       </span>
                     </div>
 
-                    {/* 4. Ride In Progress */}
+                    {/* 3. Ride In Progress */}
                     <div className={`p-2 rounded-lg border font-bold flex flex-col items-center justify-center gap-0.5 ${
                       ['In Progress', 'Ride In Progress', 'Completed'].includes(trip.status)
                         ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
@@ -716,19 +569,19 @@ export const DriverDutyPage: React.FC = () => {
                         ? 'bg-indigo-50 border-indigo-300 text-indigo-900'
                         : 'bg-slate-100 border-slate-200 text-slate-500'
                     }`}>
-                      <span className="text-[10px] uppercase">4. Passcode</span>
+                      <span className="text-[10px] uppercase">3. Passcode</span>
                       <span className="text-[11px] font-extrabold">
                         {['In Progress', 'Ride In Progress', 'Completed'].includes(trip.status) ? '✓ In Progress' : 'OTP Verify'}
                       </span>
                     </div>
 
-                    {/* 5. Completed */}
-                    <div className={`p-2 rounded-lg border font-bold flex flex-col items-center justify-center gap-0.5 sm:col-span-1 col-span-2 ${
+                    {/* 4. Completed */}
+                    <div className={`p-2 rounded-lg border font-bold flex flex-col items-center justify-center gap-0.5 ${
                       trip.status === 'Completed'
                         ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
                         : 'bg-slate-100 border-slate-200 text-slate-500'
                     }`}>
-                      <span className="text-[10px] uppercase">5. Billing</span>
+                      <span className="text-[10px] uppercase">4. Billing</span>
                       <span className="text-[11px] font-extrabold">
                         {trip.status === 'Completed' ? '✓ Ledger Billed' : 'Log KM & Tolls'}
                       </span>
@@ -873,12 +726,6 @@ export const DriverDutyPage: React.FC = () => {
                   </div>
 
                   <div className="flex gap-2">
-                    <Button
-                      onClick={() => navigate('/driver/inspection')}
-                      className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs"
-                    >
-                      📋 Vehicle Inspection Desk
-                    </Button>
                     <Button
                       onClick={() => {
                         if (navigator.clipboard) {

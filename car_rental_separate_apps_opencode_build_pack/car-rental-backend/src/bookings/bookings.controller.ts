@@ -62,7 +62,7 @@ export class BookingsController {
   @RequirePermissions('quotes.view')
   @Get('quotes')
   listQuotes(@CurrentUser() u: AuthUser, @Query('branchId') branchId?: string): Promise<any[]> {
-    return this.svc.listQuotes(u.companyId, branchId);
+    return this.svc.listQuotes(u, branchId);
   }
 
   @RequirePermissions('quotes.view')

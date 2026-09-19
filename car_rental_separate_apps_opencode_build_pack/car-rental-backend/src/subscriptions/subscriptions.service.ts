@@ -5,6 +5,8 @@ import * as crypto from 'crypto';
 import { SubscriptionPlan, SubscriptionPlanDocument } from './schemas/subscription-plan.schema';
 import { CustomerSubscription, CustomerSubscriptionDocument } from './schemas/customer-subscription.schema';
 import { Vehicle, VehicleDocument } from '../fleet/schemas/vehicle.schema';
+import { Payment, PaymentDocument } from '../finance/schemas/payment.schema';
+import { CounterService } from '../common/utils/counter.service';
 import { RealtimeGateway } from '../notifications/realtime.gateway';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -14,9 +16,63 @@ export class SubscriptionsService {
     @InjectModel(SubscriptionPlan.name) private planModel: Model<SubscriptionPlanDocument>,
     @InjectModel(CustomerSubscription.name) private subModel: Model<CustomerSubscriptionDocument>,
     @InjectModel(Vehicle.name) private vehicleModel: Model<VehicleDocument>,
+    @InjectModel(Payment.name) private paymentModel: Model<PaymentDocument>,
+    private readonly counters: CounterService,
     @Optional() private readonly realtimeGateway?: RealtimeGateway,
     @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
+
+  /**
+   * Finance linkage: every subscription carries a first-cycle lease receivable
+   * in the finance ledger. Idempotent per subscription — retries never duplicate.
+   */
+  private async recordInitialPayment(
+    companyId: string,
+    sub: CustomerSubscriptionDocument,
+    plan: { name?: string; monthlyFee?: number; securityDeposit?: number },
+    branchId?: string,
+  ): Promise<PaymentDocument | null> {
+    try {
+      const idempotencyKey = `caas-init-${String(sub._id)}`;
+      const existing = await this.paymentModel.findOne({ companyId, idempotencyKey }).lean();
+      if (existing) return existing as unknown as PaymentDocument;
+      const paymentNumber = await this.counters.next(`payment:${companyId}`, 'PAY-', 6);
+      const amount = Number(plan?.monthlyFee || 0);
+      const doc = new this.paymentModel({
+        paymentNumber,
+        companyId,
+        branchId,
+        customerId: (sub as any).customerId,
+        amount,
+        currency: 'INR',
+        method: 'subscription',
+        provider: 'caas',
+        status: 'Pending',
+        idempotencyKey,
+        notes: `CaaS first-cycle lease — ${(plan as any)?.name || 'plan'} | deposit ₹${Number((plan as any)?.securityDeposit || 0)} held | sub ${String(sub._id)}`,
+        createdBy: 'system:caas',
+      });
+      return await doc.save();
+    } catch {
+      // Ledger write must never break subscription creation itself.
+      return null;
+    }
+  }
+
+  private async markLinkedPayment(
+    companyId: string,
+    subscriptionId: string,
+    patch: Partial<Pick<Payment, 'status' | 'method' | 'providerReference' | 'receiptUrl' | 'paidAt' | 'notes'>>,
+  ): Promise<void> {
+    try {
+      await this.paymentModel.updateOne(
+        { companyId, idempotencyKey: `caas-init-${subscriptionId}` },
+        { $set: { ...patch } },
+      );
+    } catch {
+      // Non-blocking ledger sync.
+    }
+  }
 
   /** Phase 3: crypto-random 32-char QR with expiry; single-use enforced at verify. */
   private newQrPass(): { qrPassCode: string; qrExpiresAt: Date } {
@@ -57,8 +113,20 @@ export class SubscriptionsService {
     return this.planModel.find({ companyId, isActive: true }).exec();
   }
 
-  async getAllPlansAdmin(companyId: string): Promise<SubscriptionPlan[]> {
-    return this.planModel.find({ companyId }).exec();
+  async getAllPlansAdmin(companyId: string, branchId?: string): Promise<SubscriptionPlan[]> {
+    const filter: any = { companyId };
+    if (branchId && branchId !== 'all') filter.branchId = branchId;
+    const plans = await this.planModel.find(filter).exec();
+    // Real subscriber counts — never assume 1.
+    const counts = await this.subModel.aggregate([
+      { $match: { companyId, status: { $in: ['Active', 'PendingSwap', 'PendingConfirmation'] } } },
+      { $group: { _id: '$planId', n: { $sum: 1 } } },
+    ]);
+    const byPlan = new Map(counts.map((c: any) => [String(c._id), c.n]));
+    return plans.map((p: any) => ({
+      ...p.toObject(),
+      activeSubscribers: byPlan.get(String(p._id)) || 0,
+    })) as unknown as SubscriptionPlan[];
   }
 
   async subscribeCustomer(
@@ -82,20 +150,9 @@ export class SubscriptionsService {
       plan = await this.planModel.findOne({ companyId, isActive: true });
     }
     if (!plan) {
-      plan = await this.planModel.create({
-        companyId,
-        name: 'Executive Fleet Tier',
-        code: 'executive-tier',
-        tier: 'Executive',
-        monthlyFee: 24999,
-        includedKmPerMonth: 2500,
-        allowedSwapsPerMonth: 2,
-        extraKmChargeRate: 15,
-        delayFeePerDay: 500,
-        securityDeposit: 15000,
-        eligibleVehicleClasses: ['Executive Sedan', 'Luxury SUV'],
-        isActive: true,
-      });
+      throw new NotFoundException(
+        'No subscription plans exist for this company yet. An admin must create a plan first.',
+      );
     }
 
     let subscription = await this.subModel.findOne({
@@ -117,23 +174,31 @@ export class SubscriptionsService {
       subscription.paymentStatus = 'submitted';
       subscription.currentPeriodEnd = periodEnd;
     } else {
+      // Resolve the requested vehicle honestly — never invent one.
+      let resolvedVehicleId: string | undefined;
+      let resolvedVehicleName = 'Pending handover';
+      if (initialVehicleId && isValidObjectId(initialVehicleId)) {
+        const veh: any = await this.vehicleModel.findOne({ _id: initialVehicleId, companyId }).lean();
+        if (veh) {
+          resolvedVehicleId = String(veh._id);
+          resolvedVehicleName = `${veh.make || ''} ${veh.model || ''}`.trim() + (veh.registrationNumber ? ` (${veh.registrationNumber})` : '');
+        }
+      }
       subscription = new this.subModel({
         companyId,
         customerId,
-        customerName: 'Customer User',
         planId: plan._id.toString(),
         planName: plan.name,
         monthlyFee: plan.monthlyFee,
         status: 'Active',
         paymentStatus: 'submitted',
-        currentVehicleId: initialVehicleId || 'v-exec-01',
-        currentVehicle: initialVehicleId || 'Mercedes-Benz S-Class (EX-908-NY)',
+        currentVehicleId: resolvedVehicleId,
+        currentVehicle: resolvedVehicleName,
         swapsUsedThisMonth: 0,
         allowedSwaps: plan.allowedSwapsPerMonth,
         durationMonths,
         qrPassCode,
         qrExpiresAt,
-        kycVerified: true,
         currentPeriodStart: now,
         currentPeriodEnd: periodEnd,
         autoRenew: true,
@@ -149,7 +214,8 @@ export class SubscriptionsService {
     }
 
     const saved = await subscription.save();
-    await this.syncVehicleStatus(companyId, initialVehicleId || saved.currentVehicleId, 'Assigned');
+    await this.recordInitialPayment(companyId, saved, plan, (saved as any).branchId);
+    await this.syncVehicleStatus(companyId, initialVehicleId || (saved as any).currentVehicleId, 'Assigned');
 
     if (this.notificationsService) {
       await this.notificationsService.notify(companyId, {
@@ -182,7 +248,14 @@ export class SubscriptionsService {
     vehicleId?: string;
     vehicleName?: string;
     durationMonths: number;
+    branchId?: string;
   }): Promise<CustomerSubscription> {
+    if (!dto?.customerId) {
+      throw new BadRequestException('customerId is required to assign a subscription');
+    }
+    if (!dto?.planId) {
+      throw new BadRequestException('planId is required to assign a subscription');
+    }
     let plan: any = null;
     if (isValidObjectId(dto.planId)) {
       plan = await this.planModel.findOne({ _id: dto.planId, companyId });
@@ -194,17 +267,9 @@ export class SubscriptionsService {
       });
     }
     if (!plan) {
-      const defaultTierPlans = [
-        { name: 'Executive Fleet Tier', code: 'SUB-EXEC-01', tier: 'Executive', monthlyFee: 24999, includedKmPerMonth: 2000, allowedSwapsPerMonth: 1, extraKmChargeRate: 15, delayFeePerDay: 500, securityDeposit: 10000, eligibleVehicleClasses: ['Executive Sedan', 'Midsize SUV'] },
-        { name: 'Luxury Chauffeur Tier', code: 'SUB-LUX-02', tier: 'Luxury', monthlyFee: 49999, includedKmPerMonth: 3500, allowedSwapsPerMonth: 2, extraKmChargeRate: 25, delayFeePerDay: 1000, securityDeposit: 25000, eligibleVehicleClasses: ['BMW 7 Series', 'Mercedes S-Class', 'Cadillac Escalade'] },
-        { name: 'Supercar & Elite Pass', code: 'SUB-ELITE-03', tier: 'Supercar', monthlyFee: 99999, includedKmPerMonth: 5000, allowedSwapsPerMonth: 4, extraKmChargeRate: 40, delayFeePerDay: 2500, securityDeposit: 50000, eligibleVehicleClasses: ['Porsche 911 GT3', 'Lamborghini Huracan', 'Bentley Continental'] },
-      ];
-      for (const p of defaultTierPlans) {
-        const created = await this.planModel.create({ companyId, ...p });
-        if (p.code === dto.planId || p.tier === dto.planId || p.name === dto.planId || !plan) {
-          plan = created;
-        }
-      }
+      throw new NotFoundException(
+        `Subscription plan '${dto.planId}' not found. Create the plan first — demo plans are never auto-created.`,
+      );
     }
 
     // Phase 3: block double-active subscription for the same customer.
@@ -221,27 +286,51 @@ export class SubscriptionsService {
     periodEnd.setMonth(periodEnd.getMonth() + (dto.durationMonths || 1));
 
     const { qrPassCode, qrExpiresAt } = this.newQrPass();
-    const custName = dto.customerName || dto.customerId || 'Valued Customer';
-    const custPhone = dto.customerPhone || '+91 98765 88990';
-    const custEmail = dto.customerEmail || 'customer@company.local';
-    const vehName = dto.vehicleName || dto.vehicleId || 'Mercedes-Benz S-Class (EX-908-NY)';
+    // Resolve the vehicle by real ID — never store display names as IDs.
+    let resolvedVehicleId: string | undefined;
+    let vehName = 'Pending handover';
+    const vehicleRef = dto.vehicleId || dto.vehicleName;
+    if (vehicleRef) {
+      if (isValidObjectId(vehicleRef)) {
+        const veh: any = await this.vehicleModel.findOne({ _id: vehicleRef, companyId }).lean();
+        if (veh) {
+          resolvedVehicleId = String(veh._id);
+          vehName = `${veh.make || ''} ${veh.model || ''}`.trim() + (veh.registrationNumber ? ` (${veh.registrationNumber})` : '');
+        }
+      } else {
+        const regMatch = vehicleRef.match(/\(([A-Z0-9-]+)\)/i);
+        const reg = regMatch ? regMatch[1] : vehicleRef;
+        const veh: any = await this.vehicleModel
+          .findOne({ companyId, $or: [{ registrationNumber: reg }, { registrationNumber: vehicleRef }] })
+          .lean();
+        if (veh) {
+          resolvedVehicleId = String(veh._id);
+          vehName = `${veh.make || ''} ${veh.model || ''}`.trim() + (veh.registrationNumber ? ` (${veh.registrationNumber})` : '');
+        } else {
+          vehName = vehicleRef;
+        }
+      }
+    }
 
     const subscription = new this.subModel({
       companyId,
+      ...(dto.branchId && dto.branchId !== 'all' ? { branchId: dto.branchId } : {}),
       customerId: dto.customerId,
-      customerName: custName,
-      customerPhone: custPhone,
-      customerEmail: custEmail,
+      ...(dto.customerName ? { customerName: dto.customerName } : {}),
+      ...(dto.customerPhone ? { customerPhone: dto.customerPhone } : {}),
+      ...(dto.customerEmail ? { customerEmail: dto.customerEmail } : {}),
       planId: plan._id.toString(),
       planName: plan.name,
+      monthlyFee: plan.monthlyFee,
       status: 'Active',
-      currentVehicleId: vehName,
+      paymentStatus: 'submitted',
+      currentVehicleId: resolvedVehicleId,
       currentVehicle: vehName,
       swapsUsedThisMonth: 0,
+      allowedSwaps: plan.allowedSwapsPerMonth,
       durationMonths: dto.durationMonths || 1,
       qrPassCode,
       qrExpiresAt,
-      kycVerified: true,
       assignedByAdmin: true,
       currentPeriodStart: now,
       currentPeriodEnd: periodEnd,
@@ -253,14 +342,15 @@ export class SubscriptionsService {
         extraKmChargeRate: plan.extraKmChargeRate,
         delayFeePerDay: plan.delayFeePerDay,
         allowedSwapsPerMonth: plan.allowedSwapsPerMonth,
-        customerName: custName,
-        customerPhone: custPhone,
+        ...(dto.customerName ? { customerName: dto.customerName } : {}),
+        ...(dto.customerPhone ? { customerPhone: dto.customerPhone } : {}),
         vehicleName: vehName,
       },
     });
 
     const saved = await subscription.save();
-    await this.syncVehicleStatus(companyId, dto.vehicleId || dto.vehicleName || vehName, 'Assigned');
+    await this.recordInitialPayment(companyId, saved, plan, (saved as any).branchId);
+    await this.syncVehicleStatus(companyId, resolvedVehicleId || undefined, 'Assigned');
 
     // Persistent in-app notification in MongoDB
     if (this.notificationsService) {
@@ -299,7 +389,7 @@ export class SubscriptionsService {
       this.realtimeGateway.emitToCompany(companyId, 'subscription.created', {
         subscriptionId: saved._id,
         customerId: dto.customerId,
-        customerName: custName,
+        customerName: (saved as any).customerName || dto.customerName || null,
         planName: plan.name,
       });
     }
@@ -347,27 +437,33 @@ export class SubscriptionsService {
     };
   }
 
-  async getAllSubscriptionsAdmin(companyId: string): Promise<any[]> {
-    const subs = await this.subModel.find({ companyId }).sort({ createdAt: -1 }).exec();
+  async getAllSubscriptionsAdmin(companyId: string, branchId?: string): Promise<any[]> {
+    const filter: any = { companyId };
+    if (branchId && branchId !== 'all') filter.branchId = branchId;
+    const subs = await this.subModel.find(filter).sort({ createdAt: -1 }).exec();
     return subs.map((sub: any) => ({
       _id: String(sub._id),
+      branchId: sub.branchId || null,
       customerId: sub.customerId,
-      customerName: sub.customerName || sub.customerId || 'Valued Customer',
-      customerPhone: sub.customerPhone || '+91 98765 88990',
-      customerEmail: sub.customerEmail || 'customer@company.local',
+      customerName: sub.customerName || null,
+      customerPhone: sub.customerPhone || null,
+      customerEmail: sub.customerEmail || null,
       planId: sub.planId,
-      planName: sub.planName || sub.agreementSummary?.planName || 'Luxury Chauffeur Tier',
+      planName: sub.planName || sub.agreementSummary?.planName || null,
+      monthlyFee: sub.monthlyFee ?? sub.agreementSummary?.monthlyFee ?? null,
       status: sub.status || 'Active',
-      currentVehicle: sub.currentVehicle || sub.currentVehicleId || 'Mercedes-Benz S-Class (EX-908-NY)',
+      paymentStatus: sub.paymentStatus || 'pending',
+      currentVehicleId: sub.currentVehicleId || null,
+      currentVehicle: sub.currentVehicle || null,
       swapsUsedThisMonth: sub.swapsUsedThisMonth || 0,
-      allowedSwaps: sub.agreementSummary?.allowedSwapsPerMonth || 2,
+      allowedSwaps: sub.allowedSwaps ?? sub.agreementSummary?.allowedSwapsPerMonth ?? 0,
       durationMonths: sub.durationMonths || 1,
-      qrPassCode: sub.qrPassCode || 'CAAS-QR-882190',
-      kycVerified: sub.kycVerified ?? true,
-      assignedByAdmin: sub.assignedByAdmin ?? true,
+      qrPassCode: sub.qrPassCode || null,
+      kycVerified: sub.kycVerified ?? false,
+      assignedByAdmin: sub.assignedByAdmin ?? false,
       nextBillingDate: sub.currentPeriodEnd
         ? new Date(sub.currentPeriodEnd).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-        : '28 Sep 2026',
+        : null,
       requestedSwapTo: sub.swapHistory?.find((s: any) => s.status === 'Pending')?.toVehicleId,
       agreementSummary: sub.agreementSummary,
     }));
@@ -620,77 +716,76 @@ export class SubscriptionsService {
   }
 
   async getCaasAgreement(companyId: string, customerId: string): Promise<any> {
-    const sub = await this.subModel
+    const sub: any = await this.subModel
       .findOne({ companyId, customerId, status: { $ne: 'Cancelled' } })
       .sort({ createdAt: -1 })
+      .lean()
       .exec();
+    if (!sub) {
+      throw new NotFoundException('No active subscription found for agreement generation');
+    }
 
-    const planName = sub?.planName || 'Executive Fleet Tier';
-    const vehicleName = sub?.currentVehicle || sub?.currentVehicleId || 'Mercedes-Benz S-Class (EX-908-NY)';
-    const monthlyFee = sub?.agreementSummary?.monthlyFee || 24999;
-    const durationMonths = sub?.durationMonths || 3;
-    const qrPassCode = sub?.qrPassCode || 'CAAS-QR-750587';
-    const agreementNumber = `AGR-CAAS-${qrPassCode.replace(/\D/g, '') || '750587'}`;
-    const invoiceNumber = `INV-CAAS-2026-${qrPassCode.replace(/\D/g, '') || '001'}`;
+    const planName = sub.planName || sub.agreementSummary?.planName || null;
+    const vehicleName = sub.currentVehicle || null;
+    const monthlyFee = Number(sub.monthlyFee ?? sub.agreementSummary?.monthlyFee ?? 0);
+    const securityDeposit = Number(sub.agreementSummary?.securityDeposit ?? 0);
+    const durationMonths = sub.durationMonths || 1;
+    const qrPassCode = sub.qrPassCode || null;
+    const agreementNumber = `AGR-CAAS-${String(sub._id).slice(-6).toUpperCase()}`;
+    const invoiceNumber = await this.counters.next(`invoice:${companyId}`, 'INV-CAAS-', 6);
+    const paidLabels: Record<string, string> = {
+      paid: 'Paid ✓ (Active CaaS Lease)',
+      verified: 'Verified — awaiting settlement',
+      submitted: 'Payment submitted — awaiting admin verification',
+      requested: 'Payment requested',
+      pending: 'Payment pending',
+    };
 
     return {
       agreementNumber,
       invoiceNumber,
-      subscriptionId: sub?._id || 'sub-750587',
-      lessor: {
-        companyName: 'WheelHouse Ops Fleet Technologies Pvt Ltd',
-        branch: 'Hyderabad Executive Concierge Hub',
-        registrationNumber: 'CIN-U72900TS2026PTC998210',
-        gstin: '36AAACW8890A1Z5',
-        authorizedSignatory: 'Operations Director',
-        contactEmail: 'caas-admin@company.local',
-        contactPhone: '+91 40 6789 0000',
-      },
+      subscriptionId: String(sub._id),
       lessee: {
-        customerId: sub?.customerId || customerId || 'cust-101',
-        customerName: sub?.customerName || 'srikanth',
-        customerPhone: sub?.customerPhone || '9898495415',
-        customerEmail: sub?.customerEmail || 'customer@company.local',
-        address: 'Hitec City Phase II, Jubilee Hills, Hyderabad - 500081',
-        aadhaarNumber: 'XXXX-XXXX-8921',
-        drivingLicenseNumber: 'TS-09-2024-998214',
-        kycStatus: 'Verified ✓ (Aadhaar & DL eKYC Completed)',
+        customerId: sub.customerId || customerId,
+        customerName: sub.customerName || null,
+        customerPhone: sub.customerPhone || null,
+        customerEmail: sub.customerEmail || null,
+        kycStatus: sub.kycVerified ? 'Verified ✓' : 'Pending verification',
       },
       subscriptionTerms: {
         planName,
         vehicleAssigned: vehicleName,
         leaseDurationMonths: durationMonths,
         monthlyRate: monthlyFee,
-        securityDeposit: sub?.agreementSummary?.securityDeposit || 10000,
-        includedDistanceKmPerMonth: sub?.agreementSummary?.includedKmPerMonth || 2000,
-        extraKmChargeRate: sub?.agreementSummary?.extraKmChargeRate || 15,
-        delayFeePerDay: sub?.agreementSummary?.delayFeePerDay || 500,
-        swapsAllowedPerMonth: sub?.agreementSummary?.allowedSwapsPerMonth || 1,
-        swapsUsedThisMonth: sub?.swapsUsedThisMonth || 0,
+        securityDeposit,
+        includedDistanceKmPerMonth: sub.agreementSummary?.includedKmPerMonth ?? null,
+        extraKmChargeRate: sub.agreementSummary?.extraKmChargeRate ?? null,
+        delayFeePerDay: sub.agreementSummary?.delayFeePerDay ?? null,
+        swapsAllowedPerMonth: sub.allowedSwaps ?? sub.agreementSummary?.allowedSwapsPerMonth ?? 0,
+        swapsUsedThisMonth: sub.swapsUsedThisMonth || 0,
         qrPassCode,
-        startDate: sub?.currentPeriodStart ? new Date(sub.currentPeriodStart).toISOString().split('T')[0] : '2026-09-01',
-        endDate: sub?.currentPeriodEnd ? new Date(sub.currentPeriodEnd).toISOString().split('T')[0] : '2026-12-01',
-        autoRenew: true,
+        startDate: sub.currentPeriodStart ? new Date(sub.currentPeriodStart).toISOString().split('T')[0] : null,
+        endDate: sub.currentPeriodEnd ? new Date(sub.currentPeriodEnd).toISOString().split('T')[0] : null,
+        autoRenew: sub.autoRenew ?? true,
       },
       eSignDetails: {
-        signed: sub?.agreementSummary?.signed ?? true,
-        signedAt: sub?.agreementSummary?.signedAt || new Date().toISOString(),
-        signatureHash: sub?.agreementSummary?.signatureHash || 'ESIGN-HASH-TS998210-VERIFIED',
-        ipAddress: '103.221.84.12',
+        signed: Boolean(sub.agreementSummary?.signed),
+        signedAt: sub.agreementSummary?.signedAt || null,
+        signatureHash: sub.agreementSummary?.signatureHash || null,
       },
       invoice: {
         invoiceNumber,
         invoiceDate: new Date().toISOString().split('T')[0],
-        dueDate: sub?.currentPeriodStart ? new Date(sub.currentPeriodStart).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+        dueDate: sub.currentPeriodStart ? new Date(sub.currentPeriodStart).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
         lineItems: [
-          { description: `${planName} CaaS Lease (1 Month)`, amount: monthlyFee },
-          { description: 'Refundable Security Deposit (Held in Escrow)', amount: sub?.agreementSummary?.securityDeposit || 10000 },
+          { description: `${planName || 'CaaS Plan'} Lease (1 Month)`, amount: monthlyFee },
+          { description: 'Refundable Security Deposit (Held in Escrow)', amount: securityDeposit },
           { description: 'Zero-Dep Commercial Insurance & Maintenance Fee', amount: 0 },
         ],
-        subtotal: monthlyFee + (sub?.agreementSummary?.securityDeposit || 10000),
+        subtotal: monthlyFee + securityDeposit,
         taxGst: Math.round(monthlyFee * 0.18),
-        totalAmount: monthlyFee + (sub?.agreementSummary?.securityDeposit || 10000) + Math.round(monthlyFee * 0.18),
-        paymentStatus: 'Paid ✓ (Active CaaS Lease)',
+        totalAmount: monthlyFee + securityDeposit + Math.round(monthlyFee * 0.18),
+        paymentStatus: paidLabels[sub.paymentStatus] || sub.paymentStatus || 'pending',
       },
     };
   }
@@ -882,16 +977,22 @@ export class SubscriptionsService {
       .findOne({ companyId, customerId })
       .sort({ createdAt: -1 });
 
-    if (sub) {
-      sub.paymentStatus = 'paid';
-      sub.agreementSummary = {
-        ...sub.agreementSummary,
-        paymentCleared: true,
-        clearedAt: new Date().toISOString(),
-        paymentStatus: 'Paid ✓ (Settled in Full)',
-      };
-      await sub.save();
+    if (!sub) {
+      throw new NotFoundException('No subscription found for this customer — nothing to clear');
     }
+    sub.paymentStatus = 'paid';
+    sub.agreementSummary = {
+      ...sub.agreementSummary,
+      paymentCleared: true,
+      clearedAt: new Date().toISOString(),
+      paymentStatus: 'Paid ✓ (Settled in Full)',
+    };
+    await sub.save();
+    await this.markLinkedPayment(companyId, String(sub._id), {
+      status: 'Paid',
+      paidAt: new Date(),
+      notes: `CaaS payment cleared (settle) | sub ${String(sub._id)}`,
+    });
 
     return {
       success: true,
@@ -934,6 +1035,16 @@ export class SubscriptionsService {
 
     const saved = await sub.save();
 
+    // Finance ledger: the initial-cycle receivable moves to Processing with
+    // the customer's real method + reference. No auto-Paid — admin verifies.
+    await this.markLinkedPayment(companyId, String(saved._id), {
+      status: 'Processing',
+      method: dto.method,
+      providerReference: dto.transactionRef,
+      receiptUrl: dto.receiptUrl,
+      notes: `CaaS payment submitted via ${dto.method}${dto.transactionRef ? ` ref ${dto.transactionRef}` : ''} | sub ${String(saved._id)}`,
+    });
+
     if (this.realtimeGateway) {
       this.realtimeGateway.emitToCompany(companyId, 'subscription.payment_submitted', {
         subscriptionId: saved._id,
@@ -975,6 +1086,13 @@ export class SubscriptionsService {
     };
 
     const saved = await sub.save();
+
+    // Finance ledger: receivable settles to Paid on admin approval.
+    await this.markLinkedPayment(companyId, String(saved._id), {
+      status: 'Paid',
+      paidAt: new Date(),
+      notes: `CaaS payment approved by admin | sub ${String(saved._id)}`,
+    });
 
     if (this.realtimeGateway) {
       this.realtimeGateway.emitToUser(sub.customerId, 'subscription.payment_approved', {

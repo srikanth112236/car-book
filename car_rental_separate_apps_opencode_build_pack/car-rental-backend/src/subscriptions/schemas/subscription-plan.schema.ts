@@ -8,6 +8,9 @@ export class SubscriptionPlan {
   @Prop({ required: true, index: true })
   companyId: string;
 
+  @Prop({ index: true })
+  branchId?: string;
+
   @Prop({ required: true })
   name: string;
 

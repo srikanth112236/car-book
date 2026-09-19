@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { SuperadminService } from './superadmin.service';
 import { SuperAdminGuard } from '../common/guards/superadmin.guard';
@@ -286,6 +286,34 @@ export class SuperadminController {
   @Get('dlt-templates')
   getDltTemplates() {
     return this.superadminService.getDltTemplates();
+  }
+
+  @Get('platform-settings')
+  getPlatformSettings() {
+    return this.superadminService.getPlatformSettings();
+  }
+
+  @Put('platform-settings')
+  updatePlatformSettings(@CurrentUser() u: AuthUser, @Body() body: any) {
+    return this.superadminService.updatePlatformSettings(body, u?.email);
+  }
+
+  @Patch('tenants/:id/trial-limits')
+  updateTenantTrialLimits(
+    @Param('id') id: string,
+    @Body()
+    body: {
+      customTrialBookingLimit?: number | null;
+      customTrialVehicleLimit?: number | null;
+      customTrialDriverLimit?: number | null;
+      customTrialBranchLimit?: number | null;
+      customTrialStaffLimit?: number | null;
+      extendTrialDays?: number;
+      unfreeze?: boolean;
+      bypassLockout?: boolean;
+    },
+  ) {
+    return this.superadminService.updateTenantTrialOverrides(id, body);
   }
 }
 

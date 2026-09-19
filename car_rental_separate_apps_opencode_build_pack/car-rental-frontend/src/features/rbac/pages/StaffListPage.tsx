@@ -19,7 +19,7 @@ export function StaffListPage() {
   const [creating, setCreating] = useState(false);
   const [createdCredentials, setCreatedCredentials] = useState<any | null>(null);
 
-  const { activeBranchId, activeBranchName, activeCity } = useBranchStore();
+  const { activeBranchId, activeBranchName } = useBranchStore();
   const { data, isLoading, error, refetch } = useStaffList(page);
 
   // Phase 5 harden: credentials shown once — auto-clear after 60s (copy only, never stored).
@@ -33,15 +33,19 @@ export function StaffListPage() {
     const list = data?.data ?? [];
     if (activeBranchId === 'all') return list;
 
+    // Staff carry branchIds[] (legacy docs may only have branchId).
     return list.filter((member: any) => {
-      return (
-        (member.branchId && member.branchId.toLowerCase() === activeBranchId.toLowerCase()) ||
-        (member.hubLocation && member.hubLocation.toLowerCase().includes(activeCity.toLowerCase())) ||
-        (member.city && member.city.toLowerCase() === activeCity.toLowerCase()) ||
-        (member.location && member.location.toLowerCase().includes(activeCity.toLowerCase()))
-      );
+      const ids: string[] = Array.isArray(member.branchIds) && member.branchIds.length > 0
+        ? member.branchIds
+        : member.branchId
+          ? [member.branchId]
+          : [];
+      // Global-access members appear under every hub; restricted ones only theirs.
+      if (member.allBranches) return true;
+      if (ids.length === 0) return false;
+      return ids.some((id) => String(id).toLowerCase() === activeBranchId.toLowerCase());
     });
-  }, [data, activeBranchId, activeCity]);
+  }, [data, activeBranchId]);
 
   const handleDone = (result?: any) => {
     setCreating(false);

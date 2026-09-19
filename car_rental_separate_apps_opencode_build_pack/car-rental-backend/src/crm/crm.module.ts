@@ -11,6 +11,10 @@ import { CounterService } from '../common/utils/counter.service';
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { Booking, BookingSchema } from '../bookings/schemas/booking.schema';
 import { Payment, PaymentSchema } from '../finance/schemas/payment.schema';
+import { Campaign, CampaignSchema } from './schemas/campaign.schema';
+import { CampaignsService } from './campaigns.service';
+import { CampaignsController } from './campaigns.controller';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
   imports: [
@@ -22,10 +26,12 @@ import { Payment, PaymentSchema } from '../finance/schemas/payment.schema';
       { name: User.name, schema: UserSchema },
       { name: Booking.name, schema: BookingSchema },
       { name: Payment.name, schema: PaymentSchema },
+      { name: Campaign.name, schema: CampaignSchema },
     ]),
+    NotificationsModule,
   ],
-  providers: [CrmService, CounterService],
-  controllers: [CrmController],
-  exports: [CrmService, MongooseModule],
+  providers: [CrmService, CampaignsService, CounterService],
+  controllers: [CrmController, CampaignsController],
+  exports: [CrmService, CampaignsService, MongooseModule],
 })
 export class CrmModule {}

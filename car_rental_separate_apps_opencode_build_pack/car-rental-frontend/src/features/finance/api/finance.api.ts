@@ -8,8 +8,17 @@ export const paymentsApi = {
     return api<Paged<Payment>>(`/payments?${p.toString()}`);
   },
   get: (id: string) => api<Payment>(`/payments/${id}`),
-  record: (input: { bookingId: string; customerId?: string; amount: number; method: string; idempotencyKey?: string }) =>
-    api<Payment>('/payments', { method: 'POST', body: input }),
+  record: (input: {
+    bookingId: string;
+    customerId?: string;
+    amount: number;
+    method: string;
+    idempotencyKey?: string;
+    providerReference?: string;
+    notes?: string;
+    proofUrl?: string;
+    receiptUrl?: string;
+  }) => api<Payment>('/payments', { method: 'POST', body: input }),
   refund: (id: string, amount?: number, reason?: string, idempotencyKey?: string) =>
     api<Payment>(`/payments/${id}/refund`, { method: 'POST', body: { amount, reason, idempotencyKey } }),
 };

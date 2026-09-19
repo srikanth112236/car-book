@@ -8,6 +8,7 @@ import { RewardTxn, RewardTxnSchema } from '../rewards/schemas/reward-txn.schema
 import { Referral, ReferralSchema } from '../rewards/schemas/referral.schema';
 import { Offer, OfferSchema } from '../finance/schemas/offer.schema';
 import { CompanySettings, CompanySettingsSchema } from '../settings/schemas/company-settings.schema';
+import { StorageProvider } from '../uploads/storage.provider';
 import { PortalService } from './portal.service';
 import { PortalController } from './portal.controller';
 
@@ -24,7 +25,7 @@ import { PortalController } from './portal.controller';
       { name: CompanySettings.name, schema: CompanySettingsSchema },
     ]),
   ],
-  providers: [PortalService],
+  providers: [PortalService, StorageProvider],
   controllers: [PortalController],
 })
 export class PortalModule {}

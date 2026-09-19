@@ -28,7 +28,20 @@ export interface PortalInvoice {
 
 export interface PortalTrack {
   success: boolean;
-  customer: { _id: string; name: string; phone: string; customerNumber: string; referralCode?: string };
+  customer: {
+    _id: string;
+    name: string;
+    phone: string;
+    customerNumber: string;
+    referralCode?: string;
+    email?: string;
+    savedKyc?: Record<string, any>;
+    preferences?: Record<string, any>;
+    savedAddresses?: any[];
+    corporateGst?: Record<string, any>;
+    emergencyContact?: Record<string, any>;
+    companyId?: string;
+  };
   bookings: PortalBooking[];
   leads?: {
     _id: string;

@@ -11,6 +11,14 @@ import { User, UserSchema } from '../users/schemas/user.schema';
 import { Booking, BookingSchema } from '../bookings/schemas/booking.schema';
 import { Payment, PaymentSchema } from '../finance/schemas/payment.schema';
 
+import { Customer, CustomerSchema } from '../crm/schemas/customer.schema';
+import { Lead, LeadSchema } from '../crm/schemas/lead.schema';
+import { Vehicle, VehicleSchema } from '../fleet/schemas/vehicle.schema';
+import { Driver, DriverSchema } from '../fleet/schemas/driver.schema';
+import { Quote, QuoteSchema } from '../bookings/schemas/quote.schema';
+import { ExportService } from './export.service';
+import { ExportController } from './export.controller';
+
 @Module({
   imports: [
     MongooseModule.forFeature([
@@ -21,10 +29,15 @@ import { Payment, PaymentSchema } from '../finance/schemas/payment.schema';
       { name: User.name, schema: UserSchema },
       { name: Booking.name, schema: BookingSchema },
       { name: Payment.name, schema: PaymentSchema },
+      { name: Customer.name, schema: CustomerSchema },
+      { name: Lead.name, schema: LeadSchema },
+      { name: Vehicle.name, schema: VehicleSchema },
+      { name: Driver.name, schema: DriverSchema },
+      { name: Quote.name, schema: QuoteSchema },
     ]),
   ],
-  providers: [SettingsService],
-  controllers: [SettingsController],
-  exports: [SettingsService],
+  providers: [SettingsService, ExportService],
+  controllers: [SettingsController, ExportController],
+  exports: [SettingsService, ExportService],
 })
 export class SettingsModule {}

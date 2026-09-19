@@ -13,26 +13,6 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false, bufferLogs: false });
   const config = app.get(ConfigService);
 
-  // Preserve the raw body for /webhook so future Meta signature verification
-  // (X-Hub-Signature-256 HMAC over raw bytes) can use req.rawBody.
-  app.use(
-    json({
-      limit: '2mb',
-      verify: (req: any, _res, buf: Buffer) => {
-        try {
-          const url: string = req.originalUrl || req.url || '';
-          if (url === '/webhook' || url.startsWith('/webhook?') || url.startsWith('/webhook/')) {
-            req.rawBody = Buffer.from(buf);
-          }
-        } catch {
-          // Never break body parsing because of raw-body capture.
-        }
-      },
-    }),
-  );
-  app.use(urlencoded({ limit: '2mb', extended: true }));
-
-  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   const configuredWebUrl = config.get<string>('app.webUrl') ?? process.env.WEB_URL ?? 'https://car-rental-frontend-fsc3.onrender.com';
   const allowedOrigins = [
     'https://car-rental-frontend-fsc3.onrender.com',
@@ -43,6 +23,8 @@ async function bootstrap() {
     ...configuredWebUrl.split(',').map((u) => u.trim()),
   ].filter(Boolean);
 
+  // CORS must be registered BEFORE any body-parsing middleware so that CORS
+  // errors still surface correct headers even when a request body is rejected.
   app.enableCors({
     origin: (origin, callback) => {
       if (!origin || allowedOrigins.includes(origin) || origin.endsWith('.onrender.com') || origin.includes('localhost')) {
@@ -67,6 +49,27 @@ async function bootstrap() {
     exposedHeaders: ['x-correlation-id', 'Content-Disposition'],
     optionsSuccessStatus: 204,
   });
+
+  // Preserve the raw body for /webhook so future Meta signature verification
+  // (X-Hub-Signature-256 HMAC over raw bytes) can use req.rawBody.
+  app.use(
+    json({
+      limit: '10mb',
+      verify: (req: any, _res, buf: Buffer) => {
+        try {
+          const url: string = req.originalUrl || req.url || '';
+          if (url === '/webhook' || url.startsWith('/webhook?') || url.startsWith('/webhook/')) {
+            req.rawBody = Buffer.from(buf);
+          }
+        } catch {
+          // Never break body parsing because of raw-body capture.
+        }
+      },
+    }),
+  );
+  app.use(urlencoded({ limit: '10mb', extended: true }));
+
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 
   // Meta requires the webhook at root /webhook (not /api/v1/webhook).
   app.setGlobalPrefix('api', {

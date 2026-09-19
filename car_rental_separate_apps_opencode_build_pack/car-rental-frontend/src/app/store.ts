@@ -122,13 +122,10 @@ export function clearAllSessions() {
   } catch {
     /* storage unavailable */
   }
-  try {
-    if (typeof window !== 'undefined' && (window as any).indexedDB?.deleteDatabase) {
-      (window as any).indexedDB.deleteDatabase('CarRentalHandoverDB');
-    }
-  } catch {
-    /* ignore */
-  }
+  // NOTE: We no longer nuke IndexedDB (CarRentalHandoverDB) on logout.
+  // Handover media (videos, photos) is tenant-namespaced in handover-db.ts,
+  // so data won't leak across sessions. This preserves uploaded videos/photos
+  // across logout/login cycles.
 }
 
 function persist(session: Session | null, user?: SessionUser | null, permissions?: string[]) {

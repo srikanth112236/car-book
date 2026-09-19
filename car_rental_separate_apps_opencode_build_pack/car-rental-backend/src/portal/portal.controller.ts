@@ -1,11 +1,12 @@
-import { Body, Controller, Get, Headers, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Headers, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
 import { PortalService } from './portal.service';
 import { Public } from '../common/decorators/auth.decorators';
 
 @ApiTags('portal')
-@Controller('public')
+@Controller(['public', 'portal'])
 export class PortalController {
   constructor(private portal: PortalService) {}
 
@@ -14,9 +15,12 @@ export class PortalController {
   @Post('track')
   track(
     @Body() dto: { phone: string; bookingNumber?: string; companyId?: string },
-    @Headers('x-api-key') apiKey: string,
+    @Headers('x-api-key') apiKey?: string,
+    @Headers('authorization') authHeader?: string,
   ) {
-    this.portal.checkApiKey(apiKey);
+    if (!authHeader) {
+      this.portal.checkApiKey(apiKey);
+    }
     return this.portal.track(dto);
   }
 
@@ -39,7 +43,8 @@ export class PortalController {
   @Post('profile')
   updateProfile(
     @Body() dto: {
-      phone: string;
+      phone?: string;
+      customerId?: string;
       name?: string;
       email?: string;
       emergencyContact?: any;
@@ -49,9 +54,12 @@ export class PortalController {
       savedKyc?: any;
       companyId?: string;
     },
-    @Headers('x-api-key') apiKey: string,
+    @Headers('x-api-key') apiKey?: string,
+    @Headers('authorization') authHeader?: string,
   ) {
-    this.portal.checkApiKey(apiKey);
+    if (!authHeader) {
+      this.portal.checkApiKey(apiKey);
+    }
     return this.portal.updateProfile(dto);
   }
 
@@ -67,9 +75,43 @@ export class PortalController {
       companyId?: string;
       customerId?: string;
     },
-    @Headers('x-api-key') apiKey: string,
+    @Headers('x-api-key') apiKey?: string,
+    @Headers('authorization') authHeader?: string,
   ) {
-    this.portal.checkApiKey(apiKey);
+    if (!authHeader) {
+      this.portal.checkApiKey(apiKey);
+    }
     return this.portal.saveHandover(dto);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @Post('handover/video')
+  @UseInterceptors(FileInterceptor('video', { limits: { fileSize: 50 * 1024 * 1024 } }))
+  saveHandoverVideo(
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() dto: { bookingId?: string; type?: 'pickup' | 'return'; companyId?: string },
+    @Headers('x-api-key') apiKey?: string,
+    @Headers('authorization') authHeader?: string,
+  ) {
+    if (!authHeader) {
+      this.portal.checkApiKey(apiKey);
+    }
+    return this.portal.saveHandoverVideo(dto, file);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @Post('kyc/upload')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 15 * 1024 * 1024 } }))
+  uploadKycFile(
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Headers('x-api-key') apiKey?: string,
+    @Headers('authorization') authHeader?: string,
+  ) {
+    if (!authHeader) {
+      this.portal.checkApiKey(apiKey);
+    }
+    return this.portal.uploadKycFile(file);
   }
 }

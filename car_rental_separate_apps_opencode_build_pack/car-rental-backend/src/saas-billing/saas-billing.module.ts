@@ -19,6 +19,7 @@ import { Lead, LeadSchema } from '../crm/schemas/lead.schema';
 import { Driver, DriverSchema } from '../fleet/schemas/driver.schema';
 import { Booking, BookingSchema } from '../bookings/schemas/booking.schema';
 import { RentalPackage, RentalPackageSchema } from '../bookings/schemas/package.schema';
+import { PlatformSettings, PlatformSettingsSchema } from '../superadmin/schemas/platform-settings.schema';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { RentalPackage, RentalPackageSchema } from '../bookings/schemas/package.
       { name: Driver.name, schema: DriverSchema },
       { name: Booking.name, schema: BookingSchema },
       { name: RentalPackage.name, schema: RentalPackageSchema },
+      { name: PlatformSettings.name, schema: PlatformSettingsSchema },
     ]),
   ],
   providers: [SaasPlanAdminService, SaasTenantBillingService, RazorpayService],

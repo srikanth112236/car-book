@@ -30,8 +30,10 @@ export function StaffForm({ member, onDone }: { member?: StaffMember; onDone: (d
   const { data: branches } = useBranches();
   const { mutate, isPending } = useSaveStaff(onDone);
 
-  const initialBranchId = member?.branchIds?.[0] || member?.branchId || branches?.[0]?._id || '';
-  const [selectedBranchId, setSelectedBranchId] = useState<string>(initialBranchId);
+  const initialBranchIds =
+    member?.branchIds?.length ? member.branchIds : member?.branchId ? [member.branchId] : [];
+  const [selectedBranchIds, setSelectedBranchIds] = useState<string[]>(initialBranchIds);
+  const [branchError, setBranchError] = useState('');
 
   const {
     register,
@@ -55,7 +57,11 @@ export function StaffForm({ member, onDone }: { member?: StaffMember; onDone: (d
   const allBranches = watch('allBranches');
 
   const submit = (v: FormValues) => {
-    const branchToSave = selectedBranchId || branches?.[0]?._id || '';
+    if (!v.allBranches && selectedBranchIds.length === 0) {
+      setBranchError('Select at least one branch, or grant all-branches access.');
+      return;
+    }
+    setBranchError('');
     mutate({
       id: member?._id,
       input: {
@@ -66,10 +72,14 @@ export function StaffForm({ member, onDone }: { member?: StaffMember; onDone: (d
         status: v.status,
         roleIds: v.roleId ? [v.roleId] : [],
         allBranches: v.allBranches,
-        branchIds: v.allBranches ? [] : [branchToSave],
-        branchId: v.allBranches ? undefined : branchToSave,
+        branchIds: v.allBranches ? [] : selectedBranchIds,
       },
     });
+  };
+
+  const toggleBranch = (id: string) => {
+    setBranchError('');
+    setSelectedBranchIds((prev) => (prev.includes(id) ? prev.filter((b) => b !== id) : [...prev, id]));
   };
 
   return (
@@ -169,20 +179,31 @@ export function StaffForm({ member, onDone }: { member?: StaffMember; onDone: (d
 
         {!allBranches && (
           <div className="space-y-1.5 bg-amber-50 p-4 rounded-xl border border-amber-200 text-xs">
-            <label htmlFor="st-assigned-branch" className="field-label text-amber-900 font-bold block">
-              Assign Specific Operating Location Hub *
-            </label>
-            <Select
-              id="st-assigned-branch"
-              value={selectedBranchId}
-              onChange={(val) => setSelectedBranchId(val)}
-              options={(branches ?? []).map((b) => ({
-                value: b._id,
-                label: `📍 ${b.name} ${b.code ? `(${b.code})` : ''}`,
-              }))}
-            />
+            <span className="field-label text-amber-900 font-bold block">
+              Assigned branches * (pick one or more)
+            </span>
+            {(branches ?? []).length === 0 && (
+              <p className="text-[11px] text-amber-800">No branches found — create one in Settings first.</p>
+            )}
+            <div className="grid grid-cols-1 gap-1.5">
+              {(branches ?? []).map((b) => {
+                const checked = selectedBranchIds.includes(b._id);
+                return (
+                  <label
+                    key={b._id}
+                    className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium ${
+                      checked ? 'border-brand-600 bg-brand-50 text-ink' : 'border-line bg-surface text-ink-soft'
+                    }`}
+                  >
+                    <Checkbox checked={checked} onChange={() => toggleBranch(b._id)} />
+                    📍 {b.name} {b.code ? `(${b.code})` : ''}
+                  </label>
+                );
+              })}
+            </div>
+            {branchError && <p className="text-[11px] font-semibold text-danger">{branchError}</p>}
             <p className="text-[11px] text-amber-800">
-              ⚡ Staff member will be restricted to accessing and performing activities ONLY for this assigned location.
+              ⚡ Staff member will see ONLY these {selectedBranchIds.length || ''} location(s) — no multi-branch view.
             </p>
           </div>
         )}

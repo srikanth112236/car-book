@@ -22,6 +22,8 @@ export class Payment {
   status: string;
   @Prop() paidAt?: Date;
   @Prop() notes?: string;
+  @Prop() proofUrl?: string;
+  @Prop() receiptUrl?: string;
   @Prop() createdBy?: string;
   @Prop({ index: true }) idempotencyKey?: string;
   @Prop({ index: true }) couponCode?: string;

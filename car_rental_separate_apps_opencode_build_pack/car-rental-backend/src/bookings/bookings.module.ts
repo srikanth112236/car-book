@@ -16,6 +16,8 @@ import { Lead, LeadSchema } from '../crm/schemas/lead.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { Branch, BranchSchema } from '../settings/schemas/branch.schema';
 import { CompanySettings, CompanySettingsSchema } from '../settings/schemas/company-settings.schema';
+import { Tenant, TenantSchema } from '../tenants/schemas/tenant.schema';
+import { PlatformSettings, PlatformSettingsSchema } from '../superadmin/schemas/platform-settings.schema';
 
 @Module({
   imports: [
@@ -30,6 +32,8 @@ import { CompanySettings, CompanySettingsSchema } from '../settings/schemas/comp
       { name: User.name, schema: UserSchema },
       { name: Branch.name, schema: BranchSchema },
       { name: CompanySettings.name, schema: CompanySettingsSchema },
+      { name: Tenant.name, schema: TenantSchema },
+      { name: PlatformSettings.name, schema: PlatformSettingsSchema },
     ]),
   ],
   providers: [BookingsService, PricingService, CounterService],

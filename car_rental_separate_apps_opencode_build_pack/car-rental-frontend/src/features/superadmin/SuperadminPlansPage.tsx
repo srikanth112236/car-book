@@ -39,14 +39,57 @@ interface TenantCustomDiscount {
   createdAt: string;
 }
 
+interface PlatformSettings {
+  defaultTrialBookingLimit: number;
+  defaultTrialVehicleLimit: number;
+  defaultTrialDriverLimit: number;
+  defaultTrialBranchLimit: number;
+  defaultTrialStaffLimit: number;
+  defaultTrialCustomerLimit: number;
+  defaultTrialLeadLimit: number;
+  defaultTrialMonthlyRevenueCapINR: number;
+  expiryWarningDays: number;
+  freezeGraceDays: number;
+  autoLockoutSuspensionDays: number;
+  enableDailyExpiryAlertCron: boolean;
+  allowDataExportInFreezeMode: boolean;
+  allowPromotionsInTrial: boolean;
+  allowWhatsAppDispatchGlobally: boolean;
+  allowCustomDiscountsInTrial: boolean;
+  allowCustomerPortalInTrial: boolean;
+  allowOnlinePaymentGatewayInTrial: boolean;
+}
+
 export const SuperadminPlansPage: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'plans' | 'promos' | 'discounts' | 'matrix'>('plans');
+  const [activeTab, setActiveTab] = useState<'plans' | 'promos' | 'discounts' | 'matrix' | 'governance'>('plans');
 
   // Data lists
   const [plans, setPlans] = useState<SaaSPlan[]>([]);
   const [promos, setPromos] = useState<SaaSPromo[]>([]);
   const [discounts, setDiscounts] = useState<TenantCustomDiscount[]>([]);
   const [featureMatrix, setFeatureMatrix] = useState<any[]>([]);
+  const [platformSettings, setPlatformSettings] = useState<PlatformSettings>({
+    defaultTrialBookingLimit: 10,
+    defaultTrialVehicleLimit: 3,
+    defaultTrialDriverLimit: 2,
+    defaultTrialBranchLimit: 1,
+    defaultTrialStaffLimit: 2,
+    defaultTrialCustomerLimit: 25,
+    defaultTrialLeadLimit: 30,
+    defaultTrialMonthlyRevenueCapINR: 50000,
+    expiryWarningDays: 7,
+    freezeGraceDays: 3,
+    autoLockoutSuspensionDays: 14,
+    enableDailyExpiryAlertCron: true,
+    allowDataExportInFreezeMode: true,
+    allowPromotionsInTrial: false,
+    allowWhatsAppDispatchGlobally: false,
+    allowCustomDiscountsInTrial: true,
+    allowCustomerPortalInTrial: true,
+    allowOnlinePaymentGatewayInTrial: false,
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsSuccess, setSettingsSuccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Modal States
@@ -84,16 +127,20 @@ export const SuperadminPlansPage: React.FC = () => {
     setLoading(true);
     try {
       const session = readPersistedSession();
-      const [plansData, promosData, discountsData, matrixData] = await Promise.all([
+      const [plansData, promosData, discountsData, matrixData, settingsData] = await Promise.all([
         api<SaaSPlan[]>('/superadmin/saas-plans', { token: session?.accessToken }),
         api<SaaSPromo[]>('/superadmin/promotions', { token: session?.accessToken }),
         api<TenantCustomDiscount[]>('/superadmin/custom-discounts', { token: session?.accessToken }),
         api<any[]>('/superadmin/feature-matrix', { token: session?.accessToken }),
+        api<PlatformSettings>('/superadmin/platform-settings', { token: session?.accessToken }).catch(() => null),
       ]);
       setPlans(plansData);
       setPromos(promosData);
       setDiscounts(discountsData);
       setFeatureMatrix(matrixData);
+      if (settingsData) {
+        setPlatformSettings(settingsData);
+      }
     } catch (err) {
       console.error('Failed to load SaaS billing data', err);
     } finally {
@@ -104,6 +151,27 @@ export const SuperadminPlansPage: React.FC = () => {
   useEffect(() => {
     fetchData();
   }, []);
+
+  const handleSavePlatformSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSettings(true);
+    setSettingsSuccess(null);
+    try {
+      const session = readPersistedSession();
+      const updated = await api<PlatformSettings>('/superadmin/platform-settings', {
+        method: 'PUT',
+        token: session?.accessToken,
+        body: platformSettings,
+      });
+      setPlatformSettings(updated);
+      setSettingsSuccess('✓ Free trial & expiration governance rules updated successfully!');
+      setTimeout(() => setSettingsSuccess(null), 4000);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to update platform settings');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
 
   const handleSavePlan = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -330,6 +398,14 @@ export const SuperadminPlansPage: React.FC = () => {
             }`}
           >
             🚩 Feature Matrix
+          </button>
+          <button
+            onClick={() => setActiveTab('governance')}
+            className={`px-4 py-2 rounded-lg text-xs font-bold transition ${
+              activeTab === 'governance' ? 'bg-indigo-600 text-white shadow' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            ⚙️ Free Trial & Expiry Governance
           </button>
         </div>
       </div>
@@ -591,6 +667,512 @@ export const SuperadminPlansPage: React.FC = () => {
                   </tbody>
                 </table>
               </div>
+            </div>
+          )}
+
+          {/* TAB 5: Free Trial & Expiry Governance */}
+          {activeTab === 'governance' && (
+            <div className="space-y-6">
+              <div className="flex justify-between items-center">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+                    Free Trial Quotas & Expiration Lifecycle Governance
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Control dynamic resource restrictions for 7-day free trial accounts, notification lead times, and Freeze Mode grace periods globally.
+                  </p>
+                </div>
+              </div>
+
+              {settingsSuccess && (
+                <div className="p-4 bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-2xl text-xs font-semibold flex items-center gap-2">
+                  <span>{settingsSuccess}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleSavePlatformSettings} className="space-y-6">
+                {/* SECTION 1: RESOURCE QUOTAS */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-6">
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-700 mb-1">
+                      1. Free Trial Resource Quotas & Usage Caps
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Limits applied to all trial tenants across the platform unless individually overridden in Tenant Management.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                      <label className="block text-xs font-bold text-slate-900 mb-1">
+                        Max Lifetime Bookings
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={500}
+                        required
+                        value={platformSettings.defaultTrialBookingLimit}
+                        onChange={(e) =>
+                          setPlatformSettings({
+                            ...platformSettings,
+                            defaultTrialBookingLimit: Number(e.target.value),
+                          })
+                        }
+                        className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold text-slate-900 mt-1"
+                      />
+                      <p className="text-[11px] text-rose-600 mt-2 font-medium">
+                        Strictly blocks booking #{platformSettings.defaultTrialBookingLimit + 1}+ until plan upgrade.
+                      </p>
+                    </div>
+
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                      <label className="block text-xs font-bold text-slate-900 mb-1">
+                        Max Fleet Vehicles
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        required
+                        value={platformSettings.defaultTrialVehicleLimit}
+                        onChange={(e) =>
+                          setPlatformSettings({
+                            ...platformSettings,
+                            defaultTrialVehicleLimit: Number(e.target.value),
+                          })
+                        }
+                        className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold text-slate-900 mt-1"
+                      />
+                      <p className="text-[11px] text-slate-500 mt-2">
+                        Inventory vehicle upload limit for free trial companies.
+                      </p>
+                    </div>
+
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                      <label className="block text-xs font-bold text-slate-900 mb-1">
+                        Max Chauffeur Drivers
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={50}
+                        required
+                        value={platformSettings.defaultTrialDriverLimit}
+                        onChange={(e) =>
+                          setPlatformSettings({
+                            ...platformSettings,
+                            defaultTrialDriverLimit: Number(e.target.value),
+                          })
+                        }
+                        className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold text-slate-900 mt-1"
+                      />
+                      <p className="text-[11px] text-slate-500 mt-2">
+                        Maximum driver accounts that can be registered.
+                      </p>
+                    </div>
+
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                      <label className="block text-xs font-bold text-slate-900 mb-1">
+                        Max Operating Branches
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={10}
+                        required
+                        value={platformSettings.defaultTrialBranchLimit}
+                        onChange={(e) =>
+                          setPlatformSettings({
+                            ...platformSettings,
+                            defaultTrialBranchLimit: Number(e.target.value),
+                          })
+                        }
+                        className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold text-slate-900 mt-1"
+                      />
+                      <p className="text-[11px] text-slate-500 mt-2">
+                        Location isolation limit (Default: 1 branch).
+                      </p>
+                    </div>
+
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                      <label className="block text-xs font-bold text-slate-900 mb-1">
+                        Max Staff User Logins
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={50}
+                        required
+                        value={platformSettings.defaultTrialStaffLimit}
+                        onChange={(e) =>
+                          setPlatformSettings({
+                            ...platformSettings,
+                            defaultTrialStaffLimit: Number(e.target.value),
+                          })
+                        }
+                        className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold text-slate-900 mt-1"
+                      />
+                      <p className="text-[11px] text-slate-500 mt-2">
+                        Allowed admin & dispatcher accounts.
+                      </p>
+                    </div>
+
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                      <label className="block text-xs font-bold text-slate-900 mb-1">
+                        Max CRM Customers
+                      </label>
+                      <input
+                        type="number"
+                        min={5}
+                        max={1000}
+                        required
+                        value={platformSettings.defaultTrialCustomerLimit}
+                        onChange={(e) =>
+                          setPlatformSettings({
+                            ...platformSettings,
+                            defaultTrialCustomerLimit: Number(e.target.value),
+                          })
+                        }
+                        className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold text-slate-900 mt-1"
+                      />
+                      <p className="text-[11px] text-slate-500 mt-2">
+                        Customer CRM records limit in trial.
+                      </p>
+                    </div>
+
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                      <label className="block text-xs font-bold text-slate-900 mb-1">
+                        Max Leads Pipeline Limit
+                      </label>
+                      <input
+                        type="number"
+                        min={5}
+                        max={1000}
+                        required
+                        value={platformSettings.defaultTrialLeadLimit}
+                        onChange={(e) =>
+                          setPlatformSettings({
+                            ...platformSettings,
+                            defaultTrialLeadLimit: Number(e.target.value),
+                          })
+                        }
+                        className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold text-slate-900 mt-1"
+                      />
+                      <p className="text-[11px] text-slate-500 mt-2">
+                        Total inquiries & inbound leads limit.
+                      </p>
+                    </div>
+
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                      <label className="block text-xs font-bold text-slate-900 mb-1">
+                        Trial Monthly Revenue Cap (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min={1000}
+                        max={1000000}
+                        required
+                        value={platformSettings.defaultTrialMonthlyRevenueCapINR}
+                        onChange={(e) =>
+                          setPlatformSettings({
+                            ...platformSettings,
+                            defaultTrialMonthlyRevenueCapINR: Number(e.target.value),
+                          })
+                        }
+                        className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold text-slate-900 mt-1"
+                      />
+                      <p className="text-[11px] text-slate-500 mt-2">
+                        Billed invoicing volume cap during trial (INR).
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* SECTION 2: SUBSCRIPTION EXPIRY & FREEZE LIFECYCLE */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-6">
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-amber-700 mb-1">
+                      2. Subscription Expiry, Notifications & Freeze Mode Lifecycle
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Configure automated reminder frequencies and post-expiry data preservation behavior.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                      <label className="block text-xs font-bold text-slate-900 mb-1">
+                        Pre-Expiry Warning (Days)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={30}
+                        required
+                        value={platformSettings.expiryWarningDays}
+                        onChange={(e) =>
+                          setPlatformSettings({
+                            ...platformSettings,
+                            expiryWarningDays: Number(e.target.value),
+                          })
+                        }
+                        className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold text-slate-900 mt-1"
+                      />
+                      <p className="text-[11px] text-slate-500 mt-2">
+                        Banners and daily alerts trigger once every 24 hours starting {platformSettings.expiryWarningDays} days before expiration.
+                      </p>
+                    </div>
+
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                      <label className="block text-xs font-bold text-slate-900 mb-1">
+                        Freeze Mode Grace Period (Days)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={30}
+                        required
+                        value={platformSettings.freezeGraceDays}
+                        onChange={(e) =>
+                          setPlatformSettings({
+                            ...platformSettings,
+                            freezeGraceDays: Number(e.target.value),
+                          })
+                        }
+                        className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold text-slate-900 mt-1"
+                      />
+                      <p className="text-[11px] text-emerald-700 mt-2 font-medium">
+                        ✓ Existing data is NEVER wiped. Days 0–{platformSettings.freezeGraceDays} are read-only.
+                      </p>
+                    </div>
+
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                      <label className="block text-xs font-bold text-slate-900 mb-1">
+                        Auto-Lockout Threshold (Days)
+                      </label>
+                      <input
+                        type="number"
+                        min={3}
+                        max={90}
+                        required
+                        value={platformSettings.autoLockoutSuspensionDays}
+                        onChange={(e) =>
+                          setPlatformSettings({
+                            ...platformSettings,
+                            autoLockoutSuspensionDays: Number(e.target.value),
+                          })
+                        }
+                        className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold text-slate-900 mt-1"
+                      />
+                      <p className="text-[11px] text-slate-500 mt-2">
+                        Days after grace period before tenant account status changes to suspended.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+                      <div>
+                        <div className="text-xs font-bold text-slate-900">
+                          Automated Daily Expiry Email & In-App Alerts
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Dispatch recurring reminders to tenant company admins whose subscriptions expire within the warning window.
+                        </p>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer ml-3">
+                        <input
+                          type="checkbox"
+                          checked={platformSettings.enableDailyExpiryAlertCron}
+                          onChange={(e) =>
+                            setPlatformSettings({
+                              ...platformSettings,
+                              enableDailyExpiryAlertCron: e.target.checked,
+                            })
+                          }
+                          className="sr-only peer"
+                        />
+                        <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                      </label>
+                    </div>
+
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+                      <div>
+                        <div className="text-xs font-bold text-slate-900">
+                          Allow Data Export in Freeze Mode
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Permit company admins to download full ZIP / CSV data backups even when account is in freeze mode.
+                        </p>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer ml-3">
+                        <input
+                          type="checkbox"
+                          checked={platformSettings.allowDataExportInFreezeMode}
+                          onChange={(e) =>
+                            setPlatformSettings({
+                              ...platformSettings,
+                              allowDataExportInFreezeMode: e.target.checked,
+                            })
+                          }
+                          className="sr-only peer"
+                        />
+                        <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                {/* SECTION 3: FEATURE GATING & INTEGRATION CONTROLS */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-6">
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-1">
+                      3. Feature Gating, Integrations & Channel Access (Trial Tenants)
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Enable or restrict high-cost communications and advanced modules for companies during their free trial.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+                      <div>
+                        <div className="text-xs font-bold text-slate-900">
+                          Allow Promotional Coupon Creation in Trial
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Allow trial admins to configure promotional discount vouchers and coupon campaigns.
+                        </p>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer ml-3">
+                        <input
+                          type="checkbox"
+                          checked={platformSettings.allowPromotionsInTrial}
+                          onChange={(e) =>
+                            setPlatformSettings({
+                              ...platformSettings,
+                              allowPromotionsInTrial: e.target.checked,
+                            })
+                          }
+                          className="sr-only peer"
+                        />
+                        <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                      </label>
+                    </div>
+
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+                      <div>
+                        <div className="text-xs font-bold text-slate-900">
+                          Allow Automated WhatsApp Dispatch in Trial
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Enable automated WhatsApp booking confirmations and driver trip alerts via Cloud API during trial.
+                        </p>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer ml-3">
+                        <input
+                          type="checkbox"
+                          checked={platformSettings.allowWhatsAppDispatchGlobally}
+                          onChange={(e) =>
+                            setPlatformSettings({
+                              ...platformSettings,
+                              allowWhatsAppDispatchGlobally: e.target.checked,
+                            })
+                          }
+                          className="sr-only peer"
+                        />
+                        <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                      </label>
+                    </div>
+
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+                      <div>
+                        <div className="text-xs font-bold text-slate-900">
+                          Allow Custom Quote Discounts in Trial
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Permit trial staff to enter manual percentage and flat discounts on customer quotes.
+                        </p>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer ml-3">
+                        <input
+                          type="checkbox"
+                          checked={platformSettings.allowCustomDiscountsInTrial}
+                          onChange={(e) =>
+                            setPlatformSettings({
+                              ...platformSettings,
+                              allowCustomDiscountsInTrial: e.target.checked,
+                            })
+                          }
+                          className="sr-only peer"
+                        />
+                        <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                      </label>
+                    </div>
+
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+                      <div>
+                        <div className="text-xs font-bold text-slate-900">
+                          Allow Customer Self-Service Portal Access
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Allow end-customers to log into their customer portal to download invoices and track rides.
+                        </p>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer ml-3">
+                        <input
+                          type="checkbox"
+                          checked={platformSettings.allowCustomerPortalInTrial}
+                          onChange={(e) =>
+                            setPlatformSettings({
+                              ...platformSettings,
+                              allowCustomerPortalInTrial: e.target.checked,
+                            })
+                          }
+                          className="sr-only peer"
+                        />
+                        <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                      </label>
+                    </div>
+
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between md:col-span-2">
+                      <div>
+                        <div className="text-xs font-bold text-slate-900">
+                          Allow Online Payment Gateway (Razorpay/Stripe) in Trial
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Enable live payment gateway integration for advance payments during trial. When disabled, cash / bank transfers are used.
+                        </p>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer ml-3">
+                        <input
+                          type="checkbox"
+                          checked={platformSettings.allowOnlinePaymentGatewayInTrial}
+                          onChange={(e) =>
+                            setPlatformSettings({
+                              ...platformSettings,
+                              allowOnlinePaymentGatewayInTrial: e.target.checked,
+                            })
+                          }
+                          className="sr-only peer"
+                        />
+                        <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={savingSettings}
+                    className="px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-lg shadow-indigo-200 disabled:opacity-50 transition"
+                  >
+                    {savingSettings ? 'Saving Governance Rules...' : '💾 Save Governance Rules'}
+                  </button>
+                </div>
+              </form>
             </div>
           )}
         </>

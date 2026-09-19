@@ -12,7 +12,7 @@ import { QRCodeGenerator } from '@/shared/components/ui/QRCodeGenerator';
 import { ImagePreviewModal } from '@/shared/components/ui/ImagePreviewModal';
 import { emitHandoverRealtimeEvent, subscribeHandoverRealtimeEvent } from '@/shared/lib/realtime-handover';
 import { validateHandshakeCode } from '@/shared/lib/qr-tokens';
-import { saveHandoverMedia, getHandoverMedia } from '@/shared/lib/handover-db';
+import { saveHandoverMedia, getHandoverMedia, resolveMediaUrl } from '@/shared/lib/handover-db';
 import { inr, fmtDateTime } from '@/lib/format';
 
 export function PortalHandoverPage() {
@@ -34,7 +34,7 @@ export function PortalHandoverPage() {
     pickupPassCode: serverQrToken, returnPassCode: serverQrToken,
   };
 
-  const [activeTab, setActiveTab] = useState<'kyc' | 'pickupQr' | 'pickup' | 'driverPreTrip' | 'returnQr' | 'driverPostTrip' | 'return'>('kyc');
+  const [activeTab, setActiveTab] = useState<'kyc' | 'pickupQr' | 'pickup' | 'returnQr' | 'return'>('kyc');
   const [saving, setSaving] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
   const [previewModal, setPreviewModal] = useState<{ title: string; url: string } | null>(null);
@@ -55,14 +55,17 @@ export function PortalHandoverPage() {
 
   const savedProfile = loadSavedProfile();
   const hasSavedProfileKyc = Boolean(
-    savedProfile?.savedPan || (customer as any)?.savedKyc?.panUrl
+    savedProfile?.savedPan || savedProfile?.savedPanFront || savedProfile?.savedAadhaarFront || (customer as any)?.savedKyc?.panUrl || (customer as any)?.savedKyc?.panFrontUrl || (customer as any)?.savedKyc?.aadhaarFrontUrl
   );
 
   const [useSavedKyc, setUseSavedKyc] = useState<boolean>(hasSavedProfileKyc);
 
   // KYC States
   const [panDoc, setPanDoc] = useState<string>(
-    booking?.kycDocuments?.panUrl || savedProfile?.savedPan || (customer as any)?.savedKyc?.panUrl || ''
+    booking?.kycDocuments?.panFrontUrl || booking?.kycDocuments?.panUrl || savedProfile?.savedPanFront || savedProfile?.savedPan || (customer as any)?.savedKyc?.panFrontUrl || (customer as any)?.savedKyc?.panUrl || ''
+  );
+  const [panBackDoc, setPanBackDoc] = useState<string>(
+    booking?.kycDocuments?.panBackUrl || savedProfile?.savedPanBack || (customer as any)?.savedKyc?.panBackUrl || ''
   );
   const [aadhaarFront, setAadhaarFront] = useState<string>(
     booking?.kycDocuments?.aadhaarFrontUrl || savedProfile?.savedAadhaarFront || (customer as any)?.savedKyc?.aadhaarFrontUrl || ''
@@ -77,8 +80,10 @@ export function PortalHandoverPage() {
   // Verification QR token state
   const [verifiedQrToken, setVerifiedQrToken] = useState<string | null>(booking?.qrPassToken ?? null);
   const [manualCodeInput, setManualCodeInput] = useState('');
-  const [paymentMode, setPaymentMode] = useState<'upi' | 'card' | 'netbanking'>('upi');
-  const [paymentSuccess, setPaymentSuccess] = useState(false);
+  const [showPickupQrAgain, setShowPickupQrAgain] = useState(false);
+  const [showReturnQrAgain, setShowReturnQrAgain] = useState(false);
+  const [pickupQrVerified, setPickupQrVerified] = useState(false);
+  const [returnQrVerified, setReturnQrVerified] = useState(false);
 
   const handleVerifyManualCode = async () => {
     if (!booking) return;
@@ -94,6 +99,7 @@ export function PortalHandoverPage() {
       return;
     }
     setVerifiedQrToken(res.verifiedToken || code);
+    setPickupQrVerified(true);
     toast(`✓ Pickup Pass Code "${code}" Confirmed & Handshake Verified!`, 'ok');
     emitHandoverRealtimeEvent({
       type: 'QR_SCANNED',
@@ -115,6 +121,18 @@ export function PortalHandoverPage() {
   useEffect(() => {
     const unsubscribe = subscribeHandoverRealtimeEvent((event) => {
       if (booking && (event.bookingId === booking._id || event.bookingNumber === booking.bookingNumber)) {
+        if (event.type === 'PICKUP_QR_VERIFIED') {
+          toast('⚡ Staff verified vehicle pickup QR pass code!', 'ok');
+          setPickupQrVerified(true);
+          setRealtimeTick((t) => t + 1);
+          refresh();
+        }
+        if (event.type === 'RETURN_QR_VERIFIED') {
+          toast('⚡ Staff verified vehicle return QR pass code!', 'ok');
+          setReturnQrVerified(true);
+          setRealtimeTick((t) => t + 1);
+          refresh();
+        }
         if (event.type === 'PICKUP_SAVED' && event.handoverData) {
           if (event.senderRole === 'driver') {
             toast('⚡ Driver submitted Pre-Trip Vehicle Inspection record!', 'ok');
@@ -142,7 +160,6 @@ export function PortalHandoverPage() {
             saveHandoverMedia(`wh-handover-return-${booking._id}`, event.handoverData);
             saveHandoverMedia(`wh-handover-return-${booking.bookingNumber}`, event.handoverData);
           }
-          setPaymentSuccess(false);
           setHandshakeModal({
             ...booking,
             returnDetails: event.handoverData || event,
@@ -159,10 +176,20 @@ export function PortalHandoverPage() {
   useEffect(() => {
     let isMounted = true;
     if (booking) {
+      if (booking.pickupHandover?.qrVerified || ['Ride Started', 'Ride In Progress', 'Completed'].includes(booking.status)) {
+        setPickupQrVerified(true);
+      }
+      if (booking.returnHandover?.qrVerified || booking.status === 'Completed') {
+        setReturnQrVerified(true);
+      }
+
       const loadInspectionCache = async () => {
         // Pickup load — booking-specific keys only (NO *-latest fallback)
         const pickDbId = await getHandoverMedia(`wh-handover-pickup-${booking._id}`);
         const pickDbNum = await getHandoverMedia(`wh-handover-pickup-${booking.bookingNumber}`);
+        const dedicatedPickVideo =
+          (await getHandoverMedia<string>(`wh-handover-pickup-video-${booking._id}`)) ||
+          (await getHandoverMedia<string>(`wh-handover-pickup-video-${booking.bookingNumber}`));
 
         let pickLs: any = null;
         try {
@@ -172,8 +199,14 @@ export function PortalHandoverPage() {
           else if (byNum) pickLs = JSON.parse(byNum);
         } catch {}
 
-        const finalPick = pickDbId || pickDbNum || pickLs || booking.pickupHandover;
-        if (finalPick && isMounted) setCachedPickup(finalPick);
+        let finalPick = pickDbId || pickDbNum || pickLs || booking.pickupHandover;
+        if (finalPick) {
+          if ((!finalPick.videoUrl || finalPick.videoUrl === 'RECORDED') && dedicatedPickVideo) {
+            finalPick = { ...finalPick, videoUrl: dedicatedPickVideo };
+          }
+          if (isMounted) setCachedPickup(finalPick);
+          if (finalPick.qrVerified || finalPick.scannedAt) setPickupQrVerified(true);
+        }
 
         // Driver Pre-Trip load (booking-specific keys only — no mock fallbacks)
         const dPreDbId = await getHandoverMedia(`wh-handover-driver-pretrip-${booking._id}`);
@@ -193,6 +226,9 @@ export function PortalHandoverPage() {
         // Return load — booking-specific keys only (NO *-latest fallback)
         const retDbId = await getHandoverMedia(`wh-handover-return-${booking._id}`);
         const retDbNum = await getHandoverMedia(`wh-handover-return-${booking.bookingNumber}`);
+        const dedicatedRetVideo =
+          (await getHandoverMedia<string>(`wh-handover-return-video-${booking._id}`)) ||
+          (await getHandoverMedia<string>(`wh-handover-return-video-${booking.bookingNumber}`));
 
         let retLs: any = null;
         try {
@@ -202,8 +238,14 @@ export function PortalHandoverPage() {
           else if (byNum) retLs = JSON.parse(byNum);
         } catch {}
 
-        const finalRet = retDbId || retDbNum || retLs || booking.returnHandover;
-        if (finalRet && isMounted) setCachedReturn(finalRet);
+        let finalRet = retDbId || retDbNum || retLs || booking.returnHandover;
+        if (finalRet) {
+          if ((!finalRet.videoUrl || finalRet.videoUrl === 'RECORDED') && dedicatedRetVideo) {
+            finalRet = { ...finalRet, videoUrl: dedicatedRetVideo };
+          }
+          if (isMounted) setCachedReturn(finalRet);
+          if (finalRet.qrVerified || finalRet.scannedAt) setReturnQrVerified(true);
+        }
 
         // Driver Post-Trip load (booking-specific keys only — no mock fallbacks)
         const dPostDbId = await getHandoverMedia(`wh-handover-driver-posttrip-${booking._id}`);
@@ -228,7 +270,8 @@ export function PortalHandoverPage() {
 
   useEffect(() => {
     if (useSavedKyc && savedProfile) {
-      if (savedProfile.savedPan) setPanDoc(savedProfile.savedPan);
+      if (savedProfile.savedPan || savedProfile.savedPanFront) setPanDoc(savedProfile.savedPanFront || savedProfile.savedPan);
+      if (savedProfile.savedPanBack) setPanBackDoc(savedProfile.savedPanBack);
       if (savedProfile.savedAadhaarFront) setAadhaarFront(savedProfile.savedAadhaarFront);
       if (savedProfile.savedAadhaarBack) setAadhaarBack(savedProfile.savedAadhaarBack);
       if (savedProfile.savedCustomerPhoto) setCustomerPhoto(savedProfile.savedCustomerPhoto);
@@ -237,9 +280,11 @@ export function PortalHandoverPage() {
 
   // Auto sync active customer KYC to IndexedDB & localStorage for instant Admin inspection
   useEffect(() => {
-    if (booking && (panDoc || aadhaarFront || aadhaarBack || customerPhoto)) {
+    if (booking && (panDoc || panBackDoc || aadhaarFront || aadhaarBack || customerPhoto)) {
       const kycPayload = {
         panUrl: panDoc,
+        panFrontUrl: panDoc,
+        panBackUrl: panBackDoc,
         aadhaarFrontUrl: aadhaarFront,
         aadhaarBackUrl: aadhaarBack,
         customerPhotoUrl: customerPhoto,
@@ -257,7 +302,7 @@ export function PortalHandoverPage() {
         /* ignore */
       }
     }
-  }, [booking, panDoc, aadhaarFront, aadhaarBack, customerPhoto]);
+  }, [booking, panDoc, panBackDoc, aadhaarFront, aadhaarBack, customerPhoto]);
 
   const [activePortalBookingId, setActivePortalBookingId] = useState<string | null>(null);
   useEffect(() => {
@@ -330,6 +375,21 @@ export function PortalHandoverPage() {
     effectiveStatus === 'Ride Started' ||
     effectiveStatus === 'Ride In Progress' ||
     effectiveStatus === 'Completed';
+
+  const isPickupQrDone = Boolean(
+    booking?.pickupHandover?.qrVerified ||
+    booking?.pickupHandover?.scannedAt ||
+    ['Ride Started', 'Ride In Progress', 'Completed'].includes(effectiveStatus) ||
+    pickupQrVerified ||
+    verifiedQrToken
+  );
+
+  const isReturnQrDone = Boolean(
+    booking?.returnHandover?.qrVerified ||
+    booking?.returnHandover?.scannedAt ||
+    effectiveStatus === 'Completed' ||
+    returnQrVerified
+  );
 
   const confirmHandshakeAndCompleteBooking = async () => {
     setSaving(true);
@@ -611,6 +671,8 @@ export function PortalHandoverPage() {
       await portalApi.saveHandover({
         bookingId: booking._id,
         type: 'kyc',
+        companyId: (booking as any).companyId,
+        customerId: customer?._id || (booking as any).customerId,
         kycData: kycMetadata,
       }).catch((err) => console.warn('Handover save warning:', err));
 
@@ -632,41 +694,11 @@ export function PortalHandoverPage() {
     }
   };
 
-  const confirmPaymentAndCloseBooking = async () => {
-    setSaving(true);
-    try {
-      const balanceAmount = pay.balance ?? (price.total - (pay.paid ?? 5000));
-      await portalApi.saveHandover({
-        bookingId: booking._id,
-        type: 'return',
-        handoverData: {
-          scannedAt: new Date().toISOString(),
-          paymentStatus: 'paid',
-          amountPaid: price.total,
-          remainingBalance: 0,
-        },
-      });
-      emitHandoverRealtimeEvent({
-        type: 'PAYMENT_COMPLETED',
-        bookingId: booking._id,
-        bookingNumber: booking.bookingNumber,
-        senderRole: 'customer',
-        timestamp: new Date().toISOString(),
-        amount: balanceAmount,
-      });
-      setPaymentSuccess(true);
-      toast(`🎉 Payment of ${inr(balanceAmount)} confirmed! Booking #${booking.bookingNumber} is Closed & Completed.`, 'ok');
-      refresh().catch(() => {});
-    } catch {
-      setPaymentSuccess(true);
-      toast('Payment processed (offline fallback)', 'ok');
-    } finally {
-      setSaving(false);
-    }
+  const price = booking.pricingSnapshot || { total: Number((booking as any).total ?? 1400) };
+  const pay = booking.paymentSummary || {
+    paid: Number((booking as any).paid ?? 0),
+    balance: Math.max(0, Number(price.total) - Number((booking as any).paid ?? 0)),
   };
-
-  const price = booking.pricingSnapshot || { total: 13500 };
-  const pay = booking.paymentSummary || { paid: 5000, balance: price.total - 5000 };
 
   return (
     <div className="space-y-6 pb-12">
@@ -709,16 +741,14 @@ export function PortalHandoverPage() {
         </div>
       </div>
 
-      {/* Navigation Tabs (7-step handover & inspection process) */}
+      {/* Navigation Tabs (handover & inspection process) */}
       <div className="flex border-b border-slate-200 overflow-x-auto space-x-2 text-xs font-bold">
         {[
           { id: 'kyc', label: '🪪 1. PAN & Aadhaar KYC' },
           { id: 'pickupQr', label: '📱 2. Pickup Handshake QR Pass' },
           { id: 'pickup', label: '🚗 3. Staff Pickup Inspection Record' },
-          { id: 'driverPreTrip', label: '🚀 4. Driver Pre-Trip Inspection' },
-          { id: 'returnQr', label: '📱 5. Return Pass QR Code' },
-          { id: 'driverPostTrip', label: '🏁 6. Driver Post-Trip Inspection' },
-          { id: 'return', label: '🏁 7. Staff Return Inspection Record' },
+          { id: 'returnQr', label: '📱 4. Return Pass QR Code' },
+          { id: 'return', label: '🏁 5. Staff Return Inspection Record' },
         ].map((tab) => {
           const active = activeTab === tab.id;
           return (
@@ -809,13 +839,46 @@ export function PortalHandoverPage() {
                     onClick={() => setPreviewModal({ title: 'PAN Card Inspection Preview', url: panDoc })}
                     className="h-32 w-full object-cover rounded-lg border cursor-pointer hover:opacity-90 transition"
                   />
-                  <span className="text-xs font-bold text-emerald-700 block">✓ PAN Card Verified</span>
+                  <span className="text-xs font-bold text-emerald-700 block">✓ PAN Card (Front) Verified</span>
                 </div>
               ) : (
                 <label className="flex flex-col items-center justify-center h-32 border-2 border-dashed border-slate-300 rounded-lg cursor-pointer hover:bg-slate-100">
                   <span className="text-2xl">🪪</span>
-                  <span className="text-xs font-bold text-teal-700 mt-1">Upload PAN Card Image</span>
+                  <span className="text-xs font-bold text-teal-700 mt-1">Upload PAN Card (Front)</span>
                   <input type="file" accept="image/*" onChange={handleFileUpload(setPanDoc, 'pan')} className="hidden" />
+                </label>
+              )}
+            </div>
+
+            {/* PAN Card Back Upload */}
+            <div className="rounded-xl border border-slate-200 p-4 space-y-3 bg-slate-50">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-900">2. PAN Card Upload (Back)</span>
+                {panBackDoc && (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewModal({ title: 'PAN Card Back Preview', url: panBackDoc })}
+                    className="text-[11px] font-bold text-teal-700 hover:underline"
+                  >
+                    🔍 Zoom Preview
+                  </button>
+                )}
+              </div>
+              {panBackDoc ? (
+                <div className="space-y-2">
+                  <img
+                    src={panBackDoc}
+                    alt="PAN Card Back"
+                    onClick={() => setPreviewModal({ title: 'PAN Card Back Preview', url: panBackDoc })}
+                    className="h-32 w-full object-cover rounded-lg border cursor-pointer hover:opacity-90 transition"
+                  />
+                  <span className="text-xs font-bold text-emerald-700 block">✓ PAN Card (Back) Verified</span>
+                </div>
+              ) : (
+                <label className="flex flex-col items-center justify-center h-32 border-2 border-dashed border-slate-300 rounded-lg cursor-pointer hover:bg-slate-100">
+                  <span className="text-2xl">🪪</span>
+                  <span className="text-xs font-bold text-teal-700 mt-1">Upload PAN Card (Back)</span>
+                  <input type="file" accept="image/*" onChange={handleFileUpload(setPanBackDoc, 'panBack')} className="hidden" />
                 </label>
               )}
             </div>
@@ -938,60 +1001,91 @@ export function PortalHandoverPage() {
             </CardDescription>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-2xl mx-auto">
-            {/* Camera Scanner */}
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 space-y-4 shadow-sm flex flex-col items-center text-center">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-teal-800 bg-teal-100 px-2 py-0.5 rounded-full">
-                OPTION A: SCAN ADMIN QR CODE
-              </span>
-
-              <div className="p-4 bg-white rounded-2xl border-2 border-dashed border-teal-400 shadow-xs w-full flex flex-col items-center justify-center min-h-[180px] gap-3">
-                <span className="text-4xl">📷</span>
-                <p className="text-xs font-bold text-slate-700">
-                  Point your camera at the QR code on the Admin / Staff screen
-                </p>
+          {/* If verified: Display prominent green Verified Status banner with re-scan toggle */}
+          {isPickupQrDone && (
+            <div className="rounded-2xl border-2 border-emerald-500 bg-emerald-50 p-5 space-y-3 shadow-xs text-center max-w-xl mx-auto">
+              <div className="flex items-center justify-center gap-2 text-emerald-900 font-extrabold text-sm sm:text-base">
+                <span className="text-xl">✅</span>
+                <span>Pickup Pass QR Code Verified & Completed</span>
               </div>
-
-              <Button onClick={() => setShowScanner(true)} className="w-full bg-teal-700 hover:bg-teal-800 text-white font-bold text-xs py-2.5">
-                📷 Open Camera QR Scanner
-              </Button>
-            </div>
-
-            {/* Manual Code Entry */}
-            <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-6 space-y-4 shadow-sm flex flex-col justify-between text-left">
-              <div>
-                <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-900 bg-amber-100 px-2 py-0.5 rounded-full">
-                  OPTION B: ENTER PICKUP CODE MANUALLY
-                </span>
-                <p className="text-xs text-slate-600 mt-2">
-                  If camera scan is unavailable, type the Pickup Pass Code displayed on the Admin / Staff screen:
-                </p>
-              </div>
-
-              <div className="space-y-3 bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-                <label className="field-label text-xs font-bold text-slate-800">Admin Pickup Pass Code</label>
-                <input
-                  type="text"
-                  value={manualCodeInput}
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setManualCodeInput(e.target.value)}
-                  placeholder={`e.g. PICKUP-${booking.bookingNumber}-...`}
-                  className="form-input w-full rounded-lg border border-slate-300 p-2 font-mono text-xs bg-slate-50 font-bold text-slate-900"
-                />
+              <p className="text-xs text-emerald-800 font-medium max-w-md mx-auto">
+                Your vehicle pickup handshake has been verified by staff. You can view vehicle condition details in Tab 3.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                 <Button
-                  onClick={handleVerifyManualCode}
-                  className="w-full bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs py-2.5"
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setShowPickupQrAgain((prev) => !prev)}
+                  className="text-xs font-bold bg-white text-emerald-900 border border-emerald-300 hover:bg-emerald-100"
                 >
-                  ✓ Verify Pickup Code & Confirm Handshake
+                  {showPickupQrAgain ? '🙈 Hide QR Code' : '👁️ Show QR Code Again'}
+                </Button>
+                <Button
+                  onClick={() => setActiveTab('pickup')}
+                  className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs py-2 px-4 shadow-sm"
+                >
+                  🚗 View 3. Staff Pickup Inspection Record →
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {(!isPickupQrDone || showPickupQrAgain) && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-2xl mx-auto">
+              {/* Camera Scanner */}
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 space-y-4 shadow-sm flex flex-col items-center text-center">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-teal-800 bg-teal-100 px-2 py-0.5 rounded-full">
+                  OPTION A: SCAN ADMIN QR CODE
+                </span>
+
+                <div className="p-4 bg-white rounded-2xl border-2 border-dashed border-teal-400 shadow-xs w-full flex flex-col items-center justify-center min-h-[180px] gap-3">
+                  <span className="text-4xl">📷</span>
+                  <p className="text-xs font-bold text-slate-700">
+                    Point your camera at the QR code on the Admin / Staff screen
+                  </p>
+                </div>
+
+                <Button onClick={() => setShowScanner(true)} className="w-full bg-teal-700 hover:bg-teal-800 text-white font-bold text-xs py-2.5">
+                  📷 Open Camera QR Scanner
                 </Button>
               </div>
 
-              {verifiedQrToken && (
-                <div className="rounded-lg bg-emerald-100 p-2 text-xs font-bold text-emerald-800 text-center">
-                  ✓ Pickup Handshake Verified: {verifiedQrToken}
+              {/* Manual Code Entry */}
+              <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-6 space-y-4 shadow-sm flex flex-col justify-between text-left">
+                <div>
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-900 bg-amber-100 px-2 py-0.5 rounded-full">
+                    OPTION B: ENTER PICKUP CODE MANUALLY
+                  </span>
+                  <p className="text-xs text-slate-600 mt-2">
+                    If camera scan is unavailable, type the Pickup Pass Code displayed on the Admin / Staff screen:
+                  </p>
                 </div>
-              )}
+
+                <div className="space-y-3 bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+                  <label className="field-label text-xs font-bold text-slate-800">Admin Pickup Pass Code</label>
+                  <input
+                    type="text"
+                    value={manualCodeInput}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setManualCodeInput(e.target.value)}
+                    placeholder={`e.g. PICKUP-${booking.bookingNumber}-...`}
+                    className="form-input w-full rounded-lg border border-slate-300 p-2 font-mono text-xs bg-slate-50 font-bold text-slate-900"
+                  />
+                  <Button
+                    onClick={handleVerifyManualCode}
+                    className="w-full bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs py-2.5"
+                  >
+                    ✓ Verify Pickup Code & Confirm Handshake
+                  </Button>
+                </div>
+
+                {verifiedQrToken && (
+                  <div className="rounded-lg bg-emerald-100 p-2 text-xs font-bold text-emerald-800 text-center">
+                    ✓ Pickup Handshake Verified: {verifiedQrToken}
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </Card>
       )}
 
@@ -1005,67 +1099,98 @@ export function PortalHandoverPage() {
             </CardDescription>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-2xl mx-auto">
-            {/* QR Code Display */}
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 space-y-3 shadow-sm flex flex-col items-center">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-teal-800 bg-teal-100 px-2 py-0.5 rounded-full">
-                RETURN PASS QR CODE
-              </span>
-
-              <div className="p-2 bg-white rounded-2xl border-2 border-teal-500 shadow-md">
-                <QRCodeGenerator value={stageTokens.returnToken} size={180} />
+          {/* If verified: Display prominent green Verified Status banner with re-scan toggle */}
+          {isReturnQrDone && (
+            <div className="rounded-2xl border-2 border-emerald-500 bg-emerald-50 p-5 space-y-3 shadow-xs text-center max-w-xl mx-auto">
+              <div className="flex items-center justify-center gap-2 text-emerald-900 font-extrabold text-sm sm:text-base">
+                <span className="text-xl">✅</span>
+                <span>Return Pass QR Code Verified & Recorded in Database</span>
               </div>
-
-              <p className="text-[11px] text-slate-500 font-medium">
-                Show this QR Code to staff camera scanner at vehicle dropoff
+              <p className="text-xs text-emerald-800 font-medium max-w-md mx-auto">
+                Your vehicle dropoff return pass has been verified by staff. Dropoff inspection is complete.
               </p>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setShowReturnQrAgain((prev) => !prev)}
+                  className="text-xs font-bold bg-white text-emerald-900 border border-emerald-300 hover:bg-emerald-100"
+                >
+                  {showReturnQrAgain ? '🙈 Hide QR Code' : '👁️ Show QR Code Again'}
+                </Button>
+                <Button
+                  onClick={() => setActiveTab('return')}
+                  className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs py-2 px-4 shadow-sm"
+                >
+                  🏁 View 4. Staff Return Inspection Record →
+                </Button>
+              </div>
             </div>
+          )}
 
-            {/* Manual Pass Code */}
-            <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-6 space-y-4 shadow-sm flex flex-col justify-between text-left">
-              <div>
-                <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-900 bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full">
-                  🔑 MANUAL VERIFICATION PASS CODE
+          {(!isReturnQrDone || showReturnQrAgain) && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-2xl mx-auto">
+              {/* QR Code Display */}
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 space-y-3 shadow-sm flex flex-col items-center">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-teal-800 bg-teal-100 px-2 py-0.5 rounded-full">
+                  RETURN PASS QR CODE
                 </span>
-                <p className="text-xs text-slate-600 mt-2">
-                  If staff camera scanner is offline, share this pass code with staff:
+
+                <div className="p-2 bg-white rounded-2xl border-2 border-teal-500 shadow-md">
+                  <QRCodeGenerator value={stageTokens.returnToken} size={180} />
+                </div>
+
+                <p className="text-[11px] text-slate-500 font-medium">
+                  Show this QR Code to staff camera scanner at vehicle dropoff
                 </p>
               </div>
 
-              <div className="bg-white p-3 rounded-xl border border-teal-300 shadow-xs space-y-2 text-center">
-                <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Customer Return Pass Code</span>
-                <span className="font-mono text-sm font-extrabold text-teal-900 block select-all tracking-wider">
-                  {stageTokens.returnToken}
-                </span>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => {
-                    navigator.clipboard.writeText(stageTokens.returnToken);
-                    toast('Return Pass Code copied to clipboard!', 'ok');
-                  }}
-                  className="w-full text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800"
-                >
-                  📋 Copy Pass Code
-                </Button>
-              </div>
-
-              {Boolean(effectiveStatus === 'Completed' || rawReturnHandover?.scannedAt || verifiedQrToken) ? (
-                <div className="rounded-xl bg-emerald-100 border border-emerald-300 p-3 text-xs font-bold text-emerald-900 text-center space-y-1">
-                  <span className="block text-xs font-extrabold uppercase tracking-wider text-emerald-900">✓ VERIFICATION DONE ALREADY (EXPIRED)</span>
-                  <p className="text-[11px] font-medium text-emerald-800">
-                    This Return Pass QR Code has already been scanned & verified by staff. Return dropoff inspection is complete.
+              {/* Manual Pass Code */}
+              <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-6 space-y-4 shadow-sm flex flex-col justify-between text-left">
+                <div>
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-900 bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full">
+                    🔑 MANUAL VERIFICATION PASS CODE
+                  </span>
+                  <p className="text-xs text-slate-600 mt-2">
+                    If staff camera scanner is offline, share this pass code with staff:
                   </p>
                 </div>
-              ) : (
-                verifiedQrToken && (
-                  <div className="rounded-lg bg-emerald-100 p-2 text-xs font-bold text-emerald-800 text-center">
-                    ✓ Handshake Verified: {verifiedQrToken}
+
+                <div className="bg-white p-3 rounded-xl border border-teal-300 shadow-xs space-y-2 text-center">
+                  <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Customer Return Pass Code</span>
+                  <span className="font-mono text-sm font-extrabold text-teal-900 block select-all tracking-wider">
+                    {stageTokens.returnToken}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      navigator.clipboard.writeText(stageTokens.returnToken);
+                      toast('Return Pass Code copied to clipboard!', 'ok');
+                    }}
+                    className="w-full text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800"
+                  >
+                    📋 Copy Pass Code
+                  </Button>
+                </div>
+
+                {Boolean(effectiveStatus === 'Completed' || rawReturnHandover?.scannedAt || verifiedQrToken) ? (
+                  <div className="rounded-xl bg-emerald-100 border border-emerald-300 p-3 text-xs font-bold text-emerald-900 text-center space-y-1">
+                    <span className="block text-xs font-extrabold uppercase tracking-wider text-emerald-900">✓ VERIFICATION DONE ALREADY (EXPIRED)</span>
+                    <p className="text-[11px] font-medium text-emerald-800">
+                      This Return Pass QR Code has already been scanned & verified by staff. Return dropoff inspection is complete.
+                    </p>
                   </div>
-                )
-              )}
+                ) : (
+                  verifiedQrToken && (
+                    <div className="rounded-lg bg-emerald-100 p-2 text-xs font-bold text-emerald-800 text-center">
+                      ✓ Handshake Verified: {verifiedQrToken}
+                    </div>
+                  )
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </Card>
       )}
 
@@ -1110,7 +1235,7 @@ export function PortalHandoverPage() {
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                     <span>📹</span> 360° Vehicle Pickup Inspection Video Recorded by Staff
                   </span>
-                  <video src={rawPickupHandover.videoUrl} controls className="w-full max-h-72 rounded-xl border border-slate-300 object-cover shadow-sm bg-black" />
+                  <video src={resolveMediaUrl(rawPickupHandover.videoUrl)} controls className="w-full max-h-72 rounded-xl border border-slate-300 object-cover shadow-sm bg-black" />
                 </div>
               ) : (
                 <div className="rounded-xl border border-slate-200 p-4 bg-slate-50 text-xs text-slate-600 space-y-1">
@@ -1156,251 +1281,7 @@ export function PortalHandoverPage() {
         </Card>
       )}
 
-      {/* Tab 4: Assigned Driver Pre-Trip Inspection Record */}
-      {activeTab === 'driverPreTrip' && (
-        <Card className="p-6 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b pb-4">
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                <span>🚀</span>
-                <span>4. Driver Pre-Trip Vehicle Inspection & Handover Checklist</span>
-              </CardTitle>
-              <CardDescription>
-                Detailed digital handover checklist, starting odometer, initial fuel level %, pre-existing scratch notes, photos & driver signature sign-off
-              </CardDescription>
-            </div>
-            <Badge tone={cachedDriverPreTrip ? 'ok' : 'warn'}>
-              {cachedDriverPreTrip ? '✓ Pre-Trip Verified & Signed' : '⏳ Pending Driver Sign-off'}
-            </Badge>
-          </div>
-
-          {cachedDriverPreTrip || rawPickupHandover ? (
-            <div className="space-y-6">
-              {/* Top metrics grid */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div className="rounded-xl border p-4 bg-emerald-50/70 border-emerald-200 space-y-1">
-                  <span className="text-xs text-emerald-800 font-bold block">Start Odometer Reading</span>
-                  <span className="text-2xl font-extrabold text-emerald-950 font-mono">
-                    {cachedDriverPreTrip?.odometerKm ?? cachedDriverPreTrip?.odometer ?? rawPickupHandover?.odometerKm ?? rawPickupHandover?.odometer ?? 11000} KM
-                  </span>
-                </div>
-                <div className="rounded-xl border p-4 bg-teal-50/70 border-teal-200 space-y-1">
-                  <span className="text-xs text-teal-800 font-bold block">Initial Fuel Level</span>
-                  <span className="text-2xl font-extrabold text-teal-950 font-mono">
-                    {cachedDriverPreTrip?.fuelLevelPct ?? cachedDriverPreTrip?.fuelLevel ?? rawPickupHandover?.fuelLevelPct ?? rawPickupHandover?.fuelLevel ?? 10}%
-                  </span>
-                </div>
-                <div className="rounded-xl border p-4 bg-indigo-50/70 border-indigo-200 space-y-1">
-                  <span className="text-xs text-indigo-800 font-bold block">Interior Cleanliness</span>
-                  <span className="text-base font-extrabold text-indigo-950 flex items-center gap-1">
-                    <span>Sanitized & Clean ✓</span>
-                  </span>
-                </div>
-              </div>
-
-              {/* Safety equipment checklist */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2">
-                <span className="text-xs font-extrabold text-slate-900 uppercase tracking-wider block">
-                  Mandatory Pre-Trip Safety Equipment Check
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs font-bold text-slate-700">
-                  <div className="flex items-center gap-2 bg-white p-2 rounded-lg border border-slate-200">
-                    <span className="text-emerald-600 font-extrabold">✓</span> Spare Wheel Checked
-                  </div>
-                  <div className="flex items-center gap-2 bg-white p-2 rounded-lg border border-slate-200">
-                    <span className="text-emerald-600 font-extrabold">✓</span> Emergency Tool Kit Present
-                  </div>
-                  <div className="flex items-center gap-2 bg-white p-2 rounded-lg border border-slate-200">
-                    <span className="text-emerald-600 font-extrabold">✓</span> AC, Headlights & Horn Functional
-                  </div>
-                </div>
-              </div>
-
-              {/* Exterior Scratch & Dents Notes */}
-              <div className="rounded-xl border p-4 bg-slate-50 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Pre-existing Body Scratches & Dents Notes</span>
-                <p className="text-xs text-slate-800 font-medium">
-                  {cachedDriverPreTrip?.notes ?? cachedDriverPreTrip?.exteriorNotes ?? rawPickupHandover?.notes ?? 'Pre-trip digital handover verified clean'}
-                </p>
-              </div>
-
-              {/* Photos attached by driver */}
-              {((cachedDriverPreTrip?.photos && cachedDriverPreTrip.photos.length > 0) ||
-                (rawPickupHandover?.photos && rawPickupHandover.photos.length > 0)) && (
-                <div className="space-y-2 pt-2 border-t">
-                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <span>📸</span> Pre-Trip Inspection Photos Attached by Driver ({(cachedDriverPreTrip?.photos || rawPickupHandover?.photos || []).length} uploaded)
-                  </span>
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                    {(cachedDriverPreTrip?.photos || rawPickupHandover?.photos || []).map((imgUrl: string, idx: number) => (
-                      <div
-                        key={idx}
-                        className="relative group rounded-xl overflow-hidden border border-slate-200 aspect-video shadow-xs cursor-pointer bg-slate-100"
-                        onClick={() => setPreviewModal({ title: `Driver Pre-Trip Photo ${idx + 1}`, url: imgUrl })}
-                      >
-                        <img src={imgUrl} alt={`Pre-trip ${idx + 1}`} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
-                        <span className="absolute bottom-1 right-1 bg-slate-900/80 text-white text-[9px] px-1 py-0.5 rounded font-mono">
-                          Pre-trip {idx}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Driver signature & code verification */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t pt-4">
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-2">
-                  <span className="text-xs font-bold text-emerald-900 block">Customer Pickup Pass Code Status</span>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-extrabold text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-md border border-emerald-300">
-                      ✓ Code Verified ({stageTokens.pickupPassCode || 'PK-H4CE'})
-                    </span>
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
-                  <span className="text-xs font-bold text-slate-800 block">Driver / Representative Signature Sign-off</span>
-                  {cachedDriverPreTrip?.driverSignatureUrl || rawPickupHandover?.driverSignatureUrl ? (
-                    <div className="space-y-1">
-                      <img
-                        src={cachedDriverPreTrip?.driverSignatureUrl || rawPickupHandover?.driverSignatureUrl}
-                        alt="Driver Signature"
-                        className="h-16 max-w-full object-contain rounded border border-slate-200 bg-slate-50 p-1"
-                      />
-                      <span className="text-[10px] text-emerald-700 font-bold block">✓ Master Saved E-Signature / Driver Sign-off</span>
-                    </div>
-                  ) : (
-                    <span className="text-xs text-slate-400 font-medium italic block">Digital signature recorded at pre-trip handover.</span>
-                  )}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="rounded-xl border-2 border-dashed p-8 text-center space-y-2">
-              <span className="text-3xl block">🚀</span>
-              <h3 className="font-bold text-slate-800 text-sm">Driver Pre-Trip Inspection Pending</h3>
-              <p className="text-xs text-slate-500 max-w-md mx-auto">
-                The assigned driver will complete the pre-trip vehicle checklist, fuel %, odometer log, photos, and digital sign-off before starting passenger ride.
-              </p>
-            </div>
-          )}
-        </Card>
-      )}
-
-      {/* Tab 6: Assigned Driver Post-Trip Inspection Record */}
-      {activeTab === 'driverPostTrip' && (
-        <Card className="p-6 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b pb-4">
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                <span>🏁</span>
-                <span>6. Driver Post-Trip Vehicle Inspection Record</span>
-              </CardTitle>
-              <CardDescription>
-                Read-only record of final dropoff condition, ending odometer, return fuel level %, total distance driven & post-trip signature sign-off
-              </CardDescription>
-            </div>
-            <Badge tone={cachedDriverPostTrip ? 'ok' : 'warn'}>
-              {cachedDriverPostTrip ? '🏁 Post-Trip Verified & Signed' : '⏳ Pending Post-Trip Inspection'}
-            </Badge>
-          </div>
-
-          {cachedDriverPostTrip || rawReturnHandover ? (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div className="rounded-xl border p-4 bg-slate-50 space-y-1">
-                  <span className="text-xs text-slate-500 font-bold block">Ending Odometer Reading</span>
-                  <span className="text-2xl font-extrabold text-slate-900 font-mono">
-                    {cachedDriverPostTrip?.odometerEndKm ?? cachedDriverPostTrip?.odometer ?? rawReturnHandover?.odometerEndKm ?? rawReturnHandover?.odometer ?? 12680} KM
-                  </span>
-                </div>
-                <div className="rounded-xl border p-4 bg-emerald-50/70 border-emerald-200 space-y-1">
-                  <span className="text-xs text-emerald-800 font-bold block">Return Fuel Level</span>
-                  <span className="text-2xl font-extrabold text-emerald-950 font-mono">
-                    {cachedDriverPostTrip?.fuelEndPct ?? cachedDriverPostTrip?.fuelLevel ?? rawReturnHandover?.fuelEndPct ?? rawReturnHandover?.fuelLevel ?? 75}%
-                  </span>
-                </div>
-                <div className="rounded-xl border p-4 bg-teal-50/70 border-teal-200 space-y-1">
-                  <span className="text-xs text-teal-800 font-bold block">Total Distance Driven</span>
-                  <span className="text-2xl font-extrabold text-teal-950 font-mono">
-                    {cachedDriverPostTrip?.distanceDrivenKm ?? Math.max(0, (cachedDriverPostTrip?.odometerEndKm ?? 12680) - (cachedDriverPreTrip?.odometerKm ?? 11000))} KM
-                  </span>
-                </div>
-              </div>
-
-              <div className="rounded-xl border p-4 bg-slate-50 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Staff / Driver Damage Check & Condition Notes</span>
-                <p className="text-xs text-slate-800 font-medium">
-                  {cachedDriverPostTrip?.notes ?? cachedDriverPostTrip?.newScratches ?? rawReturnHandover?.notes ?? 'Vehicle returned in clean condition with no new damages.'}
-                </p>
-              </div>
-
-              {/* Photos */}
-              {((cachedDriverPostTrip?.photos && cachedDriverPostTrip.photos.length > 0) ||
-                (rawReturnHandover?.photos && rawReturnHandover.photos.length > 0)) && (
-                <div className="space-y-2 pt-2 border-t">
-                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <span>📸</span> Post-Trip Inspection Photos Attached by Driver ({(cachedDriverPostTrip?.photos || rawReturnHandover?.photos || []).length} uploaded)
-                  </span>
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                    {(cachedDriverPostTrip?.photos || rawReturnHandover?.photos || []).map((imgUrl: string, idx: number) => (
-                      <div
-                        key={idx}
-                        className="relative group rounded-xl overflow-hidden border border-slate-200 aspect-video shadow-xs cursor-pointer bg-slate-100"
-                        onClick={() => setPreviewModal({ title: `Driver Post-Trip Photo ${idx + 1}`, url: imgUrl })}
-                      >
-                        <img src={imgUrl} alt={`Post-trip ${idx + 1}`} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
-                        <span className="absolute bottom-1 right-1 bg-slate-900/80 text-white text-[9px] px-1 py-0.5 rounded font-mono">
-                          Post-trip {idx}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Driver Signature Footer */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t pt-4">
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-2">
-                  <span className="text-xs font-bold text-emerald-900 block">Return Handshake Verification Status</span>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-extrabold text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-md border border-emerald-300">
-                      ✓ Return Inspection Verified ({stageTokens.returnPassCode || 'PK-RET01'})
-                    </span>
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
-                  <span className="text-xs font-bold text-slate-800 block">Driver / Representative Signature Sign-off</span>
-                  {cachedDriverPostTrip?.driverSignatureUrl || rawReturnHandover?.driverSignatureUrl ? (
-                    <div className="space-y-1">
-                      <img
-                        src={cachedDriverPostTrip?.driverSignatureUrl || rawReturnHandover?.driverSignatureUrl}
-                        alt="Driver Signature"
-                        className="h-16 max-w-full object-contain rounded border border-slate-200 bg-slate-50 p-1"
-                      />
-                      <span className="text-[10px] text-emerald-700 font-bold block">✓ Master Saved E-Signature / Driver Sign-off</span>
-                    </div>
-                  ) : (
-                    <span className="text-xs text-slate-400 font-medium italic block">Digital signature recorded at post-trip dropoff.</span>
-                  )}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="rounded-xl border-2 border-dashed p-8 text-center space-y-2">
-              <span className="text-3xl block">🏁</span>
-              <h3 className="font-bold text-slate-800 text-sm">Driver Post-Trip Inspection Pending</h3>
-              <p className="text-xs text-slate-500 max-w-md mx-auto">
-                Upon vehicle return, the assigned driver logs the ending odometer reading, return fuel %, and submits post-trip digital inspection report.
-              </p>
-            </div>
-          )}
-        </Card>
-      )}
-
-      {/* Tab 7: Staff Return Inspection Record (Read-Only for Customer) */}
+      {/* Tab 5: Staff Return Inspection Record (Read-Only for Customer) */}
       {activeTab === 'return' && (
         <Card className="p-6 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b pb-4">
@@ -1457,7 +1338,7 @@ export function PortalHandoverPage() {
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                     <span>📹</span> 360° Vehicle Return Dropoff Inspection Video Recorded by Staff
                   </span>
-                  <video src={rawReturnHandover.videoUrl} controls className="w-full max-h-72 rounded-xl border border-slate-300 object-cover shadow-sm bg-black" />
+                  <video src={resolveMediaUrl(rawReturnHandover.videoUrl)} controls className="w-full max-h-72 rounded-xl border border-slate-300 object-cover shadow-sm bg-black" />
                 </div>
               ) : (
                 <div className="rounded-xl border border-slate-200 p-4 bg-slate-50 text-xs text-slate-600 space-y-1">
@@ -1535,68 +1416,7 @@ export function PortalHandoverPage() {
       {/* Complete Handshake Trip & Proforma Invoice Settlement Card */}
       {handshakeModal && (
         <div className="rounded-2xl bg-white p-6 shadow-sm space-y-5 border border-teal-200 mt-6 animate-in fade-in">
-            {paymentSuccess ? (
-              <div className="text-center py-6 space-y-5">
-                <div className="h-16 w-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto text-3xl font-extrabold shadow-sm animate-bounce">
-                  ✓
-                </div>
-                <div>
-                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-800 bg-emerald-100 px-3 py-1 rounded-full">
-                    Payment Received & Settlement Closed
-                  </span>
-                  <h3 className="text-2xl font-black text-slate-900 mt-2">
-                    Trip #{booking.bookingNumber} Successfully Closed!
-                  </h3>
-                  <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
-                    Thank you for riding with WheelHouse Ops! Final payment of{' '}
-                    <strong className="text-emerald-700 font-mono text-sm">{inr(pay.balance ?? 8500)}</strong> via{' '}
-                    <strong className="text-slate-800 uppercase">{paymentMode}</strong> has been processed cleanly.
-                  </p>
-                </div>
-
-                <div className="p-4 bg-slate-50 rounded-xl border text-xs text-left max-w-md mx-auto space-y-2">
-                  <div className="flex justify-between border-b pb-1">
-                    <span className="text-slate-500 font-semibold">Total Fare:</span>
-                    <strong className="text-slate-900">{inr(price.total ?? 13500)}</strong>
-                  </div>
-                  <div className="flex justify-between border-b pb-1">
-                    <span className="text-slate-500 font-semibold">Advance Deposit Paid:</span>
-                    <strong className="text-emerald-700">{inr(pay.paid ?? 5000)}</strong>
-                  </div>
-                  <div className="flex justify-between border-b pb-1">
-                    <span className="text-slate-500 font-semibold">Final Settlement Paid:</span>
-                    <strong className="text-emerald-700">{inr(pay.balance ?? 8500)}</strong>
-                  </div>
-                  <div className="flex justify-between pt-1">
-                    <span className="text-slate-500 font-semibold">Remaining Outstanding Balance:</span>
-                    <strong className="text-emerald-800 font-extrabold">₹0 (Paid in Full)</strong>
-                  </div>
-                </div>
-
-                <div className="flex justify-center gap-3 pt-2">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      toast(`Proforma Invoice #${booking.bookingNumber}-INV downloaded!`, 'ok');
-                    }}
-                    className="font-bold text-xs"
-                  >
-                    📄 Download Proforma Invoice
-                  </Button>
-                  <Button
-                    onClick={() => {
-                      setHandshakeModal(null);
-                      navigate('/customer/bookings');
-                    }}
-                    className="bg-teal-800 hover:bg-teal-900 text-white font-extrabold text-xs py-2 px-6"
-                  >
-                    Finish & Close
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <>
+            <>
                 <div className="flex items-center justify-between border-b pb-3">
                   <div>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-teal-800 bg-teal-100 px-2 py-0.5 rounded-full">
@@ -1621,9 +1441,9 @@ export function PortalHandoverPage() {
                       👤 Customer Information
                     </span>
                     <div className="space-y-1 text-slate-700">
-                      <div>Name: <strong>{customer?.name ?? 'Ref User'}</strong></div>
-                      <div>Phone: <strong className="font-mono">{customer?.phone ?? '5555555555'}</strong></div>
-                      <div>Customer Ref: <strong className="font-mono">{customer?.customerNumber ?? 'CU-000002'}</strong></div>
+                      <div>Name: <strong>{customer?.name || (booking as any)?.customerName || 'Customer'}</strong></div>
+                      <div>Phone: <strong className="font-mono">{customer?.phone || (booking as any)?.customerPhone || 'N/A'}</strong></div>
+                      <div>Customer Ref: <strong className="font-mono">{customer?.customerNumber || ((booking as any)?.customerId ? `CU-${String((booking as any).customerId).slice(-6).toUpperCase()}` : `CU-${String(booking?._id || '').slice(-6).toUpperCase()}`)}</strong></div>
                       <div className="pt-1">
                         <Badge tone="ok">✓ KYC Verified</Badge>
                       </div>
@@ -1651,53 +1471,18 @@ export function PortalHandoverPage() {
                   <div className="grid grid-cols-3 gap-3 text-center text-xs">
                     <div className="bg-white p-3 rounded-lg border shadow-xs">
                       <span className="text-[10px] text-slate-500 font-bold block">Total Rental Fare</span>
-                      <span className="text-base font-extrabold text-slate-900">{inr(price.total ?? 13500)}</span>
+                      <span className="text-base font-extrabold text-slate-900">{inr(price.total)}</span>
                     </div>
                     <div className="bg-white p-3 rounded-lg border shadow-xs">
                       <span className="text-[10px] text-emerald-700 font-bold block">Advance Deposit Paid</span>
-                      <span className="text-base font-extrabold text-emerald-700">{inr(pay.paid ?? 5000)}</span>
+                      <span className="text-base font-extrabold text-emerald-700">{inr(pay.paid)}</span>
                     </div>
                     <div className="bg-white p-3 rounded-lg border shadow-xs">
                       <span className="text-[10px] text-amber-700 font-bold block">Remaining Due</span>
-                      <span className="text-base font-extrabold text-amber-700">{inr(pay.balance ?? 8500)}</span>
+                      <span className="text-base font-extrabold text-amber-700">{inr(pay.balance)}</span>
                     </div>
                   </div>
                 </div>
-
-                {/* On-Screen Payment Action for Return Stage */}
-                {isReturnStage && (
-                  <div className="space-y-3 rounded-xl bg-slate-900 text-white p-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold uppercase tracking-wider text-teal-300">
-                        ⚡ On-Screen Payment Settlement
-                      </span>
-                      <span className="text-xs font-mono font-extrabold text-amber-400">
-                        Payable: {inr(pay.balance ?? 8500)}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-2">
-                      {[
-                        { id: 'upi', label: '📱 UPI (GPay/Paytm)' },
-                        { id: 'card', label: '💳 Credit / Debit Card' },
-                        { id: 'netbanking', label: '🏦 NetBanking' },
-                      ].map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => setPaymentMode(m.id as any)}
-                          className={`p-2 rounded-lg text-xs font-bold border text-center transition ${
-                            paymentMode === m.id
-                              ? 'border-teal-400 bg-teal-950 text-teal-200'
-                              : 'border-slate-800 bg-slate-800 text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
 
                 <div className="flex justify-between items-center pt-3 border-t">
                   <Button
@@ -1708,26 +1493,15 @@ export function PortalHandoverPage() {
                   >
                     Close Preview
                   </Button>
-                  {isReturnStage ? (
-                    <Button
-                      onClick={confirmPaymentAndCloseBooking}
-                      loading={saving}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs py-2.5 px-6 shadow-md"
-                    >
-                      💳 Pay Remaining {inr(pay.balance ?? 8500)} & Complete Ride
-                    </Button>
-                  ) : (
-                    <Button
-                      onClick={confirmHandshakeAndCompleteBooking}
-                      loading={saving}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs py-2.5 px-5 shadow-md"
-                    >
-                      ✓ Confirm Handshake & Start Ride
-                    </Button>
-                  )}
+                  <Button
+                    onClick={confirmHandshakeAndCompleteBooking}
+                    loading={saving}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs py-2.5 px-5 shadow-md"
+                  >
+                    {isReturnStage ? '✓ Complete Trip & Handshake' : '✓ Confirm Handshake & Start Ride'}
+                  </Button>
                 </div>
               </>
-            )}
         </div>
       )}
 

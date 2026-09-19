@@ -9,6 +9,7 @@ import { MainContent } from '@/shared/components/layout/MainContent';
 const SIDEBAR_KEY = 'wh-sidebar-collapsed';
 
 import { TrialActivationBanner } from '@/features/admin/TrialActivationBanner';
+import { SubscriptionExpiringBanner } from '@/features/admin/SubscriptionExpiringBanner';
 
 export function AdminShell() {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === '1');
@@ -29,6 +30,7 @@ export function AdminShell() {
   return (
     <div className="min-h-screen">
       <TrialActivationBanner />
+      <SubscriptionExpiringBanner />
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[70] focus:rounded-md focus:bg-brand-600 focus:px-4 focus:py-2.5 focus:text-sm focus:font-semibold focus:text-white"

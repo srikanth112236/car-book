@@ -13,10 +13,29 @@ export interface StoredFile {
 }
 
 export const ALLOWED_UPLOAD_EXTS = ['pdf', 'jpg', 'jpeg', 'png', 'webp'] as const;
+export const ALLOWED_VIDEO_EXTS = ['mp4', 'webm', 'mov', 'm4v'] as const;
 
 function sanitizeExt(originalName: string): string | null {
   const ext = (originalName.split('.').pop() ?? '').toLowerCase().slice(0, 10);
   if ((ALLOWED_UPLOAD_EXTS as readonly string[]).includes(ext)) return ext;
+  return null;
+}
+
+function sanitizeVideoExt(originalName: string): string | null {
+  const ext = (originalName.split('.').pop() ?? '').toLowerCase().slice(0, 10);
+  if ((ALLOWED_VIDEO_EXTS as readonly string[]).includes(ext)) return ext;
+  return null;
+}
+
+/** Best-effort container sniff for MP4/M4V/WebM/MOV. Returns null when not decidable. */
+export function sniffVideoContainer(buffer: Buffer): 'mp4' | 'webm' | 'mov' | null {
+  if (buffer.length < 12) return null;
+  const b = buffer;
+  // MP4/M4V/MOV containers: ISO BMFF box starting with 'ftyp' at byte 4, or 'moov'.
+  if (b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70) return 'mp4';
+  if (b[4] === 0x6d && b[5] === 0x6f && b[6] === 0x6f && b[7] === 0x76) return 'mov'; // 'moov'
+  // WebM (MKV): EBML header 1A 45 DF A3.
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'webm';
   return null;
 }
 
@@ -31,7 +50,7 @@ export function assertMagicBytes(buffer: Buffer, mime: string): void {
     }
     return;
   }
-  if (mime === 'image/jpeg') {
+  if (mime === 'image/jpeg' || mime === 'image/jpg') {
     // FF D8 FF
     if (!(b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff)) {
       throw new Error('File content does not match JPEG signature');
@@ -81,6 +100,29 @@ export class StorageProvider {
     await fs.mkdir(join(full, '..'), { recursive: true });
     await fs.writeFile(full, buffer);
     this.logger.log(`stored ${fileRef} (${buffer.length} bytes)`);
+    return { fileRef, url: `/uploads/${fileRef.replace(/\\/g, '/')}`, mime, size: buffer.length, originalName };
+  }
+
+  /**
+   * Save a handover inspection video. Videos live under /uploads/handover/YYYY/MM/
+   * and are served by the same static-assets mount, so stored URLs work everywhere
+   * images already do.
+   */
+  async saveVideo(buffer: Buffer, originalName: string, mime: string): Promise<StoredFile> {
+    const dir = this.dir;
+    await fs.mkdir(dir, { recursive: true });
+    const ext = sanitizeVideoExt(originalName);
+    if (!ext) throw new Error('Invalid video file extension');
+    if (buffer.length < 128) throw new Error('Video file is too small to be valid');
+    const detected = sniffVideoContainer(buffer);
+    if (detected && detected !== ext) {
+      throw new Error(`Video content looks like ${detected}, not .${ext}`);
+    }
+    const fileRef = `handover/${new Date().getFullYear()}/${String(new Date().getMonth() + 1).padStart(2, '0')}/${randomUUID()}.${ext}`;
+    const full = join(dir, fileRef);
+    await fs.mkdir(join(full, '..'), { recursive: true });
+    await fs.writeFile(full, buffer);
+    this.logger.log(`stored handover video ${fileRef} (${buffer.length} bytes)`);
     return { fileRef, url: `/uploads/${fileRef.replace(/\\/g, '/')}`, mime, size: buffer.length, originalName };
   }
 }

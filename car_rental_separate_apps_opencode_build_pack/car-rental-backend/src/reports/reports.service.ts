@@ -12,7 +12,7 @@ import { Payment, PaymentDocument } from '../finance/schemas/payment.schema';
 import { RewardTxn, RewardTxnDocument } from '../rewards/schemas/reward-txn.schema';
 import { Referral, ReferralDocument } from '../rewards/schemas/referral.schema';
 import { AuthUser } from '../common/decorators/current-user.decorator';
-import { assertBranchAccess } from '../common/utils/scope.util';
+import { applyBranchFence, assertBranchAccess } from '../common/utils/scope.util';
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -71,8 +71,8 @@ export class ReportsService {
     if (q.branchId && q.branchId !== 'all') {
       assertBranchAccess(user, q.branchId);
       filter.branchId = q.branchId;
-    } else if (!user.allBranches && user.branchIds.length) {
-      filter.branchId = { $in: user.branchIds };
+    } else {
+      applyBranchFence(filter, user);
     }
     const d = dates(q);
     if (d) filter[dateField] = d;
@@ -138,7 +138,9 @@ export class ReportsService {
     const vFilter = this.scope(user, q);
     const vehicles = await this.vehicles.find(vFilter).lean();
     const activeStatuses = ['Driver Assigned', 'Driver Accepted', 'Driver Arrived', 'Ride Started', 'Ride In Progress'];
-    const onTrip = await this.bookings.countDocuments({ companyId: user.companyId, demoSeed: { $ne: true }, status: { $in: activeStatuses } });
+    const onTripFilter: any = { companyId: user.companyId, demoSeed: { $ne: true }, status: { $in: activeStatuses } };
+    applyBranchFence(onTripFilter, user);
+    const onTrip = await this.bookings.countDocuments(onTripFilter);
     const byStatus: Record<string, number> = {};
     for (const v of vehicles as any[]) byStatus[v.status] = (byStatus[v.status] ?? 0) + 1;
     return { success: true, data: { total: vehicles.length, byStatus, activeBookings: onTrip } };
@@ -147,15 +149,28 @@ export class ReportsService {
   async driverPerformance(user: AuthUser, q: any) {
     const filter: any = { companyId: user.companyId };
     const d = dates(q);
+    applyBranchFence(filter, user);
+    const drivers = await this.drivers.find(filter).lean();
+    const scopedDriverIds = new Set((drivers as any[]).map((x) => String(x._id)));
+
     const match: any = { companyId: user.companyId, demoSeed: { $ne: true }, status: 'Completed' };
     if (d) match.endedAt = d;
-    if (q.driverId) match.driverId = q.driverId;
+    if (q.driverId) {
+      match.driverId = String(q.driverId);
+      // Fail-closed: a requested driver outside the user's branch scope returns nothing.
+      if (scopedDriverIds.size && !scopedDriverIds.has(String(q.driverId))) {
+        return { success: true, data: [] };
+      }
+    } else if (scopedDriverIds.size > 0) {
+      match.driverId = { $in: [...scopedDriverIds] };
+    } else {
+      return { success: true, data: [] };
+    }
     const agg: any[] = await this.rides.aggregate([
       { $match: match },
       { $group: { _id: '$driverId', rides: { $sum: 1 }, toll: { $sum: '$toll' }, parking: { $sum: '$parking' } } },
       { $sort: { rides: -1 } },
     ]);
-    const drivers = await this.drivers.find(filter).lean();
     const names = new Map((drivers as any[]).map((x) => [String(x._id), x.name]));
     return {
       success: true,
@@ -165,6 +180,7 @@ export class ReportsService {
 
   customersReport(user: AuthUser, q: any) {
     const filter: any = { companyId: user.companyId, demoSeed: { $ne: true } };
+    applyBranchFence(filter, user);
     if (q.search) {
       // Phase 5 harden: escape regex + cap search length at 100 chars.
       const s = String(q.search).slice(0, 100);

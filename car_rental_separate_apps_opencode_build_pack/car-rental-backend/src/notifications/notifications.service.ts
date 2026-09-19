@@ -73,6 +73,8 @@ export class NotificationsService implements OnModuleInit {
       'reward.earned': 'Reward points earned',
       'referral.rewarded': 'Referral rewarded',
       'document.expiring': 'Document expiring soon',
+      'billing.trial_expiring_soon': 'Your trial or subscription expires soon',
+      'marketing.promotional_offer': 'Special promotional offer',
     };
     const title = titles[e.type];
     if (!title) return;
@@ -95,7 +97,7 @@ export class NotificationsService implements OnModuleInit {
       'payment.received', 'driver.assigned', 'ride.completed', 'invoice.created',
       'reward.earned', 'referral.rewarded', 'document.expiring', 'review.requested',
       'support.new_ticket', 'support.ticket_reply', 'support.ticket_status_update',
-      'superadmin.broadcast_offer',
+      'superadmin.broadcast_offer', 'marketing.promotional_offer', 'billing.trial_expiring_soon',
     ]);
     const ALLOWED_CHANNELS = new Set(['in-app', 'email', 'sms', 'whatsapp', 'push']);
     if (!ALLOWED_EVENTS.has(input.event)) {

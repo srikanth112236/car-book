@@ -5,7 +5,15 @@
  */
 
 export interface HandoverRealtimeEvent {
-  type: 'KYC_SUBMITTED' | 'QR_SCANNED' | 'PICKUP_SAVED' | 'RETURN_SAVED' | 'RETURN_VERIFIED' | 'PAYMENT_COMPLETED';
+  type:
+    | 'KYC_SUBMITTED'
+    | 'QR_SCANNED'
+    | 'PICKUP_SAVED'
+    | 'RETURN_SAVED'
+    | 'RETURN_VERIFIED'
+    | 'PAYMENT_COMPLETED'
+    | 'PICKUP_QR_VERIFIED'
+    | 'RETURN_QR_VERIFIED';
   companyId?: string;
   bookingId: string;
   bookingNumber: string;

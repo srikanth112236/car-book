@@ -25,7 +25,16 @@ function openDB(): Promise<IDBDatabase> {
 }
 
 export async function saveHandoverMedia(key: string, data: any): Promise<boolean> {
-  return saveHandoverMediaRaw(namespacedKey(key), data);
+  const active = resolveActiveScope();
+  const company = active.companyId;
+  const userKey = namespacedKey(key);
+  const sharedBookingKey = `${company}:booking:${key}`;
+
+  // Save under namespaced, shared company booking, and direct raw key for seamless cross-portal access
+  await saveHandoverMediaRaw(userKey, data);
+  await saveHandoverMediaRaw(sharedBookingKey, data);
+  await saveHandoverMediaRaw(key, data);
+  return true;
 }
 
 async function saveHandoverMediaRaw(key: string, data: any): Promise<boolean> {
@@ -45,7 +54,23 @@ async function saveHandoverMediaRaw(key: string, data: any): Promise<boolean> {
 }
 
 export async function getHandoverMedia<T = any>(key: string): Promise<T | null> {
-  return getHandoverMediaRaw(namespacedKey(key));
+  const active = resolveActiveScope();
+  const company = active.companyId;
+
+  // Search cascade: 1) Tenant booking shared key -> 2) Namespaced key -> 3) Raw key
+  const sharedKey = `${company}:booking:${key}`;
+  const userKey = namespacedKey(key);
+
+  const fromShared = await getHandoverMediaRaw<T>(sharedKey);
+  if (fromShared) return fromShared;
+
+  const fromUser = await getHandoverMediaRaw<T>(userKey);
+  if (fromUser) return fromUser;
+
+  const fromRaw = await getHandoverMediaRaw<T>(key);
+  if (fromRaw) return fromRaw;
+
+  return null;
 }
 
 /** Resolve the current tenant and user identity from active storage safely */
@@ -168,4 +193,54 @@ export function compressImageFile(file: File): Promise<string> {
     reader.onerror = () => resolve('');
     reader.readAsDataURL(file);
   });
+}
+
+const API_BASE = (import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/$/, '');
+const API_KEY = import.meta.env.VITE_PUBLIC_API_KEY ?? '';
+
+/**
+ * Resolve a stored media reference into a renderable URL for <img>/<video>.
+ * Keeps /uploads/..., data: and external http(s) URLs unchanged; anything else
+ * (bare fileRefs, relative paths, markers) is returned as-is too in this codebase.
+ */
+export function resolveMediaUrl(url: string | null | undefined): string {
+  if (!url) return '';
+  return url;
+}
+
+async function dataUrlToBuffer(dataUrl: string): Promise<{ buffer: ArrayBuffer; mime: string }> {
+  const commaIdx = dataUrl.indexOf(',');
+  const meta = commaIdx >= 0 ? dataUrl.slice(0, commaIdx) : '';
+  const b64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : '';
+  const mime = (meta.match(/^data:([^;]+)/) || [])?.[1] || 'video/mp4';
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return { buffer: bytes.buffer as ArrayBuffer, mime };
+}
+
+/**
+ * Upload a handover inspection video (base64 data URL) to the public multipart
+ * endpoint. The binary is written to backend disk and a stable /uploads/... URL
+ * is returned — videos are NEVER sent as base64 JSON to the backend.
+ */
+export async function uploadHandoverVideo(fileRef: string, videoDataUrl: string): Promise<string> {
+  if (!videoDataUrl) return '';
+  if (!videoDataUrl.startsWith('data:')) return videoDataUrl;
+
+  const { buffer, mime } = await dataUrlToBuffer(videoDataUrl);
+  const ext = mime.includes('webm') ? 'webm' : mime.includes('quicktime') ? 'mov' : mime.includes('m4v') ? 'm4v' : 'mp4';
+  const blob = new Blob([buffer], { type: mime });
+
+  const form = new FormData();
+  form.append('video', blob, `${fileRef || 'handover'}.${ext}`);
+
+  const res = await fetch(`${API_BASE}/public/handover/video`, {
+    method: 'POST',
+    headers: { 'x-api-key': API_KEY },
+    body: form,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as any)?.message ?? 'Video upload failed');
+  return (data as { videoUrl?: string })?.videoUrl ?? '';
 }

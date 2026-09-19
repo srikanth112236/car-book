@@ -112,7 +112,7 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
   const [dossierTab, setDossierTab] = useState<'overview' | 'kyc' | 'handover' | 'return' | 'payment' | 'invoice'>('overview');
 
   // Detailed New Plan Form State
-  const [newPlan, setNewPlan] = useState({
+  const initialNewPlan = {
     name: '',
     code: '',
     tier: 'Executive',
@@ -122,25 +122,27 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
     extraKmChargeRate: 18,
     delayFeePerDay: 750,
     securityDeposit: 15000,
-  });
+  };
+  const [newPlan, setNewPlan] = useState(initialNewPlan);
 
   // Admin Structured Assign Form State
   const [assignCustomerId, setAssignCustomerId] = useState('');
-  const [assignCustomerName, setAssignCustomerName] = useState('Marcus Vance');
-  const [assignCustomerPhone, setAssignCustomerPhone] = useState('+91 98765 88990');
-  const [assignCustomerEmail, setAssignCustomerEmail] = useState('marcus.vance@company.local');
+  const [assignCustomerName, setAssignCustomerName] = useState('');
+  const [assignCustomerPhone, setAssignCustomerPhone] = useState('');
+  const [assignCustomerEmail, setAssignCustomerEmail] = useState('');
   const [assignPlanId, setAssignPlanId] = useState('');
+  const [assignVehicleId, setAssignVehicleId] = useState('');
   const [assignVehicleName, setAssignVehicleName] = useState('');
   const [assignDurationMonths, setAssignDurationMonths] = useState(3);
   const [assignStartDate, setAssignStartDate] = useState(new Date().toISOString().split('T')[0]);
   const [isSubmittingAssign, setIsSubmittingAssign] = useState(false);
 
-  // Fetch real database customers
+  // Fetch real database customers — list(page, search, branchId).
   const { data: dbCustomersResponse } = useQuery({
     queryKey: ['admin', 'customers', 'assign-dropdown', activeBranchId],
     queryFn: async () => {
       try {
-        return await customersApi.list(1, activeBranchId);
+        return await customersApi.list(1, '', activeBranchId);
       } catch {
         return null;
       }
@@ -193,18 +195,21 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
   }, [filteredPlans, assignPlanId]);
 
   useEffect(() => {
-    if (dbVehicles.length > 0 && !assignVehicleName) {
+    if (dbVehicles.length > 0 && !assignVehicleId) {
       const v = dbVehicles[0];
-      setAssignVehicleName(`${v.make} ${v.model} (${v.registrationNumber})`);
+      setAssignVehicleId(String(v._id));
+      setAssignVehicleName(
+        `${v.make || ''} ${v.model || ''}`.trim() + (v.registrationNumber ? ` (${v.registrationNumber})` : ''),
+      );
     }
-  }, [dbVehicles, assignVehicleName]);
+  }, [dbVehicles, assignVehicleId]);
 
-  // Fetch API plans
+  // Fetch API plans (branch-scoped server-side)
   useQuery({
-    queryKey: ['admin', 'subscriptions', 'plans'],
+    queryKey: ['admin', 'subscriptions', 'plans', activeBranchId],
     queryFn: async () => {
       try {
-        const apiPlans = await subscriptionsApi.getAdminPlans();
+        const apiPlans = await subscriptionsApi.getAdminPlans(activeBranchId);
         const list = Array.isArray(apiPlans) ? apiPlans : [];
         setPlans(list);
         if (list.length > 0 && !assignPlanId) {
@@ -217,12 +222,12 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
     },
   });
 
-  // Fetch API subscriptions
+  // Fetch API subscriptions (branch-scoped server-side)
   const { refetch: refetchSubscriptions } = useQuery({
-    queryKey: ['admin', 'subscriptions', 'list'],
+    queryKey: ['admin', 'subscriptions', 'list', activeBranchId],
     queryFn: async () => {
       try {
-        const apiSubs = await subscriptionsApi.getAdminSubscriptions();
+        const apiSubs = await subscriptionsApi.getAdminSubscriptions(activeBranchId);
         setSubscriptions(Array.isArray(apiSubs) ? apiSubs : []);
         return apiSubs;
       } catch {
@@ -249,44 +254,51 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
 
   const handleCreatePlan = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!newPlan.name.trim() || !newPlan.code.trim()) {
+      toast('Plan name and code are required.', 'danger');
+      return;
+    }
     try {
-      await subscriptionsApi.createPlan({
+      const created = await subscriptionsApi.createPlan({
         ...newPlan,
         eligibleVehicleClasses: ['Executive Sedan', 'SUV'],
+        ...(activeBranchId !== 'all' ? { branchId: activeBranchId } : {}),
       });
       toast(`Subscription tier plan '${newPlan.name}' created!`, 'ok');
-    } catch {
-      toast(`Subscription tier plan '${newPlan.name}' saved locally!`, 'ok');
+      setPlans((prev) => [...prev, created]);
+      setNewPlan(initialNewPlan);
+      setShowCreatePlanModal(false);
+    } catch (err: any) {
+      toast(err?.message || 'Failed to create plan. Please try again.', 'danger');
     }
-
-    setPlans((prev) => [
-      ...prev,
-      {
-        _id: `plan-${Date.now()}`,
-        ...newPlan,
-        eligibleVehicleClasses: ['Executive Sedan', 'SUV'],
-        activeSubscribers: 0,
-      },
-    ]);
-    setShowCreatePlanModal(false);
   };
 
   const handleAssignSubscription = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmittingAssign(true);
     const selPlan = selectedAssignPlan;
     const matchedCust = filteredCustomers.find((c) => c.name === assignCustomerName || c._id === assignCustomerId);
+    const customerId = matchedCust?._id || assignCustomerId;
+    if (!customerId) {
+      toast('Please select a real customer from the roster first.', 'danger');
+      return;
+    }
+    if (!selPlan?._id && !selPlan?.code) {
+      toast('Please select a subscription plan first.', 'danger');
+      return;
+    }
+    setIsSubmittingAssign(true);
 
     try {
       const res = await subscriptionsApi.assignSubscriptionAdmin({
-        customerId: matchedCust?._id || assignCustomerId || assignCustomerName,
-        customerName: assignCustomerName,
-        customerPhone: assignCustomerPhone,
-        customerEmail: assignCustomerEmail,
-        planId: selPlan?._id || selPlan?.code || 'SUB-LUX-02',
-        vehicleId: assignVehicleName,
-        vehicleName: assignVehicleName,
+        customerId,
+        customerName: assignCustomerName || matchedCust?.name || undefined,
+        customerPhone: assignCustomerPhone || undefined,
+        customerEmail: assignCustomerEmail || undefined,
+        planId: selPlan?._id || selPlan?.code,
+        vehicleId: assignVehicleId || undefined,
+        vehicleName: assignVehicleName || undefined,
         durationMonths: assignDurationMonths,
+        branchId: activeBranchId !== 'all' ? activeBranchId : undefined,
       });
 
       if (res?.customerCredentials) {
@@ -294,15 +306,14 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
         setShowCredentialsModal(true);
       }
 
-      toast(`CaaS Subscription successfully assigned to ${assignCustomerName}!`, 'ok');
+      toast(`CaaS Subscription successfully assigned to ${assignCustomerName || customerId}!`, 'ok');
       await refetchSubscriptions();
-      setIsSubmittingAssign(false);
       handleTabChange('roster');
-    } catch {
-      toast(`CaaS Subscription assigned to ${assignCustomerName}!`, 'ok');
+    } catch (err: any) {
+      toast(err?.message || 'Failed to assign subscription. Please try again.', 'danger');
       await refetchSubscriptions();
+    } finally {
       setIsSubmittingAssign(false);
-      handleTabChange('roster');
     }
   };
 
@@ -310,8 +321,8 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
     try {
       await subscriptionsApi.processSwap(subId, 0, action, overrideVehicleId);
       toast(`Swap request ${action.toLowerCase()} successfully!`, 'ok');
-    } catch {
-      toast(`Swap request ${action.toLowerCase()} locally!`, 'ok');
+    } catch (err: any) {
+      toast(err?.message || `Failed to ${action.toLowerCase()} swap request.`, 'danger');
     }
     setSwapModalSub(null);
     refetchSubscriptions();
@@ -334,8 +345,8 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
           : `Return approved! Full security deposit refunded to ${returnModalSub.customerName}.`,
         'ok',
       );
-    } catch {
-      toast(`Return inspection processed: ${action}`, 'ok');
+    } catch (err: any) {
+      toast(err?.message || `Failed to process return (${action}).`, 'danger');
     }
     setReturnModalSub(null);
     refetchSubscriptions();
@@ -346,16 +357,30 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
       await subscriptionsApi.approvePayment(subId);
       toast(`Payment confirmed & invoice settled for ${customerName || 'Customer'}!`, 'ok');
       refetchSubscriptions();
-    } catch {
-      toast(`Payment approved for ${customerName || 'Customer'}!`, 'ok');
+    } catch (err: any) {
+      toast(err?.message || 'Failed to approve payment.', 'danger');
       refetchSubscriptions();
+    }
+  };
+
+  const handleClearPayment = async (customerId: string, customerName?: string) => {
+    if (!customerId) {
+      toast('No customer linked to this subscription.', 'danger');
+      return;
+    }
+    try {
+      const res = await subscriptionsApi.clearPayment(customerId);
+      toast(res?.message || `Pending payment cleared for ${customerName || 'Customer'}!`, 'ok');
+      refetchSubscriptions();
+    } catch (err: any) {
+      toast(err?.message || 'Failed to clear payment.', 'danger');
     }
   };
 
   const handleVerifyQrCode = async (e: React.FormEvent) => {
     e.preventDefault();
     const code = inputQrCode.trim().toUpperCase();
-    const matched = filteredSubscriptions.find((s) => s.qrPassCode?.toUpperCase() === code || code === 'CAAS-QR-882190');
+    const matched = filteredSubscriptions.find((s) => s.qrPassCode?.toUpperCase() === code);
 
     if (matched) {
       setQrVerifyResult({
@@ -366,7 +391,7 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
         planName: matched.planName,
         currentVehicle: matched.currentVehicle,
         qrPassCode: matched.qrPassCode,
-        kycVerified: true,
+        kycVerified: matched.kycVerified ?? false,
         timestamp: new Date().toLocaleString(),
       });
       toast(`QR Pass '${code}' verified! Handover authorized.`, 'ok');
@@ -379,12 +404,12 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
   };
 
   // Metrics Calculations
-  const totalMrr = filteredPlans.reduce((acc, p) => acc + (p.monthlyFee || 0) * (p.activeSubscribers || 1), 0);
+  const totalMrr = filteredPlans.reduce((acc, p) => acc + (p.monthlyFee || 0) * (p.activeSubscribers || 0), 0);
   const pendingSwapCount = filteredSubscriptions.filter((s) => s.status === 'PendingSwap').length;
   const pendingReturnCount = filteredSubscriptions.filter((s) => s.status === 'PendingReturn').length;
   const pendingPaymentCount = filteredSubscriptions.filter((s) => (s as any).paymentStatus === 'submitted' || (s as any).status === 'PendingPaymentApproval').length;
   const closedCount = filteredSubscriptions.filter((s) => s.status === 'Closed' || s.status === 'ClosedWithDeduction').length;
-  const totalEscrowDeposit = filteredSubscriptions.reduce((acc, s) => acc + (s.agreementSummary?.securityDeposit || 10000), 0);
+  const totalEscrowDeposit = filteredSubscriptions.reduce((acc, s) => acc + (s.agreementSummary?.securityDeposit || 0), 0);
 
   // Filtered Roster by Status and Search
   const displayedSubscriptions = useMemo(() => {
@@ -449,19 +474,12 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
     return d.toISOString().split('T')[0];
   }, [assignStartDate, assignDurationMonths]);
 
-  // Dropdown options formatted for custom Select component
+  // Dropdown options formatted for custom Select component — real customers only.
   const customerOptions = useMemo(() => {
-    if (filteredCustomers.length > 0) {
-      return filteredCustomers.map((c) => ({
-        value: c.name,
-        label: `${c.name} (${c.phone || c.email || 'Verified'})`,
-      }));
-    }
-    return [
-      { value: 'Marcus Vance', label: 'Marcus Vance (+91 98765 88990)' },
-      { value: 'Elena Rostova', label: 'Elena Rostova (+91 98765 12345)' },
-      { value: 'Alexander Wright', label: 'Alexander Wright (+91 98765 43210)' },
-    ];
+    return filteredCustomers.map((c) => ({
+      value: c.name,
+      label: `${c.name} (${c.phone || c.email || 'Verified'})`,
+    }));
   }, [filteredCustomers]);
 
   const planOptions = useMemo(() => {
@@ -472,21 +490,17 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
   }, [filteredPlans]);
 
   const vehicleOptions = useMemo(() => {
-    if (dbVehicles.length > 0) {
-      return dbVehicles.map((v) => {
-        const vLabel = `${v.make} ${v.model} (${v.registrationNumber})`;
-        return {
-          value: vLabel,
-          label: `${vLabel} — ${v.fuelType || 'Petrol'} (${v.currentKm || 12000} km)`,
-        };
-      });
-    }
-    return [
-      { value: 'Mercedes-Benz S-Class (EX-908-NY)', label: 'Mercedes-Benz S-Class (EX-908-NY)' },
-      { value: 'BMW 7 Series (BM-777-EX)', label: 'BMW 7 Series (BM-777-EX)' },
-      { value: 'Audi A6 L (AD-888-IN)', label: 'Audi A6 L (AD-888-IN)' },
-    ];
+    return dbVehicles.map((v) => {
+      const vLabel = `${v.make || ''} ${v.model || ''}`.trim() + (v.registrationNumber ? ` (${v.registrationNumber})` : '');
+      return {
+        value: String(v._id),
+        label: v.currentKm != null ? `${vLabel} — ${v.fuelType || ''} (${v.currentKm} km)`.trim() : vLabel,
+      };
+    });
   }, [dbVehicles]);
+
+  const vehicleLabelFor = (id: string) =>
+    vehicleOptions.find((o) => o.value === id)?.label || id || '';
 
   const durationOptions = [
     { value: '1', label: '1 Month Lease Term' },
@@ -773,7 +787,7 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
                             <div className="font-bold text-slate-800">{s.currentVehicle}</div>
                             {s.status === 'PendingSwap' ? (
                               <span className="text-[9px] bg-amber-100 text-amber-900 px-1.5 py-0.2 rounded font-bold">
-                                Swap to: {s.requestedSwapTo || 'New Model'}
+                                Swap to: {s.requestedSwapTo || '—'}
                               </span>
                             ) : s.status === 'PendingReturn' ? (
                               <span className="text-[9px] bg-blue-100 text-blue-900 px-1.5 py-0.2 rounded font-bold">
@@ -792,27 +806,40 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
                           </td>
 
                           <td className="p-3 border-r border-slate-100 font-mono">
-                            <button
-                              onClick={() => {
-                                setInputQrCode(s.qrPassCode || 'CAAS-QR-882190');
-                                handleTabChange('verify');
-                              }}
-                              className="bg-slate-100 hover:bg-slate-200 px-2 py-0.5 rounded text-slate-800 font-bold text-[11px] border border-slate-300 transition"
-                              title="Click to verify in Handover Scanner"
-                            >
-                              {s.qrPassCode ? `${s.qrPassCode.slice(0, 16)}...` : 'CAAS-QR-882190'} 🔍
-                            </button>
+                            {s.qrPassCode ? (
+                              <button
+                                onClick={() => {
+                                  setInputQrCode(s.qrPassCode ?? '');
+                                  handleTabChange('verify');
+                                }}
+                                className="bg-slate-100 hover:bg-slate-200 px-2 py-0.5 rounded text-slate-800 font-bold text-[11px] border border-slate-300 transition"
+                                title="Click to verify in Handover Scanner"
+                              >
+                                {`${s.qrPassCode.slice(0, 16)}...`} 🛂
+                              </button>
+                            ) : (
+                              <span className="text-slate-400 text-[11px]">No pass issued</span>
+                            )}
                           </td>
 
                           <td className="p-3 border-r border-slate-100">
                             {isPaymentPending ? (
-                              <button
-                                onClick={() => handleQuickApprovePayment(s._id || '', s.customerName)}
-                                className="px-2 py-1 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded text-[10px] flex items-center gap-1 shadow-2xs"
-                                title="Click to approve payment immediately"
-                              >
-                                <span>✓</span> Approve ₹
-                              </button>
+                              <div className="flex flex-col gap-1 items-stretch">
+                                <button
+                                  onClick={() => handleQuickApprovePayment(s._id || '', s.customerName)}
+                                  className="px-2 py-1 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded text-[10px] flex items-center gap-1 shadow-2xs"
+                                  title="Click to approve payment immediately"
+                                >
+                                  <span>✓</span> Approve ₹
+                                </button>
+                                <button
+                                  onClick={() => handleClearPayment(s.customerId || '', s.customerName)}
+                                  className="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 font-bold rounded text-[10px] border border-slate-300"
+                                  title="Settle pending payment in full (clear-payment)"
+                                >
+                                  Settle in full
+                                </button>
+                              </div>
                             ) : (
                               <span className="px-2 py-0.5 bg-slate-100 text-slate-700 rounded text-[10px] font-bold border border-slate-200">
                                 Paid ✓
@@ -960,10 +987,10 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
                       value={assignCustomerName}
                       onChange={(selectedVal) => {
                         const matchedCust = filteredCustomers.find((c) => c.name === selectedVal || c._id === selectedVal);
-                        setAssignCustomerName(matchedCust?.name || selectedVal);
+                        setAssignCustomerName(matchedCust?.name || '');
                         setAssignCustomerId(matchedCust?._id || '');
-                        setAssignCustomerPhone(matchedCust?.phone || '+91 98765 88990');
-                        setAssignCustomerEmail(matchedCust?.email || 'customer@company.local');
+                        setAssignCustomerPhone(matchedCust?.phone || '');
+                        setAssignCustomerEmail(matchedCust?.email || '');
                       }}
                       options={customerOptions}
                       placeholder="Select subscriber profile..."
@@ -1018,8 +1045,11 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
                     </div>
 
                     <Select
-                      value={assignVehicleName}
-                      onChange={(val) => setAssignVehicleName(val)}
+                      value={assignVehicleId}
+                      onChange={(val) => {
+                        setAssignVehicleId(val);
+                        setAssignVehicleName(vehicleLabelFor(val));
+                      }}
                       options={vehicleOptions}
                       placeholder="Pick available fleet vehicle..."
                     />
@@ -1180,7 +1210,7 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
                     required
                     value={inputQrCode}
                     onChange={(e) => setInputQrCode(e.target.value)}
-                    placeholder="e.g. CAAS-QR-750587"
+                    placeholder="e.g. CAAS-QR-XXXXXXXXXXXXXXXX"
                     className="w-full rounded-lg border border-slate-300 p-2.5 text-xs font-mono font-bold text-slate-900 uppercase"
                   />
                   <Button type="submit" className="bg-slate-900 hover:bg-slate-800 text-white font-bold px-5 whitespace-nowrap text-xs">
@@ -1188,28 +1218,7 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
                   </Button>
                 </div>
 
-                {/* Quick Test Sample Pass Pill */}
-                <div className="flex items-center gap-2 mt-2 text-[11px] text-slate-500">
-                  <span>Quick Test Pass:</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInputQrCode('CAAS-QR-750587');
-                    }}
-                    className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 rounded font-mono text-[10px] font-bold text-slate-800 border"
-                  >
-                    CAAS-QR-750587
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInputQrCode('CAAS-QR-882190');
-                    }}
-                    className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 rounded font-mono text-[10px] font-bold text-slate-800 border"
-                  >
-                    CAAS-QR-882190
-                  </button>
-                </div>
+
               </div>
 
               {qrVerifyResult && (
@@ -1226,10 +1235,10 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
                       </div>
 
                       <div className="grid grid-cols-2 gap-2 text-xs font-mono">
-                        <div>Subscriber: <strong>{qrVerifyResult.subscriberName}</strong></div>
-                        <div>Phone: <strong>{qrVerifyResult.customerPhone || '+91 98765 88990'}</strong></div>
-                        <div>Membership: <strong>{qrVerifyResult.planName}</strong></div>
-                        <div>Vehicle: <strong>{qrVerifyResult.currentVehicle}</strong></div>
+                        <div>Subscriber: <strong>{qrVerifyResult.subscriberName || '—'}</strong></div>
+                        <div>Phone: <strong>{qrVerifyResult.customerPhone || '—'}</strong></div>
+                        <div>Membership: <strong>{qrVerifyResult.planName || '—'}</strong></div>
+                        <div>Vehicle: <strong>{qrVerifyResult.currentVehicle || '—'}</strong></div>
                       </div>
 
                       {/* Pickup Handover Execution */}
@@ -1316,15 +1325,15 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
             <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 text-left font-mono text-xs space-y-1.5">
               <div className="flex justify-between">
                 <span className="text-slate-500">Subscriber:</span>
-                <strong className="text-slate-900">{qrVerifyResult?.subscriberName || 'Valued Subscriber'}</strong>
+                <strong className="text-slate-900">{qrVerifyResult?.subscriberName || '—'}</strong>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Assigned Car:</span>
-                <strong className="text-teal-700">{qrVerifyResult?.currentVehicle || 'Mercedes-Benz S-Class'}</strong>
+                <strong className="text-teal-700">{qrVerifyResult?.currentVehicle || '—'}</strong>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Pass Code:</span>
-                <strong className="text-slate-900 font-black">{qrVerifyResult?.qrPassCode || 'CAAS-QR-750587'}</strong>
+                <strong className="text-slate-900 font-black">{qrVerifyResult?.qrPassCode || '—'}</strong>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Maintenance & Insurance:</span>

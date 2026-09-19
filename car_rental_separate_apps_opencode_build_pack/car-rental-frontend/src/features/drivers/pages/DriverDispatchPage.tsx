@@ -117,7 +117,7 @@ export const DriverDispatchPage: React.FC = () => {
     }
     queryClient.invalidateQueries({ queryKey: ['driver'] });
     queryClient.invalidateQueries({ queryKey: ['dispatch'] });
-    toast(`✓ Shift acknowledged for #${bookingNumber}! Admin Dispatch Board notified. Next: Start Pre-Trip Vehicle Check.`, 'ok');
+    toast(`✓ Shift acknowledged for #${bookingNumber}! Admin Dispatch Board notified.`, 'ok');
   };
 
   if (isLoading) {
@@ -347,13 +347,6 @@ export const DriverDispatchPage: React.FC = () => {
                         </a>
                       )}
                     </div>
-
-                    <Button
-                      onClick={() => navigate('/driver/inspection')}
-                      className="bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-semibold"
-                    >
-                      📋 Start Pre-Trip Vehicle Check
-                    </Button>
                   </div>
                 </div>
               );

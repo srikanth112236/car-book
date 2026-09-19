@@ -79,13 +79,24 @@ export const subscriptionsApi = {
     }),
 
   // Admin Endpoints
-  getAdminPlans: () => api<SubscriptionPlanDto[]>('/subscriptions/admin/plans'),
+  getAdminPlans: (branchId?: string) =>
+    api<SubscriptionPlanDto[]>(
+      `/subscriptions/admin/plans${branchId && branchId !== 'all' ? `?branchId=${branchId}` : ''}`,
+    ),
   createPlan: (dto: Partial<SubscriptionPlanDto>) =>
     api<SubscriptionPlanDto>('/subscriptions/admin/plans', {
       method: 'POST',
       body: dto,
     }),
-  getAdminSubscriptions: () => api<CustomerSubscriptionDto[]>('/subscriptions/admin/subscriptions'),
+  getAdminSubscriptions: (branchId?: string) =>
+    api<CustomerSubscriptionDto[]>(
+      `/subscriptions/admin/subscriptions${branchId && branchId !== 'all' ? `?branchId=${branchId}` : ''}`,
+    ),
+  clearPayment: (customerId: string) =>
+    api<{ success: boolean; message: string; paymentStatus: string }>('/subscriptions/clear-payment', {
+      method: 'POST',
+      body: { customerId },
+    }),
   assignSubscriptionAdmin: (dto: {
     customerId: string;
     customerName?: string;
@@ -95,6 +106,7 @@ export const subscriptionsApi = {
     vehicleId?: string;
     vehicleName?: string;
     durationMonths: number;
+    branchId?: string;
   }) =>
     api<{ success: boolean; subscription: CustomerSubscriptionDto; customerCredentials?: CustomerCredentialsDto }>('/subscriptions/admin/assign', {
       method: 'POST',

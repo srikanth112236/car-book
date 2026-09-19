@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Body,
+  Query,
   UnauthorizedException,
   BadRequestException,
 } from '@nestjs/common';
@@ -79,9 +80,9 @@ export class SubscriptionsController {
   // Admin: View all plans (including inactive)
   @Get('admin/plans')
   @RequirePermissions('payments.view')
-  async getAdminPlans(@CurrentUser() u: AuthUser) {
+  async getAdminPlans(@CurrentUser() u: AuthUser, @Query('branchId') branchId?: string) {
     if (!u?.companyId) throw new UnauthorizedException('Authentication required');
-    return this.subscriptionsService.getAllPlansAdmin(u.companyId);
+    return this.subscriptionsService.getAllPlansAdmin(u.companyId, branchId);
   }
 
   // Admin: Create subscription plan
@@ -95,9 +96,9 @@ export class SubscriptionsController {
   // Admin: View all customer subscriptions
   @Get('admin/subscriptions')
   @RequirePermissions('payments.view')
-  async getAdminSubscriptions(@CurrentUser() u: AuthUser) {
+  async getAdminSubscriptions(@CurrentUser() u: AuthUser, @Query('branchId') branchId?: string) {
     if (!u?.companyId) throw new UnauthorizedException('Authentication required');
-    return this.subscriptionsService.getAllSubscriptionsAdmin(u.companyId);
+    return this.subscriptionsService.getAllSubscriptionsAdmin(u.companyId, branchId);
   }
 
   // Admin: Directly Assign Subscription to Customer
@@ -105,7 +106,7 @@ export class SubscriptionsController {
   @RequirePermissions('payments.view')
   async assignSubscription(
     @CurrentUser() u: AuthUser,
-    @Body() dto: { customerId: string; planId: string; vehicleId?: string; durationMonths: number },
+    @Body() dto: { customerId: string; planId: string; vehicleId?: string; durationMonths: number; branchId?: string },
   ) {
     if (!u?.companyId) throw new UnauthorizedException('Authentication required');
     const sub = await this.subscriptionsService.assignSubscriptionAdmin(u.companyId, dto);

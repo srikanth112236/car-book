@@ -20,7 +20,7 @@ export const DOMAIN_EVENTS = [
   'invoice.created', 'reward.earned', 'referral.rewarded',
   'review.requested', 'document.expiring', 'ticket.created',
   'ticket.comment_added', 'ticket.status_changed', 'tenant.created',
-  'partner.commission', 'subscription.renewed',
+  'partner.commission', 'subscription.renewed', 'billing.trial_expiring_soon',
 ];
 
 /**

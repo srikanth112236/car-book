@@ -69,10 +69,14 @@ export const useBranchStore = create<BranchState>((set, get) => {
         if (Array.isArray(serverBranches) && serverBranches.length > 0) {
           const user = useAuthStore.getState().user;
           const userBranchIds = (user && user.branchIds) || [];
-          const isRestrictedStaff = Boolean(user && user.allBranches === false && userBranchIds.length > 0);
+          const assignedCount = userBranchIds.length;
+          // Global staff see everything. Restricted staff see only assigned
+          // branches; the multi-branch view exists only for 2+ assignments.
+          const isRestricted = Boolean(user && user.allBranches === false);
+          const allowMultiView = !isRestricted || assignedCount > 1;
           const mapped: BranchHub[] = serverBranches
             .filter((b) => {
-              if (!isRestrictedStaff) return true;
+              if (!isRestricted) return true;
               return userBranchIds.includes(String(b._id || b.id));
             })
             .map((b) => ({
@@ -83,8 +87,9 @@ export const useBranchStore = create<BranchState>((set, get) => {
               isDefault: Boolean(b.isDefault),
             }));
 
-          const fullList = isRestrictedStaff ? mapped : [DEFAULT_ALL_BRANCH, ...mapped];
-          const currentId = isRestrictedStaff && user?.activeBranchId ? user.activeBranchId : get().activeBranchId;
+          const fullList = allowMultiView ? [DEFAULT_ALL_BRANCH, ...mapped] : mapped;
+          const savedId = get().activeBranchId;
+          const currentId = isRestricted && user?.activeBranchId ? user.activeBranchId : savedId;
           const match = fullList.find((b) => b.id === currentId) || mapped[0] || DEFAULT_ALL_BRANCH;
 
           set({
@@ -108,8 +113,10 @@ export const useBranchStore = create<BranchState>((set, get) => {
       const user = useAuthStore.getState().user;
       const userBranchIds = (user && (user as any).branchIds) || [];
       const isRestricted = Boolean(user && (user as any).allBranches === false);
-      // Restricted users may never select 'all'
-      if (id === 'all' && isRestricted) {
+      // 'all' (multi-branch view) is allowed for global staff and for staff
+      // assigned to 2+ branches — never for single-branch staff.
+      const maySeeAll = !isRestricted || userBranchIds.length > 1;
+      if (id === 'all' && !maySeeAll) {
         const fallback =
           currentList.find((b) => userBranchIds.includes(b.id)) ??
           currentList.find((b) => b.id !== 'all') ??

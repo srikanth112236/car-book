@@ -7,6 +7,8 @@ import { CustomerSubscription, CustomerSubscriptionSchema } from './schemas/cust
 import { NotificationsModule } from '../notifications/notifications.module';
 
 import { Vehicle, VehicleSchema } from '../fleet/schemas/vehicle.schema';
+import { Payment, PaymentSchema } from '../finance/schemas/payment.schema';
+import { CounterService } from '../common/utils/counter.service';
 
 @Module({
   imports: [
@@ -14,11 +16,12 @@ import { Vehicle, VehicleSchema } from '../fleet/schemas/vehicle.schema';
       { name: SubscriptionPlan.name, schema: SubscriptionPlanSchema },
       { name: CustomerSubscription.name, schema: CustomerSubscriptionSchema },
       { name: Vehicle.name, schema: VehicleSchema },
+      { name: Payment.name, schema: PaymentSchema },
     ]),
     NotificationsModule,
   ],
   controllers: [SubscriptionsController],
-  providers: [SubscriptionsService],
+  providers: [SubscriptionsService, CounterService],
   exports: [SubscriptionsService],
 })
 export class SubscriptionsModule {}

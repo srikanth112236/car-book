@@ -29,7 +29,7 @@ function getInitialCustomerPhone(): string | null {
     if (!rawSession) return null;
     const parsed = JSON.parse(rawSession);
     if (!parsed?.accessToken) return null;
-    return localStorage.getItem('wh-portal');
+    return localStorage.getItem('wh-portal') || parsed.phone || parsed.user?.phone || parsed.user?.email || null;
   } catch {
     return null;
   }
@@ -112,7 +112,11 @@ export const usePortalStore = create<PortalState>((set, get) => ({
   },
 
   refresh: async () => {
-    const { phone } = get();
+    let { phone } = get();
+    if (!phone) {
+      phone = getInitialCustomerPhone();
+      if (phone) set({ phone });
+    }
     if (!phone) return;
     set({ loading: true });
     try {
@@ -133,11 +137,7 @@ export const usePortalStore = create<PortalState>((set, get) => ({
         get().logout();
         return;
       }
-      const snapshot = await api<PortalTrack>('/portal/track', {
-        method: 'POST',
-        body: { phone, companyId },
-        token,
-      });
+      const snapshot = await portalApi.track(phone, undefined, companyId);
       set({ snapshot, loading: false, error: null });
     } catch (err: unknown) {
       set({ loading: false, error: err instanceof Error ? err.message : 'Refresh failed' });

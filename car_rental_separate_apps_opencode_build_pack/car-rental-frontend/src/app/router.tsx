@@ -77,7 +77,8 @@ import { DriverDutyPage } from '@/features/drivers/pages/DriverDutyPage';
 import { DriverBookingsPage } from '@/features/drivers/pages/DriverBookingsPage';
 import { DriverDispatchPage } from '@/features/drivers/pages/DriverDispatchPage';
 import { DriverAvailabilityPage } from '@/features/drivers/pages/DriverAvailabilityPage';
-import { DriverInspectionPage } from '@/features/drivers/pages/DriverInspectionPage';
+import { PromotionsPage } from '@/features/sales/pages/PromotionsPage';
+import { DataExportPage } from '@/features/settings/pages/DataExportPage';
 import { DriverTripsHistoryPage } from '@/features/drivers/pages/DriverTripsHistoryPage';
 import { PortalContractsPage } from '@/features/customer-portal/pages/PortalContractsPage';
 import { AdminFinancePage } from '@/features/finance/pages/AdminFinancePage';
@@ -867,6 +868,24 @@ export const router = createBrowserRouter(
         ),
         handle: { crumb: 'SaaS Tax Invoices' },
       },
+      {
+        path: 'promotions',
+        element: (
+          <RequirePermission permission="discounts.manage">
+            <PromotionsPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Promotions & Campaigns' },
+      },
+      {
+        path: 'data-export',
+        element: (
+          <RequirePermission permission="settings.manage">
+            <DataExportPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Export Database' },
+      },
     ],
   },
   {
@@ -997,7 +1016,6 @@ export const router = createBrowserRouter(
       { path: 'bookings', element: <DriverBookingsPage />, handle: { crumb: 'My Assigned Bookings' } },
       { path: 'dispatch', element: <DriverDispatchPage />, handle: { crumb: 'Live Dispatch Queue' } },
       { path: 'availability', element: <DriverAvailabilityPage />, handle: { crumb: 'Duty Roster & Fleet Readiness' } },
-      { path: 'inspection', element: <DriverInspectionPage />, handle: { crumb: 'Vehicle Pre/Post Inspection Desk' } },
       { path: 'trips', element: <DriverTripsHistoryPage />, handle: { crumb: 'Trip History Logbook' } },
       { path: 'payroll', element: <DriverPayrollPage />, handle: { crumb: 'Batta & Payroll Ledger' } },
       { path: 'profile', element: <ProfilePage />, handle: { crumb: 'Driver Dossier & Profile' } },
