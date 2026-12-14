@@ -70,6 +70,7 @@ jobs:
       VITE_SOCKET_URL: http://localhost:4100
       E2E_BASE_URL: http://localhost:5174
       E2E_API_URL: http://localhost:4100/api/v1
+      RAZORPAY_REFUND_SIMULATE: "1"
     steps:
       - uses: actions/checkout@v4
 
@@ -109,7 +110,7 @@ jobs:
       - name: Run Phase 9 and Phase 10 API/UI smoke
         working-directory: car_rental_separate_apps_opencode_build_pack/car-rental-frontend
         run: |
-          npx playwright test e2e/api-phase9.spec.ts e2e/api-phase6-reminders.spec.ts e2e/api-offline-phase11.spec.ts e2e/api-documents-phase11.spec.ts e2e/ui-phase9.spec.ts e2e/ui-fleet-phase11.spec.ts e2e/a11y-phase10.spec.ts --project=desktop-chrome
+          npx playwright test e2e/api-phase9.spec.ts e2e/api-phase6-reminders.spec.ts e2e/api-offline-phase11.spec.ts e2e/api-documents-phase11.spec.ts e2e/api-refund-flow.spec.ts e2e/ui-phase9.spec.ts e2e/ui-fleet-phase11.spec.ts e2e/a11y-phase10.spec.ts --project=desktop-chrome
           npx playwright test e2e/ui-mobile-phase10.spec.ts --project=mobile-chrome
 
       - name: Run PWA, mobile hardening and push gates

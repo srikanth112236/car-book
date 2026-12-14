@@ -67,20 +67,20 @@
   <a href="#security">6 · Security &amp; compliance</a>
   <a href="#fixes">7 · Bugs found &amp; fixed in this engagement</a>
   <a href="#pending">8 · Still pending</a>
-  <a href="#evidence">9 · Evidence appendix (135 desktop + 9 mobile)</a>
+  <a href="#evidence">9 · Evidence appendix (136 desktop + 9 mobile)</a>
   <a href="#remediation">10 · R0–R8 remediation (14 Dec 2026)</a>
 </nav>
 
 <h2 id="summary">1 · Executive summary</h2>
 <div class="grid">
-  <div class="card"><div class="k">Playwright e2e</div><div class="v good">135 / 135</div><div class="s">desktop suite · 9.2 min · 0 skipped · 0 flaky · plus 9/9 mobile checks</div></div>
+  <div class="card"><div class="k">Playwright e2e</div><div class="v good">136 / 136</div><div class="s">desktop suite · 9.2 min · 0 skipped · 0 flaky · plus 9/9 mobile checks</div></div>
   <div class="card"><div class="k">Backend unit (Jest)</div><div class="v good">251</div><div class="s">58 suites, all passing · no open handles</div></div>
   <div class="card"><div class="k">Frontend unit (Vitest)</div><div class="v good">34</div><div class="s">10 files, all passing</div></div>
   <div class="card"><div class="k">Builds</div><div class="v good">2 / 2</div><div class="s">nest build + tsc/vite build · bundle budgets pass</div></div>
   <div class="card"><div class="k">Backend prod vulns</div><div class="v good">0 high</div><div class="s">NestJS 12 · 6 moderate remain (ExcelJS/archiver/uuid) · was 9 high</div></div>
   <div class="card"><div class="k">Frontend prod vulns</div><div class="v good">0</div><div class="s">was 5 high</div></div>
 </div>
-<div class="note"><b>Bottom line.</b> The application is functionally healthy across all four web apps and seven role portals: 135/135 desktop e2e tests and 9/9 mobile checks pass, both apps build, and unit tests are green.
+<div class="note"><b>Bottom line.</b> The application is functionally healthy across all four web apps and seven role portals: 136/136 desktop e2e tests and 9/9 mobile checks pass, both apps build, and unit tests are green.
 The code-hygiene items from the first audit are now closed (R0–R8, section 10): committed tree, lint gates, backend e2e script, bundle split,
 campaign sanitizer, index repair, public DTO/CORS hardening, Turnstile enforcement and the NestJS 12 upgrade. The main risks are now
 external go-lives (payments, GST, WhatsApp, Azure, pen test) that need credentials or humans. The sync register's code-side phases 1–7
@@ -93,7 +93,7 @@ are implemented; phases 8–10 (scale evidence, locale decision, register closur
 <tr><td>Frontend build</td><td class="mono">npm run build</td><td><span class="pill good">Working</span> exit 0 (chunk-size warnings)</td></tr>
 <tr><td>Backend unit</td><td class="mono">npx jest --runInBand</td><td><span class="pill good">Working</span> 58 suites / 251 tests · no open handles</td></tr>
 <tr><td>Frontend unit</td><td class="mono">npm test</td><td><span class="pill good">Working</span> 10 files / 34 tests</td></tr>
-<tr><td>Full e2e</td><td class="mono">npx playwright test</td><td><span class="pill good">Working</span> 135/135 desktop · 9/9 mobile checks</td></tr>
+<tr><td>Full e2e</td><td class="mono">npx playwright test</td><td><span class="pill good">Working</span> 136/136 desktop · 9/9 mobile checks</td></tr>
 <tr><td>API surface</td><td class="mono">GET /api/docs-json</td><td><span class="pill good">Working</span> 655 documented paths (331 GET)</td></tr>
 <tr><td>Dependencies</td><td class="mono">npm audit --omit=dev</td><td><span class="pill good">Working</span> backend 0 high / 6 moderate · frontend 0</td></tr>
 <tr><td>Secret scan</td><td class="mono">ripgrep key patterns</td><td><span class="pill good">Working</span> no real secrets; only placeholders/prefix checks</td></tr>
@@ -227,7 +227,7 @@ prod CORS is locked down, Turnstile guards booking/partner/lead/newsletter, and 
 <tr><td class="fname">Driver payroll payout</td><td>Bank/payroll provider integration.</td></tr>
 </table>
 
-<h2 id="evidence">9 · Evidence appendix — the 135 desktop + 9 mobile checks</h2>
+<h2 id="evidence">9 · Evidence appendix — the 136 desktop + 9 mobile checks</h2>
 <p class="lead">Every test below passed on desktop-chrome and mobile-chrome in the final full run (113 unique × 2 projects).</p>
 <details class="spec"><summary><code>a11y-phase10.spec.ts</code> <span class="pill good">2 tests × 2</span></summary><ul><li>Phase 10 — accessibility smoke › approvals, audit and queue pages have named controls</li><li>Phase 10 — accessibility smoke › approval detail opens and closes with the keyboard</li></ul></details>
 <details class="spec"><summary><code>api-auth.spec.ts</code> <span class="pill good">7 tests × 2</span></summary><ul><li>API · health, auth and route inventory › health endpoints respond</li><li>API · health, auth and route inventory › Swagger inventory covers the expected modules</li><li>API · health, auth and route inventory › all seeded roles can authenticate</li><li>API · health, auth and route inventory › tenant admin carries wildcard permissions and platform flag</li><li>API · health, auth and route inventory › invalid credentials are rejected</li><li>API · health, auth and route inventory › protected routes reject anonymous callers</li><li>API · health, auth and route inventory › refresh token returns a usable access token</li></ul></details>
@@ -276,7 +276,7 @@ prod CORS is locked down, Turnstile guards booking/partner/lead/newsletter, and 
 <tr><td class="fname">R6 · Public bodies + CORS</td><td>DTO validation on every public booking route (unknown fields → 400); localhost CORS dev-only, unit-tested callback.</td></tr>
 <tr><td class="fname">R7 · Turnstile</td><td>Booking + partner-apply verified server-side; with the secret set, all public writes return 403 without a token — the API key alone is insufficient.</td></tr>
 <tr><td class="fname">R8 · NestJS 12</td><td>Nest 12 / Express 5 / Swagger 12, 0 high prod advisories, Jest SWC ESM transform, Node 24 pipeline, seed flag fix.</td></tr>
-<tr><td class="fname">R9 · Commit + re-verify</td><td>Work tree committed in module slices; 58 suites / 251 backend tests, 34 frontend tests, 135/135 desktop + 9/9 mobile e2e from a clean tree.</td></tr>
+<tr><td class="fname">R9 · Commit + re-verify</td><td>Work tree committed in module slices; 58 suites / 251 backend tests, 34 frontend tests, 136/136 desktop + 9/9 mobile e2e from a clean tree.</td></tr>
 </table>
 
 <footer>

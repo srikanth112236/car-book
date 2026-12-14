@@ -156,7 +156,7 @@ daily reconciliation snapshot runs in the scheduler into `reconciliationruns`; t
 provider reference required, processed → ledger + release exactly once with the idempotency key, pending stays Processing, gateway-failed
 → Failed, thrown error stays retryable with lastError, sync requires provider id, sync processed applies the ledger) and
 `api-reconciliation.spec.ts` e2e (snapshot, runs, refunds list, refund guards, booking reconcile). Evidence: **52 suites / 225 unit tests ✅**,
-e2e ✅. A full money e2e (request → approve → execute) still needs a paid Razorpay payment in the seed; the unit suite covers that logic.
+e2e ✅. **Closed 14 Dec:** `api-refund-flow.spec.ts` now runs the full loop deterministically — records a paid Razorpay-reference payment, requests a refund, blocks self-approval, approves as the second approver, executes (simulated gateway in dev/CI via `RAZORPAY_REFUND_SIMULATE=1`), verifies the ledger row, `refundedAmount`, replay idempotency and audit kinds. Live Razorpay capture/refund remains an external credential gate.
 
 ---
 
@@ -242,7 +242,7 @@ run `media:migrate:azure`, configure Blob lifecycle rules, immutable (WORM) cont
 
 Re-run the evidence for the fixed items (S7 selectors, S8 env hosts, S9 superadmin data, S10 counter index, S12 contract test, S13 cookie storage) and update `SYNC-GAPS-S1-S16-STATUS` with dates and commands. Close the register only when every row is `Fixed` or has an explicit owner decision.
 
-**Result (14 Dec):** re-ran the evidence and rewrote `SYNC-GAPS-S1-S16-STATUS` as a closure document: **all 16 rows Fixed code-side**. Verification: backend **62 suites / 266 tests**, targeted S1–S16 Playwright **20/20**, full desktop **135/135**, `openapi:contract` **598 paths / 17 critical routes**, allocation invariants repaired 20 → **0 violations**, counter scale **100k increments past 1M (p95 14.31ms)**, and source checks for S7/S8/S13 (no static plan fallback, 0 render hosts, 0 token localStorage). Three explicit owner/external gates remain and are not counted as production evidence: S11 multi-replica staging load/soak, S14 full translation/FX decision, S16 Azure migration/WORM. Register closed code-side.
+**Result (14 Dec):** re-ran the evidence and rewrote `SYNC-GAPS-S1-S16-STATUS` as a closure document: **all 16 rows Fixed code-side**. Verification: backend **62 suites / 266 tests**, targeted S1–S16 Playwright **20/20**, full desktop **136/136**, `openapi:contract` **598 paths / 17 critical routes**, allocation invariants repaired 20 → **0 violations**, counter scale **100k increments past 1M (p95 14.31ms)**, and source checks for S7/S8/S13 (no static plan fallback, 0 render hosts, 0 token localStorage). Three explicit owner/external gates remain and are not counted as production evidence: S11 multi-replica staging load/soak, S14 full translation/FX decision, S16 Azure migration/WORM. Register closed code-side.
 
 ---
 

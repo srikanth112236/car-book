@@ -12,7 +12,7 @@ evidence.
 | S1 | Six overlapping plan/catalogue models | **Fixed 13 Dec** | `CatalogueProjectionService` projects SaaS/CaaS/pricing/offers/promos into `catalogueitems`, prunes deleted sources, runs every 10 min under a lock. e2e `api-catalogue`. | Public pages can keep reading source models until staging parity sign-off. |
 | S2 | CaaS ↔ rental allocation | **Fixed 13 Dec** | One `asset_allocations` ledger for bookings, CaaS, blocks, maintenance; reserve/release/conflicts/backfill/reconcile. e2e fleet + pen tests. | — |
 | S3 | Vehicle status vs allocation truth | **Fixed 13 Dec** | Operational status derives from active allocations; only lifecycle states are manual. Invariant script repaired 20 stale rows → **0 violations** (14 Dec). | — |
-| S4 | Invoice vs payment vs deposit | **Fixed 13 Dec** | Refund approval pipeline, gateway idempotency, ledger posting, daily reconciliation snapshot/runs. Unit + `api-reconciliation` e2e. | Full money e2e needs a live Razorpay payment. |
+| S4 | Invoice vs payment vs deposit | **Fixed 13 Dec** | Refund approval pipeline, gateway idempotency, ledger posting, daily reconciliation snapshot/runs. Unit + `api-reconciliation` e2e. | Live Razorpay capture/refund remains an external credential gate; the simulated full loop is covered by `api-refund-flow`. |
 | S5 | Account / workspace / branch | **Fixed 13 Dec** | `accountId` backfill (11 workspaces, 8 memberships, 0 missing), account switcher, workspace e2e + unit. | — |
 | S6 | Three entitlement sources | **Fixed 14 Dec** | One resolver (tenant override > branch > plan > legacy flag > default), cache invalidation; **100% premium controller coverage: 18 controllers / 417 routes**, enforced by `feature-gate-coverage.spec.ts` + `npm run verify:feature-gates`. FeatureGuard skips public routes and platform operators. | Product-by-product feature-key review is continuous. |
 | S7 | Hardcoded plan options in frontend | **Fixed** | Plan/CaaS screens read `/superadmin/saas-plans` and the APIs; no static fallback list remains in source. | — |
@@ -33,8 +33,8 @@ evidence.
 | Backend unit | `npx jest --runInBand` | **62 suites / 266 tests pass** |
 | Premium gate coverage | `npm run verify:feature-gates` | 3 tests pass · 18 controllers · 417 routes · 100% |
 | API contract | `npm run openapi:contract` | **598 paths · 17 critical routes verified** |
-| Targeted S1–S16 e2e | `npx playwright test api-catalogue api-fleet-booking-phase3 api-fleet-ops-phase4 api-reconciliation workspace-switch api-entitlements api-outbox api-media-storage api-auth api-superadmin` | **20/20 pass** |
-| Full desktop e2e | `npx playwright test --project=desktop-chrome` | **135/135 pass** |
+| Targeted S1–S16 e2e | `npx playwright test api-catalogue api-fleet-booking-phase3 api-fleet-ops-phase4 api-reconciliation workspace-switch api-entitlements api-outbox api-media-storage api-auth api-superadmin` | **20/20 plus refund flow 1/1** |
+| Full desktop e2e | `npx playwright test --project=desktop-chrome` | **136/136 pass** |
 | Allocation invariants | `node scripts/check-allocation-invariants.js --fix` then re-run | 20 repaired → **0 violations** |
 | Counter scale | `COUNTER_SCALE_OPS=100000 node scripts/counter-scale-test.js` | seq 1,000,000→1,100,000 · no gaps · p95 14.31ms |
 | S7 plan source | source search | API-driven, no static fallback |
