@@ -9,6 +9,7 @@ import { PricingPlan, PricingPlanSchema } from '../content/schemas/pricing-plan.
 import { CaasPlan, CaasPlanSchema } from '../content/schemas/caas-plan.schema';
 import { PlatformOffer, PlatformOfferSchema } from '../superadmin/schemas/platform-offer.schema';
 import { SaaSPromo, SaaSPromoSchema } from '../saas-billing/schemas/saas-promo.schema';
+import { Offer, OfferSchema } from '../finance/schemas/offer.schema';
 
 @Global()
 @Module({
@@ -21,6 +22,7 @@ import { SaaSPromo, SaaSPromoSchema } from '../saas-billing/schemas/saas-promo.s
       { name: CaasPlan.name, schema: CaasPlanSchema },
       { name: PlatformOffer.name, schema: PlatformOfferSchema },
       { name: SaaSPromo.name, schema: SaaSPromoSchema },
+      { name: Offer.name, schema: OfferSchema },
     ]),
   ],
   providers: [CatalogueProjectionService],

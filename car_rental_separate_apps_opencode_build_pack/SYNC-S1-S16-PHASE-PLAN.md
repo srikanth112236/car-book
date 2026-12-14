@@ -160,7 +160,7 @@ e2e ✅. **Closed 14 Dec:** `api-refund-flow.spec.ts` now runs the full loop det
 
 ---
 
-## Phase 6 — Single catalogue (S1) + remove fallback (S7 follow-up) · ~1–2 weeks · ✅ DONE 13 Dec 2026 (projection)
+## Phase 6 — Single catalogue (S1) + remove fallback (S7 follow-up) · ~1–2 weeks · ✅ DONE 13 Dec 2026 (projection); public reads closed 14 Dec
 
 **Already in place:** plan versioning, API-driven admin selectors, offline fallback list.
 
@@ -178,8 +178,7 @@ public_pricing, public_caas, offer, promo). Fixed two real sync holes: rebuild n
 boot or manually. Added `sourceKey` (`Model:id`), scoped pruning (a company rebuild never deletes other companies' rows; global kinds are
 always re-projected), a 10-minute locked scheduler job `catalogue-rebuild`, unit tests (projection mapping, pruning, company scoping) and an e2e
 that proves create → projected, price update → followed, delete → pruned, with global kinds intact. Evidence: build ✅, **53 suites / 228 unit
-tests ✅**, `api-catalogue` e2e ✅. Remaining: public pages still read the source models directly, and the static frontend fallback is only
-removable after a staging check.
+tests ✅**, `api-catalogue` e2e ✅. **Closed 14 Dec:** public pricing, CaaS and offers now read `catalogueitems` (tenant offers projected as `tenant_offer`); content writes trigger a projection rebuild; the dead static `PLANS` frontend fallback was removed. `api-catalogue` covers public create → projected → update → delete for all three kinds, plus the public offer validity window.
 
 ---
 

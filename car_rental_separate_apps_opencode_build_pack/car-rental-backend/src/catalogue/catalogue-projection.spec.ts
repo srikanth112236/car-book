@@ -10,6 +10,7 @@ function service(state: {
   pricing?: any[];
   publicCaas?: any[];
   offers?: any[];
+  tenantOffers?: any[];
   promos?: any[];
   items?: any;
 }) {
@@ -24,6 +25,7 @@ function service(state: {
     rows(state.publicCaas ?? []) as any,
     rows(state.offers ?? []) as any,
     rows(state.promos ?? []) as any,
+    rows(state.tenantOffers ?? []) as any,
   );
   return { svc, items };
 }
@@ -59,5 +61,31 @@ describe('CatalogueProjectionService (S1 unified catalogue)', () => {
     await svc.rebuild('comp1');
     const prune = items.deleteMany.mock.calls[0][0];
     expect(prune.$or).toEqual([{ companyId: 'comp1' }, { companyId: { $exists: false } }, { companyId: null }]);
+  });
+
+  it('projects tenant offers into the public catalogue', async () => {
+    const { svc, items } = service({
+      tenantOffers: [
+        {
+          _id: 'of1',
+          companyId: 'comp1',
+          title: 'Monsoon 20%',
+          description: 'Rainy day discount',
+          discount: { percent: 20 },
+          eligibility: { minDays: 2 },
+          validTo: '2026-12-31T00:00:00.000Z',
+          status: 'active',
+        },
+      ],
+    });
+    await svc.rebuild('comp1');
+    const upsert = items.findOneAndUpdate.mock.calls.find((call: any[]) => call[0].sourceModel === 'Offer');
+    expect(upsert[1].$set).toMatchObject({
+      kind: 'tenant_offer',
+      companyId: 'comp1',
+      name: 'Monsoon 20%',
+      active: true,
+    });
+    expect(upsert[1].$set.metadata).toMatchObject({ discount: { percent: 20 }, eligibility: { minDays: 2 } });
   });
 });

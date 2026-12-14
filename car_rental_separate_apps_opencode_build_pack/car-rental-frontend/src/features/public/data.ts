@@ -232,36 +232,6 @@ export const FAQS = [
   },
 ];
 
-export const PLANS = [
-  {
-    name: 'City',
-    price: 3499,
-    period: 'per day onwards',
-    description: 'Everyday self-drive for errands, meetings and weekend escapes.',
-    features: ['Sedan or compact SUV', 'Unlimited city km', 'Basic insurance', '24/7 roadside cover', 'Digital key handover'],
-    cta: 'Reserve a city car',
-    featured: false,
-  },
-  {
-    name: 'Executive',
-    price: 14999,
-    period: 'per day onwards',
-    description: 'Chauffeur-driven luxury for leadership, guests and special days.',
-    features: ['Luxury sedan or SUV', 'Verified chauffeur', 'Fuel included in city', 'Flight tracking', 'Corporate invoicing'],
-    cta: 'Book executive travel',
-    featured: true,
-  },
-  {
-    name: 'Subscribe',
-    price: 34999,
-    period: 'per month onwards',
-    description: 'A car on subscription with everything except fuel covered.',
-    features: ['Zero down payment', 'Insurance & servicing', 'Free monthly swap', 'Doorstep service', 'Cancel with 30-day notice'],
-    cta: 'Explore subscriptions',
-    featured: false,
-  },
-];
-
 export const PROCESS = [
   {
     step: '01',

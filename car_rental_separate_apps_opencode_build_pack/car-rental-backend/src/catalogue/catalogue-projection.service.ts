@@ -8,8 +8,9 @@ import { PricingPlan, PricingPlanDocument } from '../content/schemas/pricing-pla
 import { CaasPlan, CaasPlanDocument } from '../content/schemas/caas-plan.schema';
 import { PlatformOffer, PlatformOfferDocument } from '../superadmin/schemas/platform-offer.schema';
 import { SaaSPromo, SaaSPromoDocument } from '../saas-billing/schemas/saas-promo.schema';
+import { Offer, OfferDocument } from '../finance/schemas/offer.schema';
 
-const KINDS = ['saas_plan', 'caas_plan', 'public_pricing', 'public_caas', 'offer', 'promo'];
+const KINDS = ['saas_plan', 'caas_plan', 'public_pricing', 'public_caas', 'offer', 'tenant_offer', 'promo'];
 
 @Injectable()
 export class CatalogueProjectionService implements OnModuleInit {
@@ -21,6 +22,7 @@ export class CatalogueProjectionService implements OnModuleInit {
     @InjectModel(CaasPlan.name) private publicCaasPlans: Model<CaasPlanDocument>,
     @InjectModel(PlatformOffer.name) private offers: Model<PlatformOfferDocument>,
     @InjectModel(SaaSPromo.name) private promos: Model<SaaSPromoDocument>,
+    @InjectModel(Offer.name) private tenantOffers: Model<OfferDocument>,
   ) {}
 
   async onModuleInit() {
@@ -56,12 +58,13 @@ export class CatalogueProjectionService implements OnModuleInit {
       seen.add(`${sourceModel}:${sourceId}`);
       return sourceId;
     };
-    const [saas, caas, pricing, publicCaas, offers, promos] = await Promise.all([
+    const [saas, caas, pricing, publicCaas, offers, tenantOffers, promos] = await Promise.all([
       this.saasPlans.find().lean(),
       this.caasPlans.find(companyFilter).lean(),
       this.pricingPlans.find(companyFilter).lean(),
       this.publicCaasPlans.find(companyFilter).lean(),
       this.offers.find().lean(),
+      this.tenantOffers.find(companyFilter).lean(),
       this.promos.find().lean(),
     ]);
     for (const row of saas as any[]) {
@@ -94,7 +97,7 @@ export class CatalogueProjectionService implements OnModuleInit {
         priceINR: row.price,
         billingPeriod: row.period,
         active: row.active,
-        metadata: { features: row.features, featured: row.featured },
+        metadata: { features: row.features, featured: row.featured, order: row.order, sourceId: String(row._id) },
       });
     }
     for (const row of publicCaas as any[]) {
@@ -105,7 +108,16 @@ export class CatalogueProjectionService implements OnModuleInit {
         priceINR: row.monthlyPrice,
         billingPeriod: 'month',
         active: row.active,
-        metadata: { kmPerMonth: row.kmPerMonth, termMonths: row.termMonths, features: row.features },
+        metadata: {
+          kmPerMonth: row.kmPerMonth,
+          termMonths: row.termMonths,
+          features: row.features,
+          deposit: row.deposit,
+          badge: row.badge,
+          featured: row.featured,
+          order: row.order,
+          sourceId: String(row._id),
+        },
       });
     }
     for (const row of offers as any[]) {
@@ -117,6 +129,23 @@ export class CatalogueProjectionService implements OnModuleInit {
         billingPeriod: 'offer',
         active: row.status === 'active',
         metadata: { discountPercent: row.discountPercent, targetTier: row.targetTier, validTill: row.validTill },
+      });
+    }
+    for (const row of tenantOffers as any[]) {
+      await this.upsert('tenant_offer', 'Offer', track('Offer', String(row._id)), row.companyId, {
+        code: String(row._id),
+        name: row.title,
+        description: row.description,
+        priceINR: 0,
+        billingPeriod: 'offer',
+        active: row.status === 'active',
+        metadata: {
+          discount: row.discount,
+          eligibility: row.eligibility,
+          validFrom: row.validFrom,
+          validTo: row.validTo,
+          sourceId: String(row._id),
+        },
       });
     }
     for (const row of promos as any[]) {

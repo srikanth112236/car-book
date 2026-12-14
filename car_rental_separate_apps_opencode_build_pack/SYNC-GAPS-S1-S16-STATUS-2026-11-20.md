@@ -9,7 +9,7 @@ evidence.
 
 | ID | Gap | Status | What is fixed | Remaining / owner gate |
 |---|---|---|---|---|
-| S1 | Six overlapping plan/catalogue models | **Fixed 13 Dec** | `CatalogueProjectionService` projects SaaS/CaaS/pricing/offers/promos into `catalogueitems`, prunes deleted sources, runs every 10 min under a lock. e2e `api-catalogue`. | Public pages can keep reading source models until staging parity sign-off. |
+| S1 | Six overlapping plan/catalogue models | **Fixed 13–14 Dec** | `CatalogueProjectionService` projects SaaS/CaaS/pricing/offers/promos into `catalogueitems` (tenant offers included), prunes deleted sources, runs every 10 min under a lock, and **public pricing/CaaS/offers read the projection**; content writes trigger a rebuild. e2e `api-catalogue` covers public create/update/delete for all three kinds. | — |
 | S2 | CaaS ↔ rental allocation | **Fixed 13 Dec** | One `asset_allocations` ledger for bookings, CaaS, blocks, maintenance; reserve/release/conflicts/backfill/reconcile. e2e fleet + pen tests. | — |
 | S3 | Vehicle status vs allocation truth | **Fixed 13 Dec** | Operational status derives from active allocations; only lifecycle states are manual. Invariant script repaired 20 stale rows → **0 violations** (14 Dec). | — |
 | S4 | Invoice vs payment vs deposit | **Fixed 13 Dec** | Refund approval pipeline, gateway idempotency, ledger posting, daily reconciliation snapshot/runs. Unit + `api-reconciliation` e2e. | Live Razorpay capture/refund remains an external credential gate; the simulated full loop is covered by `api-refund-flow`. |

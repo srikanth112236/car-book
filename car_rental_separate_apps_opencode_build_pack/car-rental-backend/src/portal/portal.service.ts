@@ -9,6 +9,7 @@ import { Invoice, InvoiceDocument } from '../finance/schemas/invoice.schema';
 import { RewardTxn, RewardTxnDocument } from '../rewards/schemas/reward-txn.schema';
 import { Referral, ReferralDocument } from '../rewards/schemas/referral.schema';
 import { Offer, OfferDocument } from '../finance/schemas/offer.schema';
+import { CatalogueProjectionService } from '../catalogue/catalogue-projection.service';
 import { Discount, DiscountDocument } from '../finance/schemas/discount.schema';
 import { CompanySettings, CompanySettingsDocument } from '../settings/schemas/company-settings.schema';
 import { Vehicle, VehicleDocument } from '../fleet/schemas/vehicle.schema';
@@ -86,6 +87,7 @@ export class PortalService {
     @InjectModel(Payment.name) private payments: Model<PaymentDocument>,
     @InjectModel(DepositTransaction.name) private deposits: Model<DepositTransactionDocument>,
     @InjectModel(RefundRequest.name) private refundRequests: Model<RefundRequestDocument>,
+    private readonly catalogue: CatalogueProjectionService,
   ) {}
 
   private companyOf(explicit?: string): string {
@@ -1834,18 +1836,22 @@ export class PortalService {
 
   async publicOffers(companyId?: string) {
     const cid = this.companyOf(companyId);
-    const now = new Date();
-    return this.offers
-      .find({
-        companyId: cid,
-        status: 'active',
-        $and: [
-          { $or: [{ validFrom: { $exists: false } }, { validFrom: null }, { validFrom: { $lte: now } }] },
-          { $or: [{ validTo: { $exists: false } }, { validTo: null }, { validTo: { $gte: now } }] },
-        ],
+    const now = Date.now();
+    const rows = await this.catalogue.list({ kind: 'tenant_offer', companyId: cid, active: 'true' });
+    return rows
+      .filter((row: any) => {
+        const from = row.metadata?.validFrom ? new Date(row.metadata.validFrom).getTime() : null;
+        const to = row.metadata?.validTo ? new Date(row.metadata.validTo).getTime() : null;
+        return (!from || from <= now) && (!to || to >= now);
       })
-      .select('title description validTo discount eligibility')
-      .lean();
+      .map((row: any) => ({
+        _id: row.sourceId,
+        title: row.name,
+        description: row.description,
+        validTo: row.metadata?.validTo,
+        discount: row.metadata?.discount ?? {},
+        eligibility: row.metadata?.eligibility ?? {},
+      }));
   }
 
   private portalActor(payload: any, customer: any, branchId?: string) {

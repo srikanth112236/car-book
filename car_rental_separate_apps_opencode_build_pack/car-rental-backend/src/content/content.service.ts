@@ -18,6 +18,7 @@ import {
   UpdatePricingPlanDto,
 } from './dto/content.dto';
 import { CreateCaasPlanDto, UpdateCaasPlanDto } from './dto/caas-plan.dto';
+import { CatalogueProjectionService } from '../catalogue/catalogue-projection.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 
 function escapeRegex(value: string) {
@@ -48,6 +49,7 @@ export class ContentService {
     private readonly subscribers: Model<NewsletterSubscriberDocument>,
     @InjectModel(ConsentRecord.name)
     private readonly consents: Model<ConsentRecordDocument>,
+    private readonly catalogue: CatalogueProjectionService,
   ) {}
 
   private companyFor(user: AuthUser, requested?: string) {
@@ -230,7 +232,15 @@ export class ContentService {
   async createPlan(user: AuthUser, dto: CreatePricingPlanDto) {
     const companyId = this.companyFor(user);
     const slug = await this.uniquePlanSlug(companyId, dto.slug || dto.name);
-    return this.plans.create({ ...dto, companyId, slug });
+    const created = await this.plans.create({ ...dto, companyId, slug });
+    this.refreshCatalogue(companyId);
+    return created;
+  }
+
+  private refreshCatalogue(companyId: string) {
+    // Keep the public projection fresh after an admin edit; failures must not
+    // block the write (the scheduler rebuild is the safety net).
+    void this.catalogue.rebuild(companyId).catch(() => null);
   }
 
   async updatePlan(user: AuthUser, id: string, dto: UpdatePricingPlanDto) {
@@ -239,25 +249,40 @@ export class ContentService {
     if (!existing) throw new NotFoundException('Pricing plan not found');
     const update: any = { ...dto };
     if (dto.slug) update.slug = await this.uniquePlanSlug(companyId, dto.slug, id);
-    return this.plans
+    const updated = await this.plans
       .findOneAndUpdate({ _id: id, companyId }, { $set: update }, { new: true })
       .lean();
+    this.refreshCatalogue(companyId);
+    return updated;
   }
 
   async removePlan(user: AuthUser, id: string) {
     const companyId = this.companyFor(user);
     const result = await this.plans.deleteOne({ _id: id, companyId });
     if (!result.deletedCount) throw new NotFoundException('Pricing plan not found');
+    this.refreshCatalogue(companyId);
     return { deleted: true };
   }
 
   // ---- Pricing plans (public) ----
 
   async listPublicPlans(companyId: string) {
-    return this.plans
-      .find({ companyId, active: true })
-      .sort({ order: 1, price: 1 })
-      .lean();
+    const rows = await this.catalogue.list({ kind: 'public_pricing', companyId, active: 'true' });
+    return rows
+      .sort((a: any, b: any) => (a.metadata?.order ?? 0) - (b.metadata?.order ?? 0) || a.priceINR - b.priceINR)
+      .map((row: any) => ({
+        _id: row.sourceId,
+        slug: row.code,
+        name: row.name,
+        description: row.description,
+        price: row.priceINR,
+        period: row.billingPeriod,
+        features: row.metadata?.features ?? [],
+        featured: Boolean(row.metadata?.featured),
+        order: Number(row.metadata?.order ?? 0),
+        active: row.active,
+        currency: 'INR',
+      }));
   }
 
   // ---- CaaS plans (admin) ----
@@ -270,7 +295,9 @@ export class ContentService {
   async createCaasPlan(user: AuthUser, dto: CreateCaasPlanDto) {
     const companyId = this.companyFor(user);
     const slug = await this.uniqueCaasSlug(companyId, dto.slug || dto.name);
-    return this.caasPlans.create({ ...dto, companyId, slug });
+    const created = await this.caasPlans.create({ ...dto, companyId, slug });
+    this.refreshCatalogue(companyId);
+    return created;
   }
 
   async updateCaasPlan(user: AuthUser, id: string, dto: UpdateCaasPlanDto) {
@@ -279,25 +306,43 @@ export class ContentService {
     if (!existing) throw new NotFoundException('CaaS plan not found');
     const update: any = { ...dto };
     if (dto.slug) update.slug = await this.uniqueCaasSlug(companyId, dto.slug, id);
-    return this.caasPlans
+    const updated = await this.caasPlans
       .findOneAndUpdate({ _id: id, companyId }, { $set: update }, { new: true })
       .lean();
+    this.refreshCatalogue(companyId);
+    return updated;
   }
 
   async removeCaasPlan(user: AuthUser, id: string) {
     const companyId = this.companyFor(user);
     const result = await this.caasPlans.deleteOne({ _id: id, companyId });
     if (!result.deletedCount) throw new NotFoundException('CaaS plan not found');
+    this.refreshCatalogue(companyId);
     return { deleted: true };
   }
 
   // ---- CaaS plans (public) ----
 
   async listPublicCaasPlans(companyId: string) {
-    return this.caasPlans
-      .find({ companyId, active: true })
-      .sort({ order: 1, monthlyPrice: 1 })
-      .lean();
+    const rows = await this.catalogue.list({ kind: 'public_caas', companyId, active: 'true' });
+    return rows
+      .sort((a: any, b: any) => (a.metadata?.order ?? 0) - (b.metadata?.order ?? 0) || a.priceINR - b.priceINR)
+      .map((row: any) => ({
+        _id: row.sourceId,
+        slug: row.code,
+        name: row.name,
+        description: row.description,
+        monthlyPrice: row.priceINR,
+        termMonths: Number(row.metadata?.termMonths ?? 0),
+        kmPerMonth: Number(row.metadata?.kmPerMonth ?? 0),
+        deposit: Number(row.metadata?.deposit ?? 0),
+        features: row.metadata?.features ?? [],
+        badge: row.metadata?.badge,
+        featured: Boolean(row.metadata?.featured),
+        order: Number(row.metadata?.order ?? 0),
+        active: row.active,
+        currency: 'INR',
+      }));
   }
 
   // ---- Newsletter + consent ----
