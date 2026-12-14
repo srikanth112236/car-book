@@ -1,5 +1,9 @@
 # Non-external pending backlog — UI, server, database
 
+> Historical snapshot (20 Nov 2026). Current internal status:
+> `docs/PENDING-INTERNAL-BACKLOG-2026-12-14.md`. P0 rows 1–7 below are now
+> closed code-side; S14 translation/FX and S16 Azure/WORM remain owner gates.
+
 Date: 20 Nov 2026
 
 This is the remaining work that can be fixed in code without a live provider, cloud account, legal sign-off or human UAT. External blockers are listed at the end and are **not** part of this fix scope.

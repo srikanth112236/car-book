@@ -1,5 +1,10 @@
 # Future pending fixes — complete register
 
+> Historical snapshot (20 Nov 2026). For the current internal code-side register
+> as of 14 Dec 2026, see `docs/PENDING-INTERNAL-BACKLOG-2026-12-14.md`. Several
+> rows below have since closed code-side (S1–S16, allocation ledger, outbox,
+> reconciliation, entitlements, catalogue).
+
 This is the separate backlog for everything not yet code-complete. Nothing in this file should be presented as fixed.
 
 ## A. External / credential / human gates

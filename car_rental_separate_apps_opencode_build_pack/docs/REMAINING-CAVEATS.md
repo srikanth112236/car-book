@@ -22,12 +22,14 @@ These items are not P0 blockers. The code-side paths are implemented and verifie
 ## Offline action recovery
 
 - Failed offline actions now stop retrying and display a warning.
-- A manual **Retry** / **Discard** action is not yet available in the UI.
+- The handover offline queue provides manual **Retry** and **Discard** actions
+  (discard removes only the local copy).
 
 ## Release state
 
-- No commit or push was made.
-- P1 and driver-hardening changes remain in the working tree.
+- The tree is clean and the current work is committed through `dbddf79`
+  (14 Dec 2026). A pilot tag/rollback record is still pending (see
+  `docs/PENDING-INTERNAL-BACKLOG-2026-12-14.md`, I6).
 - The `SEC-01` / `SEC-02` review branch remains local only and has not been pushed.
 - The local app is running at `http://localhost:5173`; the API is running at `http://localhost:4100` (`/api/v1`).
 
