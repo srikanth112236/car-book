@@ -20,6 +20,7 @@ import { Referral, ReferralDocument } from '../rewards/schemas/referral.schema';
 import { RewardTxn, RewardTxnDocument } from '../rewards/schemas/reward-txn.schema';
 import { Branch, BranchDocument } from '../settings/schemas/branch.schema';
 import { BranchConfigService } from '../settings/branch-config.service';
+import { LocaleResolverService } from '../settings/locale-resolver.service';
 import { CompanySettings, CompanySettingsDocument } from '../settings/schemas/company-settings.schema';
 import { CreateDiscountDto, CreateOfferDto, CreatePaymentDto, ValidateCouponDto } from './dto/finance.dto';
 import { AuthUser } from '../common/decorators/current-user.decorator';
@@ -56,6 +57,7 @@ export class FinanceService {
     private branchConfig: BranchConfigService,
     private quotas: QuotaService,
     private state: BookingStateService,
+    private localeResolver: LocaleResolverService,
   ) {}
 
   private audit(companyId: string, action: string, entityId?: string, entityType?: string, detail?: any, actor?: string) {
@@ -193,7 +195,7 @@ export class FinanceService {
           bookingId: dto.bookingId,
           customerId: booking?.customerId,
           amount,
-          currency: 'INR',
+          currency: booking?.currency || 'INR',
           method: dto.method,
           provider: dto.provider,
           providerReference: dto.providerReference,
@@ -285,6 +287,9 @@ export class FinanceService {
     if (!Number.isFinite(requested) || requested <= 0 || requested - balance > 0.009) {
       throw new BadRequestException(`Amount must be between 0 and the balance (${balance})`);
     }
+    const resolved = await this.localeResolver.resolve(booking.companyId, booking.branchId);
+    const currency = String(booking.currency || resolved.currency).toUpperCase();
+    this.localeResolver.assertOnlinePaymentCurrency(currency);
     const order = await this.razorpay.createOrder(
       requested,
       `booking_${booking.bookingNumber}_${Date.now()}`,
@@ -298,7 +303,7 @@ export class FinanceService {
     return {
       orderId: order.id,
       amount: requested,
-      currency: 'INR',
+      currency,
       keyId: this.razorpay.getKeyId(),
       bookingId: String(booking._id),
       bookingNumber: booking.bookingNumber,
@@ -313,6 +318,9 @@ export class FinanceService {
     const amount = round2(Number(booking.depositAmount || 0));
     if (amount <= 0) throw new BadRequestException('This booking has no refundable security deposit');
     if (booking.depositStatus === 'held') throw new BadRequestException('Deposit is already held');
+    const resolved = await this.localeResolver.resolve(booking.companyId, booking.branchId);
+    const currency = String(booking.currency || resolved.currency).toUpperCase();
+    this.localeResolver.assertOnlinePaymentCurrency(currency);
     const order = await this.razorpay.createOrder(
       amount,
       `deposit_${booking.bookingNumber}_${Date.now()}`,
@@ -323,7 +331,7 @@ export class FinanceService {
       { orderId: order.id, amount, kind: 'deposit', createdAt: new Date(), createdBy: user.sub },
     ].slice(-20);
     await booking.save();
-    return { orderId: order.id, amount, currency: 'INR', keyId: this.razorpay.getKeyId(), bookingId: String(booking._id), kind: 'deposit' };
+    return { orderId: order.id, amount, currency, keyId: this.razorpay.getKeyId(), bookingId: String(booking._id), kind: 'deposit' };
   }
 
   async verifyDepositPayment(
@@ -1413,6 +1421,8 @@ export class FinanceService {
     try {
     const invoice = await this.invoices.create({
       invoiceNumber,
+      currency: booking.currency || 'INR',
+      locale: booking.locale || 'en-IN',
       companyId: user.companyId,
       branchId: booking.branchId,
       bookingId,

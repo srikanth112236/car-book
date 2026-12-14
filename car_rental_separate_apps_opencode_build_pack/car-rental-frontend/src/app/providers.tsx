@@ -9,6 +9,7 @@ import { UpdateAvailableToast } from '@/shared/components/feedback/UpdateAvailab
 import { AppErrorBoundary } from '@/shared/components/feedback/AppErrorBoundary';
 import { RealtimeSocketProvider } from '@/shared/providers/RealtimeSocketProvider';
 import { OfflineSyncBridge } from '@/shared/providers/OfflineSyncBridge';
+import { LocaleProvider } from '@/shared/providers/LocaleProvider';
 
 function SessionHydrator({ children }: { children: ReactNode }) {
   const hydrate = useAuthStore((s) => s.hydrate);
@@ -42,16 +43,18 @@ function SessionHydrator({ children }: { children: ReactNode }) {
 export function Providers({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <RealtimeSocketProvider>
-          <AppErrorBoundary>
-            <SessionHydrator>{children}</SessionHydrator>
-          </AppErrorBoundary>
-          <OfflineSyncBridge />
-          <SessionEndOverlay />
-          <UpdateAvailableToast />
-        </RealtimeSocketProvider>
-      </ToastProvider>
+      <LocaleProvider>
+        <ToastProvider>
+          <RealtimeSocketProvider>
+            <AppErrorBoundary>
+              <SessionHydrator>{children}</SessionHydrator>
+            </AppErrorBoundary>
+            <OfflineSyncBridge />
+            <SessionEndOverlay />
+            <UpdateAvailableToast />
+          </RealtimeSocketProvider>
+        </ToastProvider>
+      </LocaleProvider>
     </QueryClientProvider>
   );
 }

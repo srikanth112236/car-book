@@ -85,7 +85,7 @@ export class SettingsService {  constructor(
   async updateSettings(companyId: string, patch: Record<string, any>) {
     const allowed = [
       'companyName', 'logoUrl', 'address', 'contactEmail', 'contactPhone',
-      'taxId', 'taxRate', 'currency', 'timezone', 'bookingRules',
+      'taxId', 'taxRate', 'currency', 'locale', 'timezone', 'bookingRules',
       'doorstepFee',
       'cancellationPolicy', 'rewardRules', 'referralRules',
       'paymentSettings', 'notificationSettings', 'approvals', 'integrations',
@@ -93,9 +93,12 @@ export class SettingsService {  constructor(
     ];
     const safe: Record<string, any> = {};
     for (const k of allowed) if (patch[k] !== undefined) safe[k] = patch[k];
-    // Phase 5 harden: currency enum, taxRate 0–28, URL validation.
+    // Phase 5 harden: currency enum, taxRate 0-28, URL validation.
     if (safe.currency !== undefined && !['INR', 'USD'].includes(safe.currency)) {
       throw new ForbiddenException(`Currency '${safe.currency}' not allowed (INR/USD only)`);
+    }
+    if (safe.locale !== undefined && !['en-IN', 'en-US', 'en-GB', 'hi-IN'].includes(safe.locale)) {
+      throw new BadRequestException(`Locale '${safe.locale}' not allowed (en-IN/en-US/en-GB/hi-IN)`);
     }
     if (safe.taxRate !== undefined) {
       const t = Number(safe.taxRate);

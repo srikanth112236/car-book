@@ -16,7 +16,7 @@ _Work is ordered by dependency, not by S-number. Each phase ends with executable
 | S1 | Six overlapping plan/catalogue models | **Fixed 13 Dec** (projection synced, pruned, scheduled) | **6** |
 | S16 | Local media transition | **Fixed 13 Dec (code: AV hook + retention); Azure/WORM infra pending** | **7** |
 | S11 | In-process scheduler/cache/metrics | **Fixed 14 Dec (code: cross-pod metrics + pod heartbeats); staging load pending** | **8** |
-| S14 | Timezone & currency | Partial | **9** |
+| S14 | Timezone & currency | **Fixed 14 Dec (code: resolver, currency snapshots, INR payment guard); full UI translation/FX deferred** | **9** |
 | S7, S8, S9, S10, S12, S13 | Already fixed | Fixed | **10** (re-verify + close) |
 
 ---
@@ -221,7 +221,7 @@ run `media:migrate:azure`, configure Blob lifecycle rules, immutable (WORM) cont
 
 ---
 
-## Phase 9 — Locale & multi-currency (S14) · ~2–3 weeks (or explicit defer)
+## Phase 9 — Locale & multi-currency (S14) · ~2–3 weeks (or explicit defer) · 🔶 code done 14 Dec 2026, translation/FX deferred
 
 **Already in place:** UTC storage for new flows, branch timezone for shifts, INR formatting.
 
@@ -231,6 +231,8 @@ run `media:migrate:azure`, configure Blob lifecycle rules, immutable (WORM) cont
 3. Migrate hardcoded `₹`/INR assumptions.
 
 **Exit criteria:** pricing/payments display and store the configured currency; timezone covered by a test matrix. _If business stays INR-only, close S14 as “wont-fix now” with an owner decision instead of implementing._
+
+**Result (14 Dec):** added `LocaleResolverService` (branch > company > default; 30s cache cleared on settings/branch writes) with `GET /settings/locale` and a public `GET /public/locale` for pricing pages, plus `locale` fields/validation on company settings and branch config. `currency`/`locale` are now snapshotted on bookings, quotes and invoices; payments use the booking currency. Online checkout is guarded to the provider’s supported currency (INR) before any Razorpay order. Frontend `LocaleProvider` feeds `formatMoney`/`money`; `inr()` now delegates to the active currency, and the public booking/CaaS dynamic amounts were migrated. Added an i18n scaffold (`en-IN`/`en-US`/`en-GB`/`hi-IN`, fallback + interpolation) and unit tests for resolver precedence, cache invalidation, INR-only payments and a timezone matrix (New York DST winter/summer, Kolkata, UTC, invalid input). Evidence: backend **61 suites / 263 tests**, frontend **42 tests**, Playwright `ui-public`+`ui-phase9`+`ui-customer` **15/15**, live public/authenticated resolver check (USD set and reverted). Docs: `docs/PHASE9-LOCALE-CURRENCY-2026-12-14.md`. Remaining: full UI translation, FX conversion (display/storage only today; payments stay INR), and static marketing/platform price copy.
 
 ---
 

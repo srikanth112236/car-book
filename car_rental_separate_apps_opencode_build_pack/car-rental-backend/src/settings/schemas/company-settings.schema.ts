@@ -17,6 +17,7 @@ export class CompanySettings {
   @Prop({ default: false }) gstEnabled?: boolean;
   @Prop({ default: 0 }) taxRate?: number;
   @Prop({ default: 'INR' }) currency?: string;
+  @Prop({ default: 'en-IN' }) locale?: string;
   @Prop({ default: 'Asia/Kolkata' }) timezone?: string;
   @Prop({ type: Object, default: {} }) bookingRules?: Record<string, any>;
   @Prop({ default: 499 }) doorstepFee?: number;

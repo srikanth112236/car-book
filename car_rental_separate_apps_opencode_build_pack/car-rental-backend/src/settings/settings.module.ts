@@ -8,6 +8,7 @@ import { FeatureFlag, FeatureFlagSchema } from './schemas/feature-flag.schema';
 import { SettingsService } from './settings.service';
 import { SettingsController } from './settings.controller';
 import { BranchConfigService } from './branch-config.service';
+import { LocaleResolverService } from './locale-resolver.service';
 
 import { Tenant, TenantSchema } from '../tenants/schemas/tenant.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
@@ -64,8 +65,8 @@ import { UploadsModule } from '../uploads/uploads.module';
     ]),
     UploadsModule,
   ],
-  providers: [SettingsService, ExportService, ExportJobService, BranchConfigService, CounterService, IntegrationsService],
+  providers: [SettingsService, ExportService, ExportJobService, BranchConfigService, CounterService, IntegrationsService, LocaleResolverService],
   controllers: [SettingsController, ExportController],
-  exports: [SettingsService, ExportService, BranchConfigService, IntegrationsService],
+  exports: [SettingsService, ExportService, BranchConfigService, IntegrationsService, LocaleResolverService],
 })
 export class SettingsModule {}

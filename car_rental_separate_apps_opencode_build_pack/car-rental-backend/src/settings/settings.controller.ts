@@ -1,11 +1,12 @@
-import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query, BadRequestException } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { SettingsService } from './settings.service';
+import { LocaleResolverService } from './locale-resolver.service';
 import { AuditLogService } from '../common/audit/audit-log.service';
 import { IntegrationsService } from './integrations.service';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
-import { RequirePermissions } from '../common/decorators/auth.decorators';
+import { Public, RequirePermissions } from '../common/decorators/auth.decorators';
 import { RequireFeature } from '../common/decorators/feature.decorator';
 import { assertBranchAccess } from '../common/utils/scope.util';
 
@@ -17,7 +18,26 @@ export class SettingsController {
     private settings: SettingsService,
     private auditLog: AuditLogService,
     private integrations: IntegrationsService,
+    private locale: LocaleResolverService,
   ) {}
+
+  /** Public pricing/booking pages need the tenant display currency. */
+  @Public()
+  @SkipThrottle()
+  @Get('public/locale')
+  publicLocale(@Query('companyId') companyId?: string, @Query('branchId') branchId?: string) {
+    if (!companyId) throw new BadRequestException('companyId is required');
+    return this.locale.resolve(companyId, branchId);
+  }
+
+  /** Effective tenant/branch locale for the signed-in console. */
+  @Get('settings/locale')
+  effectiveLocale(@CurrentUser() u: AuthUser, @Query('branchId') branchId?: string) {
+    const requested = branchId || u.activeBranchId || (!u.allBranches ? u.branchIds?.[0] : undefined);
+    const target = requested && requested !== 'all' ? String(requested) : undefined;
+    if (target && branchId && branchId !== 'all') assertBranchAccess(u, target);
+    return this.locale.resolve(u.companyId, target);
+  }
 
   @RequireFeature('apiWebhooks')
   @RequirePermissions('settings.manage')

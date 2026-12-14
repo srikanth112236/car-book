@@ -15,6 +15,8 @@ export class Invoice {
   @Prop({ default: 0 }) discount: number;
   @Prop({ default: 0 }) tax: number;
   @Prop({ default: 0 }) total: number;
+  @Prop({ default: 'INR' }) currency?: string;
+  @Prop({ default: 'en-IN' }) locale?: string;
   @Prop({ default: 0 }) taxableValue: number;
   @Prop({ default: 0 }) damageTotal: number;
   @Prop({ default: 0 }) paid: number;

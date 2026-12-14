@@ -1,6 +1,10 @@
 /** Consistent money formatting across all finance UI. */
+import { formatMoney } from './money';
+
 export function inr(amount: number | undefined | null): string {
-  return `₹${Number(amount ?? 0).toLocaleString('en-IN')}`;
+  // Delegates to the active tenant/branch currency (LocaleProvider). Defaults
+  // to INR when no settings have loaded yet.
+  return formatMoney(amount);
 }
 
 export function fmtDate(iso?: string): string {

@@ -41,6 +41,7 @@ export class BranchConfig {
   // Finance
   @Prop() invoicePrefix?: string;
   @Prop() currency?: string;
+  @Prop() locale?: string;
   @Prop({ type: Object, default: undefined }) defaultRateCardIds?: Record<string, string>;
 
   // Per-branch feature overrides (S6): merged by QuotaService.resolveFeature

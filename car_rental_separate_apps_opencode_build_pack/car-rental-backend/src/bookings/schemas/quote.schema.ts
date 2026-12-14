@@ -28,6 +28,8 @@ export class Quote {
   @Prop({ type: Object }) discountSnapshot?: Record<string, any>;
   @Prop({ default: 0 }) tax: number;
   @Prop({ default: 0 }) total: number;
+  @Prop({ default: 'INR' }) currency?: string;
+  @Prop({ default: 'en-IN' }) locale?: string;
   @Prop({ default: false }) taxInclusive?: boolean;
   @Prop({ default: false }) isInterstate?: boolean;
   @Prop() placeOfSupplyStateCode?: string;

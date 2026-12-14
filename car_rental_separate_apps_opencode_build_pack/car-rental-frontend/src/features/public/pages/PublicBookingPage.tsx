@@ -1,3 +1,4 @@
+import { formatMoney } from '@/lib/money';
 import { useRef, useState } from 'react';
 import { api } from '@/lib/api-client';
 import { triggerRazorpayCheckout } from '@/lib/razorpay';
@@ -221,10 +222,10 @@ export function PublicBookingPage() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
             <div><span className="text-slate-500">Booking</span><div className="font-bold">{created.booking?.bookingNumber}</div></div>
             <div><span className="text-slate-500">Status</span><div className="font-bold">{created.booking?.status}</div></div>
-            <div><span className="text-slate-500">Total</span><div className="font-bold">₹{Number(created.booking?.total || 0).toLocaleString()}</div></div>
+            <div><span className="text-slate-500">Total</span><div className="font-bold">{formatMoney(Number(created.booking?.total || 0))}</div></div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={pay} loading={loading} className="w-full sm:w-auto">Pay ₹{Number(created.payment?.amountINR || 0).toLocaleString()} securely</Button>
+            <Button onClick={pay} loading={loading} className="w-full sm:w-auto">Pay {formatMoney(Number(created.payment?.amountINR || 0))} securely</Button>
             {error && (
               <Button onClick={() => void retryPayment()} loading={loading} variant="secondary">Retry payment without recreating booking</Button>
             )}
@@ -249,13 +250,13 @@ export function PublicBookingPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div><label className="text-xs font-bold text-slate-700">Vehicle</label>
                   <select value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} required className="h-11 w-full rounded-xl border border-line bg-white px-3 text-sm">
-                    {data.vehicles.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.seats || '-'} seats · ₹{v.pricePerDay || 0}/day</option>)}
+                    {data.vehicles.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.seats || '-'} seats · {formatMoney(v.pricePerDay || 0)}/day</option>)}
                   </select>
                 </div>
                 <div><label className="text-xs font-bold text-slate-700">Package</label>
                   <select value={packageId} onChange={(e) => setPackageId(e.target.value)} className="h-11 w-full rounded-xl border border-line bg-white px-3 text-sm">
                     <option value="">Auto price</option>
-                    {data.packages.map((p) => <option key={p._id} value={p._id}>{p.name} · ₹{p.basePrice}</option>)}
+                    {data.packages.map((p) => <option key={p._id} value={p._id}>{p.name} · {formatMoney(p.basePrice)}</option>)}
                   </select>
                 </div>
                 <div><label className="text-xs font-bold text-slate-700">Pickup</label><Input value={pickup} onChange={(e) => setPickup(e.target.value)} required /></div>
@@ -270,7 +271,7 @@ export function PublicBookingPage() {
                     <input type="checkbox" checked={doorstep} onChange={(e) => setDoorstep(e.target.checked)} className="h-4 w-4" />
                     Doorstep delivery &amp; collection
                   </label>
-                  <span className="text-[11px] font-semibold text-slate-500">Server-priced · default ₹499, or ₹0 when the package includes mobilisation</span>
+                  <span className="text-[11px] font-semibold text-slate-500">Server-priced · default {formatMoney(499)}, or {formatMoney(0)} when the package includes mobilisation</span>
                 </div>
                 {doorstep && (
                   <div className="sm:col-span-2">
@@ -289,9 +290,9 @@ export function PublicBookingPage() {
                     className="h-11 w-full rounded-xl border border-line bg-white px-3 text-sm"
                   >
                     <option value="">No waiver</option>
-                    <option value="basic">Basic · 5% · covers ₹15,000</option>
-                    <option value="plus">Plus · 9% · covers ₹35,000</option>
-                    <option value="premium">Premium · 14% · covers ₹60,000</option>
+                    <option value="basic">Basic · 5% · covers {formatMoney(15000)}</option>
+                    <option value="plus">Plus · 9% · covers {formatMoney(35000)}</option>
+                    <option value="premium">Premium · 14% · covers {formatMoney(60000)}</option>
                   </select>
                 </div>
                 {waiverTier && (

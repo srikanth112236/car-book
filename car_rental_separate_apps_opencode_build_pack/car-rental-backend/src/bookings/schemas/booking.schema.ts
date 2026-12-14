@@ -60,6 +60,8 @@ export class Booking {
   @Prop({ default: true }) withDriver: boolean;
   @Prop() packageId?: string;
   @Prop({ type: Object, required: true }) pricingSnapshot: Record<string, any>;
+  @Prop({ default: 'INR' }) currency?: string;
+  @Prop({ default: 'en-IN' }) locale?: string;
   @Prop({ type: Object, default: {} }) discountSnapshot?: Record<string, any>;
   @Prop() couponCode?: string;
   @Prop() couponRedeemedAt?: Date;

@@ -64,6 +64,7 @@ import { AssetAllocationService } from '../common/allocation/asset-allocation.se
 import { BookingStateService } from './booking-state.service';
 import { StorageProvider } from '../uploads/storage.provider';
 import { BranchConfigService } from '../settings/branch-config.service';
+import { LocaleResolverService } from '../settings/locale-resolver.service';
 import { VehicleBlock, VehicleBlockDocument } from '../fleet/schemas/vehicle-block.schema';
 import { ProjectSite, ProjectSiteDocument } from '../fleet/schemas/project-site.schema';
 import { Discount, DiscountDocument } from '../finance/schemas/discount.schema';
@@ -111,6 +112,7 @@ export class BookingsService implements OnModuleInit {
     private allocations: AssetAllocationService,
     private readonly state: BookingStateService,
     private readonly storage: StorageProvider,
+    private readonly localeResolver: LocaleResolverService,
   ) {}
 
   async onModuleInit() {
@@ -564,8 +566,11 @@ export class BookingsService implements OnModuleInit {
       const exists = await this.quotes.exists({ companyId: user.companyId, quoteNumber });
       if (!exists) break;
     }
+    const quoteLocale = await this.localeResolver.resolve(user.companyId, String(targetBranchId));
     const createdQuote = await this.quotes.create({
       quoteNumber,
+      currency: quoteLocale.currency,
+      locale: quoteLocale.locale,
       companyId: user.companyId,
       branchId: targetBranchId,
       customerId,
@@ -1907,6 +1912,7 @@ export class BookingsService implements OnModuleInit {
       // return verifiers; those require the purpose-bound token above.
       const qrPassToken = `PASS-${bookingNumber}-${hmac}`;
 
+      const bookingLocale = await this.localeResolver.resolve(user.companyId, String(targetBranchId));
       const [booking] = await this.bookings.create([{
         bookingNumber,
         companyId: user.companyId,
@@ -1928,6 +1934,8 @@ export class BookingsService implements OnModuleInit {
         packageId: dto.packageId,
         rateCardId: bookingRateCardId ?? dto.rateCardId,
         pricingSnapshot,
+        currency: bookingLocale.currency,
+        locale: bookingLocale.locale,
         discountSnapshot: discountSnapshot ?? { discount: 0 },
         paymentSummary: { paid: 0, balance: round2(pricingSnapshot.total) },
       depositAmount: Math.max(0, Number((selectedPackage as any)?.securityDeposit || (vehicleDoc as any)?.depositAmount || 0)),

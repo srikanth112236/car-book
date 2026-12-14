@@ -1,3 +1,4 @@
+import { formatMoney } from '@/lib/money';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -116,7 +117,7 @@ export function CaasPage() {
                 <div>
                   <span className="pub-caas-label">Monthly</span>
                   <strong className="pub-caas-price">
-                    {isError ? 'Unavailable' : selected ? `₹${selected.monthlyPrice.toLocaleString('en-IN')}` : '—'}
+                    {isError ? 'Unavailable' : selected ? `${formatMoney(selected.monthlyPrice)}` : '—'}
                     <small>/ month</small>
                   </strong>
                 </div>
@@ -152,7 +153,7 @@ export function CaasPage() {
               <div className="pub-caas-meta">
                 <span>{selected ? `${selected.termMonths}-month term` : 'Flexible terms'}</span>
                 <span>{selected ? `${selected.kmPerMonth.toLocaleString('en-IN')} km / month` : 'Monthly kilometres'}</span>
-                <span>{selected ? `₹${selected.deposit.toLocaleString('en-IN')} refundable deposit` : 'Refundable deposit'}</span>
+                <span>{selected ? `${formatMoney(selected.deposit)} refundable deposit` : 'Refundable deposit'}</span>
               </div>
             </div>
 
@@ -319,7 +320,7 @@ export function CaasPage() {
                     {plan.badge && <span className="pub-caas-plan-badge">{plan.badge}</span>}
                     <p className="pub-plan-eyebrow">{plan.name}</p>
                     <p className="pub-caas-plan-price">
-                      ₹{plan.monthlyPrice.toLocaleString('en-IN')}
+                      {formatMoney(plan.monthlyPrice)}
                       <span>/ month</span>
                     </p>
                     <p className="mt-1 text-xs text-[var(--pub-ink-mute)]">
@@ -335,7 +336,7 @@ export function CaasPage() {
                       ))}
                     </ul>
                     <p className="mt-4 text-xs text-[var(--pub-ink-mute)]">
-                      ₹{plan.deposit.toLocaleString('en-IN')} refundable deposit
+                      {formatMoney(plan.deposit)} refundable deposit
                     </p>
                     <Link
                       to={`/contact?service=Car%20Subscriptions&vehicle=${encodeURIComponent(`CaaS ${plan.name}`)}`}
@@ -510,7 +511,7 @@ export function CaasPage() {
         defaultTripType="Subscription"
         defaultVehicle={selected ? `CaaS ${selected.name}` : 'CaaS plan'}
         formTitle="Request your CaaS plan"
-        formSubtitle={selected ? `Selected: ${selected.name} · ₹${selected.monthlyPrice.toLocaleString('en-IN')}/month` : 'Choose a plan above, or ask for a custom quote.'}
+        formSubtitle={selected ? `Selected: ${selected.name} · ${formatMoney(selected.monthlyPrice)}/month` : 'Choose a plan above, or ask for a custom quote.'}
         secondaryTo="/contact?service=Car%20Subscriptions"
         secondaryLabel="Talk to an advisor"
       />

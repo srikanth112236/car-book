@@ -5,6 +5,8 @@ import { BranchConfig, BranchConfigDocument } from './schemas/branch-config.sche
 import { Branch, BranchDocument } from './schemas/branch.schema';
 import { CompanySettings, CompanySettingsDocument } from './schemas/company-settings.schema';
 import { AuditLogService } from '../common/audit/audit-log.service';
+import { DEFAULT_CURRENCY, DEFAULT_LOCALE, normalizeCurrency, normalizeLocale } from './locale.constants';
+import { invalidateLocaleCache } from './locale-cache';
 
 const ALLOWED_FIELDS = [
   'legalName',
@@ -27,6 +29,7 @@ const ALLOWED_FIELDS = [
   'overbookingCap',
   'invoicePrefix',
   'currency',
+  'locale',
   'defaultRateCardIds',
   'featureOverrides',
 ] as const;
@@ -52,6 +55,7 @@ export class BranchConfigService {
   }
 
   invalidate(companyId: string, branchId?: string) {
+    invalidateLocaleCache();
     if (branchId) {
       this.cache.delete(this.key(companyId, branchId));
       return;
@@ -106,7 +110,8 @@ export class BranchConfigService {
       enforceNonCarCompliance: company?.bookingRules?.enforceNonCarCompliance ?? true,
       complianceOverrideReason: undefined,
       invoicePrefix: branch.invoicePrefix || branch.code || 'INV',
-      currency: company?.currency || 'INR',
+      currency: company?.currency || DEFAULT_CURRENCY,
+      locale: company?.locale || DEFAULT_LOCALE,
       defaultRateCardIds: {},
     };
 
@@ -274,8 +279,14 @@ export class BranchConfigService {
           break;
         }
         case 'currency': {
-          const value = String(raw).trim().toUpperCase();
-          if (!['INR', 'USD'].includes(value)) throw new BadRequestException('currency must be INR or USD');
+          const value = normalizeCurrency(raw);
+          if (!value) throw new BadRequestException('currency must be INR or USD');
+          set[key] = value;
+          break;
+        }
+        case 'locale': {
+          const value = normalizeLocale(raw);
+          if (!value) throw new BadRequestException('locale must be one of en-IN, en-US, en-GB, hi-IN');
           set[key] = value;
           break;
         }
