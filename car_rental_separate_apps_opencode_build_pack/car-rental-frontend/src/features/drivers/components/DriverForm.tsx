@@ -70,9 +70,14 @@ const driverSchema = z.object({
 
   licenseNumber: z.string().min(5, 'Driving License Number is required (min 5 chars)'),
   licenseType: z.string().optional(),
+  licenseClass: z.string().optional(),
+  assetClasses: z.array(z.string()).optional(),
   licenseExpiry: futureExpirySchema,
   drivingExperienceYears: z.coerce.number().min(0).max(60).optional(),
   preferredShift: z.string().optional(),
+  shiftStart: z.string().optional(),
+  shiftEnd: z.string().optional(),
+  maxDutyHours: z.coerce.number().min(1).max(24).optional(),
 
   aadhaarNumber: aadhaarSchema,
   policeVerificationStatus: z.string().optional(),
@@ -150,12 +155,17 @@ export function DriverForm({ initialData, onDone }: DriverFormProps) {
 
     licenseNumber: initialData?.licenseNumber || '',
     licenseType: initialData?.licenseType || 'Commercial LMV',
+    licenseClass: (initialData as any)?.licenseClass || '',
+    assetClasses: Array.isArray((initialData as any)?.assetClasses) ? (initialData as any).assetClasses : [],
     licenseExpiry: initialData?.licenseExpiry ? new Date(initialData.licenseExpiry).toISOString().split('T')[0] : '',
     drivingExperienceYears: initialData?.drivingExperienceYears || 3,
     preferredShift: initialData?.preferredShift || 'Day Shift',
+    shiftStart: (initialData as any)?.shiftStart || '',
+    shiftEnd: (initialData as any)?.shiftEnd || '',
+    maxDutyHours: (initialData as any)?.maxDutyHours || 10,
 
     aadhaarNumber: initialData?.aadhaarNumber || '',
-    policeVerificationStatus: initialData?.policeVerificationStatus || 'Cleared ✓',
+    policeVerificationStatus: initialData?.policeVerificationStatus || '',
 
     branchId: initialData?.branchId || initialData?.branchIds?.[0] || defaultBranchId,
     status: initialData?.status || 'Available',
@@ -171,11 +181,15 @@ export function DriverForm({ initialData, onDone }: DriverFormProps) {
     control,
     handleSubmit,
     trigger,
+    watch,
+    setValue,
     formState: { errors },
   } = useForm<DriverFormValues>({
     resolver: zodResolver(driverSchema),
     defaultValues: initialValues,
   });
+
+  const selectedAssetClasses = watch('assetClasses') ?? [];
 
   // Calculate error counts per tab
   const personalErrors = ['name', 'phone', 'email', 'dob', 'gender', 'address', 'emergencyContactName', 'emergencyContactPhone'].filter(
@@ -458,6 +472,50 @@ export function DriverForm({ initialData, onDone }: DriverFormProps) {
                 <Input id="dr-exp-yrs" type="number" min={0} placeholder="5" {...register('drivingExperienceYears')} />
               </div>
               <div className="sm:col-span-2">
+                <label className="field-label font-semibold text-slate-700">Qualified asset classes</label>
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    ['car', 'Car'],
+                    ['bike', 'Bike'],
+                    ['threeWheeler', '3W'],
+                    ['tempo', 'Tempo'],
+                    ['bus', 'Bus'],
+                    ['truck', 'Truck'],
+                    ['trailer', 'Trailer'],
+                    ['jcb', 'JCB'],
+                    ['crane', 'Crane'],
+                    ['equipment', 'Equipment'],
+                  ].map(([value, label]) => {
+                    const checked = selectedAssetClasses.includes(value);
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() =>
+                          setValue(
+                            'assetClasses',
+                            checked
+                              ? selectedAssetClasses.filter((c) => c !== value)
+                              : [...selectedAssetClasses, value],
+                            { shouldDirty: true },
+                          )
+                        }
+                        className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+                          checked
+                            ? 'border-teal-600 bg-teal-50 text-teal-800'
+                            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Empty means legacy car-only. Bus/truck/JCB/crane dispatch requires the matching class.
+                </p>
+              </div>
+              <div className="sm:col-span-2">
                 <label htmlFor="dr-shift" className="field-label font-semibold text-slate-700">Preferred Duty Shift</label>
                 <Controller
                   name="preferredShift"
@@ -477,6 +535,21 @@ export function DriverForm({ initialData, onDone }: DriverFormProps) {
                   )}
                 />
               </div>
+              <div>
+                <label htmlFor="dr-shift-start" className="field-label font-semibold text-slate-700">Duty start (optional)</label>
+                <Input id="dr-shift-start" type="time" {...register('shiftStart')} />
+              </div>
+              <div>
+                <label htmlFor="dr-shift-end" className="field-label font-semibold text-slate-700">Duty end (optional)</label>
+                <Input id="dr-shift-end" type="time" {...register('shiftEnd')} />
+              </div>
+              <div>
+                <label htmlFor="dr-max-duty" className="field-label font-semibold text-slate-700">Max continuous duty (hours)</label>
+                <Input id="dr-max-duty" type="number" min={1} max={24} {...register('maxDutyHours')} />
+              </div>
+              <p className="sm:col-span-2 text-[11px] text-slate-400">
+                Set duty hours to block dispatch outside the shift. The fatigue limit blocks trip start after this many continuous hours. Leave shift blank for 24x7 availability.
+              </p>
             </div>
           </div>
         )}
@@ -497,12 +570,13 @@ export function DriverForm({ initialData, onDone }: DriverFormProps) {
                   render={({ field }) => (
                     <Select
                       id="dr-police-status"
-                      value={field.value ?? 'Cleared ✓'}
+                      value={field.value ?? ''}
                       onChange={field.onChange}
+                      placeholder="Not checked yet"
                       options={[
-                        { value: 'Cleared ✓', label: 'Cleared ✓ (Police PCC Verified)' },
-                        { value: 'Pending Verification', label: 'Pending Verification' },
-                        { value: 'Rejected', label: 'Rejected / Flagged' },
+                        { value: 'Cleared ✓', label: 'Cleared — police verification done' },
+                        { value: 'Pending Verification', label: 'Verification in progress' },
+                        { value: 'Rejected', label: 'Rejected or flagged' },
                       ]}
                     />
                   )}

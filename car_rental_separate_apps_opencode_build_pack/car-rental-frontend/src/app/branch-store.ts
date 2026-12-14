@@ -12,7 +12,7 @@ export interface BranchHub {
 
 export const DEFAULT_ALL_BRANCH: BranchHub = {
   id: 'all',
-  name: '🌐 All Cities & Multi-Branch View',
+  name: 'All Cities & Multi-Branch View',
   code: 'ALL',
   city: 'All Cities',
 };
@@ -57,6 +57,11 @@ export const useBranchStore = create<BranchState>((set, get) => {
     loaded: false,
 
     fetchBranches: async () => {
+      const currentUser = useAuthStore.getState().user;
+      if (currentUser?.role === 'DRIVER' || Boolean((currentUser as any)?.isDriver)) {
+        set({ loaded: true });
+        return;
+      }
       const now = Date.now();
       if (isFetchingBranches || (get().loaded && now - lastFetchedAt < 3000)) return;
       isFetchingBranches = true;
@@ -81,7 +86,7 @@ export const useBranchStore = create<BranchState>((set, get) => {
             })
             .map((b) => ({
               id: String(b._id || b.id),
-              name: `${b.isDefault ? '⭐ ' : '🏙️ '}${b.name}`,
+              name: `${b.isDefault ? 'Default · ' : 'Hub · '}${b.name}`,
               code: b.code || '',
               city: b.city || b.name,
               isDefault: Boolean(b.isDefault),

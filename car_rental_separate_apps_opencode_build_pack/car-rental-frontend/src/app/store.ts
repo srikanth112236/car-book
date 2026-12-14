@@ -1,9 +1,24 @@
 import { create as createStore } from 'zustand';
-import { api } from '@/lib/api-client';
-import { disconnectSocket, getSocket } from '@/lib/socket';
+import { api, ApiError } from '@/lib/api-client';
+import { connectSocket, disconnectSocket } from '@/lib/socket';
 import { permissionsFromToken } from '@/app/permissions';
 import { useBranchStore } from '@/app/branch-store';
 import { queryClient } from '@/lib/query-client';
+import { clearAllHandoverMedia } from '@/shared/lib/handover-db';
+import { clearOfflineQueue } from '@/shared/lib/offline-queue';
+import { clearAccessTokens, getStaffAccessToken, setStaffAccessToken } from '@/lib/session-memory';
+import { endSessionSafely, clearSessionEndMarker, sessionEndedRecently } from '@/app/session-end';
+import { disableDeviceNotifications } from '@/shared/lib/push-notifications';
+
+/** Only a rejected token ends a session. Server 5xx / offline / 429 do not. */
+function isAuthFailure(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 401 || err.status === 403);
+}
+
+/** A 4xx (other than throttling) from /auth/refresh means no usable session. */
+function isRefreshRejection(err: unknown): boolean {
+  return err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 429;
+}
 
 export interface SessionUser {
   _id: string;
@@ -11,6 +26,10 @@ export interface SessionUser {
   email: string;
   phone?: string;
   companyId: string;
+  companyName?: string;
+  activeCompanyId?: string;
+  tenantStatus?: string;
+  workspaces?: WorkspaceOption[];
   status: string;
   role?: string;
   roleIds?: string[];
@@ -26,14 +45,31 @@ export interface SessionUser {
 
 interface Session {
   accessToken: string;
-  refreshToken: string;
+  refreshToken?: string;
+}
+
+export interface WorkspaceOption {
+  companyId: string;
+  name: string;
+  status?: string;
+  roleIds?: string[];
+  branchIds?: string[];
+  allBranches?: boolean;
+  isOwner?: boolean;
+}
+
+export interface LoginResult {
+  requiresWorkspaceSelection?: boolean;
+  requiresMfa?: boolean;
+  workspaces?: WorkspaceOption[];
 }
 
 interface AuthState {
   user: SessionUser | null;
   permissions: string[];
   hydrated: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, companyId?: string, mfaToken?: string) => Promise<LoginResult>;
+  switchWorkspace: (companyId: string) => Promise<void>;
   logout: (allDevices?: boolean) => Promise<void>;
   hydrate: () => Promise<void>;
   setSession: (session: Session, user: SessionUser, permissions: string[]) => void;
@@ -122,16 +158,19 @@ export function clearAllSessions() {
   } catch {
     /* storage unavailable */
   }
-  // NOTE: We no longer nuke IndexedDB (CarRentalHandoverDB) on logout.
-  // Handover media (videos, photos) is tenant-namespaced in handover-db.ts,
-  // so data won't leak across sessions. This preserves uploaded videos/photos
-  // across logout/login cycles.
+  // Shared-desk privacy: purge cached KYC/handover evidence on logout. The
+  // durable copy remains on the server and reloads through authenticated APIs.
+  void clearAllHandoverMedia();
+  void clearOfflineQueue();
+  // Shared-desk privacy: the browser push endpoint must not keep receiving
+  // notifications for the account that just signed out.
+  void disableDeviceNotifications().catch(() => undefined);
 }
 
 function persist(session: Session | null, user?: SessionUser | null, permissions?: string[]) {
   if (session) {
-    sessionStorage.setItem('wh-staff-session', JSON.stringify(session));
-    localStorage.setItem('wh-staff-session', JSON.stringify(session));
+    // Access and refresh tokens are never stored. Tokens live in volatile
+    // memory and are restored through the HttpOnly refresh cookie.
     if (user) {
       localStorage.setItem('wh-staff-user', JSON.stringify(user));
     }
@@ -147,21 +186,8 @@ function persist(session: Session | null, user?: SessionUser | null, permissions
 }
 
 export function readPersistedSession(): Session | null {
-  try {
-    const rawSession = sessionStorage.getItem('wh-staff-session');
-    if (rawSession) {
-      return JSON.parse(rawSession) as Session;
-    }
-    const rawLocal = localStorage.getItem('wh-staff-session');
-    if (rawLocal) {
-      const parsed = JSON.parse(rawLocal) as Session;
-      sessionStorage.setItem('wh-staff-session', rawLocal);
-      return parsed;
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  const accessToken = getStaffAccessToken();
+  return accessToken ? { accessToken } : null;
 }
 
 function readCachedUser(): { user: SessionUser | null; permissions: string[] } {
@@ -178,8 +204,7 @@ function readCachedUser(): { user: SessionUser | null; permissions: string[] } {
 
 function connectRealtime(token: string) {
   try {
-    const s = getSocket(token);
-    if (!s.connected) s.connect();
+    connectSocket(token);
   } catch {
     /* realtime is optional */
   }
@@ -191,12 +216,14 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
   hydrated: false,
 
   setSession: (session, user, permissions) => {
+    clearSessionEndMarker();
     try {
       queryClient.cancelQueries();
     } catch {
       /* ignore */
     }
     queryClient.clear();
+    setStaffAccessToken(session.accessToken);
     persist(session, user, permissions);
     set({ user, permissions, hydrated: true });
     connectRealtime(session.accessToken);
@@ -207,101 +234,148 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
 
   clear: () => {
     clearAllSessions();
+    clearAccessTokens();
     set({ user: null, permissions: [], hydrated: true });
   },
 
-  login: async (email, password) => {
-    const data = await api<{ user: SessionUser; permissions: string[]; accessToken: string; refreshToken: string }>(
+  login: async (email, password, companyId, mfaToken) => {
+    const data = await api<{
+      user: SessionUser;
+      permissions: string[];
+      accessToken: string;
+      refreshToken: string;
+      workspaces?: WorkspaceOption[];
+      activeCompanyId?: string;
+      requiresWorkspaceSelection?: boolean;
+      requiresMfa?: boolean;
+    }>(
       '/auth/login',
-      { method: 'POST', body: { email, password } },
+      { method: 'POST', body: { email, password, companyId, mfaToken } },
     );
+    if (data.requiresMfa) {
+      return { requiresMfa: true };
+    }
+    if (data.requiresWorkspaceSelection) {
+      return { requiresWorkspaceSelection: true, workspaces: data.workspaces ?? [] };
+    }
+    const user = {
+      ...data.user,
+      workspaces: data.workspaces ?? data.user?.workspaces,
+      activeCompanyId: data.activeCompanyId ?? data.user?.companyId,
+    };
     get().setSession(
       { accessToken: data.accessToken, refreshToken: data.refreshToken },
-      data.user,
+      user,
       data.permissions,
     );
+    return { requiresWorkspaceSelection: false, workspaces: user.workspaces };
+  },
+
+  switchWorkspace: async (companyId) => {
+    const session = readPersistedSession();
+    const data = await api<{
+      user: SessionUser;
+      permissions: string[];
+      accessToken: string;
+      refreshToken: string;
+      workspaces?: WorkspaceOption[];
+    }>('/auth/switch-workspace', {
+      method: 'POST',
+      body: { companyId },
+      token: session?.accessToken,
+    });
+    const user = {
+      ...data.user,
+      workspaces: data.workspaces ?? data.user?.workspaces,
+      activeCompanyId: data.user?.companyId,
+    };
+    get().setSession(
+      { accessToken: data.accessToken, refreshToken: data.refreshToken },
+      user,
+      data.permissions,
+    );
+    window.location.assign('/admin/dashboard');
   },
 
   logout: async (allDevices = false) => {
     const session = readPersistedSession();
-    try {
-      if (session?.accessToken) {
-        await api('/auth/logout', {
-          method: 'POST',
-          body: { refreshToken: session.refreshToken, allDevices },
-          token: session.accessToken,
-        });
-      }
-    } catch {
-      /* logout locally regardless */
-    }
-    get().clear();
+    // Revoke server-side in the background; local teardown runs after the
+    // 2-second sign-out notice so the user always sees what happened.
+    void api('/auth/logout', {
+      method: 'POST',
+      body: { allDevices },
+      token: session?.accessToken,
+    }).catch(() => undefined);
+    await endSessionSafely('signed-out');
   },
 
   hydrate: async () => {
-    // Do NOT trust cache alone: show nothing as hydrated until /auth/me (or refresh) validates.
+    // Do NOT trust cache alone. Restore the access token from the HttpOnly
+    // refresh cookie, then validate the identity through /auth/me.
+    if (sessionEndedRecently()) {
+      // We just signed out on purpose; don't revive from a lingering cookie.
+      set({ user: null, permissions: [], hydrated: true });
+      return;
+    }
     const cached = readCachedUser();
-    const session = readPersistedSession();
+    let session = readPersistedSession();
+    let accessToken = session?.accessToken;
+    const hadSession = Boolean(accessToken || cached.user);
 
-    if (!session?.accessToken) {
+    if (!accessToken) {
+      try {
+        const refreshed = await api<{ accessToken: string; user?: SessionUser }>('/auth/refresh', {
+          method: 'POST',
+          body: {},
+        });
+        accessToken = refreshed.accessToken;
+        setStaffAccessToken(accessToken);
+        session = { accessToken };
+      } catch (err) {
+        // A rejected refresh token means the session is really over. Anything
+        // else (5xx, offline, CORS, throttling) is transient: keep the cached
+        // identity so the user stays inside the app and can retry.
+        if (hadSession && isRefreshRejection(err)) {
+          set({ hydrated: true });
+          void endSessionSafely('expired');
+          return;
+        }
+        if (cached.user) {
+          set({ user: cached.user, permissions: cached.permissions, hydrated: true });
+          return;
+        }
+        set({ user: null, permissions: [], hydrated: true });
+        return;
+      }
+    }
+
+    if (!accessToken) {
       set({ user: null, permissions: [], hydrated: true });
       return;
     }
 
-    // 2. Validate token & fetch fresh user info asynchronously
     try {
-      const me = await api<SessionUser>('/auth/me', { token: session.accessToken });
-      const perms = permissionsFromToken(session.accessToken);
+      const me = await api<SessionUser>('/auth/me');
+      const perms = permissionsFromToken(accessToken);
       persist(session, me, perms);
       set({ user: me, permissions: perms, hydrated: true });
       if (me) {
         useBranchStore.getState().syncWithServerUser(me);
       }
-      connectRealtime(session.accessToken);
+      connectRealtime(accessToken);
     } catch (err) {
-      // 3. Token expired or invalid -> Try silent refresh via refreshToken before giving up
-      if (session.refreshToken) {
-        try {
-          const refreshed = await api<{ accessToken: string; refreshToken: string; user?: SessionUser }>(
-            '/auth/refresh',
-            { method: 'POST', body: { refreshToken: session.refreshToken } },
-          );
-          const newSession = {
-            accessToken: refreshed.accessToken,
-            refreshToken: refreshed.refreshToken || session.refreshToken,
-          };
-          const me = refreshed.user || (await api<SessionUser>('/auth/me', { token: newSession.accessToken }));
-          const perms = permissionsFromToken(newSession.accessToken);
-          persist(newSession, me, perms);
-          set({ user: me, permissions: perms, hydrated: true });
-          if (me) {
-            useBranchStore.getState().syncWithServerUser(me);
-          }
-          connectRealtime(newSession.accessToken);
-          return;
-        } catch {
-          /* Refresh failed */
-        }
+      if (isAuthFailure(err)) {
+        set({ hydrated: true });
+        void endSessionSafely('expired');
+        return;
       }
-
-      // Transient failure with a cached session: revalidate in background, never trust stale perms.
+      // Transient server/network failure: never throw the user out of a
+      // workspace they are already signed into.
       if (cached.user) {
-        set({ user: cached.user, permissions: [], hydrated: false });
-        try {
-          const me = await api<SessionUser>('/auth/me', { token: session.accessToken });
-          const perms = permissionsFromToken(session.accessToken);
-          persist(session, me, perms);
-          set({ user: me, permissions: perms, hydrated: true });
-          if (me) {
-            useBranchStore.getState().syncWithServerUser(me);
-          }
-          connectRealtime(session.accessToken);
-        } catch {
-          get().clear();
-        }
-      } else {
-        get().clear();
+        set({ user: cached.user, permissions: cached.permissions, hydrated: true });
+        return;
       }
+      set({ user: null, permissions: [], hydrated: true });
     }
   },
 }));

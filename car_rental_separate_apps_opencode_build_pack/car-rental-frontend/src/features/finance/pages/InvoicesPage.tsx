@@ -33,27 +33,9 @@ const columns: ColumnDef<Invoice>[] = [
 export function InvoicesPage() {
   const can = useCan();
   const [page, setPage] = useState(1);
-  const { activeBranchId, activeBranchName, activeCity } = useBranchStore();
+  const { activeBranchName } = useBranchStore();
   const { data, isLoading, error, refetch } = useInvoices(page);
-
-  const filteredPage = useMemo(() => {
-    const rawList = (data?.data || []) as any[];
-
-    if (activeBranchId === 'all') {
-      return { data: rawList, meta: data?.meta || { total: rawList.length, page: 1, pages: 1 } };
-    }
-
-    const filtered = rawList.filter((inv: any) => {
-      if (inv.branchId) return inv.branchId.toLowerCase() === activeBranchId.toLowerCase();
-      if (inv.city) return inv.city.toLowerCase().includes(activeCity.toLowerCase()) || activeBranchName.toLowerCase().includes(inv.city.toLowerCase());
-      return true;
-    });
-
-    return {
-      data: filtered,
-      meta: { total: filtered.length, page: 1, pages: 1 },
-    };
-  }, [data, activeBranchId, activeBranchName, activeCity]);
+  const filteredPage = data;
 
   if (!can('invoices.view')) return <AccessDenied permission="invoices.view" />;
 

@@ -1,0 +1,73 @@
+import { test, expect } from '@playwright/test';
+import { customerLogin } from './helpers/ui';
+import { apiGet, apiPost, loginAs } from './helpers';
+
+test.describe.configure({ timeout: 300_000 });
+
+/**
+ * Phase 3 (mobile/customer app): a real customer books through the portal UI.
+ * Covers availability load -> form -> server-priced booking creation. Payment
+ * itself needs the Razorpay gateway (external keys), so the spec stops at the
+ * review-and-pay screen and verifies the booking exists in My trips.
+ */
+test.describe('Customer portal · book a trip', () => {
+  test('customer creates a booking from the portal and sees it in My trips', async ({ page, request }) => {
+    // Clean up stale unpaid holds from earlier runs so vehicles are bookable.
+    const tenant = await loginAs(request, 'tenant');
+    const pending = await apiGet(request, tenant.token, '/bookings?status=Pending&limit=50');
+    const recentCutoff = Date.now() - 2 * 3600_000;
+    for (const row of pending.body?.data ?? []) {
+      if (row.createdAt && new Date(row.createdAt).getTime() > recentCutoff) {
+        await apiPost(request, tenant.token, `/bookings/${row._id}/transition`, {
+          to: 'Cancelled',
+          reason: 'e2e cleanup of stale unpaid holds',
+          clientActionId: `e2e-cleanup-${row._id}`,
+        }).catch(() => undefined);
+      }
+    }
+
+    await customerLogin(page);
+    await page.goto('/customer/book', { waitUntil: 'domcontentloaded' });
+
+    const vehicleSelect = page.locator('#book-vehicle');
+    await expect(vehicleSelect).toBeVisible({ timeout: 20_000 });
+    await expect(vehicleSelect.locator('option')).not.toHaveCount(0);
+
+    const pickup = page.locator('#book-pickup');
+    if (!(await pickup.inputValue())) await pickup.fill('HSR Layout, Bengaluru');
+    // The server requires a drop location for car bookings ("Self-drive requires: drop").
+    const drop = page.locator('#book-drop');
+    if (!(await drop.inputValue())) await drop.fill('Kempegowda Airport');
+    await page.getByLabel(/privacy notice and booking terms/i).check();
+
+    // Some assets listed as available can still conflict at create time (e.g. a
+    // vehicle held by another pending booking), so try a few like a real user.
+    const heading = page.getByRole('heading', { name: /Booking BK-/i });
+    const optionValues: string[] = await vehicleSelect
+      .locator('option')
+      .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
+    let created = false;
+    for (const value of optionValues.slice(0, 8)) {
+      await vehicleSelect.selectOption(value).catch(() => undefined);
+      await page.getByRole('button', { name: /Continue to secure checkout/i }).click();
+      created = await heading
+        .waitFor({ state: 'visible', timeout: 15_000 })
+        .then(() => true)
+        .catch(() => false);
+      if (created) break;
+    }
+    expect(created, 'a booking was created from the portal UI').toBe(true);
+
+    // Server-priced booking created: review-and-pay screen shows the booking number.
+    const bookingNumber = (await heading.innerText()).replace(/^Booking\s+/i, '').trim();
+    expect(bookingNumber).toMatch(/^BK-/);
+
+    // Proof screenshot for the audit trail.
+    await page.screenshot({ path: 'application-customer-booking-e2e.png', fullPage: false });
+
+    // The new booking is visible in the customer's trips list.
+    await page.goto('/customer/bookings', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('main')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('body')).toContainText(bookingNumber, { timeout: 20_000 });
+  });
+});

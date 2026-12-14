@@ -1,10 +1,14 @@
+import { getCustomerAccessToken, getStaffAccessToken, setCustomerAccessToken, setStaffAccessToken } from './session-memory';
+
 function getBackendUrl(): string {
-  const envUrl = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || 'https://car-rental-backend-2fat.onrender.com/api/v1';
-  let cleanUrl = envUrl.trim();
-  if (cleanUrl.includes('car-rental-backend.onrender.com')) {
-    cleanUrl = cleanUrl.replace('car-rental-backend.onrender.com', 'car-rental-backend-2fat.onrender.com');
-  }
-  return cleanUrl;
+  // Deployment URLs come from configuration only. Same-origin /api/v1 is the
+  // safe fallback behind Front Door/NGINX; never hardcode a provider hostname.
+  const envUrl = String(
+    import.meta.env.VITE_API_URL ||
+    import.meta.env.VITE_API_BASE_URL ||
+    '/api/v1',
+  ).trim();
+  return envUrl.replace(/\/+$/, '');
 }
 
 const BASE_URL = getBackendUrl();
@@ -37,71 +41,69 @@ interface RequestOptions extends Omit<RequestInit, 'body'> {
 export function readSession(type?: 'staff' | 'customer'): { accessToken?: string; refreshToken?: string } {
   try {
     if (type === 'customer') {
-      const rawCustomer = localStorage.getItem('wh-customer-session');
-      if (rawCustomer) return JSON.parse(rawCustomer);
+      const accessToken = getCustomerAccessToken();
+      return accessToken ? { accessToken } : {};
     }
     if (type === 'staff') {
-      const rawStaff = sessionStorage.getItem('wh-staff-session') || localStorage.getItem('wh-staff-session');
-      if (rawStaff) return JSON.parse(rawStaff);
+      const accessToken = getStaffAccessToken();
+      return accessToken ? { accessToken } : {};
     }
-    // Auto-detect based on current URL path
+    // Customer portal keeps its own session until its BFF migration lands.
     const isCustomerRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/customer');
     if (isCustomerRoute) {
-      const rawCustomer = localStorage.getItem('wh-customer-session');
-      if (rawCustomer) return JSON.parse(rawCustomer);
+      const customerToken = getCustomerAccessToken();
+      return customerToken ? { accessToken: customerToken } : {};
     }
-    const rawStaff = sessionStorage.getItem('wh-staff-session') || localStorage.getItem('wh-staff-session');
-    if (rawStaff) return JSON.parse(rawStaff);
-
-    const rawFallback = localStorage.getItem('wh-customer-session');
-    if (rawFallback) return JSON.parse(rawFallback);
-
+    const staffToken = getStaffAccessToken();
+    if (staffToken) return { accessToken: staffToken };
     return {};
   } catch {
     return {};
   }
 }
 
-let refreshPromise: Promise<string | null> | null = null;
+interface RefreshResult {
+  token: string | null;
+  /** True when the failure was connectivity/5xx, i.e. NOT proof the session ended. */
+  transient: boolean;
+}
 
-async function tryRefresh(): Promise<string | null> {
+let refreshPromise: Promise<RefreshResult> | null = null;
+
+async function tryRefresh(): Promise<RefreshResult> {
   if (refreshPromise) {
     return refreshPromise;
   }
 
-  refreshPromise = (async () => {
+  refreshPromise = (async (): Promise<RefreshResult> => {
     const isCustomerRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/customer');
-    const session = readSession(isCustomerRoute ? 'customer' : 'staff');
-    const { refreshToken } = session;
-    if (!refreshToken) {
-      return null;
-    }
     try {
       const res = await fetch(`${BASE_URL}/auth/refresh`, {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken }),
+        body: JSON.stringify({}),
       });
       if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
+        // 4xx (except throttling) means the refresh token was rejected → the
+        // session is genuinely over. 5xx/429/network are transient and must
+        // never sign the user out.
+        const sessionEnded = res.status < 500 && res.status !== 429;
+        if (sessionEnded) {
           handleSessionExpired();
         }
-        return null;
+        return { token: null, transient: !sessionEnded };
       }
       const data = await res.json();
-      const storageKey = isCustomerRoute ? 'wh-customer-session' : 'wh-staff-session';
-      const newSession = { ...session, accessToken: data.accessToken, refreshToken: data.refreshToken || refreshToken };
-      try {
-        sessionStorage.setItem(storageKey, JSON.stringify(newSession));
-        localStorage.setItem(storageKey, JSON.stringify(newSession));
-      } catch {
-        /* ignore */
-      }
+      // Refresh is HttpOnly-cookie based. The new access token lives only in
+      // volatile memory; no token is written to browser storage.
+      if (isCustomerRoute) setCustomerAccessToken(data.accessToken);
+      else setStaffAccessToken(data.accessToken);
 
-      // L5: Re-sync permissions from the refreshed access token into localStorage
+      // Re-sync permissions from the refreshed access token cache.
       try {
         const payload = JSON.parse(atob(data.accessToken.split('.')[1] ?? ''));
-        if (Array.isArray(payload.permissions)) {
+        if (Array.isArray(payload.permissions) && !isCustomerRoute) {
           localStorage.setItem('wh-staff-perms', JSON.stringify(payload.permissions));
         }
       } catch {
@@ -109,9 +111,9 @@ async function tryRefresh(): Promise<string | null> {
       }
 
       window.dispatchEvent(new Event('wh-session-refresh'));
-      return data.accessToken as string;
+      return { token: data.accessToken as string, transient: false };
     } catch {
-      return null;
+      return { token: null, transient: true };
     }
   })().finally(() => {
     refreshPromise = null;
@@ -121,113 +123,18 @@ async function tryRefresh(): Promise<string | null> {
 }
 
 /**
- * Refresh token rejected (expired, revoked, rotated) — full tenant isolation clear.
+ * Refresh token rejected (expired, revoked, rotated).
+ *
+ * This only signals the app; the SessionEndOverlay shows a short notice and the
+ * full tenant isolation clear runs after it. Transient failures (network, 5xx,
+ * rate limiting) must never reach here — they leave the session intact.
  */
 export function handleSessionExpired() {
   try {
-    // Lazy import to avoid a hard cycle with the query client / socket / store modules.
-    void import('./query-client').then((m) => {
-      try {
-        m.queryClient.cancelQueries();
-      } catch {
-        /* ignore */
-      }
-      m.queryClient.clear();
-    }).catch(() => undefined);
+    window.dispatchEvent(new Event('wh-session-expired'));
   } catch {
     /* ignore */
   }
-  try {
-    void import('./socket').then((m) => {
-      try {
-        m.disconnectSocket();
-      } catch {
-        /* ignore */
-      }
-    }).catch(() => undefined);
-  } catch {
-    /* ignore */
-  }
-  try {
-    void import('../app/branch-store').then((m) => {
-      try {
-        m.useBranchStore.getState().reset();
-      } catch {
-        /* ignore */
-      }
-    }).catch(() => undefined);
-  } catch {
-    /* ignore */
-  }
-  try {
-    const keys = [
-      'wh-staff-session',
-      'wh-staff-user',
-      'wh-staff-perms',
-      'wh-customer-session',
-      'wh-session',
-      'wh-portal',
-      'wh-active-branch',
-      'wh-driver-profile',
-      'wh-admin-profile',
-      'wh-custom-created-bookings',
-      'wh-booking-draft',
-    ];
-    for (const k of keys) {
-      try {
-        sessionStorage.removeItem(k);
-      } catch {
-        /* ignore */
-      }
-      try {
-        localStorage.removeItem(k);
-      } catch {
-        /* ignore */
-      }
-    }
-    const prefixes = [
-      'wh-profile-',
-      'wh-esign-',
-      'wh-master-esign-',
-      'wh-handover-',
-      'wh-booking-',
-      'wh-custom-',
-      'driver_onboarded_',
-      'wh-driver-',
-      'wh-admin-',
-      'wh-vehicle-',
-      'wh-contract-',
-    ];
-    const doomedLocal: string[] = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && prefixes.some((p) => k.startsWith(p))) doomedLocal.push(k);
-    }
-    for (const k of doomedLocal) {
-      try {
-        localStorage.removeItem(k);
-      } catch {
-        /* ignore */
-      }
-    }
-    const doomedSession: string[] = [];
-    for (let i = 0; i < sessionStorage.length; i++) {
-      const k = sessionStorage.key(i);
-      if (k && prefixes.some((p) => k.startsWith(p))) doomedSession.push(k);
-    }
-    for (const k of doomedSession) {
-      try {
-        sessionStorage.removeItem(k);
-      } catch {
-        /* ignore */
-      }
-    }
-  } catch {
-    /* storage unavailable */
-  }
-  // NOTE: We no longer nuke IndexedDB (CarRentalHandoverDB) on session expiry.
-  // Handover media is tenant-namespaced, so it won't leak across sessions.
-  window.dispatchEvent(new Event('wh-session-expired'));
 }
 
 /**
@@ -236,12 +143,21 @@ export function handleSessionExpired() {
  */
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { body, token, headers, ...init } = options;
+  const csrf = (() => {
+    try {
+      return document.cookie.split(';').map((p) => p.trim()).find((p) => p.startsWith('wh_csrf='))?.split('=').slice(1).join('=') || '';
+    } catch {
+      return '';
+    }
+  })();
   const doFetch = async (accessToken?: string) => {
     const res = await fetch(`${BASE_URL}${path}`, {
       ...init,
+      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        ...(csrf ? { 'x-csrf-token': decodeURIComponent(csrf) } : {}),
         ...headers,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -250,7 +166,21 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
     return res;
   };
 
-  const isCustomerEndpoint = path.startsWith('/portal') || path.startsWith('/customer');
+  const onCustomerRoute =
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/customer');
+  const customerCaasEndpoint =
+    path.startsWith('/subscriptions/plans') ||
+    path.startsWith('/subscriptions/my-subscription') ||
+    path.startsWith('/subscriptions/agreement') ||
+    path.startsWith('/subscriptions/esign') ||
+    path.startsWith('/subscriptions/subscribe') ||
+    path.startsWith('/subscriptions/request-swap') ||
+    path.startsWith('/subscriptions/request-return') ||
+    path.startsWith('/subscriptions/submit-payment');
+  const isCustomerEndpoint =
+    path.startsWith('/portal') ||
+    path.startsWith('/customer') ||
+    (onCustomerRoute && (customerCaasEndpoint || path.startsWith('/realtime')));
   const session = readSession(isCustomerEndpoint ? 'customer' : 'staff');
   const currentToken = token ?? session.accessToken;
 
@@ -259,8 +189,13 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   // single transparent refresh on 401
   if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/refresh')) {
     const fresh = await tryRefresh();
-    if (fresh) {
-      res = await doFetch(fresh);
+    if (fresh.token) {
+      res = await doFetch(fresh.token);
+    } else if (fresh.transient) {
+      // The token may still be valid; we just could not reach the server.
+      // Surface this as a retryable network error instead of a 401 so nothing
+      // mistakes it for an expired session and signs the user out.
+      throw new ApiError(0, 'Cannot reach the server. You are still signed in — please retry.');
     }
   }
 

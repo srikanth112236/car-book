@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useCan } from '@/app/permissions';
 import { useAllVehicles } from '@/features/fleet/hooks/useFleet';
-import { PageHeader } from '@/shared/components/layout/PageHeader';
+import { FleetPageHeader } from '@/features/fleet/components/FleetHelp';
 import { Card, CardDescription, CardTitle } from '@/shared/components/ui/Card';
 import { StatusBadge, Badge } from '@/shared/components/ui/Badge';
 import { Button } from '@/shared/components/ui/Button';
@@ -14,6 +14,7 @@ import { Skeleton } from '@/shared/components/feedback/Skeleton';
 import { ErrorState } from '@/shared/components/feedback/ErrorState';
 import { AccessDenied } from '@/shared/components/feedback/AccessDenied';
 import { useToast } from '@/shared/components/feedback/Toast';
+import { api } from '@/lib/api-client';
 import { useBranchStore } from '@/app/branch-store';
 import { Plus, Search, Edit2, Trash2, Tag, Car, Layers, CheckCircle } from 'lucide-react';
 
@@ -99,27 +100,36 @@ export function CategoriesPage() {
   const { activeBranchId, activeBranchName, activeCity } = useBranchStore();
   const { data, isLoading, error, refetch } = useAllVehicles(activeBranchId);
 
-  // Categories state with persistence
-  const [categories, setCategories] = useState<VehicleCategoryItem[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // fallback
-    }
-    return DEFAULT_CATEGORIES;
-  });
+  // Categories are server-persisted per tenant (no localStorage).
+  const [categories, setCategories] = useState<VehicleCategoryItem[]>([]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(categories));
-    } catch {
-      // ignore
-    }
-  }, [categories]);
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const rows = await api<any[]>('/vehicle-categories');
+        if (cancelled) return;
+        setCategories(
+          (rows ?? []).map((c) => ({
+            id: String(c._id ?? c.id),
+            name: c.name,
+            code: c.code,
+            description: c.description || '',
+            baseDailyRate: Number(c.baseDailyRate) || 0,
+            transmission: c.transmission || 'Any',
+            seats: Number(c.seats) || 5,
+            status: c.status === 'Inactive' ? 'Inactive' : 'Active',
+          })),
+        );
+      } catch {
+        /* keep empty state */
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Search & Filter state
   const [searchTerm, setSearchTerm] = useState('');
@@ -227,10 +237,7 @@ export function CategoriesPage() {
     const errors: Record<string, string> = {};
 
     if (!formData.name.trim()) {
-      errors.name = 'Category name is required';
-    }
-    if (!formData.code.trim()) {
-      errors.code = 'Category code is required';
+      errors.name = 'Give the category a name';
     }
     const rateNum = parseFloat(formData.baseDailyRate);
     if (isNaN(rateNum) || rateNum <= 0) {
@@ -246,50 +253,67 @@ export function CategoriesPage() {
       return;
     }
 
-    if (editingCategory) {
-      // Update
-      setCategories((prev) =>
-        prev.map((c) =>
-          c.id === editingCategory.id
-            ? {
-                ...c,
-                name: formData.name.trim(),
-                code: formData.code.trim().toUpperCase(),
-                description: formData.description.trim(),
-                baseDailyRate: rateNum,
-                transmission: formData.transmission,
-                seats: seatsNum,
-                status: formData.status,
-              }
-            : c,
-        ),
-      );
-      toast(`Category "${formData.name}" updated successfully`, 'ok');
-    } else {
-      // Create
-      const newCat: VehicleCategoryItem = {
-        id: `cat-${Date.now()}`,
-        name: formData.name.trim(),
-        code: formData.code.trim().toUpperCase(),
-        description: formData.description.trim(),
-        baseDailyRate: rateNum,
-        transmission: formData.transmission,
-        seats: seatsNum,
-        status: formData.status,
-      };
-      setCategories((prev) => [newCat, ...prev]);
-      toast(`Category "${formData.name}" created successfully`, 'ok');
-    }
+    // The short code is an internal label. Owners never need to type it.
+    const derivedCode =
+      formData.code.trim() ||
+      formData.name.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 24) ||
+      'CATEGORY';
 
-    setIsModalOpen(false);
+    const payload = {
+      name: formData.name.trim(),
+      code: derivedCode,
+      description: formData.description.trim(),
+      baseDailyRate: rateNum,
+      transmission: formData.transmission,
+      seats: seatsNum,
+      status: formData.status,
+    };
+    const toItem = (c: any): VehicleCategoryItem => ({
+      id: String(c._id ?? c.id),
+      name: c.name,
+      code: c.code,
+      description: c.description || '',
+      baseDailyRate: Number(c.baseDailyRate) || 0,
+      transmission: c.transmission || 'Any',
+      seats: Number(c.seats) || 5,
+      status: c.status === 'Inactive' ? 'Inactive' : 'Active',
+    });
+    void (async () => {
+      try {
+        if (editingCategory) {
+          const updated = await api<any>(`/vehicle-categories/${editingCategory.id}`, {
+            method: 'PATCH',
+            body: payload,
+          });
+          setCategories((prev) => prev.map((c) => (c.id === editingCategory.id ? toItem(updated) : c)));
+          toast(`Category "${formData.name}" updated successfully`, 'ok');
+        } else {
+          const created = await api<any>('/vehicle-categories', { method: 'POST', body: payload });
+          setCategories((prev) => [toItem(created), ...prev]);
+          toast(`Category "${formData.name}" created successfully`, 'ok');
+        }
+        setIsModalOpen(false);
+      } catch (err: any) {
+        toast(err?.message || 'Could not save category', 'danger');
+      }
+    })();
   };
 
   // Confirm Delete
   const handleConfirmDelete = () => {
     if (!deletingCategory) return;
-    setCategories((prev) => prev.filter((c) => c.id !== deletingCategory.id));
-    toast(`Category "${deletingCategory.name}" removed`, 'ok');
-    setDeletingCategory(null);
+    const target = deletingCategory;
+    void (async () => {
+      try {
+        await api(`/vehicle-categories/${target.id}`, { method: 'DELETE' });
+        setCategories((prev) => prev.filter((c) => c.id !== target.id));
+        toast(`Category "${target.name}" removed`, 'ok');
+      } catch (err: any) {
+        toast(err?.message || 'Could not remove category', 'danger');
+      } finally {
+        setDeletingCategory(null);
+      }
+    })();
   };
 
   const totalCategoriesCount = categories.length;
@@ -299,14 +323,33 @@ export function CategoriesPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <PageHeader
-          title="Vehicle Categories"
-          description={`Fleet classification, rates & specs — Active Hub: ${activeBranchName}`}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <FleetPageHeader
+          title="Vehicle categories"
+          description={`Your own way of grouping vehicles for customers, for ${activeBranchName}.`}
+          help={{
+            title: 'Vehicle categories — how to use them',
+            intro:
+              'A category is a label like “Premium SUV” or “Tempo Traveller” that customers and staff understand. It groups vehicles with a similar daily price, gearbox and seating.',
+            sections: [
+              {
+                heading: 'Category, asset class or feature?',
+                body: 'Asset class decides the rules (papers and driver licence). Category is how you sell the vehicle. Features are extras such as AC or GPS.',
+              },
+              {
+                heading: 'Daily price',
+                body: 'This is a starting price for the category. Exact prices for a date or route belong on Rate cards.',
+              },
+              {
+                heading: 'Turning a category off',
+                body: 'An inactive category stays in your history and on existing vehicles, but staff cannot choose it for a new vehicle.',
+              },
+            ],
+          }}
         />
         <Button onClick={handleOpenCreate} variant="primary" className="shrink-0 gap-2 font-medium">
           <Plus className="h-4 w-4" />
-          Add Category
+          Add category
         </Button>
       </div>
 
@@ -337,8 +380,8 @@ export function CategoriesPage() {
             <Car className="h-6 w-6" />
           </div>
           <div>
-            <p className="text-xs font-medium text-ink-mute uppercase tracking-wider">Fleet In Hub</p>
-            <p className="text-2xl font-bold text-ink">{totalFleetVehicles} Vehicles</p>
+            <p className="text-xs font-medium text-ink-mute uppercase tracking-wider">Vehicles in branch</p>
+            <p className="text-2xl font-bold text-ink">{totalFleetVehicles}</p>
           </div>
         </Card>
       </div>
@@ -348,7 +391,7 @@ export function CategoriesPage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="relative flex-1">
             <Input
-              placeholder="Search category by name, code, or description..."
+              placeholder="Search categories by name or description"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               leftIcon={<Search className="h-4 w-4 text-slate-400" />}
@@ -389,7 +432,6 @@ export function CategoriesPage() {
                     <div>
                       <div className="flex items-center gap-2">
                         <CardTitle className="text-lg font-bold text-ink">{cat.name}</CardTitle>
-                        <Badge tone="brand" className="font-mono text-xs">{cat.code}</Badge>
                       </div>
                       <CardDescription className="mt-1 line-clamp-2 text-xs text-ink-mute">
                         {cat.description || 'No description provided.'}
@@ -475,42 +517,28 @@ export function CategoriesPage() {
         title={editingCategory ? `Edit Category: ${editingCategory.name}` : 'Create New Vehicle Category'}
       >
         <form onSubmit={handleSave} className="space-y-4 pt-2">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Category Name <span className="text-red-500">*</span>
-              </label>
-              <Input
-                placeholder="e.g. Premium SUV"
-                value={formData.name}
-                onChange={(e) => {
-                  setFormData((p) => ({ ...p, name: e.target.value }));
-                  if (formErrors.name) setFormErrors((p) => ({ ...p, name: '' }));
-                }}
-                error={formErrors.name}
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Code / Tag <span className="text-red-500">*</span>
-              </label>
-              <Input
-                placeholder="e.g. SUV-PREM"
-                value={formData.code}
-                onChange={(e) => {
-                  setFormData((p) => ({ ...p, code: e.target.value.toUpperCase() }));
-                  if (formErrors.code) setFormErrors((p) => ({ ...p, code: '' }));
-                }}
-                error={formErrors.code}
-              />
-            </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Category name <span className="text-red-500">*</span>
+            </label>
+            <Input
+              placeholder="e.g. Premium SUV"
+              value={formData.name}
+              onChange={(e) => {
+                setFormData((p) => ({ ...p, name: e.target.value }));
+                if (formErrors.name) setFormErrors((p) => ({ ...p, name: '' }));
+              }}
+              error={formErrors.name}
+            />
+            <p className="mt-1 text-[11px] text-ink-mute">
+              Use the words your customers use. This name appears on vehicle cards and quotes.
+            </p>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Base Daily Rate (₹/day) <span className="text-red-500">*</span>
+                Usual daily price (₹) <span className="text-red-500">*</span>
               </label>
               <Input
                 type="number"

@@ -12,6 +12,11 @@ export interface PortalBooking {
   pickupHandover?: Record<string, any>;
   returnHandover?: Record<string, any>;
   qrPassToken?: string;
+  depositAmount?: number;
+  depositStatus?: string;
+  depositHeldAt?: string;
+  depositReleasedAt?: string;
+  cancellation?: Record<string, any>;
   createdAt: string;
 }
 
@@ -41,6 +46,8 @@ export interface PortalTrack {
     corporateGst?: Record<string, any>;
     emergencyContact?: Record<string, any>;
     companyId?: string;
+    createdAt?: string;
+    status?: string;
   };
   bookings: PortalBooking[];
   leads?: {

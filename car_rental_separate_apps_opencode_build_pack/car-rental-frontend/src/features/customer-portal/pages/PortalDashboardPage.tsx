@@ -8,6 +8,7 @@ import { Button } from '@/shared/components/ui/Button';
 import { Skeleton } from '@/shared/components/feedback/Skeleton';
 import { Icon } from '@/shared/components/ui/Icon';
 import { CustomerOnboardingWizardModal } from '@/features/customer-portal/components/CustomerOnboardingWizardModal';
+import { CustomerAnalyticsPanel } from '@/features/customer-portal/components/CustomerP2Panels';
 import {
   ActiveRideCard,
   BalanceCard,
@@ -38,7 +39,7 @@ export function PortalDashboardPage() {
   if (!snapshot) return <Skeleton className="h-64 w-full" />;
 
   const activeBookingsCount = snapshot.bookings.filter((b) =>
-    ['Confirmed', 'Pending', 'Driver Assigned', 'Driver Accepted', 'Driver Arrived', 'Ride Started'].includes(b.status),
+    ['Confirmed', 'Pending', 'Driver Assigned', 'Driver Accepted', 'Driver Arrived', 'Ride Started', 'Ride In Progress'].includes(b.status),
   ).length;
 
   return (
@@ -49,7 +50,7 @@ export function PortalDashboardPage() {
           <div>
             <div className="flex items-center gap-2">
               <span className="rounded-md bg-white/20 px-2 py-0.5 text-xs font-bold uppercase tracking-wider backdrop-blur-xs">
-                VIP Customer
+                Customer
               </span>
               {snapshot.customer.customerNumber && (
                 <span className="font-mono text-xs opacity-90">#{snapshot.customer.customerNumber}</span>
@@ -107,31 +108,6 @@ export function PortalDashboardPage() {
         </div>
       </div>
 
-      {/* Security & Realtime System Status Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-        <div className="flex items-center gap-3">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-50 text-teal-700 text-lg border border-teal-200">
-            🔒
-          </span>
-          <div>
-            <h4 className="text-xs font-bold text-slate-900 flex items-center gap-2">
-              Protected Customer Session
-              <span className="bg-emerald-50 text-emerald-700 text-[10px] font-extrabold px-2 py-0.5 rounded-full border border-emerald-200">
-                DPDP Verified
-              </span>
-            </h4>
-            <p className="text-[11px] text-slate-500">256-bit SSL Encrypted • Token Validated • Automatic Timeout Active</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
-          <span className="flex items-center gap-1.5 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200">
-            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-            WebSocket Live Sync
-          </span>
-        </div>
-      </div>
-
       {/* Active Trip Banner if any */}
       <ActiveRideCard bookings={snapshot.bookings} />
 
@@ -168,6 +144,8 @@ export function PortalDashboardPage() {
           </div>
         </Card>
       </div>
+
+      <CustomerAnalyticsPanel />
 
       {/* Quick Action Bottom Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line/80 bg-surface p-4 shadow-card">

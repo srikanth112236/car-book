@@ -458,11 +458,16 @@ export const RoleWelcomeGuideModal: React.FC<RoleWelcomeGuideModalProps> = ({
             <button
               key={s}
               onClick={() => setStep(s)}
-              className={`h-1.5 flex-1 rounded-full transition-all duration-300 ${
-                s <= step ? 'bg-amber-400 shadow-xs' : 'bg-slate-200 hover:bg-slate-300'
-              }`}
+              // 24px hit area (WCAG 2.5.8); the visual segment stays 6px inside.
+              className="group flex h-6 flex-1 items-center"
               title={`Jump to Step ${s}`}
-            />
+            >
+              <span
+                className={`h-1.5 w-full rounded-full transition-all duration-300 ${
+                  s <= step ? 'bg-amber-400 shadow-xs' : 'bg-slate-200 group-hover:bg-slate-300'
+                }`}
+              />
+            </button>
           ))}
         </div>
 

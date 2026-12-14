@@ -8,8 +8,10 @@ import { Badge } from '@/shared/components/ui/Badge';
 import { Button } from '@/shared/components/ui/Button';
 import { Input } from '@/shared/components/ui/Input';
 import { ChangePasswordForm } from '@/features/auth/components/ChangePasswordForm';
+import { MfaCard } from '@/features/auth/components/MfaCard';
 import { ESignatureSettingsCard } from '@/shared/components/ui/ESignatureSettingsCard';
 import { FileUpload, type UploadedFile } from '@/shared/components/ui/FileUpload';
+import { resolveMediaUrl } from '@/shared/lib/handover-db';
 import { useBranchStore } from '@/app/branch-store';
 import { useToast } from '@/shared/components/feedback/Toast';
 
@@ -524,7 +526,7 @@ export function ProfilePage() {
                         ✓ {profileData.licenseDocUrl.split('/').pop()}
                       </span>
                       <a
-                        href={profileData.licenseDocUrl}
+                        href={resolveMediaUrl(profileData.licenseDocUrl)}
                         target="_blank"
                         rel="noreferrer"
                         className="text-xs text-indigo-600 font-bold hover:underline"
@@ -565,7 +567,7 @@ export function ProfilePage() {
                         ✓ {profileData.aadhaarDocUrl.split('/').pop()}
                       </span>
                       <a
-                        href={profileData.aadhaarDocUrl}
+                        href={resolveMediaUrl(profileData.aadhaarDocUrl)}
                         target="_blank"
                         rel="noreferrer"
                         className="text-xs text-indigo-600 font-bold hover:underline"
@@ -606,7 +608,7 @@ export function ProfilePage() {
                         ✓ {profileData.pccDocUrl.split('/').pop()}
                       </span>
                       <a
-                        href={profileData.pccDocUrl}
+                        href={resolveMediaUrl(profileData.pccDocUrl)}
                         target="_blank"
                         rel="noreferrer"
                         className="text-xs text-indigo-600 font-bold hover:underline"
@@ -647,7 +649,7 @@ export function ProfilePage() {
                         ✓ {profileData.badgeDocUrl.split('/').pop()}
                       </span>
                       <a
-                        href={profileData.badgeDocUrl}
+                        href={resolveMediaUrl(profileData.badgeDocUrl)}
                         target="_blank"
                         rel="noreferrer"
                         className="text-xs text-indigo-600 font-bold hover:underline"
@@ -981,9 +983,12 @@ export function ProfilePage() {
               <ChangePasswordForm />
             </div>
           </Card>
+
+          <MfaCard />
         </div>
       )}
     </div>
   );
 }
+
 

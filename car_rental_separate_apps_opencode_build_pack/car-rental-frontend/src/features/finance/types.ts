@@ -11,9 +11,37 @@ export interface Payment {
   status: string;
   paidAt?: string;
   notes?: string;
+  refundedAmount?: number;
+  refundRequestId?: string;
   createdAt: string;
   createdBy?: string;
   audit?: { refund?: { amount: number; reason?: string; at?: string; by?: string } };
+}
+
+export interface RefundRequest {
+  _id: string;
+  refundNumber: string;
+  paymentId: string;
+  bookingId?: string;
+  customerId?: string;
+  amount: number;
+  currency?: string;
+  reason?: string;
+  status: string;
+  requestedBy: string;
+  requestedAt: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  rejectedBy?: string;
+  rejectionReason?: string;
+  executedBy?: string;
+  executedAt?: string;
+  provider?: string;
+  providerRefundId?: string;
+  providerStatus?: string;
+  ledgerPaymentId?: string;
+  lastError?: string;
+  audit?: Record<string, unknown>[];
 }
 
 export interface Invoice {

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '@/shared/components/ui/Icon';
 import { api } from '@/lib/api-client';
@@ -24,14 +24,29 @@ export function OnboardingWizardModal({ isOpen, onClose }: OnboardingWizardModal
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const user = useAuthStore((s) => s.user);
 
-  const isSuperAdmin = Boolean(user?.isPlatformSuperAdmin || user?.email === 'admin@platform.local' || user?.role === 'SUPERADMIN');
+  const isSuperAdmin = Boolean(user?.isPlatformSuperAdmin || user?.role === 'SUPERADMIN');
   const isRestrictedStaff = user?.role === 'STAFF' || (user?.allBranches === false && user?.role !== 'TENANT_ADMIN');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    void api<{ step?: number }>('/saas/onboarding')
+      .then((state) => {
+        if (state?.step) setStep(Math.min(5, Math.max(1, Number(state.step) || 1)));
+      })
+      .catch(() => {
+        /* keep default step */
+      });
+  }, [isOpen]);
 
   if (!isOpen || isSuperAdmin || isRestrictedStaff) return null;
 
   const handleNextOrFinish = async () => {
     if (step < 5) {
-      setStep((s) => s + 1);
+      const next = step + 1;
+      void api('/saas/onboarding', { method: 'PATCH', body: { step: next } }).catch(() => {
+        /* progress persistence is best-effort */
+      });
+      setStep(next);
       return;
     }
 
@@ -449,7 +464,7 @@ export function OnboardingWizardModal({ isOpen, onClose }: OnboardingWizardModal
                     <span>🎁</span> Flexible Subscription Plans
                   </div>
                   <p className="text-slate-600 leading-relaxed text-[10.5px]">
-                    Choose Starter Single-Hub (₹2,099/mo) or Pro Multi-Hub (₹7,999/mo) anytime without lock-in.
+                    Choose a plan that fits your fleet. You can change or cancel it at any time without lock-in.
                   </p>
                 </div>
               </div>

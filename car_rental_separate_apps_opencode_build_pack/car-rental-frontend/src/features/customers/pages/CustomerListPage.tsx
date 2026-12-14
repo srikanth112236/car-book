@@ -17,33 +17,10 @@ export function CustomerListPage() {
   const [creating, setCreating] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
 
-  const { activeBranchId, activeBranchName, activeCity } = useBranchStore();
+  const { activeBranchId, activeBranchName } = useBranchStore();
   const { data, isLoading, error, refetch } = useCustomers(page, search, activeBranchId);
   const deleteMutation = useDeleteCustomer();
-
-  const filteredPage = useMemo(() => {
-    if (!data) return data;
-    if (activeBranchId === 'all') return data;
-
-    const filtered = (data.data || []).filter((c: any) => {
-      if (c.branchId) {
-        return c.branchId.toLowerCase() === activeBranchId.toLowerCase();
-      }
-      if (c.city || c.location || c.homeCity) {
-        return (
-          (c.city && c.city.toLowerCase() === activeCity.toLowerCase()) ||
-          (c.location && c.location.toLowerCase().includes(activeCity.toLowerCase())) ||
-          (c.homeCity && c.homeCity.toLowerCase() === activeCity.toLowerCase())
-        );
-      }
-      return false;
-    });
-
-    return {
-      ...data,
-      data: filtered,
-    };
-  }, [data, activeBranchId, activeCity]);
+  const filteredPage = data;
 
   if (!can('customers.view')) return <AccessDenied permission="customers.view" />;
 

@@ -256,10 +256,15 @@ export function CustomerOnboardingWizardModal({ open, onClose }: CustomerOnboard
                   type="button"
                   onClick={() => setSlide(num)}
                   aria-label={`Go to step ${num}`}
-                  className={`h-2.5 rounded-full transition-all ${
-                    slide === num ? 'w-8 bg-teal-600' : 'w-2.5 bg-slate-200 hover:bg-slate-300'
-                  }`}
-                />
+                  // 24px hit area (WCAG 2.5.8); the visual dot stays small inside.
+                  className="flex h-6 min-w-6 items-center justify-center"
+                >
+                  <span
+                    className={`block h-2.5 rounded-full transition-all ${
+                      slide === num ? 'w-8 bg-teal-600' : 'w-2.5 bg-slate-200 hover:bg-slate-300'
+                    }`}
+                  />
+                </button>
               );
             })}
           </div>

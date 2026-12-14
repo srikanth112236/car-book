@@ -73,8 +73,6 @@ export function ReportView({ reportKey }: { reportKey: string }) {
     enabled: Boolean(def),
   });
 
-  if (!def) return <p>Unknown report.</p>;
-
   // fleet-utilization returns an object, not rows
   const rawRows = Array.isArray(data?.data) ? (data.data as unknown[]) : [];
   const rows = useMemo(() => {
@@ -90,6 +88,8 @@ export function ReportView({ reportKey }: { reportKey: string }) {
     });
   }, [rawRows, activeBranchId, activeCity]);
   const summary = (data as { summary?: unknown } | undefined)?.summary;
+
+  if (!def) return <p>Unknown report.</p>;
 
   const exportCsv = async () => {
     if (!can('reports.export')) {
@@ -162,6 +162,7 @@ export function ReportView({ reportKey }: { reportKey: string }) {
         <Button variant="secondary" disabled={exporting} onClick={() => void exportCsv()}>
           {exporting ? 'Exporting…' : 'Export CSV'}
         </Button>
+        <span className="text-[11px] text-ink-mute">Phones, emails and identity numbers are masked in exports.</span>
       </div>
       {def.key === 'fleet-utilization' ? (
         <FleetUtilizationBlock data={(data?.data ?? {}) as Record<string, unknown>} loading={isLoading} />
@@ -226,6 +227,48 @@ function SummaryBlock({ reportKey, data, summary }: { reportKey: string; data: u
             ))}
           </div>
         )}
+      </div>
+    );
+  }
+  if (reportKey === 'branch-pnl' && summary && typeof summary === 'object') {
+    const s = summary as any;
+    return (
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+        <StatCard label="Revenue" value={inr(Number(s.revenue ?? 0))} sub={`${s.branches ?? 0} branches`} />
+        <StatCard label="Operating cost" value={inr(Number(s.operatingExpenses ?? 0))} />
+        <StatCard label="Asset cost" value={inr(Number(s.assetCost ?? 0))} />
+        <StatCard label="Net profit" value={inr(Number(s.netProfit ?? 0))} sub={s.marginPct != null ? `${s.marginPct}% margin` : undefined} />
+      </div>
+    );
+  }
+  if (reportKey === 'compliance-expiry' && summary && typeof summary === 'object') {
+    const s = summary as any;
+    return (
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <StatCard label="Blocked" value={String(s.blocked ?? 0)} sub="Dispatch must not proceed" />
+        <StatCard label="Expiring" value={String(s.expiring ?? 0)} sub="Within 30 days" />
+        <StatCard label="Clear" value={String(s.ok ?? 0)} sub={`${s.vehicles ?? 0} assets in scope`} />
+      </div>
+    );
+  }
+  if (reportKey === 'fuel-efficiency' && summary && typeof summary === 'object') {
+    const s = summary as any;
+    return (
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <StatCard label="Average efficiency" value={s.avgKmPerLitre != null ? `${s.avgKmPerLitre} km/l` : '—'} />
+        <StatCard label="Litres" value={Number(s.litres ?? 0).toLocaleString()} />
+        <StatCard label="Fuel spend" value={inr(Number(s.amount ?? 0))} />
+      </div>
+    );
+  }
+  if (reportKey === 'maintenance-cost' && summary && typeof summary === 'object') {
+    const s = summary as any;
+    return (
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+        <StatCard label="Work orders" value={String(s.workOrders ?? 0)} />
+        <StatCard label="Servicing" value={inr(Number(s.maintenance ?? 0))} />
+        <StatCard label="Fuel" value={inr(Number(s.fuel ?? 0))} />
+        <StatCard label="Total operating" value={inr(Number(s.totalOperating ?? 0))} />
       </div>
     );
   }

@@ -27,6 +27,7 @@ export const DriverBookingsPage: React.FC = () => {
   const { data: bookingsData, isLoading } = useQuery({
     queryKey: ['driver', 'my-bookings', user?.email, user?._id],
     queryFn: () => api<any>('/bookings?limit=100').catch(() => null),
+    refetchInterval: 30_000,
   });
 
   // Filter bookings strictly to this driver
@@ -257,7 +258,7 @@ export const DriverBookingsPage: React.FC = () => {
               const pickup = b.pickupLocation || b.trip?.pickup || 'Pickup Location';
               const drop = b.dropoffLocation || b.trip?.drop || 'Destination';
               const carName = b.vehicleName || (b.vehicle ? `${b.vehicle.make} ${b.vehicle.model}` : 'Assigned Car');
-              const plate = b.plateNumber || b.vehicle?.registrationNumber || 'TS-09-XX-XXXX';
+              const plate = b.plateNumber || b.vehicle?.registrationNumber || 'Plate not assigned';
               const custName = b.customerName || b.customer?.name || 'Customer';
               const custPhone = b.customerPhone || b.customer?.phone || '';
               const dateStr = b.scheduledAt
@@ -432,7 +433,7 @@ export const DriverBookingsPage: React.FC = () => {
                 <div>
                   <span className="text-slate-500 block text-[10px]">Registration Plate</span>
                   <span className="font-mono font-bold text-slate-900">
-                    {selectedBooking.plateNumber || selectedBooking.vehicle?.registrationNumber || 'TS-09-EX-1001'}
+                    {selectedBooking.plateNumber || selectedBooking.vehicle?.registrationNumber || 'Not assigned'}
                   </span>
                 </div>
               </div>

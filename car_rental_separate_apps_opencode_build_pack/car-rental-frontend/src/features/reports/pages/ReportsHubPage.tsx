@@ -32,6 +32,14 @@ export function ReportsHubPage() {
             </Card>
           </Link>
         ))}
+        <Link to="/admin/reports/360" className="block">
+          <Card>
+            <CardTitle>Asset &amp; Operator 360</CardTitle>
+            <CardDescription>
+              Per-asset P&amp;L, compliance, fuel, maintenance, incidents and trips; per-operator eligibility and performance.
+            </CardDescription>
+          </Card>
+        </Link>
       </div>
     </div>
   );

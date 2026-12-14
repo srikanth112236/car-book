@@ -19,7 +19,7 @@ const schema = z.object({
   phone: phoneSchema,
   password: z.string().optional(),
   status: z.enum(['active', 'inactive', 'suspended']),
-  roleId: z.string().optional(),
+  roleId: z.string().min(1, 'Select a role'),
   allBranches: z.boolean(),
 });
 
@@ -161,7 +161,7 @@ export function StaffForm({ member, onDone }: { member?: StaffMember; onDone: (d
             render={({ field }) => (
               <Select
                 id="st-role"
-                placeholder="No role"
+                placeholder="Select a role"
                 value={field.value ?? ''}
                 onChange={field.onChange}
                 options={(roles ?? []).map((r) => ({ value: r._id, label: r.name }))}

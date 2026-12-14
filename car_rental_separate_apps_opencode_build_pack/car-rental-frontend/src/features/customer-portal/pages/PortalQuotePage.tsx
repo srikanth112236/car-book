@@ -29,12 +29,6 @@ const VEHICLES = [
     seats: '4 Passengers',
     bags: '2 Luggage Bags',
     badge: 'Popular',
-    basePrices: {
-      'Outstation One Way': 2400,
-      'Outstation Roundtrip': 3200,
-      'Local Rental (Hourly)': 1800,
-      'Airport Transfer': 1200,
-    },
   },
   {
     category: 'SUV',
@@ -43,12 +37,6 @@ const VEHICLES = [
     seats: '6-7 Passengers',
     bags: '4 Luggage Bags',
     badge: 'Family Pick',
-    basePrices: {
-      'Outstation One Way': 3800,
-      'Outstation Roundtrip': 4800,
-      'Local Rental (Hourly)': 2800,
-      'Airport Transfer': 1900,
-    },
   },
   {
     category: 'Luxury SUV',
@@ -57,12 +45,6 @@ const VEHICLES = [
     seats: '6-7 Passengers',
     bags: '5 Luggage Bags',
     badge: 'Executive',
-    basePrices: {
-      'Outstation One Way': 5200,
-      'Outstation Roundtrip': 6500,
-      'Local Rental (Hourly)': 3800,
-      'Airport Transfer': 2600,
-    },
   },
   {
     category: 'Tempo Traveller',
@@ -71,12 +53,6 @@ const VEHICLES = [
     seats: '12-26 Passengers',
     bags: 'Large Storage',
     badge: 'Group Travel',
-    basePrices: {
-      'Outstation One Way': 8500,
-      'Outstation Roundtrip': 11000,
-      'Local Rental (Hourly)': 6000,
-      'Airport Transfer': 4500,
-    },
   },
 ] as const;
 
@@ -159,6 +135,7 @@ export function PortalQuotePage() {
     queryKey: ['packages', 'public-portal'],
     queryFn: () => packagesApi.listAll(),
   });
+  const { data: company } = useQuery({ queryKey: ['portal', 'company'], queryFn: portalApi.company });
 
   const matchedAdminPkg = (adminPackages ?? []).find(
     (p) =>
@@ -167,12 +144,12 @@ export function PortalQuotePage() {
       (!p.tripType || p.tripType === activeTripType)
   );
 
-  // Estimate calculation
+  // Estimate calculation. Only an admin-configured package may produce a price.
   const matchedVehicle = VEHICLES.find((v) => v.category === activeCategory) ?? VEHICLES[0];
-  const fallbackBase = (matchedVehicle.basePrices as Record<string, number>)[activeTripType] ?? 2500;
-  const baseEstimate = matchedAdminPkg ? matchedAdminPkg.basePrice : fallbackBase;
   const paxMultiplier = activePassengers > 4 && activeCategory === 'Sedan' ? 1.2 : 1.0;
-  const calculatedEstimate = Math.round(baseEstimate * paxMultiplier);
+  const calculatedEstimate = matchedAdminPkg
+    ? Math.round(Number(matchedAdminPkg.basePrice) * paxMultiplier)
+    : null;
 
   const onSubmit = async (values: FormValues) => {
     // Phase 5 harden: client-side throttle — one submission per 15s.
@@ -234,17 +211,17 @@ export function PortalQuotePage() {
       <div className="rounded-2xl border border-teal-800/10 bg-gradient-to-r from-teal-900/90 via-slate-900 to-emerald-950 p-6 text-white shadow-lg md:p-8">
         <div className="max-w-3xl space-y-3">
           <div className="inline-flex items-center gap-2 rounded-full bg-emerald-400/20 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-emerald-300 backdrop-blur-md">
-            <span>⚡ Instant Fare Estimate & Quote</span>
+            <span>Live Package Quote Request</span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-white md:text-3xl">
             Request a Custom Trip Quotation
           </h1>
           <p className="text-sm text-slate-300 md:text-base">
-            Specify your route, dates, and preferred vehicle class. Our reservation manager will review vehicle availability and confirm your guaranteed fare within 15 minutes.
+            Specify your route, dates, and preferred vehicle class. Our reservation manager will review live availability and send you the confirmed fare.
           </p>
           <div className="flex flex-wrap items-center gap-4 pt-2 text-xs font-medium text-slate-200">
             <span className="flex items-center gap-1.5"><Icon name="fleet" className="h-4 w-4 text-emerald-400" /> Sanitized Fleet</span>
-            <span className="flex items-center gap-1.5"><Icon name="crm" className="h-4 w-4 text-emerald-400" /> Verified Drivers</span>
+            <span className="flex items-center gap-1.5"><Icon name="crm" className="h-4 w-4 text-emerald-400" /> Professional Drivers</span>
             <span className="flex items-center gap-1.5"><Icon name="finance" className="h-4 w-4 text-emerald-400" /> Transparent Pricing</span>
           </div>
         </div>
@@ -293,7 +270,11 @@ export function PortalQuotePage() {
             </div>
             <div className="flex justify-between pt-1 font-medium">
               <span className="text-slate-500">Est. Price Range:</span>
-              <span className="text-emerald-700 font-bold">{inr(calculatedEstimate)} - {inr(calculatedEstimate * 1.15)}</span>
+              <span className="text-emerald-700 font-bold">
+                {calculatedEstimate == null
+                  ? 'Rate confirmed by sales'
+                  : `${inr(calculatedEstimate)} - ${inr(calculatedEstimate * 1.15)}`}
+              </span>
             </div>
           </div>
 
@@ -309,10 +290,14 @@ export function PortalQuotePage() {
               Submit Another Inquiry
             </Button>
             <a
-              href="tel:+919876543210"
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-800 transition"
+              href={company?.phone ? `tel:${company.phone}` : undefined}
+              className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg transition ${
+                company?.phone
+                  ? 'bg-teal-700 text-white hover:bg-teal-800'
+                  : 'bg-slate-200 text-slate-500 pointer-events-none'
+              }`}
             >
-              📞 Speak with Sales Manager
+              📞 {company?.phone ? 'Speak with Sales Manager' : 'Sales number unavailable'}
             </a>
           </div>
         </Card>
@@ -461,7 +446,7 @@ export function PortalQuotePage() {
                       p.vehicleCategory?.toLowerCase() === v.category?.toLowerCase() &&
                       (!p.tripType || p.tripType === activeTripType)
                   );
-                  const price = specificAdminPkg ? specificAdminPkg.basePrice : (v.basePrices as Record<string, number>)[activeTripType] ?? 2500;
+                  const price = specificAdminPkg ? Number(specificAdminPkg.basePrice) : null;
                   return (
                     <button
                       key={v.category}
@@ -488,8 +473,8 @@ export function PortalQuotePage() {
                       </div>
                       <div className="mt-3 border-t pt-2 flex flex-col gap-0.5 text-xs">
                         <div className="flex items-center justify-between">
-                          <span className="text-slate-500">Starts approx:</span>
-                          <span className="font-bold text-teal-700">{inr(price)}</span>
+                          <span className="text-slate-500">Rate:</span>
+                          <span className="font-bold text-teal-700">{price == null ? 'On request' : inr(price)}</span>
                         </div>
                         {specificAdminPkg && (
                           <div className="text-[10px] text-emerald-700 font-semibold truncate">
@@ -588,10 +573,14 @@ export function PortalQuotePage() {
                     Live Estimate Summary
                   </div>
                   <h3 className="text-xl font-extrabold text-slate-900 mt-1">
-                    {inr(calculatedEstimate)} - {inr(calculatedEstimate * 1.15)}
+                    {calculatedEstimate == null
+                      ? 'Rate on request'
+                      : `${inr(calculatedEstimate)} - ${inr(calculatedEstimate * 1.15)}`}
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Estimated fare for {matchedVehicle.title} ({activeTripType})
+                    {calculatedEstimate == null
+                      ? `No live package is configured for ${matchedVehicle.title} (${activeTripType}).`
+                      : `Estimated fare for ${matchedVehicle.title} (${activeTripType})`}
                   </p>
                   {matchedAdminPkg && (
                     <div className="mt-2 rounded-lg bg-emerald-50 border border-emerald-200 p-2 text-xs text-emerald-800">
@@ -632,7 +621,7 @@ export function PortalQuotePage() {
                   loading={sending}
                   className="w-full py-3 text-base font-bold bg-teal-700 hover:bg-teal-800 text-white shadow-md"
                 >
-                  Request Guaranteed Quote
+                  Request Quote
                 </Button>
 
                 <p className="text-[11px] text-center text-slate-400">

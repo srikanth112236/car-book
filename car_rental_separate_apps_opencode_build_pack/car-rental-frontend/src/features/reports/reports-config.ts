@@ -19,6 +19,26 @@ export function getCell(row: unknown, key: string): string {
   return String(v);
 }
 
+/** Mask sensitive identifiers in exported files while keeping rows useful. */
+export function maskPiiCell(key: string, label: string, value: string): string {
+  if (value === '—' || !value) return value;
+  const field = `${key} ${label}`.toLowerCase();
+  if (/phone|mobile|contact/.test(field)) {
+    const digits = value.replace(/\s+/g, '');
+    return digits.length <= 4 ? '****' : `${'*'.repeat(Math.max(0, digits.length - 4))}${digits.slice(-4)}`;
+  }
+  if (/email/.test(field)) {
+    const [local, domain] = value.split('@');
+    if (!domain) return '***';
+    return `${local.slice(0, 1)}***@${domain}`;
+  }
+  if (/aadhaar|pan|account|ifsc|license|licence|gstin|bank/.test(field)) {
+    const compact = value.replace(/\s+/g, '');
+    return compact.length <= 4 ? '****' : `${'*'.repeat(Math.max(0, compact.length - 4))}${compact.slice(-4)}`;
+  }
+  return value;
+}
+
 export const REPORTS: ReportDef[] = [
   {
     key: 'bookings',
@@ -82,6 +102,101 @@ export const REPORTS: ReportDef[] = [
     columns: [],
   },
   {
+    key: 'vehicle-pnl',
+    label: 'Asset P&L',
+    description: 'Revenue, operating cost, finance/depreciation and net profit per asset.',
+    endpoint: '/reports/vehicle-pnl',
+    filters: ['dates', 'branch'],
+    columns: [
+      { key: 'registration', label: 'Asset' },
+      { key: 'assetClass', label: 'Class' },
+      { key: 'revenue', label: 'Revenue', money: true },
+      { key: 'operatingExpenses', label: 'Operating cost', money: true },
+      { key: 'assetCost', label: 'Finance/depreciation', money: true },
+      { key: 'totalCost', label: 'Total cost', money: true },
+      { key: 'netProfit', label: 'Net profit', money: true },
+      { key: 'marginPct', label: 'Margin %' },
+      { key: 'bookings', label: 'Bookings' },
+      { key: 'utilisationPct', label: 'Utilisation %' },
+    ],
+  },
+  {
+    key: 'branch-pnl',
+    label: 'Branch P&L',
+    description: 'Per-branch revenue, operating cost, asset cost and net profit. Totals equal the consolidated view.',
+    endpoint: '/reports/branch-pnl',
+    filters: ['dates', 'branch'],
+    columns: [
+      { key: 'branchName', label: 'Branch' },
+      { key: 'city', label: 'City' },
+      { key: 'revenue', label: 'Revenue', money: true },
+      { key: 'operatingExpenses', label: 'Operating cost', money: true },
+      { key: 'assetCost', label: 'Asset cost', money: true },
+      { key: 'totalCost', label: 'Total cost', money: true },
+      { key: 'netProfit', label: 'Net profit', money: true },
+      { key: 'marginPct', label: 'Margin %' },
+      { key: 'bookings', label: 'Bookings' },
+      { key: 'vehicles', label: 'Assets' },
+      { key: 'maintenance', label: 'Maintenance', money: true },
+      { key: 'fuel', label: 'Fuel', money: true },
+      { key: 'tyres', label: 'Tyres', money: true },
+      { key: 'breakdown', label: 'Breakdown', money: true },
+      { key: 'utilisationPct', label: 'Utilisation %' },
+    ],
+  },
+  {
+    key: 'compliance-expiry',
+    label: 'Compliance expiry',
+    description: 'Assets blocked, expiring within 30 days or clear, with missing/expired document detail.',
+    endpoint: '/reports/compliance-expiry',
+    filters: ['branch'],
+    columns: [
+      { key: 'registration', label: 'Asset' },
+      { key: 'assetClass', label: 'Class' },
+      { key: 'branchId', label: 'Branch' },
+      { key: 'status', label: 'Status' },
+      { key: 'enforced', label: 'Enforced' },
+      { key: 'missing', label: 'Missing' },
+      { key: 'expired', label: 'Expired' },
+      { key: 'expiring', label: 'Expiring' },
+    ],
+  },
+  {
+    key: 'fuel-efficiency',
+    label: 'Fuel efficiency',
+    description: 'Full-to-full km/l, litres, fuel spend and last odometer per asset.',
+    endpoint: '/reports/fuel-efficiency',
+    filters: ['branch'],
+    columns: [
+      { key: 'registration', label: 'Asset' },
+      { key: 'assetClass', label: 'Class' },
+      { key: 'logs', label: 'Logs' },
+      { key: 'totalDistanceKm', label: 'Distance (km)' },
+      { key: 'totalLitres', label: 'Litres' },
+      { key: 'kmPerLitre', label: 'km/l' },
+      { key: 'fuelAmount', label: 'Fuel spend', money: true },
+      { key: 'lastOdometer', label: 'Last odometer' },
+    ],
+  },
+  {
+    key: 'maintenance-cost',
+    label: 'Maintenance cost',
+    description: 'Work-order, fuel, tyre and breakdown cost per asset.',
+    endpoint: '/reports/maintenance-cost',
+    filters: ['dates', 'branch'],
+    columns: [
+      { key: 'registration', label: 'Asset' },
+      { key: 'assetClass', label: 'Class' },
+      { key: 'workOrders', label: 'Work orders' },
+      { key: 'workOrderCost', label: 'Work-order cost', money: true },
+      { key: 'maintenance', label: 'Servicing', money: true },
+      { key: 'fuel', label: 'Fuel', money: true },
+      { key: 'tyres', label: 'Tyres', money: true },
+      { key: 'breakdown', label: 'Breakdown', money: true },
+      { key: 'totalOperating', label: 'Total cost', money: true },
+    ],
+  },
+  {
     key: 'driver-performance',
     label: 'Driver performance',
     description: 'Completed rides and extras handled.',
@@ -131,6 +246,37 @@ export const REPORTS: ReportDef[] = [
       { key: 'status', label: 'Status' },
     ],
   },
+  {
+    key: 'gst-summary',
+    label: 'GST summary',
+    description: 'Monthly taxable value and CGST/SGST/IGST totals.',
+    endpoint: '/reports/gst-summary',
+    filters: ['dates', 'branch'],
+    columns: [
+      { key: '_id', label: 'Month' },
+      { key: 'invoices', label: 'Invoices' },
+      { key: 'taxable', label: 'Taxable', money: true },
+      { key: 'cgst', label: 'CGST', money: true },
+      { key: 'sgst', label: 'SGST', money: true },
+      { key: 'igst', label: 'IGST', money: true },
+      { key: 'total', label: 'Total', money: true },
+    ],
+  },
+  {
+    key: 'asset-class-utilization',
+    label: 'Asset class utilisation',
+    description: 'Fleet availability and utilisation by asset class.',
+    endpoint: '/reports/asset-class-utilization',
+    filters: ['branch'],
+    columns: [
+      { key: 'assetClass', label: 'Asset class' },
+      { key: 'total', label: 'Total' },
+      { key: 'available', label: 'Available' },
+      { key: 'onTrip', label: 'On trip' },
+      { key: 'maintenance', label: 'Maintenance' },
+      { key: 'utilizationPct', label: 'Utilisation %' },
+    ],
+  },
 ];
 
 /** Phase 5 harden: cap exported rows at 5000. */
@@ -146,6 +292,10 @@ export function toCsv(columns: { key: string; label: string }[], rows: unknown[]
   const capped = rows.slice(0, MAX_CSV_ROWS);
   const esc = (v: string) => `"${sanitizeCsvCell(v).replace(/"/g, '""')}"`;
   const head = columns.map((c) => esc(c.label)).join(',');
-  const lines = capped.map((r) => columns.map((c) => esc(getCell(r, c.key))).join(','));
+  const lines = capped.map((r) =>
+    columns
+      .map((c) => esc(maskPiiCell(c.key, c.label, getCell(r, c.key))))
+      .join(','),
+  );
   return [head, ...lines].join('\n');
 }

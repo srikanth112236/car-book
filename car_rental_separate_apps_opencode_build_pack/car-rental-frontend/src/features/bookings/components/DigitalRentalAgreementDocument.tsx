@@ -1,7 +1,6 @@
 import React from 'react';
 import { inr } from '@/lib/format';
 import { downloadElementAsPdf } from '@/lib/pdf-utils';
-import { getContractSignature } from '@/shared/components/ui/ESignatureSettingsCard';
 
 export interface RentalAgreementProps {
   bookingNumber: string;
@@ -17,11 +16,11 @@ export interface RentalAgreementProps {
   returnAt?: string;
   totalFare?: number;
   preTripChecklist?: {
-    fuelLevelPct: number;
-    odometerKm: number;
-    interiorClean: boolean;
-    exteriorScratches: string[];
-    inspectedAt: string;
+    fuelLevelPct?: number | null;
+    odometerKm?: number | null;
+    interiorClean?: boolean;
+    exteriorScratches?: string[];
+    inspectedAt?: string;
   };
   driverName?: string;
   driverPhone?: string;
@@ -50,13 +49,7 @@ export const DigitalRentalAgreementDocument: React.FC<RentalAgreementProps> = ({
   scheduledAt = '',
   returnAt = '',
   totalFare = 0,
-  preTripChecklist = {
-    fuelLevelPct: 100,
-    odometerKm: 0,
-    interiorClean: true,
-    exteriorScratches: [],
-    inspectedAt: '',
-  },
+  preTripChecklist = {},
   driverName = '',
   driverPhone = '',
   companyName = '',
@@ -70,15 +63,14 @@ export const DigitalRentalAgreementDocument: React.FC<RentalAgreementProps> = ({
   signedAt,
   onClose,
 }) => {
-  const contractSig = getContractSignature(bookingNumber, bookingNumber, customerPhone);
-  const effectiveCustomerSigUrl = customerSignatureUrl || contractSig.signatureUrl;
-  const effectiveSignedAt = signedAt || contractSig.signedAt || new Date().toLocaleString();
+  const effectiveCustomerSigUrl = customerSignatureUrl || undefined;
+  const effectiveSignedAt = signedAt || '';
 
-  const effectiveCompanyName = companyName || 'WheelHouse Car Rentals';
-  const effectiveCompanyAddress = companyAddress || 'Main Corporate Hub, Financial District';
-  const effectiveCompanyTaxId = companyTaxId || '36AAAAA0000A1Z5';
-  const effectiveCompanyPhone = companyPhone || '+91 98480 12345';
-  const effectiveCompanyEmail = companyEmail || 'support@vedasynk.com';
+  const effectiveCompanyName = companyName || 'Your business';
+  const effectiveCompanyAddress = companyAddress || '';
+  const effectiveCompanyTaxId = companyTaxId || '';
+  const effectiveCompanyPhone = companyPhone || '';
+  const effectiveCompanyEmail = companyEmail || '';
 
   const handleDownloadPdf = () => {
     downloadElementAsPdf(
@@ -168,19 +160,21 @@ export const DigitalRentalAgreementDocument: React.FC<RentalAgreementProps> = ({
               </h1>
             </div>
             <p className="text-[10px] text-slate-500 font-medium leading-tight">
-              {effectiveCompanyAddress} | GSTIN: {effectiveCompanyTaxId}
+              {[effectiveCompanyAddress, effectiveCompanyTaxId ? `GSTIN: ${effectiveCompanyTaxId}` : ''].filter(Boolean).join(' | ')}
             </p>
-            <p className="text-[10px] text-slate-500 leading-tight">
-              Helpline: {effectiveCompanyPhone} | Support: {effectiveCompanyEmail}
-            </p>
+            {(effectiveCompanyPhone || effectiveCompanyEmail) && (
+              <p className="text-[10px] text-slate-500 leading-tight">
+                {[effectiveCompanyPhone ? `Helpline: ${effectiveCompanyPhone}` : '', effectiveCompanyEmail ? `Support: ${effectiveCompanyEmail}` : ''].filter(Boolean).join(' | ')}
+              </p>
+            )}
           </div>
 
           <div className="text-right shrink-0">
             <span className="inline-block bg-slate-900 text-white text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded">
               Digital Contract
             </span>
-            <div className="font-mono text-xs font-black text-slate-900 mt-1">RA-2026-{bookingNumber}</div>
-            <div className="text-[10px] text-slate-500">Date: {effectiveSignedAt.split(',')[0]}</div>
+            <div className="font-mono text-xs font-black text-slate-900 mt-1">{bookingNumber}</div>
+            <div className="text-[10px] text-slate-500">Date: {effectiveSignedAt ? effectiveSignedAt.split(',')[0] : 'Not signed'}</div>
           </div>
         </div>
 
@@ -296,20 +290,26 @@ export const DigitalRentalAgreementDocument: React.FC<RentalAgreementProps> = ({
           </h3>
           <div className="grid grid-cols-4 gap-2 text-center">
             <div className="border border-slate-300 bg-white p-1.5 rounded">
-              <span className="text-[8px] text-slate-500 block uppercase font-bold">Fuel Level</span>
-              <span className="font-extrabold text-emerald-700 text-[11px]">{preTripChecklist.fuelLevelPct}% Full</span>
+              <span className="text-[8px] text-slate-500 block uppercase font-bold">Fuel / charge</span>
+              <span className="font-extrabold text-emerald-700 text-[11px]">
+                {preTripChecklist.fuelLevelPct != null ? `${preTripChecklist.fuelLevelPct}%` : 'Not recorded'}
+              </span>
             </div>
             <div className="border border-slate-300 bg-white p-1.5 rounded">
-              <span className="text-[8px] text-slate-500 block uppercase font-bold">Odometer</span>
-              <span className="font-extrabold text-slate-900 text-[11px]">{preTripChecklist.odometerKm.toLocaleString()} km</span>
+              <span className="text-[8px] text-slate-500 block uppercase font-bold">Reading at pickup</span>
+              <span className="font-extrabold text-slate-900 text-[11px]">
+                {preTripChecklist.odometerKm != null ? Number(preTripChecklist.odometerKm).toLocaleString() : 'Not recorded'}
+              </span>
             </div>
             <div className="border border-slate-300 bg-white p-1.5 rounded">
-              <span className="text-[8px] text-slate-500 block uppercase font-bold">Sanitization</span>
-              <span className="font-extrabold text-sky-700 text-[11px]">Passed ✓</span>
+              <span className="text-[8px] text-slate-500 block uppercase font-bold">Condition</span>
+              <span className="font-extrabold text-sky-700 text-[11px]">
+                {preTripChecklist.interiorClean === undefined ? 'See checklist' : preTripChecklist.interiorClean ? 'Checked' : 'Issues noted'}
+              </span>
             </div>
             <div className="border border-slate-300 bg-white p-1.5 rounded">
-              <span className="text-[8px] text-slate-500 block uppercase font-bold">Inspection Date</span>
-              <span className="font-semibold text-slate-800 text-[9px] truncate block">{preTripChecklist.inspectedAt || scheduledAt || 'Verified'}</span>
+              <span className="text-[8px] text-slate-500 block uppercase font-bold">Inspection date</span>
+              <span className="font-semibold text-slate-800 text-[9px] truncate block">{preTripChecklist.inspectedAt || scheduledAt || 'Not recorded'}</span>
             </div>
           </div>
 
@@ -361,14 +361,18 @@ export const DigitalRentalAgreementDocument: React.FC<RentalAgreementProps> = ({
               <span className="text-[9px] font-bold text-slate-700 uppercase">1. LESSOR / COMPANY (ADMIN)</span>
               <div className="my-auto flex items-center justify-center">
                 {adminSignatureUrl ? (
-                  <img src={adminSignatureUrl} alt="Admin Signature" className="h-10 max-w-[140px] object-contain" />
+                  <img src={adminSignatureUrl} alt="Company signature" className="h-10 max-w-[140px] object-contain" />
                 ) : (
-                  defaultAdminSig
+                  <span className="rounded border border-line bg-surface px-2 py-1 text-[9px] font-semibold text-ink-mute">
+                    Not signed
+                  </span>
                 )}
               </div>
               <div className="border-t border-slate-300 w-full pt-1">
                 <span className="font-bold text-slate-900 block text-[9px] truncate">{effectiveCompanyName}</span>
-                <span className="text-[8px] text-emerald-700 font-bold block">✓ Company Seal Verified</span>
+                <span className={`text-[8px] font-bold block ${adminSignatureUrl ? 'text-emerald-700' : 'text-slate-400'}`}>
+                  {adminSignatureUrl ? 'Signature recorded' : 'Awaiting company signature'}
+                </span>
               </div>
             </div>
 
@@ -377,15 +381,17 @@ export const DigitalRentalAgreementDocument: React.FC<RentalAgreementProps> = ({
               <span className="text-[9px] font-bold text-slate-700 uppercase">2. FLEET DRIVER / EXECUTIVE</span>
               <div className="my-auto flex items-center justify-center">
                 {driverSignatureUrl ? (
-                  <img src={driverSignatureUrl} alt="Driver Signature" className="h-10 max-w-[140px] object-contain" />
+                  <img src={driverSignatureUrl} alt="Driver signature" className="h-10 max-w-[140px] object-contain" />
                 ) : (
-                  defaultDriverSig
+                  <span className="rounded border border-line bg-surface px-2 py-1 text-[9px] font-semibold text-ink-mute">
+                    Not signed
+                  </span>
                 )}
               </div>
               <div className="border-t border-slate-300 w-full pt-1">
-                <span className="font-bold text-slate-900 block text-[9px] truncate">{driverName || 'Fleet Executive'}</span>
-                <span className="text-[8px] text-emerald-700 font-bold block">
-                  {driverPhone ? `Tel: ${driverPhone}` : '✓ Inspection Verified'}
+                <span className="font-bold text-slate-900 block text-[9px] truncate">{driverName || 'Driver not assigned'}</span>
+                <span className={`text-[8px] font-bold block ${driverSignatureUrl ? 'text-emerald-700' : 'text-slate-400'}`}>
+                  {driverPhone ? `Tel: ${driverPhone}` : driverSignatureUrl ? 'Signature recorded' : 'Awaiting signature'}
                 </span>
               </div>
             </div>
@@ -395,22 +401,24 @@ export const DigitalRentalAgreementDocument: React.FC<RentalAgreementProps> = ({
               <span className="text-[9px] font-bold text-slate-700 uppercase">3. LESSEE / CUSTOMER</span>
               <div className="my-auto flex items-center justify-center">
                 {effectiveCustomerSigUrl ? (
-                  <img src={effectiveCustomerSigUrl} alt="Customer Signature" className="h-10 max-w-[140px] object-contain" />
+                  <img src={effectiveCustomerSigUrl} alt="Customer signature" className="h-10 max-w-[140px] object-contain" />
                 ) : (
-                  <div className="px-2 py-1 bg-emerald-50 border border-emerald-200 rounded text-[9px] font-bold text-emerald-800">
-                    ✓ Confirmed Electronically
-                  </div>
+                  <span className="rounded border border-line bg-surface px-2 py-1 text-[9px] font-semibold text-ink-mute">
+                    Not signed
+                  </span>
                 )}
               </div>
               <div className="border-t border-slate-300 w-full pt-1">
                 <span className="font-bold text-slate-900 block text-[9px] truncate">{customerName || 'Customer'}</span>
-                <span className="text-[8px] text-emerald-700 font-bold block">✓ Executed Agreement</span>
+                <span className={`text-[8px] font-bold block ${effectiveCustomerSigUrl ? 'text-emerald-700' : 'text-slate-400'}`}>
+                  {effectiveCustomerSigUrl ? 'Signature recorded' : 'Awaiting customer signature'}
+                </span>
               </div>
             </div>
           </div>
 
           <div className="mt-3 text-center text-[8px] text-slate-400 font-mono">
-            Digital Agreement SHA-256 Stamp: 0x9f8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0 | Executed: {effectiveSignedAt}
+            Executed: {effectiveSignedAt || 'Not signed'}
           </div>
         </div>
       </div>

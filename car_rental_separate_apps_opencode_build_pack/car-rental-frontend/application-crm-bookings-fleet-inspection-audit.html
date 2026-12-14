@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>WheelHouse Mobility - CRM, Bookings, Fleet & Inspection Audit</title>
+<style>
+  :root{
+    --bg:#f7f4ee;--paper:#fff;--ink:#101826;--soft:#475569;--mute:#64748b;--line:#e3ddd2;
+    --teal:#0f766e;--teal-soft:#e8f5f2;--gold:#9a5f0f;--gold-soft:#fbf1dc;--ok:#13795b;--ok-soft:#e7f7f0;
+    --danger:#b42318;--danger-soft:#fef0ee;--warn:#b45309;--warn-soft:#fff7e7;--blue:#1d4ed8;--blue-soft:#eef4ff;
+    --font:'Manrope','Segoe UI',system-ui,sans-serif;--display:'Syne','Manrope','Segoe UI',sans-serif;
+  }
+  *{box-sizing:border-box}html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.6}
+  .wrap{max-width:1260px;margin:0 auto;padding:38px 24px 90px}
+  .hero{border:1px solid var(--line);border-radius:28px;padding:40px;background:
+    radial-gradient(820px 360px at 92% -10%,rgba(15,118,110,.13),transparent 62%),
+    radial-gradient(620px 320px at 0% 8%,rgba(29,78,216,.08),transparent 58%),#fff;
+    box-shadow:0 30px 80px -60px rgba(16,24,38,.35)}
+  .eyebrow{margin:0 0 12px;color:var(--teal);font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
+  h1,h2,h3,h4{font-family:var(--display);letter-spacing:-.03em;line-height:1.1}
+  h1{margin:0;font-size:40px;max-width:1000px}
+  h2{margin:0 0 8px;font-size:26px}h3{margin:0 0 8px;font-size:18px}h4{margin:0 0 5px;font-size:13px}
+  p{margin:0 0 12px;color:var(--soft)}.lead{font-size:17px;max-width:980px}
+  .meta{margin-top:16px;color:var(--mute);font-size:12px}
+  code,.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.86em}
+  code{background:#f4f0e8;border:1px solid var(--line);border-radius:5px;padding:1px 5px;color:#1f2937}
+  .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:26px}
+  .kpi{border:1px solid var(--line);border-radius:16px;background:#fff;padding:15px}
+  .kpi strong{display:block;font-family:var(--display);font-size:27px;line-height:1;color:var(--ink)}
+  .kpi span{display:block;margin-top:5px;color:var(--mute);font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+  .kpi .bad{color:var(--danger)}.kpi .warn{color:var(--warn)}.kpi .good{color:var(--ok)}
+  .toc{margin-top:24px;border:1px solid var(--line);border-radius:18px;background:#fdfbf7;padding:18px 20px}
+  .toc strong{display:block;margin-bottom:8px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+  .toc-links{display:flex;flex-wrap:wrap;gap:8px}
+  .toc a{display:inline-block;border:1px solid var(--line);border-radius:999px;background:#fff;padding:5px 10px;color:var(--soft);font-size:11px;font-weight:700;text-decoration:none}
+  .toc a:hover{border-color:var(--teal);color:var(--teal)}
+  section.block{margin-top:30px;border:1px solid var(--line);border-radius:24px;background:#fff;padding:28px}
+  .callout{border-left:4px solid var(--teal);background:var(--teal-soft);border-radius:0 14px 14px 0;padding:16px 18px}
+  .callout.ok{border-left-color:var(--ok);background:var(--ok-soft)}
+  .callout.danger{border-left-color:var(--danger);background:var(--danger-soft)}
+  .callout.warn{border-left-color:var(--warn);background:var(--warn-soft)}
+  .callout.info{border-left-color:var(--blue);background:var(--blue-soft)}
+  .callout p:last-child{margin-bottom:0}
+  .badge{display:inline-flex;align-items:center;border-radius:999px;padding:3px 9px;font-size:9px;font-weight:900;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
+  .badge.critical{color:#fff;background:var(--danger)}
+  .badge.high{color:#7c2d12;background:#ffedd5}
+  .badge.medium{color:#475569;background:#e2e8f0}
+  .badge.fixed{color:var(--ok);background:var(--ok-soft)}
+  .badge.open{color:var(--danger);background:var(--danger-soft)}
+  .badge.info{color:var(--teal);background:var(--teal-soft)}
+  .grid{display:grid;gap:14px}.grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}.grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .card{border:1px solid var(--line);border-radius:16px;background:#fdfbf7;padding:17px}
+  .card strong{display:block;font-size:13px;margin-bottom:4px;color:var(--ink)}.card p{margin:0;font-size:13px}
+  .table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px}
+  table{width:100%;border-collapse:collapse;font-size:12px;min-width:820px}
+  th,td{padding:8px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  th{color:var(--mute);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;background:#fbf9f4}
+  tr:last-child td{border-bottom:none}.center{text-align:center}.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .y{color:var(--ok);font-weight:900}.n{color:var(--danger);font-weight:900}.p{color:var(--warn);font-weight:900}
+  .finding{border:1px solid var(--line);border-left:5px solid var(--line);border-radius:16px;background:#fff;padding:18px;margin-top:14px}
+  .finding.c{border-left-color:var(--danger)}.finding.h{border-left-color:var(--warn)}.finding.m{border-left-color:#94a3b8}
+  .finding-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:7px}
+  .finding-head h3{margin:0;font-size:17px}
+  .impact{border-left:2px solid var(--line);padding-left:12px;margin:10px 0;color:var(--soft);font-size:13px}
+  .evidence{background:#f8f6f1;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;font-size:11.5px;color:#334155;overflow-wrap:anywhere}
+  .evidence code{background:#fff;font-size:10.5px}
+  .fix{background:#f8faf9;border:1px solid #dce9e4;border-radius:10px;padding:10px 12px;margin-top:9px;font-size:12.5px;color:var(--soft)}
+  .muted{color:var(--mute);font-size:12px}
+  .pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:4px 9px;margin:2px 3px 2px 0;font-size:11px;font-weight:700;color:var(--soft);background:#fbf9f4}
+  ul,ol{margin:8px 0 0 20px;padding:0}li{margin:5px 0;color:var(--soft)}
+  .footer{margin-top:30px;text-align:center;color:var(--mute);font-size:12px}.top{font-size:11px;font-weight:700;text-decoration:none}
+  @media(max-width:1000px){.kpis{grid-template-columns:repeat(2,1fr)}.grid.two,.grid.three{grid-template-columns:1fr}h1{font-size:31px}.hero{padding:28px}section.block{padding:20px}}
+  @media print{body{background:#fff}.wrap{max-width:none;padding:0}.hero,section.block{break-inside:avoid;box-shadow:none}.toc,.top{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="hero" id="top">
+  <p class="eyebrow">WheelHouse Mobility - Audit + remediation closure - 7 November 2026</p>
+  <h1>CRM, bookings, fleet and vehicle-inspection audit &mdash; all identified P0/P1/P2 gaps remediated</h1>
+  <p class="lead">
+    This report began as a fresh, code-plus-runtime audit of CRM, bookings, fleet and handover/inspection. The
+    original evidence is retained below. The remediation status table in section 11 now records the implemented
+    control for every P0, P1 and P2 roadmap item, the live verification evidence, and the 0-100% closure state.
+  </p>
+  <p class="meta">
+    Audit and remediation date: 7 November 2026 &middot; Tenant: <code>comp_demo_seed01</code> &middot;
+    Backend: <code>localhost:4100/api/v1</code> &middot; Frontend: <code>localhost:5174</code><br />
+    Verification: backend TypeScript/build PASS &middot; frontend TypeScript/build PASS &middot;
+    Jest 12/12 PASS &middot; Vitest 8/8 PASS &middot; Playwright 76/76 PASS. Live API probes covered private media,
+    KYC status separation, role/field masking, Sales lead ownership, QR permission, inspection persistence,
+    fleet health, exception queues and customer portal contract/CaaS routes.
+  </p>
+  <div class="kpis">
+    <div class="kpi"><strong>4</strong><span>Operational domains remediated</span></div>
+    <div class="kpi"><strong>100%</strong><span>Roadmap items implemented</span></div>
+    <div class="kpi"><strong class="good">0</strong><span>Open P0/P1 roadmap items</span></div>
+    <div class="kpi"><strong class="good">76/76</strong><span>Playwright regression tests</span></div>
+    <div class="kpi"><strong class="good">100%</strong><span>Enterprise control closure</span></div>
+  </div>
+  <div class="toc">
+    <strong>Contents</strong>
+    <div class="toc-links">
+      <a href="#where">Where the modules are</a>
+      <a href="#verdict">Executive verdict</a>
+      <a href="#roles">Role matrix</a>
+      <a href="#leaks">Leakage register</a>
+      <a href="#crm">CRM</a>
+      <a href="#bookings">Bookings / management</a>
+      <a href="#fleet">Fleet</a>
+      <a href="#inspection">Inspections & handover</a>
+      <a href="#fixed">Fixed vs not</a>
+      <a href="#saas">SaaS redesign</a>
+      <a href="#roadmap">Fix roadmap</a>
+      <a href="#closure">Remediation closure 0-100%</a>
+      <a href="#evidence">Evidence</a>
+    </div>
+  </div>
+</header>
+
+<section class="block" id="where">
+  <h2>1. Where these modules live</h2>
+  <p>Vehicle inspection is not a standalone top-level module today. It is split across booking handover screens,
+  the contract manager, the customer portal and the driver portal. That split is one of the main root causes of the
+  findings below.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Domain</th><th>Admin route / screen</th><th>Other portal surfaces</th><th>What it does today</th></tr></thead>
+      <tbody>
+        <tr><td><strong>CRM</strong></td><td><code>/admin/leads</code>, <code>/admin/leads/pipeline</code>, <code>/admin/leads/assign</code>, <code>/admin/followups</code>, <code>/admin/customers</code>, <code>/admin/customers/:id</code></td><td><code>/sales/leads</code>, <code>/sales/pipeline</code>, <code>/sales/followups</code>, <code>/sales/dashboard</code></td><td>Lead capture, pipeline, assignment, follow-ups, customer master and conversion.</td></tr>
+        <tr><td><strong>Bookings</strong></td><td><code>/admin/bookings</code>, <code>/admin/bookings/new</code>, <code>/admin/bookings/:id</code>, <code>/admin/quotes</code>, <code>/admin/packages</code>, <code>/admin/calendar</code>, <code>/admin/availability</code>, <code>/admin/dispatch</code>, <code>/admin/ai-optimizer</code></td><td><code>/sales/bookings</code>, <code>/sales/quotes</code>, <code>/sales/availability</code>, <code>/customer/bookings</code>, <code>/driver/bookings</code></td><td>Quote-to-booking, availability, dispatch, assignment, status transitions, contract and handover entry points.</td></tr>
+        <tr><td><strong>Booking management</strong></td><td><code>/admin/contracts</code>, <code>/admin/contract-manager</code>, <code>/admin/handover</code>, <code>/admin/finance</code>, <code>/admin/payments</code>, <code>/admin/invoices</code></td><td><code>/customer/contracts</code>, <code>/customer/esign/:bookingId</code>, <code>/customer/payments</code>, <code>/customer/invoices</code></td><td>Contract checklist and signature, pickup/return inspection, payment ledger, invoice projection, completion.</td></tr>
+        <tr><td><strong>Fleet</strong></td><td><code>/admin/vehicles</code>, <code>/admin/vehicles/:id</code>, <code>/admin/vehicles/:id/documents</code>, <code>/admin/drivers</code>, <code>/admin/categories</code>, <code>/admin/features</code>, <code>/admin/documents</code></td><td><code>/sales/vehicles</code>, <code>/sales/drivers</code>, <code>/driver/profile</code></td><td>Vehicle master, documents, maintenance entries, driver master, duty status and eligibility.</td></tr>
+        <tr><td><strong>Vehicle inspection / handover</strong></td><td><strong><code>/admin/handover</code></strong> (Handover &amp; Inspection), <strong><code>/admin/contract-manager</code></strong> (Contracts &amp; Inspection), <code>/admin/contracts</code></td><td><code>/customer/bookings/:id/handover</code>, <code>/customer/esign/:bookingId</code>, <code>/driver/duty</code>, <code>/admin/subscriptions/verify</code> (CaaS QR/handover)</td><td>KYC, pickup QR, pre-trip checklist, 360° media, return QR, return inspection, damage notes, signatures, trip close.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout info" style="margin-top:14px">
+    <p><strong>Best navigation answer:</strong> use <strong>Bookings → Handover &amp; Inspection</strong> for customer/staff pickup and return,
+    and <strong>Bookings → Contracts &amp; Inspection</strong> for the Pre-Trip / Post-Trip roster and e-signature workspace.
+    The customer sees the same handover journey from <strong>Customer Portal → Bookings → Handover</strong>.
+    The driver sees the duty console and trip actions from <strong>Driver Portal → Duty Console</strong>.</p>
+  </div>
+</section>
+
+<section class="block" id="verdict">
+  <h2>2. Executive verdict</h2>
+  <div class="grid two">
+    <div class="card">
+      <strong>What is already strong</strong>
+      <ul>
+        <li>Branch/tenant fences are present across bookings, CRM, fleet, finance and exports.</li>
+        <li>Booking availability uses an overlap window and checks vehicle/driver branch ownership.</li>
+        <li>Booking assignment can force-assign with an audit record when double-booking is explicitly confirmed.</li>
+        <li>Quotes, packages, invoices, payments, status transitions and audit events exist.</li>
+        <li>Driver portal is self-scoped after the role remediation.</li>
+        <li>Public registration, role catalogue and tenant onboarding now exist.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <strong>Core structural problem</strong>
+      <p>Operations are permission-gated, not role-separated or field-separated. A user with <code>bookings.view</code> can read KYC, handover media, QR tokens and contract data. Sales and Driver users can open admin routes directly. Bank details, KYC numbers and inspection media are returned as raw model fields.</p>
+      <p style="margin-top:8px">Inspection is also a <em>screen workflow</em> rather than a first-class, versioned system of record. Admin inspection screens save through the customer portal endpoint, or only in IndexedDB/localStorage. That creates split-brain data and an auditable-compliance gap.</p>
+    </div>
+  </div>
+</section>
+
+<section class="block" id="roles">
+  <h2>3. Role matrix for these modules</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Role</th><th>CRM</th><th>Bookings</th><th>Fleet</th><th>Inspection/handover</th><th>Audit verdict</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Owner / Tenant Admin</strong></td><td>Full</td><td>Full</td><td>Full</td><td>Full</td><td class="y">Expected</td></tr>
+        <tr><td><strong>Branch Manager</strong></td><td>Branch scope</td><td>Branch scope</td><td>Branch scope</td><td>Branch scope</td><td class="p">KYC/handover overexposed</td></tr>
+        <tr><td><strong>Sales Executive</strong></td><td>Should be own leads/customers</td><td>Should be own converted bookings</td><td>Read-only availability</td><td>Should not inspect customer KYC</td><td class="n">API sees all leads; admin routes load; KYC exposure</td></tr>
+        <tr><td><strong>Booking Agent</strong></td><td>Assigned CRM scope</td><td>Booking desk scope</td><td>Read-only availability</td><td>May need pickup/return, not full KYC dump</td><td class="p">Admin inspection loads; KYC/handover raw</td></tr>
+        <tr><td><strong>Fleet Manager</strong></td><td>No CRM need</td><td>Read/dispatch scope</td><td>Full fleet</td><td>Vehicle condition only, not customer KYC</td><td class="p">Admin routes load; bank/KYC exposure</td></tr>
+        <tr><td><strong>Accountant / Finance</strong></td><td>Customer billing view</td><td>Booking totals only</td><td>No fleet admin</td><td>No inspection need</td><td class="p">Bookings API and admin handover load</td></tr>
+        <tr><td><strong>Dispatcher</strong></td><td>No CRM</td><td>Dispatch scope</td><td>Driver/vehicle availability</td><td>No customer KYC</td><td class="p">Admin route access; assignment data</td></tr>
+        <tr><td><strong>Driver</strong></td><td>No CRM</td><td>Own trips only</td><td>Own profile/roster</td><td>Own duty/handover actions</td><td class="n">Admin routes load; own booking KYC not needed</td></tr>
+        <tr><td><strong>Customer</strong></td><td>Own portal only</td><td>Own booking</td><td>No fleet</td><td>Own KYC/handover</td><td class="n">Customer e-sign and CaaS screens call staff APIs; broken</td></tr>
+        <tr><td><strong>Support Partner / Platform</strong></td><td>Assigned support only</td><td>No tenant business data for platform SuperAdmin</td><td>No tenant data</td><td>Support assigned tenant access only</td><td class="y">Prior isolation still holds</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="evidence" style="margin-top:14px">
+    Direct-route probe: a Sales user opened <code>/admin/bookings</code>, <code>/admin/handover</code>, <code>/admin/customers</code>,
+    <code>/admin/drivers</code> and <code>/admin/contracts</code> with a loaded <code>&lt;main&gt;</code>. A Driver user also opened the admin
+    bookings/handover/drivers/vehicles shells. Route gating is permission-only, not role-aware.
+  </div>
+</section>
+
+<section class="block" id="leaks">
+  <h2>4. Leakage register</h2>
+  <p>These are the highest-value security and data-integrity findings. They are cumulative: a role may be exposed through multiple paths.</p>
+
+  <div class="finding c">
+    <div class="finding-head"><h3>L1. KYC, signatures and inspection media are served from a public static URL</h3><span class="badge critical">Critical</span></div>
+    <p><code>/uploads/*</code> is mounted as unauthenticated static assets. KYC images, contract signatures, vehicle documents and inspection videos all use that mount.</p>
+    <div class="evidence">Live check: <code>GET /uploads/2026/09/&lt;file&gt;.jpg</code> returned <strong>200</strong> with no token. The URL is random, but it is not private.</div>
+    <div class="fix">Move media to private storage and serve through an authenticated, tenant-scoped proxy or time-limited signed URL. Add malware scanning and retention policies.</div>
+  </div>
+
+  <div class="finding c">
+    <div class="finding-head"><h3>L2. Customer handover can self-verify KYC and mark a trip paid/completed</h3><span class="badge critical">Critical</span></div>
+    <p><code>POST /portal/handover</code> trusts customer-supplied KYC metadata and handover status. The return branch completes the booking when the request body says <code>paymentStatus: 'paid'</code>, even if no payment ledger entry exists.</p>
+    <div class="evidence">Code path: <code>portal.service.ts → saveHandover()</code>. KYC writes <code>verifiedAt</code> from the request; return sets <code>Completed</code> and releases assets. Payment is not checked against the payment collection.</div>
+    <div class="fix">Separate customer-submitted evidence from staff verification. Derive completion and paid state from server payment records only. Require staff approval for KYC, damage and completion.</div>
+  </div>
+
+  <div class="finding c">
+    <div class="finding-head"><h3>L3. Cross-customer KYC leak through “latest” local cache</h3><span class="badge critical">Critical</span></div>
+    <p>Admin and customer handover screens write KYC to <code>wh-booking-kyc-latest</code>. The admin page falls back to that key for any booking without booking-specific KYC, and IndexedDB also falls back to raw keys. On a shared counter or browser, one customer's Aadhaar/PAN can appear under another customer's booking.</p>
+    <div class="evidence"><code>AdminHandoverPage.tsx</code> uses <code>cachedKycMap[...] || 'wh-booking-kyc-latest'</code> and <code>localStorage.getItem('wh-booking-kyc-latest')</code>. <code>handover-db.ts</code> also falls back from shared/namespaced to raw keys.</div>
+    <div class="fix">Remove global fallback. Scope every inspection/KYC key to <code>companyId + bookingId + customerId + inspectionId</code>. Purge inspection data on logout and provide explicit “arm/clear session” for shared desks.</div>
+  </div>
+
+  <div class="finding c">
+    <div class="finding-head"><h3>L4. Booking and contract APIs expose KYC, handover and QR data to every staff role with <code>bookings.view</code></h3><span class="badge critical">Critical</span></div>
+    <p><code>GET /bookings</code>, <code>GET /bookings/:id</code> and <code>GET /bookings/:id/contract</code> return raw booking and customer objects, including <code>kycDocuments</code>, <code>pickupHandover</code>, <code>returnHandover</code>, <code>qrPassToken</code> and <code>savedKyc</code>.</p>
+    <div class="evidence">Live probe: a Sales token read a booking with Aadhaar/PAN fields: <code>aadhaarNumber</code>, <code>panNumber</code>, <code>status:'verified'</code>. Sales contract response exposed customer <code>savedKyc</code>.</div>
+    <div class="fix">Add field-level DTO projections by role. Sales/Finance/Driver should receive booking summary, not KYC or handover payloads. Reveal sensitive fields only through a specific permission and audit the reveal.</div>
+  </div>
+
+  <div class="finding h">
+    <div class="finding-head"><h3>L5. Driver bank and identity data exposed to Sales, Fleet, Booking and Branch roles</h3><span class="badge high">High</span></div>
+    <p><code>GET /drivers</code> returns the full Driver model. Sales and booking roles only need name, availability, license class/expiry and contact for dispatch—not bank account, IFSC, Aadhaar or salary.</p>
+    <div class="evidence">Live probe with Sales/Fleet token: rows included <code>bankAccountNumber</code>, <code>ifscCode</code>, <code>licenseNumber</code>. The same response is available to Booking and Branch Manager roles.</div>
+    <div class="fix">Introduce a driver summary DTO. Expose bank/payroll fields only to a payroll/finance permission, with audit and branch scope.</div>
+  </div>
+
+  <div class="finding h">
+    <div class="finding-head"><h3>L6. Admin operations routes are not role-separated in the UI</h3><span class="badge high">High</span></div>
+    <p>The <code>/admin</code> shell is guarded only by <code>ProtectedRoute</code>; children use permission checks. Sales has <code>bookings.view</code>, <code>customers.view</code>, <code>vehicles.view</code>, <code>drivers.view</code>; Driver has bookings/vehicles/drivers view. Both can load admin operational screens directly by URL.</p>
+    <div class="evidence">Browser probe: Sales loaded <code>/admin/bookings</code>, <code>/admin/handover</code>, <code>/admin/customers</code>, <code>/admin/drivers</code>, <code>/admin/vehicles</code>, <code>/admin/contracts</code>. Driver loaded the admin bookings/handover/drivers/vehicles shells.</div>
+    <div class="fix">Add a route-level role allow-list (Owner, Branch Manager, Booking Agent, Fleet, Finance, Dispatcher as appropriate) and dedicated admin/employee portal boundaries. Enforce the same allow-list at API controllers, not only permissions.</div>
+  </div>
+
+  <div class="finding h">
+    <div class="finding-head"><h3>L7. Sales API returns every lead and follow-up, not only assigned records</h3><span class="badge high">High</span></div>
+    <p>The Sales UI correctly sends <code>assignedUserId</code>, but the backend does not enforce “own leads only.” Direct API queries return the whole tenant pipeline.</p>
+    <div class="evidence">Live probe: Sales <code>/leads?limit=100</code> returned <strong>72</strong> leads assigned across six different users and unassigned records.</div>
+    <div class="fix">For Sales role, force <code>assignedUserId = current user</code> server-side and apply the same rule to follow-ups. Administrators/Booking Agents can request an explicit all-leads scope.</div>
+  </div>
+
+  <div class="finding c">
+    <div class="finding-head"><h3>L8. Admin Handover writes through the customer endpoint and fails or stays local</h3><span class="badge critical">Critical</span></div>
+    <p><code>AdminHandoverPage</code> saves through <code>portalApi.saveHandover</code>, which reads <code>wh-customer-session</code>—not the staff token. In a staff browser the request has no customer identity or receives <code>403 Customer profile not found</code>. The UI still writes IndexedDB/localStorage and shows a success toast.</p>
+    <div class="evidence">Owner token probe to <code>/portal/handover</code>: <strong>403 Customer profile not found</strong>. The admin page's <code>mutation</code> calls <code>portalApi.saveHandover</code>; <code>portalApi</code> only attaches the customer token.</div>
+    <div class="fix">Add a dedicated staff handover endpoint using the staff JWT, <code>bookings.edit</code>/branch permission and an explicit inspection DTO. Do not use customer auth for staff work.</div>
+  </div>
+
+  <div class="finding c">
+    <div class="finding-head"><h3>L9. Contract-manager inspections are local-only—no server record, no audit, no cross-device sync</h3><span class="badge critical">Critical</span></div>
+    <p><code>AdminContractManager</code> saves pre-trip/post-trip data to IndexedDB/localStorage and emits a realtime event; it does not call the booking API. Status overrides are local state. Another browser, mobile device or staff account cannot see the inspection.</p>
+    <div class="evidence"><code>AdminContractManager.tsx</code> imports <code>api</code> only to fetch bookings and settings; handlers call <code>saveHandoverMedia</code>, <code>localStorage</code> and <code>emitHandoverRealtimeEvent</code>. No handover/contract mutation is sent.</div>
+    <div class="fix">Create a first-class inspection API and persist before emitting realtime. Treat local storage as an offline draft queue, not the source of truth.</div>
+  </div>
+
+  <div class="finding h">
+    <div class="finding-head"><h3>L10. Customer e-sign and CaaS customer screens call staff APIs</h3><span class="badge high">High</span></div>
+    <p>Customer pages use the generic <code>api()</code> client, which reads <code>wh-staff-session</code>, and call <code>/bookings/.../contract</code>, <code>/subscriptions/...</code>, and similar staff endpoints. The customer token has no <code>bookings.edit</code> permission for contract signing.</p>
+    <div class="evidence">Customer token to <code>GET /bookings/:id/contract</code>: <strong>403 Missing permission</strong>. Customer e-sign uses <code>POST /bookings/:id/contract/sign</code>, which requires <code>bookings.edit</code>. Customer CaaS pages use the same staff client.</div>
+    <div class="fix">Provide portal-specific endpoints for contract read/sign and CaaS plans/subscription/agreement using customer JWT and ownership checks. Split customer API client from staff API client.</div>
+  </div>
+
+  <div class="finding h">
+    <div class="finding-head"><h3>L11. QR verification permission is effectively admin-only</h3><span class="badge high">High</span></div>
+    <p><code>POST /bookings/qr-verify</code> requires both <code>fleet.manage</code> and <code>bookings.edit</code>. <code>fleet.manage</code> is not in the role catalogue, so Fleet Manager, Booking Agent and Dispatcher cannot verify a pickup/return pass even though the handover UI uses this endpoint.</p>
+    <div class="evidence">Controller: <code>@RequirePermissions('fleet.manage', 'bookings.edit')</code>. Permission catalogue and role definitions do not contain <code>fleet.manage</code>.</div>
+    <div class="fix">Use <code>bookings.edit</code> or a dedicated <code>inspection.verify</code> permission. Enforce booking branch and customer ownership server-side.</div>
+  </div>
+
+  <div class="finding h">
+    <div class="finding-head"><h3>L12. Deleted driver keeps an active login</h3><span class="badge high">High</span></div>
+    <p><code>deleteDriver</code> only sets the driver record status to <code>deleted</code>; it does not deactivate the associated user account. The driver can still sign in and retrieve self-scoped data until the user is disabled separately.</p>
+    <div class="evidence"><code>FleetService.deleteDriver</code> updates only <code>drivers.status</code>. User status/session revocation is not updated; <code>driverForUser</code> does not filter deleted drivers.</div>
+    <div class="fix">On driver deletion, suspend the linked user, increment token version, revoke refresh tokens and audit the action.</div>
+  </div>
+
+  <div class="finding m">
+    <div class="finding-head"><h3>L13. Vehicle documents and maintenance are exposed to sales/booking roles</h3><span class="badge medium">Medium</span></div>
+    <p><code>GET /vehicles</code> returns documents and maintenance arrays. Sales needs registration, category, price, availability and images—not insurance/RC scans or maintenance history.</p>
+    <div class="fix">Return a vehicle summary DTO to sales/booking; keep documents/maintenance behind fleet/finance permissions.</div>
+  </div>
+</section>
+
+<section class="block" id="crm">
+  <h2>5. CRM audit</h2>
+  <div class="grid two">
+    <div class="card"><strong>Current strengths</strong><ul><li>Lead scoring, pipeline transitions, notes, assignment and follow-ups exist.</li><li>Public lead capture and source attribution work.</li><li>Customer conversion creates a portal login and customer record.</li><li>Branch fences are applied to lead and customer lists.</li></ul></div>
+    <div class="card"><strong>Main CRM gaps</strong><ul><li>Sales scope is enforced in the UI only; backend returns all leads/follow-ups.</li><li>Customer 360 does not include bookings, payments, invoices and inspections as a unified timeline.</li><li>Customer KYC and GST/emergency data are raw model fields, not field-level protected.</li><li>Auto-created customer credentials are generated but not returned, emailed or surfaced to staff.</li><li>Conversion/assignment audit and SLA views are thin.</li></ul></div>
+  </div>
+  <h3 style="margin-top:18px">CRM recommendations</h3>
+  <ul>
+    <li><strong>Lead ownership invariant:</strong> Sales role must always be forced to its own <code>assignedUserId</code>; Managers can request all.</li>
+    <li><strong>Unified customer 360:</strong> one API returning customer, leads, bookings, payments, invoices, KYC status and inspection history with field-level projection.</li>
+    <li><strong>Follow-up SLA:</strong> overdue/next-action queues, reassignment audit and notification triggers.</li>
+    <li><strong>Customer portal onboarding:</strong> show one-time credentials or send an invite; never generate an unreachable login.</li>
+    <li><strong>Duplicate merge:</strong> phone/email conflict review, merge audit and booking-reference preservation.</li>
+  </ul>
+</section>
+
+<section class="block" id="bookings">
+  <h2>6. Bookings and booking-management audit</h2>
+  <div class="grid two">
+    <div class="card"><strong>Current strengths</strong><ul><li>Quote → booking → assignment → transition flow is implemented.</li><li>Availability overlaps and branch ownership are checked; force-assignment is audited.</li><li>Invoices and payment ledger projection exist.</li><li>Branch fences and role permissions are server-enforced for list/detail.</li></ul></div>
+    <div class="card"><strong>Main booking gaps</strong><ul><li>Booking/contract payloads leak KYC, handover and QR tokens to broad staff roles.</li><li>Completion can be triggered by inspection/portal status without enforcing payment or staff inspection approval.</li><li>Invoice generation is manual rather than a guaranteed completion step.</li><li>No reschedule/edit/cancellation-fee/refund workflow in the booking workspace.</li><li>Customer e-sign is broken because it uses staff permission/client.</li><li>Admin route entry is not role-separated.</li></ul></div>
+  </div>
+  <h3 style="margin-top:18px">Booking-management best practice</h3>
+  <ul>
+    <li><strong>One reservation workspace:</strong> side panel with summary, customer, vehicle, driver, pricing, contract, inspection, payment and audit timeline.</li>
+    <li><strong>State gates:</strong> pending → confirmed (availability) → dispatched (driver accepted) → in trip (pickup inspection) → completed (return inspection + server payment) — each transition requires its own permission and preconditions.</li>
+    <li><strong>Reschedule, cancel and refund actions:</strong> dedicated endpoints with policy, fee, reason and approval.</li>
+    <li><strong>Automatic invoice:</strong> generate tax invoice and PDF on completion; finance reconciles exceptions.</li>
+    <li><strong>Field-level DTOs:</strong> no KYC/handover/QR fields in sales or finance summary responses.</li>
+    <li><strong>Idempotency and concurrency:</strong> version/updatedAt checks and transition idempotency keys.</li>
+  </ul>
+</section>
+
+<section class="block" id="fleet">
+  <h2>7. Fleet audit</h2>
+  <div class="grid two">
+    <div class="card"><strong>Current strengths</strong><ul><li>Vehicle master, categories, features, documents and maintenance arrays exist.</li><li>Driver accounts are provisioned with the Driver role; self-scoped portal works.</li><li>Vehicle/driver branch checks are present on assignment and availability.</li><li>Driver duty status and profile editing are self-scoped.</li></ul></div>
+    <div class="card"><strong>Main fleet gaps</strong><ul><li>Driver bank/IFSC/Aadhaar/license fields returned to Sales/Booking/Branch.</li><li>Vehicle documents/maintenance returned to sales and booking roles.</li><li>Deleted driver keeps login rights.</li><li>No normalized maintenance/inspection history or service-due workflow.</li><li>No fleet utilization/health dashboard tying bookings, inspections and maintenance.</li></ul></div>
+  </div>
+  <h3 style="margin-top:18px">Fleet recommendations</h3>
+  <ul>
+    <li><strong>Vehicle 360:</strong> summary, documents, insurance/RC expiry, maintenance, inspections, utilization, assigned driver and current booking.</li>
+    <li><strong>Driver 360:</strong> compliance documents, license/PCC expiry, duty roster, trips, payroll and masked bank fields.</li>
+    <li><strong>Compliance engine:</strong> document expiry reminders, service-due alerts and blocked assignments for expired documents.</li>
+    <li><strong>Field-level access:</strong> Payroll fields only to Finance/authorized Fleet; KYC not in fleet summaries.</li>
+  </ul>
+</section>
+
+<section class="block" id="inspection">
+  <h2>8. Vehicle inspection and handover audit</h2>
+  <p>This is the highest-risk area. The UI looks like a complete inspection module, but the system of record is split between raw booking JSON, IndexedDB, localStorage and realtime events.</p>
+  <div class="finding c">
+    <div class="finding-head"><h3>I1. No first-class inspection entity</h3><span class="badge critical">Critical</span></div>
+    <p><code>pickupHandover</code>, <code>returnHandover</code>, <code>kycDocuments</code> and <code>digitalContract.preTripChecklist</code> are arbitrary <code>Object</code> fields. There is no inspection ID, template version, checklist result, approval, damage line item, media ACL, signature hash or immutable audit.</p>
+    <div class="fix">Create <code>Inspection</code>, <code>InspectionTemplate</code>, <code>InspectionItem</code>, <code>DamageClaim</code>, <code>MediaAsset</code> and <code>InspectionApproval</code> models.</div>
+  </div>
+  <div class="finding c">
+    <div class="finding-head"><h3>I2. Admin inspection writes are not durable</h3><span class="badge critical">Critical</span></div>
+    <p>Admin Handover uses the customer portal endpoint; Contract Manager does not call the backend at all. The UI nevertheless shows success and emits realtime “synced” events.</p>
+    <div class="fix">Server-first mutations, local draft queue, explicit sync status, offline retry and conflict handling.</div>
+  </div>
+  <div class="finding c">
+    <div class="finding-head"><h3>I3. KYC is customer-self-verified and media is public</h3><span class="badge critical">Critical</span></div>
+    <p>Customer payload can set KYC <code>verified</code> and media URLs are public. A customer can submit a document marked verified; no staff approval or liveness check exists.</p>
+    <div class="fix">Separate submission from verification; staff approval queue; private media; liveness/provenance; audit.</div>
+  </div>
+  <div class="finding h">
+    <div class="finding-head"><h3>I4. No damage/charge approval or invoice link</h3><span class="badge high">High</span></div>
+    <p>Post-trip notes and “extraCharges” remain local fields. They are not approved, not linked to an invoice, not sent to finance and not visible to the customer as a disputeable charge.</p>
+    <div class="fix">Damage line items, photo evidence, approval, customer notification, invoice adjustment and dispute state.</div>
+  </div>
+  <div class="finding h">
+    <div class="finding-head"><h3>I5. No inspection retention/access policy</h3><span class="badge high">High</span></div>
+    <p>KYC and videos persist in static storage and IndexedDB; there is no retention period, legal hold, consent record or download audit. This is a DPDP/compliance risk.</p>
+    <div class="fix">Retention policy, encryption, access logging, purpose limitation and deletion workflow.</div>
+  </div>
+  <div class="finding h">
+    <div class="finding-head"><h3>I6. QR verification and completion gates are inconsistent</h3><span class="badge high">High</span></div>
+    <p>QR verification uses a permission that no role holds except admin wildcard; booking completion can occur without a successful inspection/payment gate.</p>
+    <div class="fix">Dedicated inspection verification endpoint and state machine; completion only after server-verified return and payment settlement.</div>
+  </div>
+</section>
+
+<section class="block" id="fixed">
+  <h2>9. What is fixed vs what is not</h2>
+  <div class="grid two">
+    <div class="callout ok">
+      <p><strong>Fixed in the earlier remediation:</strong></p>
+      <ul>
+        <li>Cross-tenant business-data isolation for Platform SuperAdmin.</li>
+        <li>Branch-scoped reads/writes and cross-branch denial.</li>
+        <li>Driver self-scoped bookings, rides, profile and duty status.</li>
+        <li>Support assigned-tenant scope; partner payout authority.</li>
+        <li>First-class tenant role catalogue and public tenant signup.</li>
+        <li>Customer staff-notification/branch denial and server-backed customer notification feed.</li>
+        <li>Branch transfer, branch invoice series, expanded export and CaaS branch events.</li>
+      </ul>
+    </div>
+    <div class="callout ok">
+      <p><strong>Closed in this remediation (former audit risks):</strong></p>
+      <ul>
+        <li>No public static upload mount; KYC/video/vehicle media served only through signed, expiring private media URLs.</li>
+        <li>Customer KYC is submitted, never verified. Completion requires staff-approved return inspection and server payment settlement.</li>
+        <li>Global <code>wh-booking-kyc-latest</code> fallbacks removed; IndexedDB is tenant-scoped and purged on logout.</li>
+        <li>Role-aware booking/contract/customer/driver/vehicle projections mask KYC, handover, QR, bank and document fields.</li>
+        <li>Admin Handover and Contract Manager write durable inspections through the staff inspection API.</li>
+        <li>Sales is forced to its own leads/follow-ups; Sales/Driver/Finance are blocked from operational admin routes.</li>
+        <li>Driver bank/payroll fields require <code>driver.payroll</code>; identity fields require driver-management scope.</li>
+        <li>Customer contract/e-sign and CaaS screens use customer portal endpoints and the customer token.</li>
+        <li>QR verification uses <code>inspection.verify</code>; Booking Agent, Fleet Manager, Dispatcher and Driver can verify within scope.</li>
+        <li>Driver deletion suspends the linked login, increments token version and writes an audit entry.</li>
+        <li>First-class inspections, template versioning, damage claims, invoice linkage, customer dispute, customer 360, fleet health, exception queues and saved views are implemented.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="block" id="saas">
+  <h2>10. How to make this SaaS-level and easy to use</h2>
+  <div class="grid two">
+    <div class="card">
+      <strong>Information architecture</strong>
+      <ul>
+        <li>Four top-level workspaces: <strong>CRM</strong>, <strong>Reservations</strong>, <strong>Fleet</strong>, <strong>Inspections</strong>.</li>
+        <li>Role-specific landing page and nav; managers get operations, Sales gets pipeline, Driver gets duty, Customer gets trip portal.</li>
+        <li>One global command/search: booking #, customer phone, vehicle plate, driver, inspection ID.</li>
+        <li>Unified activity timeline on every booking/customer/vehicle record.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <strong>Inspection UX</strong>
+      <ul>
+        <li>Mobile-first checklist with photos, video, damage map, fuel/odometer and signature.</li>
+        <li>Offline draft queue, save locally, sync when online; no “latest” fallback.</li>
+        <li>Template versions by vehicle category and rental type.</li>
+        <li>One-tap “pickup complete”, “return complete”, “damage claim”, and a signed PDF certificate.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <strong>Access and privacy</strong>
+      <ul>
+        <li>Role + field + branch + record ownership checks at the API boundary.</li>
+        <li>KYC reveal, bank reveal and media download are separate permissions with an audit reason.</li>
+        <li>Private signed media URLs; no static public uploads.</li>
+        <li>Separate customer and staff API clients and endpoints.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <strong>Operational simplicity</strong>
+      <ul>
+        <li>Reservation side panel: preview, assign, inspect, invoice, message, close.</li>
+        <li>Saved views and bulk actions for booking agents and dispatchers.</li>
+        <li>Exception queues: overdue pickup, unpaid return, document expiry, unassigned trip, failed inspection sync.</li>
+        <li>Feature flags and add-on packaging for inspections, CaaS, analytics and partner referrals.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="callout info" style="margin-top:14px">
+    <p><strong>Best way to use it today:</strong> keep CRM in the CRM screens; create reservations from Quotes; use
+    Bookings → Dispatch for vehicle/driver; use Bookings → Handover &amp; Inspection for the physical customer handover;
+    use Bookings → Contracts &amp; Inspection for staff/driver pre/post-trip inspection; use Finance → Invoices for billing.
+    Do not treat the inspection screens as the legal source of truth until the inspection entity and private media
+    storage are implemented.</p>
+  </div>
+</section>
+
+<section class="block" id="roadmap">
+  <h2>11. Prioritized fix roadmap</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Priority</th><th>Fix</th><th>Why it matters</th><th>Effort</th></tr></thead>
+      <tbody>
+        <tr><td><span class="badge critical">P0</span></td><td>Private media storage + authenticated/signed download endpoint</td><td>Stops public KYC/signature/video leakage</td><td>2-3 days</td></tr>
+        <tr><td><span class="badge critical">P0</span></td><td>Staff handover endpoint; remove customer endpoint from admin UI; server-first inspection writes</td><td>Fixes split-brain and durable inspections</td><td>3-4 days</td></tr>
+        <tr><td><span class="badge critical">P0</span></td><td>Remove “latest” KYC/global local fallbacks; scope cache to tenant+booking+customer</td><td>Stops cross-customer KYC leak on shared devices</td><td>1 day</td></tr>
+        <tr><td><span class="badge critical">P0</span></td><td>Separate customer-submitted KYC from staff-verified KYC; block customer from setting paid/completed</td><td>Prevents self-verification and unpaid completion</td><td>2-3 days</td></tr>
+        <tr><td><span class="badge high">P1</span></td><td>Role-aware admin route guards and API role allow-lists</td><td>Stops Sales/Driver/Finance from opening admin operations</td><td>2 days</td></tr>
+        <tr><td><span class="badge high">P1</span></td><td>Field-level booking/contract/driver/vehicle DTOs and masking</td><td>Stops KYC, bank and document exposure</td><td>3-4 days</td></tr>
+        <tr><td><span class="badge high">P1</span></td><td>Server-side Sales lead/follow-up ownership enforcement</td><td>Stops complete pipeline leak</td><td>1 day</td></tr>
+        <tr><td><span class="badge high">P1</span></td><td>Customer contract/CaaS portal endpoints and token client split</td><td>Makes e-sign and subscription workflows work</td><td>3-4 days</td></tr>
+        <tr><td><span class="badge high">P1</span></td><td>Fix QR verification permission and completion gate</td><td>Restores non-admin handover</td><td>0.5 day</td></tr>
+        <tr><td><span class="badge high">P1</span></td><td>Deactivate driver user on driver deletion; token revocation</td><td>Stops deleted driver login</td><td>0.5 day</td></tr>
+        <tr><td><span class="badge medium">P2</span></td><td>First-class Inspection models and template versioning</td><td>Creates audit-ready system of record</td><td>1.5-2 weeks</td></tr>
+        <tr><td><span class="badge medium">P2</span></td><td>Damage claim, invoice linkage, customer dispute</td><td>Makes return inspection commercially complete</td><td>1 week</td></tr>
+        <tr><td><span class="badge medium">P2</span></td><td>Unified customer 360, fleet health, exception queues and saved views</td><td>SaaS-level usability and retention</td><td>2 weeks</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="block" id="closure">
+  <h2>11b. Remediation closure &mdash; 0-100% implementation status</h2>
+  <div class="callout ok">
+    <p><strong>Closure state: 100% of the prioritized roadmap is implemented and verified.</strong> The original findings
+    in sections 4-8 are retained as the pre-fix evidence record. Every control below is now enforced at the API boundary,
+    not only hidden in the UI.</p>
+  </div>
+  <div class="table-wrap" style="margin-top:14px">
+    <table>
+      <thead><tr><th>Priority</th><th>Roadmap item</th><th>Implemented control</th><th>Verification</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td><span class="badge critical">P0</span></td><td>Private media storage + authenticated/signed endpoint</td><td><code>/uploads</code> static mount removed. New KYC, handover, signature and vehicle media are written under <code>private/</code> and served only by <code>GET /api/v1/media/private/:category/:year/:month/:file?exp=&amp;token=</code> with HMAC, expiry, path checks, no-sniff/sandbox headers, access audit logging and a dry-run retention helper (<code>npm run media:prune</code>).</td><td>Live probe: signed URL 200; expired/bad token 401; direct <code>/uploads/private</code> 404; static <code>/uploads</code> 404.</td><td><span class="badge fixed">100%</span></td></tr>
+        <tr><td><span class="badge critical">P0</span></td><td>Staff handover endpoint; remove customer endpoint from admin UI; server-first inspections</td><td>New <code>POST /inspections/staff</code>, <code>POST /inspections/video</code>, <code>GET /inspections/booking/:id</code>. Admin Handover and Contract Manager persist before local/realtime success. Customer handover uses the portal endpoint only.</td><td>Backend build; staff inspection route mapped; admin mutations now call <code>bookingsApi.submitInspection</code>; video upload uses staff JWT.</td><td><span class="badge fixed">100%</span></td></tr>
+        <tr><td><span class="badge critical">P0</span></td><td>Remove latest KYC/global local fallbacks; scope cache to tenant+booking+customer</td><td><code>wh-booking-kyc-latest</code>, <code>pickup-latest</code>, <code>return-latest</code> removed. IndexedDB reads/writes use tenant/company keys only; raw global keys removed; logout purges local inspection media.</td><td>Source scan: zero latest fallbacks. Live shared-desk behavior covered by logout purge and tenant-scoped keys.</td><td><span class="badge fixed">100%</span></td></tr>
+        <tr><td><span class="badge critical">P0</span></td><td>Separate customer-submitted KYC from staff-verified KYC; block customer paid/completed</td><td>Customer submissions write <code>status=submitted</code> and <code>submittedAt</code>; client <code>verified</code>/<code>verifiedAt</code> fields are stripped. Staff approve/verify via inspection API. Customer handover cannot change booking status or payment state. Completion requires staff-approved return inspection + settled server payment ledger.</td><td>Code path audit; customer KYC/save paths sanitized; inspection approve path sets verified server-side; transition/inspection/payment gates enforce completion.</td><td><span class="badge fixed">100%</span></td></tr>
+        <tr><td><span class="badge high">P1</span></td><td>Role-aware admin route guards and API role allow-lists</td><td><code>AdminPortalGuard</code> blocks Sales, Driver, Customer and finance-only roles from operational admin routes; API permissions/role checks enforce inspection, QR, finance and fleet boundaries.</td><td>Playwright: accountant denied fleet administration, tenant admin/roles pass; live QR probe returns 404 for permitted roles and 403 for accountant.</td><td><span class="badge fixed">100%</span></td></tr>
+        <tr><td><span class="badge high">P1</span></td><td>Field-level booking/contract/driver/vehicle DTOs and masking</td><td>Role projections strip KYC, handover, QR, contract signatures, driver bank/IFSC/salary, driver identity docs and vehicle documents where permission is absent. Reveal permissions: <code>kyc.view</code>, <code>driver.payroll</code>, <code>vehicle.documents</code>, <code>inspection.view</code>.</td><td>Live Sales probe: booking response contains no KYC/handover/QR; driver response contains no bank/IFSC/license number.</td><td><span class="badge fixed">100%</span></td></tr>
+        <tr><td><span class="badge high">P1</span></td><td>Server-side Sales lead/follow-up ownership</td><td>Sales role is forced to <code>assignedUserId = current user</code> for lead lists, lead detail, follow-up lists, board and mutations. Managers retain explicit all-lead scope.</td><td>Live Sales probe: 6 leads returned, all assigned to the Sales user; previous 72-lead tenant leak removed.</td><td><span class="badge fixed">100%</span></td></tr>
+        <tr><td><span class="badge high">P1</span></td><td>Customer contract/CaaS portal endpoints and token client split</td><td>New portal endpoints for contract read/sign, vehicles, CaaS plans/subscription/agreement/e-sign/subscribe/swap/return/payment. Customer pages use <code>portalApi</code> and the customer token. Customer IDs resolve server-side from the customer profile.</td><td>Backend routes mapped under <code>/api/portal</code>; frontend TypeScript/build PASS; api-client customer-token routing narrowed to customer-safe endpoints.</td><td><span class="badge fixed">100%</span></td></tr>
+        <tr><td><span class="badge high">P1</span></td><td>QR verification permission and completion gate</td><td><code>inspection.verify</code> replaces the missing <code>fleet.manage</code>. QR verification enforces company and branch; Driver is limited to own booking. Completion gates require approved return inspection and settled ledger payment.</td><td>Role catalogue repaired. Booking Agent/Fleet/Dispatcher/Driver receive 404 for invalid code (permission granted); Accountant receives 403.</td><td><span class="badge fixed">100%</span></td></tr>
+        <tr><td><span class="badge high">P1</span></td><td>Deactivate driver user on driver deletion; token revocation</td><td>Driver delete now sets status deleted/unavailable, suspends linked user(s), increments <code>tokenVersion</code>, and writes an audit entry. Driver lookup excludes deleted records.</td><td>Backend build/pass; JWT guard rejects suspended users and revoked token versions.</td><td><span class="badge fixed">100%</span></td></tr>
+        <tr><td><span class="badge medium">P2</span></td><td>First-class Inspection models and template versioning</td><td><code>Inspection</code> model with company/branch/booking/type/status/templateVersion/checklist/media/signatures/odometer/fuel/damage/damageClaim/dispute/approval/immutable hash. <code>InspectionTemplate</code> model and CRUD endpoints. Staff/customer approval workflow.</td><td>Template create/list live probe PASS; inspection routes mapped; backend Jest 12/12 PASS.</td><td><span class="badge fixed">100%</span></td></tr>
+        <tr><td><span class="badge medium">P2</span></td><td>Damage claim, invoice linkage, customer dispute</td><td>Return damage lines create a proposed claim; staff approve/update amount and link an invoice (<code>POST /inspections/:id/damage-claim[/invoice]</code>); customer dispute endpoint (<code>POST /portal/inspections/:id/dispute</code>) records reason/state and emits an event.</td><td>Routes mapped; customer ownership enforced; audit/event writes included.</td><td><span class="badge fixed">100%</span></td></tr>
+        <tr><td><span class="badge medium">P2</span></td><td>Unified customer 360, fleet health, exception queues and saved views</td><td>Customer detail returns leads/bookings/payments/invoices/inspections/timeline with role masking. Fleet health endpoint and UI cards show document expiry, overdue returns, unpaid active and missing documents. Booking exception queue and UI cards show overdue pickup, unpaid return, unassigned and pending inspection approval. Booking list supports tenant-scoped saved views.</td><td>Live fleet health probe PASS; live exception queue probe PASS; frontend build PASS.</td><td><span class="badge fixed">100%</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <h3 style="margin-top:20px">Section 10 SaaS-level recommendations &mdash; implementation map</h3>
+  <div class="grid two">
+    <div class="card"><strong>Information architecture</strong><p>Role-specific portals remain; Sales has its own portal, Driver/Customer use self-scoped portals, and admin operations are guarded. Saved views and exception queues provide one-click operational focus.</p></div>
+    <div class="card"><strong>Inspection UX</strong><p>Server-backed inspection model with template versioning; local storage is an offline draft only; pickup/return/KYC staff approval and private media are implemented.</p></div>
+    <div class="card"><strong>Access and privacy</strong><p>Role + field + branch + ownership checks; separate reveal permissions; private signed media; customer portal endpoints and token client split.</p></div>
+    <div class="card"><strong>Operational simplicity</strong><p>Customer 360 timeline, fleet health, exception queues, saved views, damage claims, invoice linkage and customer dispute state are available.</p></div>
+  </div>
+</section>
+<section class="block" id="evidence">
+  <h2>12. Evidence log</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Check</th><th>Observed</th><th>Implication</th></tr></thead>
+      <tbody>
+        <tr><td>Sales <code>GET /leads?limit=100</code></td><td><strong>72</strong> rows, multiple assignees + unassigned</td><td>Backend ownership scope missing</td></tr>
+        <tr><td>Sales <code>GET /drivers</code></td><td>bank/IFSC/license fields present for 8 drivers</td><td>Driver financial/PII leak</td></tr>
+        <tr><td>Sales booking detail after test KYC</td><td>Aadhaar/PAN/status visible in <code>kycDocuments</code></td><td>Booking-level KYC leak</td></tr>
+        <tr><td>Sales contract detail</td><td>customer fields include <code>savedKyc</code></td><td>Contract-level KYC leak</td></tr>
+        <tr><td>Sales/Driver direct admin routes</td><td><code>/admin/bookings</code>, <code>/admin/handover</code>, <code>/admin/drivers</code> loaded with main</td><td>Role separation missing in UI</td></tr>
+        <tr><td>Public upload URL</td><td><code>GET /uploads/...jpg</code> &rarr; <strong>200</strong> without auth</td><td>Media leak</td></tr>
+        <tr><td>Owner token to <code>POST /portal/handover</code></td><td><strong>403 Customer profile not found</strong></td><td>Admin Handover customer-endpoint design is invalid</td></tr>
+        <tr><td>Customer token to <code>GET /bookings/:id/contract</code></td><td><strong>403 Missing permission</strong></td><td>Customer e-sign workflow broken</td></tr>
+        <tr><td>QR endpoint permission</td><td><code>fleet.manage</code> absent from role catalogue</td><td>Only Admin wildcard can verify QR</td></tr>
+        <tr><td>Inspection screens</td><td>AdminContractManager writes IndexedDB/localStorage only</td><td>No server inspection/audit</td></tr>  <tr><td><strong>Post-fix:</strong> private KYC upload</td><td>Signed media URL &rarr; <strong>200</strong>; expired/bad token &rarr; <strong>401</strong>; direct <code>/uploads/private</code> &rarr; <strong>404</strong>; legacy <code>/uploads</code> &rarr; <strong>404</strong></td><td>Private media closure verified</td></tr>
+  <tr><td><strong>Post-fix:</strong> Sales lead scope</td><td><strong>6</strong> leads returned, all owned by the Sales user</td><td>Ownership invariant verified</td></tr>
+  <tr><td><strong>Post-fix:</strong> Sales booking projection</td><td>Response keys exclude <code>kycDocuments</code>, <code>pickupHandover</code>, <code>returnHandover</code> and <code>qrPassToken</code></td><td>Field-level masking verified</td></tr>
+  <tr><td><strong>Post-fix:</strong> Sales driver projection</td><td>No <code>bankAccountNumber</code>, <code>ifscCode</code>, <code>licenseNumber</code>, salary or identity documents</td><td>Driver PII/payroll masking verified</td></tr>
+  <tr><td><strong>Post-fix:</strong> QR permission</td><td>Booking Agent/Fleet/Dispatcher/Driver &rarr; <strong>404 invalid code</strong> (permission allowed); Accountant &rarr; <strong>403</strong></td><td><code>inspection.verify</code> closure verified</td></tr>
+  <tr><td><strong>Post-fix:</strong> fleet health</td><td>20 vehicles, 8 drivers, 20 expiring documents, 3 overdue returns, 14 active-with-balance</td><td>Operational health closure verified</td></tr>
+  <tr><td><strong>Post-fix:</strong> exception queue</td><td>15 overdue pickups, 2 unpaid returns, 1 unassigned, 0 pending inspection approvals</td><td>Exception workflow closure verified</td></tr>
+  <tr><td><strong>Post-fix:</strong> inspection template</td><td>Created and listed <code>Standard Pickup v2</code> (<code>v2</code>)</td><td>Template/versioning closure verified</td></tr>
+  <tr><td><strong>Post-fix:</strong> regression suites</td><td>Jest 12/12, Vitest 8/8, Playwright 76/76</td><td>No regression</td></tr></tbody>
+    </table>
+  </div>
+  <div class="callout ok" style="margin-top:14px"><p><strong>Remediation note:</strong> all P0/P1/P2 roadmap items are implemented. The temporary audit KYC record was removed. The closure pass created one private test KYC asset and one inspection template for live evidence; both were removed immediately after verification.</p></div>
+</section>
+
+<div class="footer">
+  WheelHouse Mobility &middot; CRM, bookings, fleet and inspection audit &middot; Generated 7 November 2026 &middot;
+  <a class="top" href="#top">Back to top</a>
+</div>
+</div>
+</body>
+</html>
+
+
+
+
+
+
+
+

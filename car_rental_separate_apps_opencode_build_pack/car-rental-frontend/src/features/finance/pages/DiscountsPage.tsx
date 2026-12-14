@@ -63,7 +63,7 @@ export function DiscountsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Discounts & Coupons"
-        description={`Coupons validated server-side at quote time — Active Hub: ${activeBranchName}`}
+        description={`Coupons validated server-side at quote time. Generic codes also apply to subscription first cycles — Active Hub: ${activeBranchName}`}
         actions={
           <div className="flex items-center gap-2">
             <span className="px-3 py-1 bg-amber-100 text-amber-900 border border-amber-300 font-extrabold text-xs rounded-full">

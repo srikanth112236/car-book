@@ -11,6 +11,8 @@ import { usePartnerPromoCode } from '@/features/partner/usePartnerPromoCode';
 export function Header({ onOpenMobile }: { onOpenMobile: () => void }) {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
+  const switchWorkspace = useAuthStore((s) => s.switchWorkspace);
+  const [switching, setSwitching] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const { isConnected: isWsConnected } = useRealtimeSocket();
@@ -25,7 +27,7 @@ export function Header({ onOpenMobile }: { onOpenMobile: () => void }) {
 
   // Determine current active section/role
   const roleUpper = (user?.role || '').toUpperCase();
-  const isSuperAdmin = user?.isPlatformSuperAdmin || user?.email === 'admin@platform.local' || location.pathname.startsWith('/superadmin');
+  const isSuperAdmin = user?.isPlatformSuperAdmin || location.pathname.startsWith('/superadmin');
   const isDriver = roleUpper === 'DRIVER' || user?.isDriver || Boolean((user as any)?.driverId) || location.pathname.startsWith('/driver');
   const isPartner = roleUpper === 'SALES_PARTNER' || location.pathname.startsWith('/partner');
   const isSupport = roleUpper === 'SUPPORT_ENGINEER' || location.pathname.startsWith('/support');
@@ -34,7 +36,7 @@ export function Header({ onOpenMobile }: { onOpenMobile: () => void }) {
 
   useEffect(() => {
     const fetchSubscription = async () => {
-      if (!user || user?.isPlatformSuperAdmin || user?.email === 'admin@platform.local') return;
+      if (!user || user?.isPlatformSuperAdmin) return;
       if (user?.allBranches === false || isDriver || isSales) return; // Non-admin staff skip tenant billing checks
       try {
         const session = readPersistedSession();
@@ -56,6 +58,19 @@ export function Header({ onOpenMobile }: { onOpenMobile: () => void }) {
     await logout();
     navigate('/login');
   };
+
+  const handleSwitchWorkspace = async (companyId: string) => {
+    if (!companyId || companyId === (user?.activeCompanyId || user?.companyId)) return;
+    setSwitching(true);
+    try {
+      await switchWorkspace(companyId);
+    } finally {
+      setSwitching(false);
+    }
+  };
+
+  const workspaces = (user?.workspaces ?? []).filter((w) => w.status !== 'suspended' && w.status !== 'expired_wiped');
+  const showWorkspaceSwitcher = workspaces.length > 1 && !isSuperAdmin && !isPartner && !isSupport;
 
   // Phase 5 harden: promo code fetched from API, never hardcoded.
   const partnerPromo = usePartnerPromoCode(isPartner ? user?.email : undefined);
@@ -285,6 +300,21 @@ export function Header({ onOpenMobile }: { onOpenMobile: () => void }) {
       </div>
 
       <div className="ml-auto flex items-center gap-2">
+        {showWorkspaceSwitcher && (
+          <select
+            aria-label="Switch business workspace"
+            value={user?.activeCompanyId || user?.companyId}
+            disabled={switching}
+            onChange={(e) => void handleSwitchWorkspace(e.target.value)}
+            className="hidden max-w-44 rounded-lg border border-line bg-surface px-2 py-1.5 text-xs font-semibold text-ink-soft sm:block"
+          >
+            {workspaces.map((w) => (
+              <option key={w.companyId} value={w.companyId}>
+                {w.name}
+              </option>
+            ))}
+          </select>
+        )}
         <NotificationsPopover />
         <div className="hidden text-right sm:block">
           <p className="max-w-48 truncate text-sm font-semibold text-ink flex items-center gap-1 justify-end">

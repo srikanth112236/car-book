@@ -1,5 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { usePortalStore } from '../store';
+import { portalApi, type PortalNotification } from '../api/portal.api';
+import { connectSocket } from '@/lib/socket';
+import { getCustomerAccessToken } from '@/lib/session-memory';
 
 export interface CustomerNotificationItem {
   id: string;
@@ -11,81 +14,90 @@ export interface CustomerNotificationItem {
   link?: string;
 }
 
-const INITIAL_NOTIFICATIONS: CustomerNotificationItem[] = [
-  {
-    id: 'cn-101',
-    title: 'Trip Confirmed & Dispatched 🚗',
-    message: 'Your Hyundai Creta (TS09-EX-4091) has been assigned. Driver Ramesh (+91-9876543210) is en-route.',
-    timestamp: '5 mins ago',
-    type: 'booking',
-    read: false,
-    link: '/customer/bookings',
-  },
-  {
-    id: 'cn-102',
-    title: 'Rental Agreement Ready for E-Sign 📄',
-    message: 'Please review and e-sign your digital rental agreement before vehicle handover.',
-    timestamp: '25 mins ago',
-    type: 'contract',
-    read: false,
-    link: '/customer/contracts',
-  },
-  {
-    id: 'cn-103',
-    title: 'Payment Received (₹4,500) 💳',
-    message: 'Payment for Booking #BK-9021 confirmed via UPI. Tax invoice #INV-9021 is generated.',
-    timestamp: '2 hours ago',
-    type: 'payment',
-    read: true,
-    link: '/customer/invoices',
-  },
-  {
-    id: 'cn-104',
-    title: '500 Loyalty Bonus Points Added 🎁',
-    message: 'Congratulations! You earned 500 bonus points for completing your weekend trip.',
-    timestamp: '1 day ago',
-    type: 'offer',
-    read: true,
-    link: '/customer/rewards',
-  },
-];
+function relativeTime(value: string): string {
+  const when = new Date(value).getTime();
+  if (!Number.isFinite(when)) return '';
+  const diff = Math.max(0, Date.now() - when);
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins} min${mins === 1 ? '' : 's'} ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
+  const days = Math.floor(hours / 24);
+  return `${days} day${days === 1 ? '' : 's'} ago`;
+}
+
+function toItem(n: PortalNotification): CustomerNotificationItem {
+  return {
+    id: n.id,
+    title: n.title,
+    message: n.message,
+    timestamp: relativeTime(n.timestamp),
+    type: n.type,
+    read: n.read,
+    link: n.link,
+  };
+}
+
+function customerToken(): string | undefined {
+  return getCustomerAccessToken() || undefined;
+}
 
 export function useCustomerRealtimeNotifications() {
   const phone = usePortalStore((s) => s.phone);
-  const [notifications, setNotifications] = useState<CustomerNotificationItem[]>(INITIAL_NOTIFICATIONS);
-  const [isConnected, setIsConnected] = useState<boolean>(true);
+  const [notifications, setNotifications] = useState<CustomerNotificationItem[]>([]);
+  const [isConnected, setIsConnected] = useState<boolean>(false);
 
-  // Live WebSocket / SSE Listener effect
-  useEffect(() => {
-    if (!phone) return;
-
-    setIsConnected(true);
-
-    // Simulate periodic live real-time notifications for active customer sessions
-    const timer = setTimeout(() => {
-      const liveNotice: CustomerNotificationItem = {
-        id: `cn-${Date.now()}`,
-        title: 'Vehicle Handover Inspection Live 📸',
-        message: 'Odometer and vehicle condition photos uploaded by driver. Ready for check-in verification.',
-        timestamp: 'Just now',
-        type: 'booking',
-        read: false,
-        link: '/customer/handover',
-      };
-      setNotifications((prev) => [liveNotice, ...prev]);
-    }, 15000);
-
-    return () => clearTimeout(timer);
+  const load = useCallback(async () => {
+    if (!phone || !customerToken()) return;
+    try {
+      const rows = await portalApi.notifications();
+      setNotifications(rows.map(toItem));
+    } catch {
+      setIsConnected(false);
+    }
   }, [phone]);
 
+  useEffect(() => {
+    if (!phone) {
+      setNotifications([]);
+      return;
+    }
+    void load();
+
+    const timer = window.setInterval(() => void load(), 30_000);
+    const onFocus = () => void load();
+    window.addEventListener('focus', onFocus);
+
+    let socket: ReturnType<typeof connectSocket> | null = null;
+    try {
+      socket = connectSocket(customerToken());
+      setIsConnected(Boolean(socket?.connected));
+      socket?.on('connect', () => setIsConnected(true));
+      socket?.on('disconnect', () => setIsConnected(false));
+      socket?.on('notification', () => void load());
+    } catch {
+      socket = null;
+      setIsConnected(false);
+    }
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      socket?.off('connect');
+      socket?.off('disconnect');
+      socket?.off('notification');
+    };
+  }, [phone, load]);
+
   const markAsRead = useCallback((id: string) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-    );
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    void portalApi.markNotificationRead(id).catch(() => {});
   }, []);
 
   const markAllAsRead = useCallback(() => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    void portalApi.markAllNotificationsRead().catch(() => {});
   }, []);
 
   const unreadCount = notifications.filter((n) => !n.read).length;

@@ -56,7 +56,7 @@ export const TripHandshakeSummaryModal: React.FC<TripHandshakeSummaryModalProps>
     booking?.customer?.phone ||
     booking?.customerPhone ||
     booking?.phone ||
-    '5555555555';
+    '';
 
   const customerRef =
     booking?.customer?.customerNumber ||
@@ -66,28 +66,28 @@ export const TripHandshakeSummaryModal: React.FC<TripHandshakeSummaryModalProps>
   const pickupLocation =
     booking?.trip?.pickup ||
     booking?.trip?.pickupAddress ||
-    'Hub Station';
+    'Not recorded';
 
   const dropoffLocation =
     booking?.trip?.drop ||
     booking?.trip?.dropAddress ||
     booking?.trip?.destination ||
-    'Dropoff Destination';
+    'Not recorded';
 
   const isWithDriver = booking?.withDriver !== false;
 
-  const totalFare = Number(booking?.pricingSnapshot?.total ?? booking?.total ?? 1400);
+  const totalFare = Number(booking?.pricingSnapshot?.total ?? booking?.total ?? 0);
   const initialPaid = Number(booking?.paymentSummary?.paid ?? booking?.paid ?? 0);
   const initialBalance = Math.max(0, totalFare - initialPaid);
 
   const effectivePaid = onlinePaymentReceived ? totalFare : initialPaid;
   const effectiveBalance = onlinePaymentReceived ? 0 : initialBalance;
 
-  // Odometer & KMs breakdown
-  const startKm = Number(pickupOdo || 12450);
-  const endKm = Number(returnOdo || 12680);
+  // Readings come from the recorded handover only; never invent a distance.
+  const startKm = Number(pickupOdo || 0);
+  const endKm = Number(returnOdo || 0);
   const totalKmRun = Math.max(0, endKm - startKm);
-  const packageKm = Number(booking?.pricingSnapshot?.includedKm || booking?.package?.km || 250);
+  const packageKm = Number(booking?.pricingSnapshot?.includedKm || booking?.package?.km || 0);
   const extraKm = Math.max(0, totalKmRun - packageKm);
 
   // Customer payment portal link
@@ -111,7 +111,7 @@ export const TripHandshakeSummaryModal: React.FC<TripHandshakeSummaryModalProps>
         event.type === 'PAYMENT_COMPLETED'
       ) {
         setOnlinePaymentReceived(event);
-        toast(`🎉 Realtime Alert: Customer paid remaining balance online! Booking #${booking.bookingNumber} is settled.`, 'ok');
+        toast(`Customer paid the remaining balance online. Booking #${booking.bookingNumber} is settled.`, 'ok');
       }
     });
 
@@ -179,6 +179,8 @@ export const TripHandshakeSummaryModal: React.FC<TripHandshakeSummaryModalProps>
 
     try {
       // 1. Record payment in finance ledger
+      // Do not swallow ledger failures: completing the handover without a
+      // payment row was the source of “paid booking, missing money” drift.
       await paymentsApi.record({
         bookingId: booking._id,
         customerId: booking.customerId || booking.customer?._id,
@@ -188,8 +190,6 @@ export const TripHandshakeSummaryModal: React.FC<TripHandshakeSummaryModalProps>
         notes: notesInput ? `${paymentMethod} recorded at handover: ${notesInput}` : `${paymentMethod} collected at dropoff desk`,
         proofUrl: proofPreview || undefined,
         receiptUrl: proofPreview || undefined,
-      }).catch((err) => {
-        console.warn('Backend payment record error (offline fallback):', err);
       });
 
       // 2. Update booking return handover status to Completed
@@ -226,20 +226,6 @@ export const TripHandshakeSummaryModal: React.FC<TripHandshakeSummaryModalProps>
         },
       });
 
-      // 4. Update local storage for seamless cross-tab view consistency
-      try {
-        localStorage.setItem(`wh-booking-status-${booking._id}`, JSON.stringify({
-          status: 'Completed',
-          completedAt: new Date().toISOString(),
-          paidInFull: true,
-        }));
-        localStorage.setItem(`wh-booking-status-${booking.bookingNumber}`, JSON.stringify({
-          status: 'Completed',
-          completedAt: new Date().toISOString(),
-          paidInFull: true,
-        }));
-      } catch {}
-
       toast(`✓ ${paymentMethod} payment of ${inr(amount)} recorded! Booking #${booking.bookingNumber} is Closed & Completed.`, 'ok');
       onSuccessClose();
     } catch (err: any) {
@@ -264,10 +250,6 @@ export const TripHandshakeSummaryModal: React.FC<TripHandshakeSummaryModalProps>
           remainingBalance: 0,
         },
       });
-      try {
-        localStorage.setItem(`wh-booking-status-${booking._id}`, JSON.stringify({ status: 'Completed' }));
-        localStorage.setItem(`wh-booking-status-${booking.bookingNumber}`, JSON.stringify({ status: 'Completed' }));
-      } catch {}
       toast(`✓ Booking #${booking.bookingNumber} confirmed & marked Completed!`, 'ok');
       onSuccessClose();
     } catch (err: any) {

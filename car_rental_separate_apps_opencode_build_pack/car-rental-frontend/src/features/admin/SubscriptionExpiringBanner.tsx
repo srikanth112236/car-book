@@ -59,9 +59,7 @@ export function SubscriptionExpiringBanner() {
   const { user } = useAuthStore();
 
   // Superadmins or users without tenant don't get restricted by tenant billing
-  if (!user || user.isPlatformSuperAdmin || !user.companyId) {
-    return null;
-  }
+  const enabled = Boolean(user && !user.isPlatformSuperAdmin && user.companyId);
 
   // Fetch subscription info
   const { data: subData, isLoading } = useQuery<MySubscriptionResponse>({
@@ -71,7 +69,10 @@ export function SubscriptionExpiringBanner() {
       return res.data;
     },
     staleTime: 60 * 1000,
+    enabled,
   });
+
+  if (!enabled) return null;
 
   if (isLoading || !subData) return null;
 

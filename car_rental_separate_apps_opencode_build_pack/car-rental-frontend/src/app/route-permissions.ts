@@ -1,5 +1,5 @@
 /**
- * Target route matrix — single source of truth for route permissions and roles.
+ * Target route matrix ï¿½ single source of truth for route permissions and roles.
  * Governs app/router.tsx and app/nav.ts.
  */
 
@@ -15,6 +15,7 @@ export const ROUTE_PERMISSIONS = {
     'reports.view',
     'settings.manage',
   ],
+  commandCenter: 'bookings.view',
   profile: [
     'bookings.view',
     'leads.view',
@@ -52,7 +53,7 @@ export const ROUTE_PERMISSIONS = {
   vehicles: 'vehicles.view',
   categories: 'vehicles.view',
   features: 'vehicles.view',
-  documents: 'vehicles.view',
+  documents: 'vehicle.documents',
   drivers: 'drivers.view',
   driverConsole: 'drivers.view',
 

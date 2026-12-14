@@ -24,16 +24,31 @@ function openDB(): Promise<IDBDatabase> {
   });
 }
 
+/** Purge locally cached KYC/handover evidence on logout or shared-desk handoff. */
+export async function clearAllHandoverMedia(): Promise<void> {
+  try {
+    const db = await openDB();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    /* no local cache */
+  }
+}
+
 export async function saveHandoverMedia(key: string, data: any): Promise<boolean> {
   const active = resolveActiveScope();
   const company = active.companyId;
   const userKey = namespacedKey(key);
   const sharedBookingKey = `${company}:booking:${key}`;
 
-  // Save under namespaced, shared company booking, and direct raw key for seamless cross-portal access
+  // Save only tenant-scoped keys. A global raw key would leak one tenant's or
+  // customer's media into another session on a shared device.
   await saveHandoverMediaRaw(userKey, data);
   await saveHandoverMediaRaw(sharedBookingKey, data);
-  await saveHandoverMediaRaw(key, data);
   return true;
 }
 
@@ -53,11 +68,34 @@ async function saveHandoverMediaRaw(key: string, data: any): Promise<boolean> {
   }
 }
 
+async function deleteHandoverMediaRaw(key: string): Promise<void> {
+  try {
+    const db = await openDB();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    /* no local copy */
+  }
+}
+
+/** Remove a draft or offline copy for one handover without touching other bookings. */
+export async function clearHandoverMedia(key: string): Promise<void> {
+  const active = resolveActiveScope();
+  await Promise.all([
+    deleteHandoverMediaRaw(namespacedKey(key)),
+    deleteHandoverMediaRaw(`${active.companyId}:booking:${key}`),
+  ]);
+}
+
 export async function getHandoverMedia<T = any>(key: string): Promise<T | null> {
   const active = resolveActiveScope();
   const company = active.companyId;
 
-  // Search cascade: 1) Tenant booking shared key -> 2) Namespaced key -> 3) Raw key
+  // Search only tenant-scoped keys; never fall back to a global raw key.
   const sharedKey = `${company}:booking:${key}`;
   const userKey = namespacedKey(key);
 
@@ -66,9 +104,6 @@ export async function getHandoverMedia<T = any>(key: string): Promise<T | null> 
 
   const fromUser = await getHandoverMediaRaw<T>(userKey);
   if (fromUser) return fromUser;
-
-  const fromRaw = await getHandoverMediaRaw<T>(key);
-  if (fromRaw) return fromRaw;
 
   return null;
 }
@@ -81,7 +116,7 @@ export function resolveActiveScope(): { companyId: string; userId: string } {
       const u = JSON.parse(rawStaff);
       if (u?.companyId) return { companyId: u.companyId, userId: u._id || 'staff' };
     }
-    const rawCust = localStorage.getItem('wh-customer-session');
+    const rawCust = localStorage.getItem('wh-customer-identity');
     if (rawCust) {
       const c = JSON.parse(rawCust);
       const companyId = c?.companyId || c?.user?.companyId;
@@ -205,6 +240,13 @@ const API_KEY = import.meta.env.VITE_PUBLIC_API_KEY ?? '';
  */
 export function resolveMediaUrl(url: string | null | undefined): string {
   if (!url) return '';
+  if (url.startsWith('data:') || url.startsWith('blob:') || url.startsWith('http://') || url.startsWith('https://')) {
+    return url;
+  }
+  if (url.startsWith('/uploads') || url.startsWith('/api/v1/')) {
+    const origin = API_BASE.replace(/\/api\/v1\/?$/, '');
+    return `${origin}${url}`;
+  }
   return url;
 }
 

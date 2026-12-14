@@ -14,6 +14,9 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
     );
   }
   if (!user) return <Navigate to="/login" replace />;
+  if (String(user.role || '').toUpperCase() === 'CUSTOMER') {
+    return <Navigate to="/customer/dashboard" replace />;
+  }
   if (user.mustChangePassword === true || user.isTemporaryPassword === true) {
     return <Navigate to="/login" replace />;
   }

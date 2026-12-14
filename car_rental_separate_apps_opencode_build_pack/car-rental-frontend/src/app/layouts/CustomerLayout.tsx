@@ -27,6 +27,41 @@ export function CustomerLayout() {
 
   const [collapsed, setCollapsed] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
+
+  useEffect(() => {
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    const onInstall = (event: any) => {
+      event.preventDefault();
+      setInstallPrompt(event);
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('beforeinstallprompt', onInstall);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('beforeinstallprompt', onInstall);
+    };
+  }, []);
+
+  const installCustomerApp = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    setInstallPrompt(null);
+  };
+
+  useEffect(() => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    if (!link) return;
+    const previous = link.getAttribute('href');
+    link.setAttribute('href', '/manifest-customer.webmanifest');
+    return () => {
+      if (previous) link.setAttribute('href', previous);
+    };
+  }, []);
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
@@ -48,23 +83,12 @@ export function CustomerLayout() {
     );
   }
 
-  let displayName = snapshot?.customer?.name ?? 'Ref User';
-  if (phone && typeof localStorage !== 'undefined') {
-    try {
-      const saved = localStorage.getItem(`wh-profile-${phone}`);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed?.name) displayName = parsed.name;
-      }
-    } catch {
-      /* ignore */
-    }
-  }
+  const displayName = snapshot?.customer?.name ?? 'Customer';
 
   const isCompact = collapsed && !isHovered;
 
   const activeTripsCount = (snapshot?.bookings ?? []).filter(
-    (b) => !b.status.toLowerCase().includes('completed') && !b.status.toLowerCase().includes('cancelled')
+    (b) => !['completed', 'cancelled', 'no show', 'refunded', 'lost'].some((s) => b.status.toLowerCase().includes(s))
   ).length;
 
   const rewardPoints = snapshot?.rewards?.balance ?? 0;
@@ -75,6 +99,7 @@ export function CustomerLayout() {
       items: [
         { to: '/customer/dashboard', label: 'Dashboard', icon: 'dashboard', end: true },
         { to: '/customer/bookings', label: 'My Trips', icon: 'booking', badge: activeTripsCount > 0 ? activeTripsCount : undefined },
+        { to: '/customer/book', label: 'Book a Trip', icon: 'booking' },
         { to: '/customer/contracts', label: 'Rental Contracts', icon: 'reports' },
         { to: '/customer/handover', label: 'Vehicle Handover', icon: 'fleet' },
         { to: '/customer/quote', label: 'Get Quote', icon: 'crm' },
@@ -85,6 +110,7 @@ export function CustomerLayout() {
       items: [
         { to: '/customer/subscriptions', label: 'Car Subscriptions (CaaS)', icon: 'finance' },
         { to: '/customer/payments', label: 'Payments', icon: 'finance' },
+        { to: '/customer/payment-methods', label: 'Saved Methods', icon: 'finance' },
         { to: '/customer/invoices', label: 'Tax Invoices', icon: 'reports' },
       ],
     },
@@ -99,12 +125,22 @@ export function CustomerLayout() {
     },
     {
       group: 'Account',
-      items: [{ to: '/customer/profile', label: 'Profile & Settings', icon: 'settings' }],
+      items: [
+        { to: '/customer/support', label: 'Support & Help', icon: 'reports' },
+        { to: '/customer/privacy', label: 'Privacy & My Data', icon: 'settings' },
+        { to: '/customer/profile', label: 'Profile & Settings', icon: 'settings' },
+      ],
     },
   ];
 
   return (
     <div className="flex min-h-screen bg-[#f8fafc] text-slate-900">
+      <a
+        href="#customer-main"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[70] focus:rounded-md focus:bg-teal-700 focus:px-4 focus:py-2.5 focus:text-sm focus:font-semibold focus:text-white"
+      >
+        Skip to content
+      </a>
       {/* Desktop Sidebar Navigation */}
       <aside
         onMouseEnter={() => collapsed && setIsHovered(true)}
@@ -136,7 +172,7 @@ export function CustomerLayout() {
           {NAV_GROUPS.map((group) => (
             <div key={group.group} className="space-y-1">
               {!isCompact && (
-                <div className="px-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                <div className="px-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
                   {group.group}
                 </div>
               )}
@@ -150,7 +186,7 @@ export function CustomerLayout() {
                     cn(
                       'flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-semibold transition-all relative group',
                       isActive
-                        ? 'bg-teal-600 text-white font-bold shadow-xs'
+                        ? 'bg-teal-800 text-white font-bold shadow-xs'
                         : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                     )
                   }
@@ -187,7 +223,7 @@ export function CustomerLayout() {
                   logout();
                   navigate('/customer/login');
                 }}
-                className="text-slate-400 hover:text-red-600 p-1 transition"
+                className="text-slate-500 hover:text-red-600 p-1 transition"
                 title="Sign out"
               >
                 <Icon name="logout" className="h-4 w-4" />
@@ -220,17 +256,27 @@ export function CustomerLayout() {
               <span className="font-bold text-sm text-slate-900">{appName}</span>
             </Link>
             <div className="hidden sm:flex items-center gap-2 text-xs font-semibold text-slate-500">
-              <span>Welcome to <span className="font-bold text-slate-800">{appName} Customer Operations</span></span>
-              <span className="bg-emerald-50 text-emerald-700 font-extrabold text-[10px] px-2 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Live Socket Sync
-              </span>
+              <span>Welcome to <span className="font-bold text-slate-800">{appName} Customer Portal</span></span>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
-            <Link to="/customer/quote">
+            {!online && (
+              <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-800">
+                Offline · showing cached shell
+              </span>
+            )}
+            {installPrompt && (
+              <button
+                onClick={() => void installCustomerApp()}
+                className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700"
+              >
+                Install app
+              </button>
+            )}
+            <Link to="/customer/book">
               <button className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition">
-                <span>⚡ Request Quote</span>
+                <span>+ Book a Trip</span>
               </button>
             </Link>
 
@@ -247,7 +293,7 @@ export function CustomerLayout() {
                     <span className="text-xs font-bold text-slate-800 truncate max-w-28">
                       {displayName}
                     </span>
-                    <span className="text-[10px] text-teal-700 font-bold uppercase tracking-wider">Gold Member</span>
+                    <span className="text-[10px] text-teal-700 font-bold uppercase tracking-wider">Customer</span>
                   </div>
                 </Link>
               </div>
@@ -263,7 +309,7 @@ export function CustomerLayout() {
         </header>
 
         {/* Dynamic Page Content */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto w-full">
+        <main id="customer-main" className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto w-full">
           <Outlet />
         </main>
 
@@ -288,6 +334,7 @@ export function CustomerLayout() {
           {[
             { to: '/customer', label: 'Home', icon: 'dashboard', end: true },
             { to: '/customer/bookings', label: 'Trips', icon: 'booking' },
+            { to: '/customer/book', label: 'Book', icon: 'booking' },
             { to: '/customer/quote', label: 'Quote', icon: 'crm' },
             { to: '/customer/rewards', label: 'Rewards', icon: 'marketing' },
             { to: '/customer/profile', label: 'Profile', icon: 'settings' },

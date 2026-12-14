@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>WheelHouse Mobility — Multi-Branch Remediation Report</title>
+<style>
+  :root{
+    --bg:#f7f4ee;--paper:#fff;--ink:#101826;--soft:#475569;--mute:#64748b;--line:#e3ddd2;
+    --teal:#0f766e;--teal-soft:#e8f5f2;--gold:#9a5f0f;--gold-soft:#fbf1dc;--ok:#13795b;--ok-soft:#e7f7f0;
+    --danger:#b42318;--danger-soft:#fef0ee;--warn:#b45309;--warn-soft:#fff7e7;
+    --font:'Manrope','Segoe UI',system-ui,sans-serif;--display:'Syne','Manrope','Segoe UI',sans-serif;
+  }
+  *{box-sizing:border-box}html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.6}
+  .wrap{max-width:1180px;margin:0 auto;padding:38px 24px 90px}
+  .hero{border:1px solid var(--line);border-radius:28px;padding:40px;background:
+    radial-gradient(820px 360px at 92% -10%,rgba(15,118,110,.13),transparent 62%),
+    radial-gradient(620px 320px at 0% 8%,rgba(154,95,15,.08),transparent 58%),#fff;
+    box-shadow:0 30px 80px -60px rgba(16,24,38,.35)}
+  .eyebrow{margin:0 0 12px;color:var(--teal);font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
+  h1,h2,h3,h4{font-family:var(--display);letter-spacing:-.03em;line-height:1.1}
+  h1{margin:0;font-size:40px;max-width:900px}
+  h2{margin:0 0 8px;font-size:26px}h3{margin:0 0 8px;font-size:18px}
+  p{margin:0 0 12px;color:var(--soft)}
+  .lead{font-size:17px;max-width:880px}.meta{margin-top:16px;color:var(--mute);font-size:12px}
+  code,.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.86em}
+  code{background:#f4f0e8;border:1px solid var(--line);border-radius:5px;padding:1px 5px;color:#1f2937}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:26px}
+  .kpi{border:1px solid var(--line);border-radius:16px;background:#fff;padding:15px}
+  .kpi strong{display:block;font-family:var(--display);font-size:27px;line-height:1;color:var(--ink)}
+  .kpi span{display:block;margin-top:5px;color:var(--mute);font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+  .kpi .good{color:var(--ok)}
+  .toc{margin-top:24px;border:1px solid var(--line);border-radius:18px;background:#fdfbf7;padding:18px 20px}
+  .toc strong{display:block;margin-bottom:8px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+  .toc-links{display:flex;flex-wrap:wrap;gap:8px}
+  .toc a{display:inline-block;border:1px solid var(--line);border-radius:999px;background:#fff;padding:5px 10px;color:var(--soft);font-size:11px;font-weight:700;text-decoration:none}
+  .toc a:hover{border-color:var(--teal);color:var(--teal)}
+  section.block{margin-top:30px;border:1px solid var(--line);border-radius:24px;background:#fff;padding:28px}
+  .callout{border-left:4px solid var(--teal);background:var(--teal-soft);border-radius:0 14px 14px 0;padding:16px 18px}
+  .callout.ok{border-left-color:var(--ok);background:var(--ok-soft)}
+  .callout.warn{border-left-color:var(--warn);background:var(--warn-soft)}
+  .callout p:last-child{margin-bottom:0}
+  .badge{display:inline-flex;align-items:center;border-radius:999px;padding:3px 9px;font-size:9px;font-weight:900;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
+  .badge.fixed{color:var(--ok);background:var(--ok-soft)}
+  .badge.partial{color:var(--gold);background:var(--gold-soft)}
+  .badge.open{color:var(--danger);background:var(--danger-soft)}
+  .badge.info{color:var(--teal);background:var(--teal-soft)}
+  .grid{display:grid;gap:14px}.grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}.grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .card{border:1px solid var(--line);border-radius:16px;background:#fdfbf7;padding:17px}
+  .card strong{display:block;font-size:13px;margin-bottom:4px;color:var(--ink)}.card p{margin:0;font-size:13px}
+  .table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;min-width:620px}
+  th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  th{color:var(--mute);font-size:10px;letter-spacing:.08em;text-transform:uppercase;background:#fbf9f4}
+  tr:last-child td{border-bottom:none}.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .bar{display:grid;grid-template-columns:160px 1fr 72px;gap:10px;align-items:center;margin-top:8px;font-size:12px}
+  .bar span:first-child{color:var(--soft);font-weight:700}
+  .track{height:9px;border-radius:999px;background:#eee9df;overflow:hidden}
+  .fill{height:100%;border-radius:999px;background:linear-gradient(90deg,var(--teal),#4fb3a7)}
+  .fill.before{background:linear-gradient(90deg,var(--danger),#e07a6e)}
+  .muted{color:var(--mute);font-size:12px}
+  ul,ol{margin:8px 0 0 20px;padding:0}li{margin:5px 0;color:var(--soft)}
+  .step{display:grid;grid-template-columns:30px 1fr;gap:10px;border:1px solid var(--line);border-radius:12px;background:#fdfbf7;padding:10px 12px;margin-top:8px}
+  .step b{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--teal);color:#fff;font-size:10px}
+  .footer{margin-top:30px;text-align:center;color:var(--mute);font-size:12px}
+  .top{font-size:11px;font-weight:700;text-decoration:none}
+  @media(max-width:900px){.kpis{grid-template-columns:repeat(2,1fr)}.grid.two,.grid.three{grid-template-columns:1fr}h1{font-size:31px}.hero{padding:28px}section.block{padding:20px}.bar{grid-template-columns:110px 1fr 52px}}
+  @media print{body{background:#fff}.wrap{max-width:none;padding:0}.hero,section.block{break-inside:avoid;box-shadow:none}.toc,.top{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="hero" id="top">
+  <p class="eyebrow">WheelHouse Mobility · Remediation & verification report</p>
+  <h1>Multi-branch bookings, CRM and admin: fixed and verified</h1>
+  <p class="lead">
+    This report records what was changed after the multi-branch audit, the before/after data state,
+    what is working now, and the remaining product gaps. The original audit is
+    <a href="./application-admin-branch-audit.html">application-admin-branch-audit.html</a>.
+  </p>
+  <p class="meta">
+    Completed: 7 November 2026 · Tenant: <code>comp_demo_seed01</code> ·
+    Frontend: <code>localhost:5174</code> · Backend: <code>localhost:4100</code> ·
+    Verification: TypeScript, builds, unit tests, branch-specific E2E and full Playwright suite.
+  </p>
+  <div class="kpis">
+    <div class="kpi"><strong class="good">0</strong><span>Invalid branch memberships (was 25)</span></div>
+    <div class="kpi"><strong class="good">0</strong><span>Branchless operational records (was 151 across 9 collections)</span></div>
+    <div class="kpi"><strong class="good">0</strong><span>Invoice vs booking mismatches (was 45/50)</span></div>
+    <div class="kpi"><strong class="good">57 / 57</strong><span>Playwright tests passed (was 55, with 0 branch tests)</span></div>
+  </div>
+  <div class="toc">
+    <strong>Contents</strong>
+    <div class="toc-links">
+      <a href="#summary">Summary</a>
+      <a href="#beforeafter">Before / after</a>
+      <a href="#security">Branch security</a>
+      <a href="#data">Data & finance</a>
+      <a href="#sync">Realtime & UI sync</a>
+      <a href="#crm">CRM & campaigns</a>
+      <a href="#lifecycle">Branch lifecycle</a>
+      <a href="#verification">Verification</a>
+      <a href="#working">What works</a>
+      <a href="#remaining">Remaining gaps</a>
+      <a href="#future">Future-proofing</a>
+      <a href="#runbook">Runbook</a>
+    </div>
+  </div>
+</header>
+
+<section class="block" id="summary">
+  <h2>Executive summary</h2>
+  <div class="callout ok">
+    <strong>All critical and high findings from the audit have been addressed.</strong>
+    <p style="margin-top:6px">
+      Every operational record now carries a branch, branch scope is enforced on the main detail and mutation
+      paths, search no longer overwrites the branch fence, invoices are branch-owned and update from their
+      booking, local browser status overrides have been removed, realtime events are routed to branch rooms,
+      exports and notifications are scoped, and branch/user membership has been repaired and tested.
+    </p>
+  </div>
+  <div class="callout warn" style="margin-top:12px">
+    <strong>Two medium product gaps remain intentionally, plus deployment steps.</strong>
+    <p style="margin-top:6px">
+      There is still no branch-transfer workflow (moving a booking/customer/vehicle from one branch to another),
+      and branch timezone/hierarchy is not yet used for reporting or branch-level invoice series. These are
+      product features, not data-leak bugs. The data repair script must be run once in each environment.
+    </p>
+  </div>
+
+  <div class="grid three" style="margin-top:16px">
+    <div class="card"><strong>Security boundary</strong><p>Restricted staff now receive 403 on another branch's list, booking, invoice, payment, customer, vehicle and export requests. A new E2E test proves this against a temporary branch-only user.</p></div>
+    <div class="card"><strong>Data integrity</strong><p>Invoices, follow-ups, rides, subscriptions, rewards and referrals have branch IDs. A repair script backfilled existing data and reconciled the booking/payment/invoice ledgers.</p></div>
+    <div class="card"><strong>Operational sync</strong><p>Booking assignment reserves assets; completion and cancellation release them; portal handover emits a server event; local status overrides no longer win over the API.</p></div>
+  </div>
+</section>
+
+<section class="block" id="beforeafter">
+  <h2>Before / after</h2>
+  <p>Read-only database snapshot after the repair and the final E2E run.</p>
+  <div class="grid two">
+    <div class="card">
+      <strong>Data repair</strong>
+      <div class="bar"><span>Invalid user branch IDs</span><div class="track"><div class="fill before" style="width:100%"></div></div><span>25 → 0</span></div>
+      <div class="bar"><span>Branchless invoices</span><div class="track"><div class="fill before" style="width:100%"></div></div><span>50 → 0</span></div>
+      <div class="bar"><span>Branchless follow-ups</span><div class="track"><div class="fill before" style="width:100%"></div></div><span>24 → 0</span></div>
+      <div class="bar"><span>Branchless rides</span><div class="track"><div class="fill before" style="width:100%"></div></div><span>30 → 0</span></div>
+      <div class="bar"><span>Branchless subscriptions</span><div class="track"><div class="fill before" style="width:100%"></div></div><span>10 → 0</span></div>
+      <div class="bar"><span>Branchless rewards / referrals</span><div class="track"><div class="fill before" style="width:100%"></div></div><span>32 → 0</span></div>
+    </div>
+    <div class="card">
+      <strong>Financial consistency</strong>
+      <div class="bar"><span>Invoice ≠ booking paid</span><div class="track"><div class="fill before" style="width:90%"></div></div><span>45 → 0</span></div>
+      <div class="bar"><span>Booking ≠ payment ledger</span><div class="track"><div class="fill before" style="width:100%"></div></div><span>50 → 0</span></div>
+      <div class="bar"><span>Branchless invoices</span><div class="track"><div class="fill before" style="width:100%"></div></div><span>50 → 0</span></div>
+      <div class="bar"><span>Branchless bookings / customers</span><div class="track"><div class="fill before" style="width:12%"></div></div><span>3 → 0</span></div>
+      <div class="bar"><span>Branchless quotes</span><div class="track"><div class="fill before" style="width:12%"></div></div><span>2 → 0</span></div>
+      <div class="bar"><span>Branch-specific E2E tests</span><div class="track"><div class="fill" style="width:100%"></div></div><span>0 → 2</span></div>
+    </div>
+  </div>
+
+  <h3 style="margin-top:22px">Final data distribution</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Collection</th><th class="num">Total</th><th class="num">No branch</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td>Bookings</td><td class="num">52</td><td class="num">0</td><td><span class="badge fixed">Complete</span></td></tr>
+        <tr><td>Leads</td><td class="num">24</td><td class="num">0</td><td><span class="badge fixed">Complete</span></td></tr>
+        <tr><td>Customers</td><td class="num">21</td><td class="num">0</td><td><span class="badge fixed">Complete</span></td></tr>
+        <tr><td>Payments</td><td class="num">50</td><td class="num">0</td><td><span class="badge fixed">Complete</span></td></tr>
+        <tr><td>Invoices</td><td class="num">50</td><td class="num">0</td><td><span class="badge fixed">Complete · 26 Paid</span></td></tr>
+        <tr><td>Follow-ups</td><td class="num">24</td><td class="num">0</td><td><span class="badge fixed">Complete</span></td></tr>
+        <tr><td>Rides</td><td class="num">30</td><td class="num">0</td><td><span class="badge fixed">Complete</span></td></tr>
+        <tr><td>Customer subscriptions</td><td class="num">10</td><td class="num">0</td><td><span class="badge fixed">Complete</span></td></tr>
+        <tr><td>Reward transactions</td><td class="num">20</td><td class="num">0</td><td><span class="badge fixed">Complete</span></td></tr>
+        <tr><td>Referrals</td><td class="num">12</td><td class="num">0</td><td><span class="badge fixed">Complete</span></td></tr>
+        <tr><td>Subscription plans</td><td class="num">5</td><td class="num">5</td><td><span class="badge info">Global catalogue by design</span></td></tr>
+        <tr><td>Notifications</td><td class="num">0</td><td class="num">0</td><td><span class="badge info">No records</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="muted" style="margin-top:10px">Users: 29 total, 20 restricted, 0 invalid branch IDs. All four branches have zero assigned staff because the demo staff are intentionally global; assigning any staff through Branches now removes global access and updates both sides.</p>
+</section>
+
+<section class="block" id="security">
+  <h2>Branch security fixed</h2>
+  <div class="grid two">
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Central branch scope helpers</strong><p>Added <code>assertResourceBranch</code>, <code>canAccessAnyBranch</code> and <code>mergeOrFilter</code>. By-ID operations now fail closed when a restricted user requests another branch or a branchless record.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Bookings & dispatch</strong><p>Booking detail, transition, assignment, contracts, availability, QR verification and dispatch now assert the booking branch. Creating a booking requires a valid active branch and validates quote/package/vehicle/driver branch compatibility.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">CRM & customers</strong><p>Lead update, assignment, notes, conversion, customer detail/update/delete, follow-ups and boards assert branch scope. Batch assignment selects only accessible leads and branch-compatible sales executives.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Finance</strong><p>Payments, refunds, invoices and invoice generation assert branch. Payment/refund updates the invoice projection in the same transaction.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Fleet & rides</strong><p>Vehicle/driver detail, status, maintenance, documents, rides and dispatch are branch-checked. Creating a vehicle/driver falls back to a branch instead of creating orphans.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Subscriptions & CaaS admin</strong><p>Plan/subscription admin lists are fenced. Assign, swap, handover, return, payment approval, clear-payment and QR verification validate the subscription branch.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Search cannot erase the fence</strong><p>Vehicle, expense and customer-report search now merge with the branch <code>$or</code> instead of replacing it. A restricted search test is included.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Exports</strong><p>Export summary/Excel/JSON use the branch fence, assert branch access, and include invoices/expenses. Payments and drivers no longer bypass branch filtering.</p></div>
+  </div>
+</section>
+
+<section class="block" id="data">
+  <h2>Data model, finance and asset sync</h2>
+  <div class="grid two">
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Branch columns completed</strong><p>Added <code>branchId</code> to invoices, follow-ups, rides, reward transactions, referrals, notifications and audit logs. Added compound indexes for bookings, leads, quotes, vehicles and payments.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Invoice projection</strong><p>Invoices now store the booking's branch and are updated when payments/refunds change the booking. Existing invoices were backfilled and reconciled to their booking.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Payment ↔ booking ↔ invoice</strong><p>Payment branch and customer must match the booking. The invoice paid/balance/status projection runs inside the payment/refund transaction.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Asset release</strong><p>Cancel, complete, no-show and refunded transitions release the vehicle/driver when no other active booking uses them. Assignment reserves available assets and releases replaced ones.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Portal handover</strong><p>The customer return handover no longer invents a paid state without a ledger row. It emits a server event, releases assets and lets the socket refresh admin/dispatch screens.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Repair runbook</strong><p><code>scripts/repair-branch-scope.js</code> is idempotent: repairs user memberships, rebuilds assigned staff, backfills branch IDs and reconciles finance. It ran successfully against the demo tenant.</p></div>
+  </div>
+</section>
+
+<section class="block" id="sync">
+  <h2>Realtime and admin UI sync</h2>
+  <div class="grid two">
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Branch realtime rooms</strong><p>JWTs now include role, branch IDs and global flag. Global staff join the company room; restricted staff join only their branch rooms; customers/drivers do not join the staff company room. Events include <code>branchId</code> and emit to the branch room.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Local status overrides removed</strong><p>Admin handover, contract manager, driver duty, customer widgets, booking hooks and handover modals no longer read/write <code>wh-booking-status-*</code> or local custom bookings as authoritative state.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Server-pushed handover</strong><p>Portal handover publishes <code>booking.handover_updated</code>. The shared socket provider invalidates bookings, dispatch, dashboards and reports; booking transitions publish <code>booking.status_changed</code> too.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Admin data refresh</strong><p>Booking/payment mutations invalidate dashboard and reports. Client-side branch re-filtering was removed from bookings, customers, invoices and payments so the server owns pagination and branch scope.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Notifications</strong><p>Notifications store <code>branchId</code>; lists are scoped to current user/company-wide records and assigned branches; mark-read and clear-read are no longer company-wide destructive actions.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Branch labels</strong><p>Corrupted branch selector labels were replaced with clean text and stable icon prefixes.</p></div>
+  </div>
+</section>
+
+<section class="block" id="crm">
+  <h2>CRM, campaigns and users</h2>
+  <div class="grid two">
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Lead assignment</strong><p>Batch assignment uses branch-fenced leads and accessible sales executives; specific/round-robin modes reject an executive who is not assigned to the lead branch.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Follow-ups</strong><p>Follow-ups now carry branch IDs, are fenced in lists/boards, and every create/complete/reschedule/cancel action checks the branch.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Campaigns</strong><p>Audience preview, dispatch and history are branch-fenced. A restricted user cannot target all branches by omitting <code>branchId</code>.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Users</strong><p>User and sales-exec lists are branch-scoped for restricted users. Branch IDs are validated on create/update; branch membership updates both the user and <code>branch.assignedStaffIds</code>.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Customer lifecycle</strong><p>Customer create prevents duplicate phone/email records; update syncs the linked portal user by old/new identity; delete deactivates the portal login.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Branchless creation</strong><p>Bookings, quotes, leads, customers, expenses, vehicles, drivers, subscriptions and campaigns resolve a branch or fail with a clear error. Public leads route to the default active branch.</p></div>
+  </div>
+</section>
+
+<section class="block" id="lifecycle">
+  <h2>Branch lifecycle and settings</h2>
+  <div class="grid two">
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Branch deletion guard</strong><p>Deletion now checks bookings, leads, customers, quotes, vehicles, drivers, payments, invoices, expenses, subscriptions, campaigns, follow-ups, rides, rewards and referrals, plus directly assigned users.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Staff assignment sync</strong><p>Assigning staff through a branch sets <code>allBranches=false</code> for non-customer users and adds the branch ID; editing a user updates the branch's assigned staff list. Customers are excluded from staff assignment.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Settings access</strong><p><code>allowSettingsAccess</code> is now enforced for settings and export actions based on the active/assigned branch.</p></div>
+    <div class="card"><span class="badge fixed">Fixed</span><strong style="margin-top:8px">Branch list hygiene</strong><p>Deleted branches are excluded from the branch list. The repair script removes stale IDs and rebuilds assignments.</p></div>
+  </div>
+</section>
+
+<section class="block" id="verification">
+  <h2>Verification evidence</h2>
+  <div class="grid three">
+    <div class="card"><strong>Backend</strong><p>TypeScript clean · Nest build pass · Jest <strong>8/8</strong>.</p></div>
+    <div class="card"><strong>Frontend</strong><p>TypeScript clean · Vite build pass · Vitest <strong>8/8</strong>.</p></div>
+    <div class="card"><strong>End-to-end</strong><p><strong>57/57 passed</strong> · 0 failed · 0 flaky · 0 skipped · 204s.</p></div>
+  </div>
+  <h3 style="margin-top:22px">New regression coverage</h3>
+  <ul>
+    <li><strong>Branch invoice ownership:</strong> every invoice has a branch and its paid amount matches its booking.</li>
+    <li><strong>Restricted branch staff:</strong> own branch list succeeds; another branch list, booking detail, invoices, payments and export summary return 403; vehicle search cannot leak; export summary is branch-scoped.</li>
+  </ul>
+  <h3 style="margin-top:18px">Test reports</h3>
+  <ul>
+    <li><a href="./application-admin-branch-audit.html">Original audit — application-admin-branch-audit.html</a></li>
+    <li><a href="./application-e2e-report.html">E2E report — application-e2e-report.html</a></li>
+    <li><code>playwright-report/index.html</code></li>
+    <li><code>test-results/results.json</code></li>
+  </ul>
+</section>
+
+<section class="block" id="working">
+  <h2>What is working now</h2>
+  <div class="grid three">
+    <div class="card"><span class="badge fixed">Working</span><strong style="margin-top:8px">Company isolation</strong><p>JWT-derived company scope, cross-company tests and header-tamper tests remain green.</p></div>
+    <div class="card"><span class="badge fixed">Working</span><strong style="margin-top:8px">Branch isolation</strong><p>Restricted staff list, detail, mutation, search, export and QR paths now fail closed on another branch.</p></div>
+    <div class="card"><span class="badge fixed">Working</span><strong style="margin-top:8px">Booking-to-cash</strong><p>Branch-owned booking, payment, invoice and asset state move together; payment/refund updates invoice projection.</p></div>
+    <div class="card"><span class="badge fixed">Working</span><strong style="margin-top:8px">CRM</strong><p>Branch-fenced leads, customers, assignments, follow-ups and conversion; duplicate customer creation is blocked.</p></div>
+    <div class="card"><span class="badge fixed">Working</span><strong style="margin-top:8px">Admin sync</strong><p>Server socket events invalidate bookings, dispatch, finances, dashboards and reports; local browser status is no longer authoritative.</p></div>
+    <div class="card"><span class="badge fixed">Working</span><strong style="margin-top:8px">Branch management</strong><p>Staff assignment, settings access, branch deletion guard and stale membership repair work together.</p></div>
+  </div>
+</section>
+
+<section class="block" id="remaining">
+  <h2>Remaining gaps and product decisions</h2>
+  <p>These are not unresolved critical/high data-leak defects. They are the next product layer.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Gap</th><th>Current state</th><th>Recommendation</th></tr></thead>
+      <tbody>
+        <tr><td>Branch transfer workflow</td><td>Records are branch-owned, and deletion is blocked when dependants exist. There is no “move booking/customer/vehicle/subscription to another branch” action.</td><td>Add an audited transfer endpoint and admin action with source/destination approval, asset re-check and notification.</td></tr>
+        <tr><td>Branch timezone and hierarchy</td><td><code>timezone</code> exists on branches but reports and booking cut-offs still use server time. Branches are flat; no region/cluster.</td><td>Use branch timezone in reports, dispatch, invoices and reminders; add an optional region/company hierarchy.</td></tr>
+        <tr><td>Branch invoice series / tax profile</td><td>Invoice numbers and GST settings remain company-wide; invoices now have a branch but not a separate legal series.</td><td>Add per-branch invoice prefix/series, GSTIN and tax profile if branches are separate tax locations.</td></tr>
+        <tr><td>CaaS live events</td><td>Subscription events are emitted to the company realtime stream. Branch staff do not receive leaked data, but they may miss a branch-only CaaS update.</td><td>Route subscription events with <code>branchId</code> to the branch room and include them in the shared invalidation map.</td></tr>
+        <tr><td>Export completeness</td><td>Summary/Excel/JSON now include bookings, leads, customers, fleet, drivers, payments, invoices, expenses and quotes. Subscriptions, rewards, referrals and campaigns are not yet sheets.</td><td>Add the remaining branch-owned collections and a manifest/hash for backup verification.</td></tr>
+        <tr><td>Global catalogue records</td><td>CaaS plans and some package rows have no branch by design (company-wide catalogue).</td><td>Keep them global, but make “global” explicit in the UI and admin filters.</td></tr>
+        <tr><td>Demo staff defaults</td><td>Seeded staff are <code>allBranches:true</code> so demos see all data; the branch test creates a restricted user to prove enforcement.</td><td>For a branch demo, assign one staff member to a single branch in Branches and show the difference.</td></tr>
+        <tr><td>Data-health dashboard</td><td>The repair script and tests exist; there is no live admin page for orphaned branches, stale invoices or unreconciled payments.</td><td>Add scheduled invariant checks and a “Data health” admin page with repair actions.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="block" id="future">
+  <h2>How future features should use this</h2>
+  <div class="grid two">
+    <div class="step"><b>1</b><div><strong>List endpoints</strong><p>Build <code>filter = { companyId }</code>, then <code>applyBranchFence(filter, user, fields)</code>; if a branch query is supplied, <code>assertBranchAccess</code> first. Never replace <code>$or</code>; use <code>mergeOrFilter</code>.</p></div></div>
+    <div class="step"><b>2</b><div><strong>Detail and mutation endpoints</strong><p>Load by ID, then <code>assertSameCompany</code> and <code>assertResourceBranch</code>. Do not trust a branch ID from the request body as proof of access.</p></div></div>
+    <div class="step"><b>3</b><div><strong>Create endpoints</strong><p>Resolve the branch from the supplied branch, related vehicle/package/customer/lead, or the restricted user's branch. If unresolved, fail with a clear 400. Never silently create an orphan.</p></div></div>
+    <div class="step"><b>4</b><div><strong>Realtime</strong><p>Every branch event must carry <code>branchId</code>; emit to <code>branch:&lt;id&gt;</code> and the company room for global staff. Clients never filter sensitive data after receiving it.</p></div></div>
+    <div class="step"><b>5</b><div><strong>Finance</strong><p>Payment ledger is authoritative. Booking and invoice are projections. Update all three inside one transaction; reconciliation must be idempotent.</p></div></div>
+    <div class="step"><b>6</b><div><strong>Fleet lifecycle</strong><p>Assignment reserves assets; completion/cancellation releases them only when no other active booking uses them. Put this in one service, not in each controller.</p></div></div>
+    <div class="step"><b>7</b><div><strong>Tests</strong><p>Any new branch-owned endpoint needs a restricted two-branch test. Search endpoints need a “search must not leak” test. Finance changes need an invoice projection test.</p></div></div>
+    <div class="step"><b>8</b><div><strong>Seeds</strong><p>Never delete branches that users reference. Upsert by stable name/ID, stamp branch IDs, then run <code>repair-branch-scope.js</code> after seeding and assert zero orphans.</p></div></div>
+  </div>
+</section>
+
+<section class="block" id="runbook">
+  <h2>Deployment runbook</h2>
+  <ol>
+    <li>Deploy the updated backend and frontend.</li>
+    <li>Run the repair once per tenant/environment: <code>node scripts/repair-branch-scope.js &lt;companyId&gt;</code>.</li>
+    <li>Verify counts: every operational record has a valid branch; invoices match booking paid; no invalid user branch IDs.</li>
+    <li>Run <code>npx tsc --noEmit</code>, <code>npm run build</code>, unit tests and <code>npx playwright test</code>.</li>
+    <li>For a branch-restricted demo, assign staff to a branch in <em>Settings → Branches</em>; this now disables global access for that user.</li>
+    <li>Keep the branch isolation E2E test in CI; it creates and deactivates a temporary user automatically.</li>
+  </ol>
+  <div class="callout warn" style="margin-top:14px">
+    <strong>Important:</strong> existing deployments with stale branch data must run the repair script; code alone cannot infer every historical branch. The script is idempotent and safe to rerun.
+  </div>
+</section>
+
+<p class="footer">
+  WheelHouse Mobility · Multi-branch remediation and verification · 7 November 2026 ·
+  <a class="top" href="#top">Back to top</a>
+</p>
+</div>
+</body>
+</html>

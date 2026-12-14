@@ -110,8 +110,27 @@ function RecentActivity() {
 }
 
 function ConsolidatedFinancialWidget() {
+  const { activeBranchId, activeBranchName } = useBranchStore();
   const [multiCityPricing, setMultiCityPricing] = useState(true);
-  const { activeBranchName } = useBranchStore();
+  const { data, isLoading } = useQuery({
+    queryKey: ['dashboard', 'financial-summary', activeBranchId],
+    queryFn: () =>
+      api<{
+        data: {
+          mrr: number;
+          avgDailyYield: number;
+          collected30d: number;
+          expenses30d: number;
+          netProfit30d: number;
+          totalVehicles: number;
+          onRent: number;
+          utilisationPct: number;
+          activeSubscriptions: number;
+        };
+      }>(`/reports/financial-summary?branchId=${encodeURIComponent(activeBranchId || 'all')}`),
+  });
+  const s = data?.data;
+  const value = (v: string | number | undefined) => (isLoading ? '…' : v === undefined || v === null ? '—' : v);
 
   return (
     <Card className="p-5 border-indigo-100 space-y-4 bg-gradient-to-br from-indigo-50/40 via-white to-indigo-50/20 text-ink col-span-full shadow-xs">
@@ -119,7 +138,7 @@ function ConsolidatedFinancialWidget() {
         <div>
           <div className="flex items-center gap-2">
             <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold uppercase tracking-wider rounded-full">
-              Super Admin Financial Console
+              Consolidated Financial Console
             </span>
             <span className="px-2.5 py-0.5 bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold rounded-full">
               📍 Selected Hub: {activeBranchName}
@@ -149,26 +168,38 @@ function ConsolidatedFinancialWidget() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs space-y-1">
           <span className="text-slate-500 font-bold uppercase text-[10px]">Monthly Recurring Revenue (MRR)</span>
-          <span className="text-2xl font-black text-slate-800 block">—</span>
-          <span className="text-[10px] text-slate-400">Connect billing to view live MRR</span>
+          <span className="text-2xl font-black text-slate-800 block">{value(s ? money(s.mrr) : undefined)}</span>
+          <span className="text-[10px] text-slate-400">
+            {s ? `${s.activeSubscriptions} active subscription${s.activeSubscriptions === 1 ? '' : 's'}` : 'Active rental subscriptions'}
+          </span>
         </div>
 
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs space-y-1">
           <span className="text-slate-500 font-bold uppercase text-[10px]">Daily Rental Yield</span>
-          <span className="text-2xl font-black text-slate-800 block">—</span>
-          <span className="text-[10px] text-slate-400">No live data yet</span>
+          <span className="text-2xl font-black text-slate-800 block">{value(s ? money(s.avgDailyYield) : undefined)}</span>
+          <span className="text-[10px] text-slate-400">30-day average collected</span>
         </div>
 
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs space-y-1">
-          <span className="text-slate-500 font-bold uppercase text-[10px]">Net Fleet Profitability</span>
-          <span className="text-2xl font-black text-slate-800 block">—</span>
-          <span className="text-[10px] text-slate-400">No live data yet</span>
+          <span className="text-slate-500 font-bold uppercase text-[10px]">Net Profit (30d)</span>
+          <span
+            className={`text-2xl font-black block ${
+              s && s.netProfit30d < 0 ? 'text-rose-600' : 'text-slate-800'
+            }`}
+          >
+            {value(s ? money(s.netProfit30d) : undefined)}
+          </span>
+          <span className="text-[10px] text-slate-400">
+            {s ? `${money(s.collected30d)} collected − ${money(s.expenses30d)} expenses` : 'Revenue minus recorded expenses'}
+          </span>
         </div>
 
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs space-y-1">
           <span className="text-slate-500 font-bold uppercase text-[10px]">Fleet Utilization Rate</span>
-          <span className="text-2xl font-black text-slate-800 block">—</span>
-          <span className="text-[10px] text-slate-400">No live data yet</span>
+          <span className="text-2xl font-black text-slate-800 block">{value(s ? `${s.utilisationPct}%` : undefined)}</span>
+          <span className="text-[10px] text-slate-400">
+            {s ? `${s.onRent} of ${s.totalVehicles} vehicles on trip` : 'Live fleet status'}
+          </span>
         </div>
       </div>
     </Card>
@@ -176,28 +207,43 @@ function ConsolidatedFinancialWidget() {
 }
 
 function VehiclePandLTracker() {
-  const { activeBranchId, activeCity } = useBranchStore();
-
-  const allCarsPandL = [
-    { reg: 'EX-908-NY', model: 'Mercedes-Benz S-Class', hub: 'Hyderabad Hub', revenue: 149995, fuel: 12000, maint: 8500, fastag: 2400, driverSal: 22000, ins: 5000, netProfit: 100095, roi: '66.7%' },
-    { reg: 'BM-777-EX', model: 'BMW 7 Series', hub: 'Bengaluru Hub', revenue: 199996, fuel: 15000, maint: 11000, fastag: 3100, driverSal: 24000, ins: 6500, netProfit: 140396, roi: '70.2%' },
-    { reg: 'AD-888-IN', model: 'Audi A6 L', hub: 'Mumbai Hub', revenue: 99996, fuel: 9500, maint: 4200, fastag: 1800, driverSal: 18000, ins: 3800, netProfit: 62696, roi: '62.7%' },
-    { reg: 'PR-900-GT', model: 'Porsche 911 GT3', hub: 'Hyderabad Hub', revenue: 299997, fuel: 24000, maint: 19000, fastag: 4500, driverSal: 30000, ins: 12000, netProfit: 210497, roi: '70.1%' },
-  ];
-
-  const carsPandL = allCarsPandL.filter(
-    (car) => activeBranchId === 'all' || car.hub.toLowerCase().includes(activeCity.toLowerCase())
-  );
+  const { activeBranchId } = useBranchStore();
+  const can = useCan();
+  const { data, isLoading } = useQuery({
+    queryKey: ['dashboard', 'vehicle-pnl', activeBranchId],
+    queryFn: () =>
+      api<{
+        data: Array<{
+          vehicleId: string;
+          registration: string;
+          model: string;
+          status: string;
+          revenue: number;
+          expenses: number;
+          assetCost?: number;
+          netProfit: number;
+          marginPct: number | null;
+          bookings: number;
+          utilisationPct: number;
+        }>;
+        meta: { expensesTracked: boolean };
+      }>(`/reports/vehicle-pnl?branchId=${encodeURIComponent(activeBranchId || 'all')}&limit=10`),
+    enabled: can('reports.view'),
+  });
+  const rows = data?.data ?? [];
 
   return (
     <Card className="p-5 border-slate-200 space-y-4 col-span-full">
-      <div className="flex items-center justify-between border-b pb-3">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b pb-3">
         <div>
-          <h3 className="text-base font-bold text-slate-900">Vehicle Level P&L & ROI Tracker</h3>
-          <p className="text-xs text-slate-500">Revenue vs Incurred Expenses (Fuel, Maintenance, FASTag, Driver Salary, Insurance) per vehicle</p>
+          <h3 className="text-base font-bold text-slate-900">Vehicle Performance & Yield</h3>
+          <p className="text-xs text-slate-500">
+            Revenue from real bookings, minus operational expenses and asset finance/depreciation from the financials
+            tab. Complete financials on a vehicle to make the asset cost accurate.
+          </p>
         </div>
-        <span className="px-2.5 py-1 bg-slate-100 font-mono text-xs font-bold text-slate-700 rounded-lg">
-          Live Fleet Financial Audit
+        <span className="px-2.5 py-1 bg-slate-100 font-mono text-xs font-bold text-slate-700 rounded-lg whitespace-nowrap">
+          {isLoading ? 'Loading…' : `${rows.length} vehicle${rows.length === 1 ? '' : 's'}`}
         </span>
       </div>
 
@@ -206,55 +252,74 @@ function VehiclePandLTracker() {
           <thead>
             <tr className="bg-slate-100 text-slate-600 font-bold uppercase text-[10px] border-b">
               <th className="p-3">Vehicle</th>
-              <th className="p-3">Hub Location</th>
+              <th className="p-3">Status</th>
+              <th className="p-3">Bookings</th>
               <th className="p-3">Revenue (Gross)</th>
-              <th className="p-3">Expenses breakdown</th>
+              <th className="p-3">Expenses</th>
+              <th className="p-3">Asset cost</th>
+              <th className="p-3">Utilisation</th>
               <th className="p-3">Net Profit</th>
-              <th className="p-3">ROI (%)</th>
+              <th className="p-3">Margin (%)</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {carsPandL.map((car) => {
-              const totalExp = car.fuel + car.maint + car.fastag + car.driverSal + car.ins;
-              return (
-                <tr key={car.reg} className="hover:bg-slate-50 transition">
-                  <td className="p-3 font-semibold">
-                    <span className="font-mono text-slate-900 font-bold block">{car.reg}</span>
-                    <span className="text-[11px] text-slate-500">{car.model}</span>
-                  </td>
-                  <td className="p-3">
-                    <span className="px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold rounded">
-                      {car.hub}
+            {rows.map((car) => (
+              <tr key={car.vehicleId} className="hover:bg-slate-50 transition">
+                <td className="p-3 font-semibold">
+                  <span className="font-mono text-slate-900 font-bold block">{car.registration}</span>
+                  <span className="text-[11px] text-slate-500">{car.model}</span>
+                </td>
+                <td className="p-3">
+                  <StatusBadge status={car.status} />
+                </td>
+                <td className="p-3 font-bold text-slate-700">{car.bookings}</td>
+                <td className="p-3 font-extrabold text-emerald-700">{money(car.revenue)}</td>
+                <td className="p-3 font-bold text-slate-700">{money(car.expenses)}</td>
+                <td className="p-3 font-bold text-slate-700">{money(car.assetCost ?? 0)}</td>
+                <td className="p-3">
+                  <div className="flex items-center gap-2">
+                    <div className="h-1.5 w-20 rounded-full bg-slate-200 overflow-hidden">
+                      <div className="h-full rounded-full bg-brand-500" style={{ width: `${Math.min(car.utilisationPct, 100)}%` }} />
+                    </div>
+                    <span className="font-bold text-slate-700">{car.utilisationPct}%</span>
+                  </div>
+                </td>
+                <td className={`p-3 font-extrabold ${car.netProfit < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                  {money(car.netProfit)}
+                </td>
+                <td className="p-3">
+                  {car.marginPct === null ? (
+                    <span className="text-slate-400" title="No revenue recorded for this vehicle">—</span>
+                  ) : (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                        car.marginPct < 0 ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'
+                      }`}
+                    >
+                      {car.marginPct}%
                     </span>
-                  </td>
-                  <td className="p-3 font-extrabold text-emerald-700">{money(car.revenue)}</td>
-                  <td className="p-3 space-y-0.5 text-[10px] font-mono text-slate-600">
-                    <div>Fuel: {money(car.fuel)} | Maintenance: {money(car.maint)}</div>
-                    <div>FASTag: {money(car.fastag)} | Driver: {money(car.driverSal)} | Ins: {money(car.ins)}</div>
-                    <div className="font-bold text-rose-700">Total Expenses: {money(totalExp)}</div>
-                  </td>
-                  <td className="p-3 font-black text-emerald-700 text-sm">{money(car.netProfit)}</td>
-                  <td className="p-3">
-                    <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-extrabold text-xs rounded-full">
-                      {car.roi}
-                    </span>
-                  </td>
-                </tr>
-              );
-            })}
+                  )}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
+        {!isLoading && rows.length === 0 && (
+          <p className="py-8 text-center text-sm text-slate-400">
+            {can('reports.view') ? 'No vehicle activity recorded yet.' : 'You do not have permission to view fleet reports.'}
+          </p>
+        )}
       </div>
     </Card>
   );
 }
 
 export function DashboardPage() {
-  const { activeBranchName } = useBranchStore();
-  const { data, isLoading } = useDashboard();
+  const { activeBranchName, activeBranchId } = useBranchStore();
+  const { data, isLoading, refetch } = useDashboard();
   const user = useAuthStore((s) => s.user);
 
-  const isSuperAdmin = Boolean(user?.isPlatformSuperAdmin || user?.email === 'admin@platform.local' || user?.role === 'SUPERADMIN');
+  const isSuperAdmin = Boolean(user?.isPlatformSuperAdmin || user?.role === 'SUPERADMIN');
   const isRestrictedStaff = user?.role === 'STAFF' || (user?.allBranches === false && user?.role !== 'TENANT_ADMIN');
   const [showWizard, setShowWizard] = useState(false);
   const [showStaffGuide, setShowStaffGuide] = useState(false);
@@ -288,6 +353,11 @@ export function DashboardPage() {
     };
     fetchSub();
   }, [user, isSuperAdmin, isRestrictedStaff]);
+
+  // Refetch dashboard metrics when the active branch hub changes
+  useEffect(() => {
+    refetch();
+  }, [activeBranchId, refetch]);
 
   const trialTimer = subData?.trialTimer;
 

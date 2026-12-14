@@ -10,28 +10,11 @@ import type { PortalBooking } from '@/features/customer-portal/types';
 const ACTIVE_STATUSES = ['Driver Assigned', 'Driver Accepted', 'Driver Arrived', 'Ride Started', 'Ride In Progress'];
 
 export function ActiveRideCard({ bookings }: { bookings: PortalBooking[] }) {
-  // Enhance bookings with local status overrides from localStorage
-  const enhancedBookings = bookings.map((b) => {
-    try {
-      const raw = localStorage.getItem(`wh-booking-status-${b._id}`);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        return {
-          ...b,
-          status: parsed.status || b.status,
-          rideStartedAt: parsed.rideStartedAt,
-          kycVerified: parsed.kycVerified ?? true,
-        };
-      }
-    } catch {
-      /* ignore */
-    }
-    return b;
-  });
+  // The portal renders the server's booking state only. Local status overrides
+  // previously made the customer view diverge from the admin and driver views.
+  const enhancedBookings = bookings;
 
-  const active =
-    enhancedBookings.find((b) => ACTIVE_STATUSES.includes(b.status)) ||
-    enhancedBookings[0];
+  const active = enhancedBookings.find((b) => ACTIVE_STATUSES.includes(b.status));
 
   if (!active) return null;
 
@@ -44,9 +27,6 @@ export function ActiveRideCard({ bookings }: { bookings: PortalBooking[] }) {
             <span className="absolute h-2 w-2 rounded-full bg-ok" />
           </span>
           <span className="text-xs font-bold uppercase tracking-wider text-ok">Live Trip Active</span>
-          <span className="rounded-full bg-teal-100 px-2 py-0.5 text-[10px] font-bold text-teal-800">
-            ✓ KYC Verified
-          </span>
         </div>
         <StatusBadge status={active.status} />
       </div>
@@ -111,8 +91,11 @@ export function UpcomingRideCard({ bookings }: { bookings: PortalBooking[] }) {
 }
 
 export function BalanceCard({ bookings }: { bookings: PortalBooking[] }) {
-  const due = bookings.reduce((s, b) => s + (b.paymentSummary?.balance ?? 0), 0);
-  const bookingWithBalance = bookings.find((b) => (b.paymentSummary?.balance ?? 0) > 0);
+  const payableBookings = bookings.filter(
+    (b) => !['Cancelled', 'No Show', 'Refunded', 'Lost'].includes(String(b.status)),
+  );
+  const due = payableBookings.reduce((s, b) => s + (b.paymentSummary?.balance ?? 0), 0);
+  const bookingWithBalance = payableBookings.find((b) => (b.paymentSummary?.balance ?? 0) > 0);
 
   return (
     <Card className="p-5">

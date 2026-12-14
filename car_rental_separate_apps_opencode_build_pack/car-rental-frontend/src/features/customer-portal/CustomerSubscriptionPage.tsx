@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api-client';
-import { subscriptionsApi, SubscriptionPlanDto } from '@/features/finance/api/subscriptions.api';
+import type { SubscriptionPlanDto } from '@/features/finance/api/subscriptions.api';
+import { portalApi } from '@/features/customer-portal/api/portal.api';
 import { useToast } from '@/shared/components/feedback/Toast';
 import { inr } from '@/lib/format';
 import { useRealtime } from '@/lib/socket';
@@ -24,6 +24,9 @@ export const CustomerSubscriptionPage: React.FC = () => {
   const [showPlanBreakdownModal, setShowPlanBreakdownModal] = useState(false);
   const [selectedPlanForPreview, setSelectedPlanForPreview] = useState<SubscriptionPlanDto | null>(null);
   const [subscribeDuration, setSubscribeDuration] = useState<number>(3);
+  const [promoCode, setPromoCode] = useState('');
+  const [promoResult, setPromoResult] = useState<any>(null);
+  const [promoLoading, setPromoLoading] = useState(false);
 
   const [showSwapModal, setShowSwapModal] = useState(false);
   const [selectedSwapVehicleId, setSelectedSwapVehicleId] = useState('');
@@ -35,9 +38,8 @@ export const CustomerSubscriptionPage: React.FC = () => {
     queryKey: ['subscriptions', 'swap-fleet'],
     queryFn: async () => {
       try {
-        const r = await api<{ success: boolean; data: any[] } | any[]>('/vehicles?page=1&limit=200');
-        const arr = Array.isArray(r) ? r : (r as any)?.data || [];
-        return arr.filter((v: any) => !['Reserved', 'Assigned', 'On Trip'].includes(v.status));
+        const arr = await portalApi.vehicles();
+        return (Array.isArray(arr) ? arr : []).filter((v: any) => !['Reserved', 'Assigned', 'On Trip'].includes(v.status));
       } catch {
         return [];
       }
@@ -67,7 +69,7 @@ export const CustomerSubscriptionPage: React.FC = () => {
     queryKey: ['subscriptions', 'plans'],
     queryFn: async () => {
       try {
-        const r = await subscriptionsApi.getPlans();
+        const r = await portalApi.caasPlans();
         return Array.isArray(r) ? r : [];
       } catch {
         return [];
@@ -75,13 +77,15 @@ export const CustomerSubscriptionPage: React.FC = () => {
     },
   });
 
+  const { data: company } = useQuery({ queryKey: ['portal', 'company'], queryFn: portalApi.company });
+
   const { refetch: refetchActiveSub } = useQuery({
     queryKey: ['subscriptions', 'active-customer'],
     queryFn: async () => {
       setSubLoading(true);
       setSubError(false);
       try {
-        const res = await subscriptionsApi.getMySubscription();
+        const res = await portalApi.caasSubscription();
         if (res && res.subscription) {
           const sub = res.subscription;
           const plan = res.plan;
@@ -141,7 +145,7 @@ export const CustomerSubscriptionPage: React.FC = () => {
     queryKey: ['subscriptions', 'agreement'],
     queryFn: async () => {
       try {
-        return await subscriptionsApi.getAgreement();
+        return await portalApi.caasAgreement();
       } catch {
         return null;
       }
@@ -163,7 +167,7 @@ export const CustomerSubscriptionPage: React.FC = () => {
   useRealtime('subscription.return_processed', (data: any) => {
     toast(
       data.action === 'ApprovedWithDamage'
-        ? `⚠️ Realtime Update: CaaS Lease closed with damage charge deduction. Net refund: ₹${data.returnInspectionDetails?.netRefundAmount || 7500}.`
+        ? `⚠️ Realtime update: CaaS lease closed with a damage deduction. Net refund: ${inr(Number(data.returnInspectionDetails?.netRefundAmount || 0))}.`
         : `🎉 Realtime Update: CaaS Lease closed! Security deposit refunded in full.`,
       'ok',
     );
@@ -185,7 +189,7 @@ export const CustomerSubscriptionPage: React.FC = () => {
     setSubmittingSwap(true);
 
     try {
-      const res = await subscriptionsApi.requestSwap(selectedSwapVehicleId, swapNotes);
+      const res = await portalApi.caasSwap(selectedSwapVehicleId, swapNotes);
       const label = selectedSwapVehicle ? swapVehicleLabel(selectedSwapVehicle) : 'vehicle';
       toast(`Vehicle swap requested for ${label}! Concierge notified.`, 'ok');
       setLocalActiveSub({
@@ -208,7 +212,7 @@ export const CustomerSubscriptionPage: React.FC = () => {
       return;
     }
     try {
-      const res = await subscriptionsApi.requestReturn();
+      const res = await portalApi.caasReturn();
       const qr = res.returnQrPassCode;
       toast(`Vehicle return requested! Return QR Code: ${qr}`, 'ok');
       setLocalActiveSub({
@@ -224,6 +228,8 @@ export const CustomerSubscriptionPage: React.FC = () => {
 
   const handleOpenPlanPreview = (plan: SubscriptionPlanDto) => {
     setSelectedPlanForPreview(plan);
+    setPromoCode('');
+    setPromoResult(null);
     setShowPlanBreakdownModal(true);
   };
 
@@ -234,7 +240,12 @@ export const CustomerSubscriptionPage: React.FC = () => {
     }
 
     try {
-      const res = await subscriptionsApi.subscribe(selectedPlanForPreview._id, undefined, subscribeDuration);
+      const res = await portalApi.caasSubscribe(
+        selectedPlanForPreview._id,
+        undefined,
+        subscribeDuration,
+        promoResult?.eligible ? promoResult.code : undefined,
+      );
       const sub = res?.subscription;
       toast(
         `Subscription confirmed for ${selectedPlanForPreview.name} (${billingCycle.toUpperCase()})! QR Pass: ${sub?.qrPassCode || 'issued'}`,
@@ -252,7 +263,7 @@ export const CustomerSubscriptionPage: React.FC = () => {
     setSubmittingPayment(true);
 
     try {
-      const res = await subscriptionsApi.submitPayment({
+      const res = await portalApi.caasSubmitPayment({
         subscriptionId: localActiveSub._id,
         method: paymentMethod,
         transactionRef: txnRef || upiId,
@@ -272,7 +283,7 @@ export const CustomerSubscriptionPage: React.FC = () => {
 
   const handleEsignSubmit = async () => {
     try {
-      await subscriptionsApi.esignAgreement();
+      await portalApi.caasEsign();
       setSignedState(true);
       toast('CaaS Legal Lease Agreement eSigned successfully!', 'ok');
     } catch (err: any) {
@@ -555,33 +566,10 @@ export const CustomerSubscriptionPage: React.FC = () => {
             </p>
           </div>
 
-          {/* Billing Cycle Toggle */}
-          <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-bold">
-            <button
-              type="button"
-              onClick={() => setBillingCycle('monthly')}
-              className={`px-4 py-2 rounded-lg transition-all ${
-                billingCycle === 'monthly'
-                  ? 'bg-white text-slate-900 shadow-xs font-extrabold'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Monthly Billing
-            </button>
-            <button
-              type="button"
-              onClick={() => setBillingCycle('annual')}
-              className={`px-4 py-2 rounded-lg transition-all flex items-center gap-1.5 ${
-                billingCycle === 'annual'
-                  ? 'bg-teal-700 text-white shadow-xs font-extrabold'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Annual Billing
-              <span className="bg-amber-400 text-slate-950 px-1.5 py-0.5 rounded text-[10px] font-black">
-                SAVE 15%
-              </span>
-            </button>
+          {/* Billing Cycle */}
+          <div className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs font-bold">
+            <span className="rounded-lg bg-white px-4 py-2 text-slate-900 shadow-xs">Monthly billing</span>
+            <span className="px-2 py-2 text-slate-500">Annual billing coming soon</span>
           </div>
         </div>
 
@@ -600,7 +588,7 @@ export const CustomerSubscriptionPage: React.FC = () => {
         ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {plans?.map((plan) => {
-            const displayFee = billingCycle === 'annual' ? Math.round(plan.monthlyFee * 0.85) : plan.monthlyFee;
+            const displayFee = plan.monthlyFee;
             return (
               <div
                 key={plan._id || plan.code}
@@ -622,11 +610,6 @@ export const CustomerSubscriptionPage: React.FC = () => {
                     <div className="text-2xl font-black text-teal-700">
                       {inr(displayFee)} <span className="text-xs text-slate-400 font-normal">/ month</span>
                     </div>
-                    {billingCycle === 'annual' && (
-                      <div className="text-[11px] text-amber-700 font-bold mt-0.5">
-                        Normally {inr(plan.monthlyFee)} (Save 15% on Annual CaaS Lease)
-                      </div>
-                    )}
                   </div>
 
                   <div className="space-y-2 text-xs border-t border-slate-100 pt-3 mt-3 text-slate-600">
@@ -685,7 +668,7 @@ export const CustomerSubscriptionPage: React.FC = () => {
               </div>
               <div className="text-right">
                 <span className="text-2xl font-black text-emerald-400">
-                  {inr(billingCycle === 'annual' ? Math.round(selectedPlanForPreview.monthlyFee * 0.85) : selectedPlanForPreview.monthlyFee)}
+                  {inr(selectedPlanForPreview.monthlyFee)}
                   <span className="text-xs text-slate-300 font-normal"> / mo</span>
                 </span>
               </div>
@@ -713,6 +696,49 @@ export const CustomerSubscriptionPage: React.FC = () => {
                 <li className="flex items-center gap-1.5">✓ Doorstep Vehicle Pickup, Dropoff & Key Handover Delivery</li>
                 <li className="flex items-center gap-1.5">✓ Instant Vehicle Swap Request via Customer Portal</li>
               </ul>
+            </div>
+
+            {/* Duration Selector */}
+            <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <label className="font-bold text-slate-800 block text-xs">Promo code (optional)</label>
+              <div className="flex gap-2">
+                <input
+                  value={promoCode}
+                  onChange={(e) => {
+                    setPromoCode(e.target.value.toUpperCase());
+                    setPromoResult(null);
+                  }}
+                  placeholder="SAVE10"
+                  className="w-full rounded-xl border border-slate-300 p-2.5 text-xs font-bold bg-white text-slate-900 uppercase"
+                />
+                <button
+                  type="button"
+                  disabled={promoLoading || !promoCode.trim() || !selectedPlanForPreview?._id}
+                  onClick={async () => {
+                    if (!selectedPlanForPreview?._id) return;
+                    setPromoLoading(true);
+                    try {
+                      const result = await portalApi.caasValidatePromo(promoCode.trim(), selectedPlanForPreview._id);
+                      setPromoResult(result);
+                      if (!result?.eligible) toast(result?.reason || 'Promo not valid', 'danger');
+                    } catch (err: any) {
+                      toast(err?.message || 'Could not validate promo', 'danger');
+                    } finally {
+                      setPromoLoading(false);
+                    }
+                  }}
+                  className="shrink-0 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  {promoLoading ? '…' : 'Apply'}
+                </button>
+              </div>
+              {promoResult && (
+                <p className={`text-[11px] font-semibold ${promoResult.eligible ? 'text-emerald-700' : 'text-red-600'}`}>
+                  {promoResult.eligible
+                    ? `−${inr(promoResult.discount)} on first cycle · pay ${inr(promoResult.finalFirstPayment)}`
+                    : promoResult.reason}
+                </p>
+              )}
             </div>
 
             {/* Duration Selector */}
@@ -818,7 +844,9 @@ export const CustomerSubscriptionPage: React.FC = () => {
                     />
                   </div>
                   <p className="text-[10px] text-slate-500">
-                    Scan company UPI QR code or pay to <strong className="text-slate-800">wheelhouse@upi</strong> and submit transaction ref for Admin verification.
+                    {company?.upiId
+                      ? <>Pay to <strong className="text-slate-800">{company.upiId}</strong> and submit the transaction reference for Admin verification.</>
+                      : 'Scan the company UPI QR code or request the current company UPI ID from support, then submit the transaction reference for Admin verification.'}
                   </p>
                 </div>
               )}
@@ -1148,40 +1176,17 @@ export const CustomerSubscriptionPage: React.FC = () => {
                 </p>
               </div>
 
-              {/* Billing Cycle Toggle */}
-              <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-bold self-start sm:self-auto">
-                <button
-                  type="button"
-                  onClick={() => setBillingCycle('monthly')}
-                  className={`px-4 py-2 rounded-lg transition-all ${
-                    billingCycle === 'monthly'
-                      ? 'bg-white text-slate-900 shadow-xs font-extrabold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Monthly Billing
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBillingCycle('annual')}
-                  className={`px-4 py-2 rounded-lg transition-all flex items-center gap-1.5 ${
-                    billingCycle === 'annual'
-                      ? 'bg-teal-700 text-white shadow-xs font-extrabold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Annual Billing
-                  <span className="bg-amber-400 text-slate-950 px-1.5 py-0.5 rounded text-[10px] font-black">
-                    SAVE 15%
-                  </span>
-                </button>
+              {/* Billing Cycle */}
+              <div className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs font-bold self-start sm:self-auto">
+                <span className="rounded-lg bg-white px-4 py-2 text-slate-900 shadow-xs">Monthly billing</span>
+                <span className="px-2 py-2 text-slate-500">Annual billing coming soon</span>
               </div>
             </div>
 
             {/* Cards Tree (3 in a Row Grid) */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {plans?.map((plan) => {
-                const displayFee = billingCycle === 'annual' ? Math.round(plan.monthlyFee * 0.85) : plan.monthlyFee;
+                const displayFee = plan.monthlyFee;
                 return (
                   <div
                     key={plan._id || plan.code}
@@ -1203,11 +1208,6 @@ export const CustomerSubscriptionPage: React.FC = () => {
                         <div className="text-2xl font-black text-teal-700">
                           {inr(displayFee)} <span className="text-xs text-slate-400 font-normal">/ month</span>
                         </div>
-                        {billingCycle === 'annual' && (
-                          <div className="text-[11px] text-amber-700 font-bold mt-0.5">
-                            Normally {inr(plan.monthlyFee)} (Save 15% on Annual CaaS Lease)
-                          </div>
-                        )}
                       </div>
 
                       <div className="space-y-2 text-xs border-t border-slate-100 pt-3 mt-3 text-slate-600">

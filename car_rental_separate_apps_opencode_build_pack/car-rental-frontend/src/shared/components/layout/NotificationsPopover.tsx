@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Icon } from '@/shared/components/ui/Icon';
 import { useNotifications, useMarkNotificationRead, useMarkAllNotificationsRead } from '@/features/notifications/hooks/useNotifications';
-import { useRealtime, getSocket } from '@/lib/socket';
+import { useRealtime, connectSocket } from '@/lib/socket';
 import { useToast } from '@/shared/components/feedback/Toast';
 import { useAuthStore, readPersistedSession } from '@/app/store';
 import { useQueryClient } from '@tanstack/react-query';
@@ -36,12 +36,7 @@ export function NotificationsPopover() {
 
   // Initialize socket connection when authenticated
   useEffect(() => {
-    if (token) {
-      const socket = getSocket(token);
-      if (!socket.connected) {
-        socket.connect();
-      }
-    }
+    if (token) connectSocket(token);
   }, [token]);
 
   // Real-time socket event listener for live notifications

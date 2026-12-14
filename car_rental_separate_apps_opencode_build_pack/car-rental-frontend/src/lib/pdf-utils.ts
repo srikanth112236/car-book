@@ -1,10 +1,5 @@
-import html2pdf from 'html2pdf.js';
-
-/**
- * Utility functions for exporting documents as genuine PDF binary files (.pdf)
- * and triggering browser native print.
- */
-
+// html2pdf (and html2canvas/jsPDF behind it) is ~1 MB. Keep it out of the page
+// chunk and fetch it only when the user actually exports a document.
 export async function downloadElementAsPdf(elementId: string, filename: string, title = 'Document') {
   const element = document.getElementById(elementId);
 
@@ -55,7 +50,9 @@ export async function downloadElementAsPdf(elementId: string, filename: string, 
   };
 
   try {
-    const pdfWorker = typeof html2pdf === 'function' ? html2pdf() : (html2pdf as any).default ? (html2pdf as any).default() : (window as any).html2pdf();
+    const mod: any = await import('html2pdf.js');
+    const html2pdf = mod?.default ?? mod;
+    const pdfWorker = typeof html2pdf === 'function' ? html2pdf() : (window as any).html2pdf?.();
     await pdfWorker.set(opt).from(clone).save();
   } catch (err) {
     console.error('Failed to generate PDF via html2pdf:', err);

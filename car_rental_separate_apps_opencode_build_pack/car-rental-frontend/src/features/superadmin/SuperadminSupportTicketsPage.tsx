@@ -135,6 +135,21 @@ export function SuperadminSupportTicketsPage() {
     }
   };
 
+  const handleEscalate = async (ticket: any) => {
+    const reason = window.prompt('Escalation reason', 'Customer impact requires senior support') || '';
+    try {
+      await api(`/superadmin/support-tickets/${ticket._id || ticket.ticketId}/escalate`, {
+        method: 'POST',
+        body: { reason },
+      });
+      toast('Ticket escalated', 'ok');
+      fetchTickets();
+      setActiveTicket(null);
+    } catch (err: any) {
+      toast(err?.message || 'Failed to escalate ticket', 'danger');
+    }
+  };
+
   const breachedTickets = tickets.filter((t) => t.isFirstResponseBreached || t.isResolutionBreached);
 
   return (
@@ -254,6 +269,16 @@ export function SuperadminSupportTicketsPage() {
                         >
                           {ticket.status.replace('_', ' ')}
                         </span>
+                        {ticket.escalationLevel > 0 && (
+                          <div className="mt-1 text-[10px] font-bold text-rose-700">
+                            Escalation L{ticket.escalationLevel}
+                          </div>
+                        )}
+                        {ticket.csatRating && (
+                          <div className="mt-1 text-[10px] text-amber-700 font-bold">
+                            CSAT {ticket.csatRating}/5
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 text-right space-x-1.5">
                         <button
@@ -328,6 +353,12 @@ export function SuperadminSupportTicketsPage() {
                   className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] rounded shadow-sm"
                 >
                   Resolved ✓
+                </button>
+                <button
+                  onClick={() => handleEscalate(activeTicket)}
+                  className="px-2.5 py-1 bg-orange-100 hover:bg-orange-200 text-orange-800 font-bold text-[11px] rounded"
+                >
+                  Escalate ⚡
                 </button>
                 <button
                   onClick={() => handleUpdateStatus(activeTicket._id || activeTicket.ticketId, 'cancelled')}

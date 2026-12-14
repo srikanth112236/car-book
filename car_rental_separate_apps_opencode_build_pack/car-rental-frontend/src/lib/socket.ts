@@ -1,62 +1,115 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { io, type Socket } from 'socket.io-client';
 
 function getSocketUrl(): string {
-  const envUrl = import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_URL?.replace('/api/v1', '') || import.meta.env.VITE_API_BASE_URL?.replace('/api/v1', '') || 'https://car-rental-backend-2fat.onrender.com';
-  let cleanUrl = envUrl.trim();
-  if (cleanUrl.includes('car-rental-backend.onrender.com')) {
-    cleanUrl = cleanUrl.replace('car-rental-backend.onrender.com', 'car-rental-backend-2fat.onrender.com');
-  }
-  return cleanUrl;
+  // Socket origin is explicit configuration or the current origin behind the
+  // same edge/proxy. No provider-specific hostname is embedded in the client.
+  const envUrl =
+    import.meta.env.VITE_SOCKET_URL ||
+    import.meta.env.VITE_API_URL?.replace('/api/v1', '') ||
+    import.meta.env.VITE_API_BASE_URL?.replace('/api/v1', '') ||
+    (typeof window !== 'undefined' ? window.location.origin : '');
+  return String(envUrl).trim().replace(/\/+$/, '');
 }
 
 const SOCKET_URL = getSocketUrl();
 
 let socket: Socket | null = null;
 let currentToken: string | null = null;
+const socketSubscribers = new Set<() => void>();
 
-export function getSocket(token?: string): Socket {
-  // Recreate the socket when the token changes so identity always derives from the token only.
-  if (socket && token !== undefined && token !== currentToken) {
+function notifySocketChange() {
+  for (const listener of socketSubscribers) {
     try {
+      listener();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+/**
+ * The one Socket.IO client for the whole app. Identity always derives from
+ * the token only; every portal shares this instance instead of creating its
+ * own connection.
+ */
+export function connectSocket(token?: string): Socket | null {
+  if (!token) return null;
+  if (socket && token === currentToken) {
+    if (!socket.connected) socket.connect();
+    return socket;
+  }
+  if (socket) {
+    try {
+      socket.removeAllListeners();
       socket.disconnect();
     } catch {
       /* ignore */
     }
     socket = null;
   }
-  if (socket) return socket;
-  currentToken = token ?? null;
+  currentToken = token;
   socket = io(`${SOCKET_URL}/realtime`, {
-    auth: token ? { token } : {},
-    autoConnect: false,
-    reconnectionAttempts: 5,
+    auth: { token },
+    withCredentials: true,
+    autoConnect: true,
+    reconnection: true,
+    reconnectionAttempts: 15,
+    reconnectionDelay: 1000,
+    transports: ['polling', 'websocket'],
   });
+  socket.on('connect', notifySocketChange);
+  socket.on('disconnect', notifySocketChange);
+  socket.on('connect_error', notifySocketChange);
+  notifySocketChange();
+  return socket;
+}
+
+/** Return the shared client, optionally connecting/replacing it for a token. */
+export function getSocket(token?: string): Socket | null {
+  if (token !== undefined && token !== currentToken) return connectSocket(token);
   return socket;
 }
 
 export function disconnectSocket() {
   try {
+    socket?.removeAllListeners();
     socket?.disconnect();
   } catch {
     /* ignore */
   }
   socket = null;
   currentToken = null;
+  notifySocketChange();
 }
 
-/** Subscribe to a realtime event; handler ref stays fresh. */
+export function subscribeSocket(listener: () => void) {
+  socketSubscribers.add(listener);
+  return () => {
+    socketSubscribers.delete(listener);
+  };
+}
+
+/** The current shared socket instance (re-renders only when it is replaced). */
+export function useSocket(): Socket | null {
+  return useSyncExternalStore(
+    subscribeSocket,
+    () => socket,
+    () => null,
+  );
+}
+
+/** Subscribe to a realtime event on the shared client; handler ref stays fresh. */
 export function useRealtime<T = unknown>(event: string, handler: (data: T) => void, enabled = true) {
   const ref = useRef(handler);
   ref.current = handler;
+  const client = useSocket();
   useEffect(() => {
-    if (!enabled) return;
-    const s = socket;
-    if (!s?.connected) return;
+    if (!enabled || !client) return;
     const listener = (data: T) => ref.current(data);
-    s.on(event, listener);
+    client.on(event, listener);
     return () => {
-      s.off(event, listener);
+      client.off(event, listener);
     };
-  }, [event, enabled]);
+  }, [event, enabled, client]);
 }

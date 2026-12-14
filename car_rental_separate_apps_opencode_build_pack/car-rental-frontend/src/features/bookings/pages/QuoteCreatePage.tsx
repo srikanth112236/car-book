@@ -73,7 +73,7 @@ export function QuoteCreatePage() {
   const [parking, setParking] = useState<string>('0');
   const [airportFee, setAirportFee] = useState<string>('0');
   const [nightCharge, setNightCharge] = useState<string>('0');
-  const [discount, setDiscount] = useState<string>('0');
+  const [discountCode, setDiscountCode] = useState<string>('');
   const [taxRate, setTaxRate] = useState<number>(18);
   const [validityDays, setValidityDays] = useState<number>(7);
 
@@ -179,8 +179,9 @@ export function QuoteCreatePage() {
       Number(toll || 0) + Number(parking || 0) + Number(airportFee || 0) + Number(nightCharge || 0);
 
     const subtotal = Math.round(base + extraKmCharge + extraHrCharge + driver + extraFees);
-    const disc = Math.min(subtotal, Math.max(0, Number(discount || 0)));
-    const taxable = Math.max(0, subtotal - disc);
+    // Discounts are computed by the server from the coupon code on save.
+    const disc = 0;
+    const taxable = subtotal;
     const tax = Math.round(taxable * (taxRate / 100));
     const total = taxable + tax;
 
@@ -205,7 +206,6 @@ export function QuoteCreatePage() {
     parking,
     airportFee,
     nightCharge,
-    discount,
     taxRate,
   ]);
 
@@ -243,7 +243,7 @@ export function QuoteCreatePage() {
         parking: Number(parking || 0),
         airportFee: Number(airportFee || 0),
         nightCharge: Number(nightCharge || 0),
-        discount: Number(discount || 0),
+        discountCode: discountCode.trim() || undefined,
         taxRate,
         validityUntil: validityDate.toISOString(),
       });
@@ -533,13 +533,12 @@ export function QuoteCreatePage() {
               </div>
 
               <div>
-                <label className="field-label">Promotional Discount (₹)</label>
+                <label className="field-label">Coupon code (validated on save)</label>
                 <Input
-                  type="number"
-                  min="0"
-                  value={discount}
-                  onChange={(e) => setDiscount(e.target.value)}
-                  placeholder="0"
+                  value={discountCode}
+                  onChange={(e) => setDiscountCode(e.target.value)}
+                  placeholder="SAVE10"
+                  className="uppercase"
                 />
               </div>
 

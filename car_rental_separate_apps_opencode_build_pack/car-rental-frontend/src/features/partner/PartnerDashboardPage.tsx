@@ -54,7 +54,7 @@ export const PartnerDashboardPage: React.FC = () => {
 
   const promoCode = partnerData?.promoCode ?? null;
   const referrals = partnerData?.referrals || [];
-  const activeEarnings = partnerData?.totalActiveCommissionINR || referrals.filter((r: any) => r.isCommissionActive).reduce((sum: number, r: any) => sum + (r.monthlyCommissionEarned || 0), 0);
+  const activeEarnings = partnerData?.monthlyEarnings ?? referrals.filter((r: any) => r.isCommissionActive).reduce((sum: number, r: any) => sum + (r.monthlyCommissionEarned || 0), 0);
   const activeCount = partnerData?.activeReferredCount || referrals.filter((r: any) => r.isCommissionActive).length;
   const freeTrialCount = partnerData?.freeTrialCount || referrals.filter((r: any) => r.isTrial).length;
   const totalReferred = partnerData?.totalReferredCount || referrals.length;
@@ -156,7 +156,9 @@ export const PartnerDashboardPage: React.FC = () => {
         <div className="flex items-center gap-3">
           <div className="px-4 py-2 bg-white rounded-lg border border-blue-200 text-center shadow-xs">
             <div className="text-[11px] text-slate-500 font-semibold">Revenue Share Rate</div>
-            <div className="text-lg font-bold text-emerald-700">{partnerData?.commissionValue || 10}% Monthly</div>
+            <div className="text-lg font-bold text-emerald-700">
+              {partnerData?.commissionType === 'flat' ? `₹${partnerData?.commissionValue || 0} Flat` : `${partnerData?.commissionValue || 0}% Monthly`}
+            </div>
           </div>
           <button
             onClick={() => { navigator.clipboard.writeText(`https://vedasynk.com/register?promoCode=${promoCode}`); alert(`Referral link copied to clipboard: https://vedasynk.com/register?promoCode=${promoCode}`); }}
@@ -176,7 +178,7 @@ export const PartnerDashboardPage: React.FC = () => {
         <div className="p-5 bg-white rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xs font-semibold uppercase text-slate-500">Active Paid Subscribers</div>
           <div className="text-2xl font-bold text-slate-900 mt-1">{activeCount}</div>
-          <div className="text-xs text-emerald-600 font-medium mt-1">10% Recurring Share Active</div>
+          <div className="text-xs text-emerald-600 font-medium mt-1">Recurring share active</div>
         </div>
         <div className="p-5 bg-white rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xs font-semibold uppercase text-slate-500">Free Trial Registered Admins</div>

@@ -4,13 +4,13 @@ import { cn } from '@/lib/cn';
 type Tone = 'neutral' | 'brand' | 'ok' | 'warn' | 'warning' | 'danger' | 'info';
 
 const TONES: Record<Tone, string> = {
-  neutral: 'bg-ink-mute/15 text-ink-soft',
-  brand: 'bg-brand-100 text-brand-700',
-  ok: 'bg-ok/15 text-ok',
-  warn: 'bg-warn/15 text-warn',
-  warning: 'bg-warn/15 text-warn',
-  danger: 'bg-danger/15 text-danger',
-  info: 'bg-info/15 text-info',
+  neutral: 'bg-slate-100 text-slate-700',
+  brand: 'bg-brand-100 text-brand-800',
+  ok: 'bg-emerald-100 text-emerald-800',
+  warn: 'bg-amber-100 text-amber-900',
+  warning: 'bg-amber-100 text-amber-900',
+  danger: 'bg-rose-100 text-rose-800',
+  info: 'bg-blue-100 text-blue-800',
 };
 
 export function Badge({ tone = 'neutral', children, className }: { tone?: Tone; children: ReactNode; className?: string }) {

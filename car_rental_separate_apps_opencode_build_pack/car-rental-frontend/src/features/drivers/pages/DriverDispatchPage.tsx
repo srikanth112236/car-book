@@ -9,6 +9,10 @@ import { Button } from '@/shared/components/ui/Button';
 import { Skeleton } from '@/shared/components/feedback/Skeleton';
 import { useToast } from '@/shared/components/feedback/Toast';
 import { subscribeHandoverRealtimeEvent } from '@/shared/lib/realtime-handover';
+import { useRealtime } from '@/lib/socket';
+import { isNetworkFailure, queueDriverAction } from '@/shared/lib/driver-trip-offline';
+import { Modal } from '@/shared/components/ui/Modal';
+import { Textarea } from '@/shared/components/ui/Textarea';
 
 export const DriverDispatchPage: React.FC = () => {
   const navigate = useNavigate();
@@ -26,6 +30,9 @@ export const DriverDispatchPage: React.FC = () => {
     }
   });
   const [realtimeTick, setRealtimeTick] = useState(0);
+  const [declineTarget, setDeclineTarget] = useState<{ id: string; bookingNumber: string } | null>(null);
+  const [declineReason, setDeclineReason] = useState('');
+  const [declining, setDeclining] = useState(false);
 
   // Subscribe to realtime dispatch updates
   useEffect(() => {
@@ -36,10 +43,26 @@ export const DriverDispatchPage: React.FC = () => {
     return () => unsub();
   }, [queryClient]);
 
+  const refreshDispatch = () => {
+    setRealtimeTick((t) => t + 1);
+    void queryClient.invalidateQueries({ queryKey: ['driver', 'dispatch'] });
+    void queryClient.invalidateQueries({ queryKey: ['driver'] });
+    void queryClient.invalidateQueries({ queryKey: ['bookings'] });
+  };
+  useRealtime('notification', refreshDispatch);
+  useRealtime('driver.assigned', refreshDispatch);
+  useRealtime('driver.accepted', refreshDispatch);
+  useRealtime('driver.arrived', refreshDispatch);
+  useRealtime('ride.started', refreshDispatch);
+  useRealtime('ride.completed', refreshDispatch);
+  useRealtime('booking.status_changed', refreshDispatch);
+
   // Fetch bookings
   const { data: bookingsData, isLoading } = useQuery({
     queryKey: ['driver', 'dispatch', 'queue', realtimeTick],
-    queryFn: () => api<any>('/bookings?limit=50').catch(() => null),
+    queryFn: () =>
+      api<any>('/bookings?scope=driver_open&sort=scheduledAt&limit=100').catch(() => null),
+    refetchInterval: 30_000,
   });
 
   // Filter queue strictly to this driver
@@ -100,24 +123,102 @@ export const DriverDispatchPage: React.FC = () => {
     return `In ${hours}h ${remMins}m`;
   };
 
+  const isDriverUser =
+    user?.role === 'DRIVER' || Boolean((user as any)?.isDriver) || Boolean((user as any)?.driverId);
+
   const handleAcknowledge = async (id: string, bookingNumber: string) => {
-    const nextMap = { ...acknowledgedMap, [id]: true };
-    setAcknowledgedMap(nextMap);
+    if (!isDriverUser) {
+      toast('Admin preview is read-only. Use the operations dispatch board to assign drivers.', 'info');
+      return;
+    }
+    if (!id || id.startsWith('BK-')) {
+      toast('Open the duty console to accept this trip.', 'info');
+      return;
+    }
     try {
-      localStorage.setItem('wh-driver-acknowledged-shifts', JSON.stringify(nextMap));
-      // Inform backend booking if available
-      if (id && !id.startsWith('BK-')) {
+      const ride = await api<any>(`/rides/by-booking/${id}`).catch(() => null);
+      if (ride?._id) {
+        await api(`/rides/${ride._id}/action`, {
+          method: 'POST',
+          body: { action: 'Accept' },
+        });
+      } else {
         await api(`/bookings/${id}/transition`, {
           method: 'POST',
           body: { to: 'Driver Accepted' },
-        }).catch(() => null);
+        });
       }
-    } catch {
-      /* ignore */
+      const nextMap = { ...acknowledgedMap, [id]: true };
+      setAcknowledgedMap(nextMap);
+      localStorage.setItem('wh-driver-acknowledged-shifts', JSON.stringify(nextMap));
+      queryClient.invalidateQueries({ queryKey: ['driver'] });
+      queryClient.invalidateQueries({ queryKey: ['dispatch'] });
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      toast(`Shift acknowledged for #${bookingNumber}.`, 'ok');
+    } catch (err: any) {
+      if (isNetworkFailure(err) && user?.companyId && user?._id) {
+        queueDriverAction(String(user.companyId), String(user._id), {
+          kind: 'trip-status',
+          tripId: id,
+          bookingNumber,
+          nextStatus: 'Driver Accepted',
+          rideAction: 'Accept',
+          payload: {},
+        });
+        const nextMap = { ...acknowledgedMap, [id]: true };
+        setAcknowledgedMap(nextMap);
+        localStorage.setItem('wh-driver-acknowledged-shifts', JSON.stringify(nextMap));
+        toast('Accept saved offline. It will sync when the connection returns.', 'info');
+        return;
+      }
+      toast(err?.message || 'Could not acknowledge this shift.', 'danger');
     }
-    queryClient.invalidateQueries({ queryKey: ['driver'] });
-    queryClient.invalidateQueries({ queryKey: ['dispatch'] });
-    toast(`✓ Shift acknowledged for #${bookingNumber}! Admin Dispatch Board notified.`, 'ok');
+  };
+
+  const handleDecline = async () => {
+    if (!isDriverUser) {
+      toast('Admin preview is read-only.', 'info');
+      return;
+    }
+    if (!declineTarget) return;
+    if (declineReason.trim().length < 5) {
+      toast('Write a short reason for declining this trip.', 'danger');
+      return;
+    }
+    setDeclining(true);
+    try {
+      const ride = await api<any>(`/rides/by-booking/${declineTarget.id}`).catch(() => null);
+      if (!ride?._id) {
+        throw new Error('This shift has no active ride record yet. Contact dispatch to reassign it.');
+      }
+      await api(`/rides/${ride._id}/action`, {
+        method: 'POST',
+        body: { action: 'Reject', reason: declineReason.trim() },
+      });
+      toast(`Shift #${declineTarget.bookingNumber} declined and returned to dispatch.`, 'ok');
+      setDeclineTarget(null);
+      setDeclineReason('');
+      queryClient.invalidateQueries({ queryKey: ['driver'] });
+      queryClient.invalidateQueries({ queryKey: ['dispatch'] });
+    } catch (err: any) {
+      if (isNetworkFailure(err) && user?.companyId && user?._id) {
+        queueDriverAction(String(user.companyId), String(user._id), {
+          kind: 'trip-status',
+          tripId: declineTarget.id,
+          bookingNumber: declineTarget.bookingNumber,
+          nextStatus: 'Confirmed',
+          rideAction: 'Reject',
+          payload: { reason: declineReason.trim() },
+        });
+        toast('Decline saved offline. It will sync when the connection returns.', 'info');
+        setDeclineTarget(null);
+        setDeclineReason('');
+        return;
+      }
+      toast(err?.message || 'Could not decline this shift.', 'danger');
+    } finally {
+      setDeclining(false);
+    }
   };
 
   if (isLoading) {
@@ -194,7 +295,7 @@ export const DriverDispatchPage: React.FC = () => {
         <Card className="p-5 bg-white border border-slate-200 shadow-xs">
           <span className="text-slate-500 font-bold uppercase text-[10px] tracking-wider block">Assigned Vehicle</span>
           <span className="text-2xl font-black text-indigo-600 mt-1 block">
-            {dispatchQueue[0]?.plateNumber || dispatchQueue[0]?.vehicle?.registrationNumber || 'TS-09-EX-1001'}
+            {dispatchQueue[0]?.plateNumber || dispatchQueue[0]?.vehicle?.registrationNumber || 'Not assigned'}
           </span>
           <span className="text-xs text-slate-500 font-medium mt-1 block">
             {dispatchQueue[0]?.vehicleName || (dispatchQueue[0]?.vehicle ? `${dispatchQueue[0].vehicle.make} ${dispatchQueue[0].vehicle.model}` : 'Fleet Chauffeur Vehicle')}
@@ -298,12 +399,21 @@ export const DriverDispatchPage: React.FC = () => {
                           ✓ Acknowledged
                         </span>
                       ) : (
-                        <Button
-                          onClick={() => handleAcknowledge(b._id || b.bookingNumber, b.bookingNumber)}
-                          className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs"
-                        >
-                          👍 Acknowledge Shift
-                        </Button>
+                        <>
+                          <Button
+                            onClick={() => handleAcknowledge(b._id || b.bookingNumber, b.bookingNumber)}
+                            className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs"
+                          >
+                            👍 Acknowledge Shift
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            onClick={() => { setDeclineTarget({ id: b._id || b.bookingNumber, bookingNumber: b.bookingNumber }); setDeclineReason(''); }}
+                            className="text-xs font-bold"
+                          >
+                            Decline
+                          </Button>
+                        </>
                       )}
                     </div>
                   </div>
@@ -354,6 +464,32 @@ export const DriverDispatchPage: React.FC = () => {
           </div>
         )}
       </Card>
+
+      <Modal
+        open={Boolean(declineTarget)}
+        onClose={() => { if (!declining) setDeclineTarget(null); }}
+        title={`Decline shift${declineTarget ? ` #${declineTarget.bookingNumber}` : ''}`}
+      >
+        <div className="space-y-3">
+          <p className="rounded-lg border border-warn/30 bg-warn/5 p-3 text-xs text-ink-soft">
+            Declining returns the trip to dispatch. Add a short reason so operations can reassign it.
+          </p>
+          <div>
+            <label className="field-label" htmlFor="decline-reason">Reason</label>
+            <Textarea
+              id="decline-reason"
+              rows={3}
+              value={declineReason}
+              onChange={(e) => setDeclineReason(e.target.value)}
+              placeholder="Vehicle breakdown, unavailable, safety concern…"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDeclineTarget(null)} disabled={declining}>Keep trip</Button>
+            <Button variant="danger" onClick={() => void handleDecline()} loading={declining}>Decline shift</Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

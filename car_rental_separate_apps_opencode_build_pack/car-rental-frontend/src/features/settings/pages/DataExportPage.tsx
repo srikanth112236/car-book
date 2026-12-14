@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, apiUrl, readSession } from '@/lib/api-client';
 import { useCan } from '@/app/permissions';
+import { useBranchStore } from '@/app/branch-store';
 import { PageHeader } from '@/shared/components/layout/PageHeader';
 import { Card, CardTitle, CardDescription } from '@/shared/components/ui/Card';
 import { Button } from '@/shared/components/ui/Button';
@@ -51,12 +52,14 @@ export function DataExportPage() {
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
   const [isDownloading, setIsDownloading] = useState(false);
+  const { activeBranchId } = useBranchStore();
 
-  // Fetch current database counts
+  // Fetch current database counts (scoped to selected branch)
   const { data: summaryData, isLoading: isSummaryLoading } = useQuery({
-    queryKey: ['settings-export-summary'],
+    queryKey: ['settings-export-summary', activeBranchId],
     queryFn: async () => {
-      const res = await api.get<any>('/settings/export/summary');
+      const branchQuery = activeBranchId !== 'all' ? `?branchId=${activeBranchId}` : '';
+      const res = await api.get<any>(`/settings/export/summary${branchQuery}`);
       const raw = res.data;
       return raw?.data || raw;
     },
@@ -80,59 +83,66 @@ export function DataExportPage() {
     }
 
     setIsDownloading(true);
-    toast('Generating database backup snapshot... This may take a few seconds.', 'info');
+    toast('Queuing a signed server-side export...', 'info');
 
     try {
       const session = readSession('staff');
       const token = session.accessToken;
-
       const params = new URLSearchParams();
-      params.append('format', format);
-      params.append('preset', preset);
+      params.set('format', format);
+      params.set('range', preset);
+      if (activeBranchId && activeBranchId !== 'all') params.set('branchId', activeBranchId);
       if (preset === 'custom') {
-        params.append('startDate', startDate);
-        params.append('endDate', endDate);
+        params.set('from', startDate);
+        params.set('to', endDate);
       }
-
-      const response = await fetch(`${apiUrl}/settings/export/download?${params.toString()}`, {
-        method: 'GET',
-        headers: {
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+      const createRes = await fetch(`${apiUrl}/settings/export/jobs?${params.toString()}`, {
+        method: 'POST',
+        headers,
       });
+      const created = await createRes.json().catch(() => ({}));
+      if (!createRes.ok) throw new Error(created?.message || 'Could not create export job');
+      const jobId = created?._id || created?.data?._id;
+      if (!jobId) throw new Error('Export job id missing');
 
-      if (!response.ok) {
-        let errMessage = 'Database export failed';
-        try {
-          const errJson = await response.json();
-          if (errJson.message) errMessage = errJson.message;
-        } catch {
-          /* ignore */
-        }
-        throw new Error(errMessage);
+      let job: any = null;
+      for (let attempt = 0; attempt < 45; attempt += 1) {
+        const statusRes = await fetch(`${apiUrl}/settings/export/jobs/${jobId}`, { headers });
+        const statusBody = await statusRes.json().catch(() => ({}));
+        if (!statusRes.ok) throw new Error(statusBody?.message || 'Could not read export job');
+        job = statusBody?.data || statusBody;
+        if (job?.status === 'Completed') break;
+        if (job?.status === 'Failed') throw new Error(job?.error || 'Export job failed');
+        await new Promise((resolve) => setTimeout(resolve, 1000));
       }
+      if (job?.status !== 'Completed') throw new Error('Export job is still running; check the export jobs list');
 
-      // Convert to blob and trigger download
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
+      const downloadRes = await fetch(`${apiUrl}/settings/export/jobs/${jobId}/download`, { headers });
+      const downloadBody = await downloadRes.json().catch(() => ({}));
+      if (!downloadRes.ok) throw new Error(downloadBody?.message || 'Could not sign export download');
+      const manifest = downloadBody?.data || downloadBody;
+      const verifyRes = await fetch(`${apiUrl}/settings/export/jobs/${jobId}/verify`, { headers });
+      const verifyBody = await verifyRes.json().catch(() => ({}));
+      if (!verifyRes.ok || !(verifyBody?.data || verifyBody)?.ok) throw new Error('Export signature verification failed');
+      const absolute = /^https?:\/\//i.test(manifest.downloadUrl)
+        ? manifest.downloadUrl
+        : new URL(manifest.downloadUrl, new URL(apiUrl).origin).toString();
       const a = document.createElement('a');
-      a.href = url;
-      const fileExt = format === 'xlsx' ? 'xlsx' : 'json';
-      const timestamp = new Date().toISOString().slice(0, 10);
-      a.download = `backup_export_${preset}_${timestamp}.${fileExt}`;
+      a.href = absolute;
+      a.download = manifest.fileName || `Company_Backup.${format === 'xlsx' ? 'xlsx' : 'json'}`;
+      a.target = '_blank';
+      a.rel = 'noreferrer';
       document.body.appendChild(a);
       a.click();
-      window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
-
-      toast(`✓ ${format.toUpperCase()} database backup downloaded successfully!`, 'ok');
+      toast('Signed export verified and downloaded', 'ok');
     } catch (err: any) {
-      toast(err.message || 'Failed to download export file', 'danger');
+      toast(err.message || 'Failed to create signed export', 'danger');
     } finally {
       setIsDownloading(false);
     }
   };
-
   const rawSummary = (summaryData as any)?.data || summaryData;
   const counts = rawSummary?.counts || {};
   const totalBookings = Number(rawSummary?.totalBookings ?? counts.bookings ?? 0);
@@ -402,12 +412,12 @@ export function DataExportPage() {
                 {isDownloading ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    Generating {format.toUpperCase()}...
+                    Creating signed export...
                   </>
                 ) : (
                   <>
                     <Download className="w-4 h-4" />
-                    Download {format.toUpperCase()} Archive
+                    Create signed {format.toUpperCase()} export
                   </>
                 )}
               </Button>

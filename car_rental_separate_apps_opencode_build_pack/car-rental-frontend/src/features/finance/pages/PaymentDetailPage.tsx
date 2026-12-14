@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCan } from '@/app/permissions';
-import { paymentsApi } from '@/features/finance/api/finance.api';
-import { useRefundPayment } from '@/features/finance/hooks/useFinance';
+import { useAuthStore } from '@/app/store';
+import { paymentsApi, refundsApi } from '@/features/finance/api/finance.api';
+import { useRefunds, useRefundPayment } from '@/features/finance/hooks/useFinance';
+import { useToast } from '@/shared/components/feedback/Toast';
 import { PageHeader } from '@/shared/components/layout/PageHeader';
 import { Card, CardTitle } from '@/shared/components/ui/Card';
 import { Button } from '@/shared/components/ui/Button';
@@ -18,16 +20,36 @@ import { inr, fmtDateTime } from '@/lib/format';
 export function PaymentDetailPage() {
   const { id } = useParams<{ id: string }>();
   const can = useCan();
+  const toast = useToast();
+  const qc = useQueryClient();
+  const user = useAuthStore((s) => s.user);
   const [refunding, setRefunding] = useState(false);
   const [refundAmt, setRefundAmt] = useState('');
+  const [refundReason, setRefundReason] = useState('');
+  const [refundActionBusy, setRefundActionBusy] = useState(false);
   const { data: payment, isLoading, error, refetch } = useQuery({
     queryKey: ['payment', id],
     queryFn: () => paymentsApi.get(id as string),
     enabled: Boolean(id) && can('payments.view'),
   });
+  const { data: refundPage, refetch: refetchRefunds } = useRefunds(payment?._id);
   const { mutate: refund, isPending: refundBusy } = useRefundPayment();
   const refundable = payment && ['Paid', 'Partially Refunded'].includes(payment.status);
   const refundRec = (payment?.audit as { refund?: { amount: number; reason?: string; at?: string } } | undefined)?.refund;
+  const refundRows = refundPage?.data ?? [];
+
+  const runRefundAction = async (fn: () => Promise<unknown>, message: string) => {
+    setRefundActionBusy(true);
+    try {
+      await fn();
+      toast(message, 'ok');
+      await Promise.all([refetch(), refetchRefunds(), qc.invalidateQueries({ queryKey: ['refunds'] })]);
+    } catch (err: any) {
+      toast(err?.message || 'Refund action failed', 'danger');
+    } finally {
+      setRefundActionBusy(false);
+    }
+  };
 
   if (!can('payments.view')) return <AccessDenied permission="payments.view" />;
   if (isLoading) return <Skeleton className="h-64 w-full" />;
@@ -60,8 +82,15 @@ export function PaymentDetailPage() {
           </dl>
           {can('payments.refund') && refundable && (
             <div className="mt-4 border-t border-line pt-4">
-              <Button variant="secondary" onClick={() => { setRefundAmt(String(payment.amount)); setRefunding(true); }}>
-                <span className="text-danger">Refund…</span>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setRefundAmt(String(Math.max(0, Number(payment.amount) - Number(payment.refundedAmount || 0))));
+                  setRefundReason('');
+                  setRefunding(true);
+                }}
+              >
+                <span className="text-danger">Request refund</span>
               </Button>
             </div>
           )}
@@ -76,24 +105,100 @@ export function PaymentDetailPage() {
           </p>
         </Card>
       )}
+      <Card>
+        <CardTitle>Refund requests</CardTitle>
+        {refundRows.length === 0 ? (
+          <p className="mt-2 text-sm text-ink-mute">No refund requests.</p>
+        ) : (
+          <div className="mt-3 space-y-3">
+            {refundRows.map((request) => (
+              <div key={request._id} className="rounded-xl border border-line p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-mono text-xs font-bold">{request.refundNumber}</span>
+                    <span className="ml-2 text-sm font-semibold">{inr(request.amount)}</span>
+                    {request.reason && <span className="ml-2 text-xs text-ink-mute">{request.reason}</span>}
+                  </div>
+                  <StatusBadge status={request.status} />
+                </div>
+                <p className="mt-1 text-xs text-ink-mute">
+                  Requested {fmtDateTime(request.requestedAt)}
+                  {request.approvedAt ? ` ? approved ${fmtDateTime(request.approvedAt)}` : ''}
+                  {request.providerRefundId ? ` ? gateway ${request.providerRefundId}` : ''}
+                </p>
+                {request.lastError && <p className="mt-1 text-xs text-danger">{request.lastError}</p>}
+                {can('payments.refund') && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {request.status === 'PendingApproval' && String(request.requestedBy) !== String(user?._id) && (
+                      <>
+                        <Button
+                          size="sm"
+                          disabled={refundActionBusy}
+                          onClick={() => runRefundAction(() => refundsApi.approve(request._id), 'Refund approved')}
+                        >
+                          Approve
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={refundActionBusy}
+                          onClick={() => runRefundAction(() => refundsApi.reject(request._id, 'Rejected by approver'), 'Refund rejected')}
+                        >
+                          Reject
+                        </Button>
+                      </>
+                    )}
+                    {request.status === 'Approved' && (
+                      <Button
+                        size="sm"
+                        disabled={refundActionBusy}
+                        onClick={() => runRefundAction(() => refundsApi.execute(request._id), 'Refund executed')}
+                      >
+                        Execute gateway refund
+                      </Button>
+                    )}
+                    {request.status === 'Processing' && request.providerRefundId && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={refundActionBusy}
+                        onClick={() => runRefundAction(() => refundsApi.sync(request._id), 'Refund status synced')}
+                      >
+                        Sync gateway status
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
       <ConfirmDialog
         open={refunding}
         onClose={() => setRefunding(false)}
         title={`Refund ${payment.paymentNumber}?`}
-        message="Money returns to the customer, the booking balance reopens, and reward points can reverse. This is audited."
-        confirmLabel="Process refund"
+        message="This creates a refund request only. A second authorised person must approve it before any gateway refund or ledger change. This is fully audited."
+        confirmLabel="Request refund"
         danger
         confirming={refundBusy}
         onConfirm={() =>
           refund(
-            { id: payment._id, amount: refundAmt ? Number(refundAmt) : undefined },
-            { onSuccess: () => { setRefunding(false); void refetch(); } },
+            {
+              id: payment._id,
+              amount: refundAmt ? Number(refundAmt) : undefined,
+              reason: refundReason || undefined,
+              idempotencyKey: crypto.randomUUID(),
+            },
+            { onSuccess: () => { setRefunding(false); void refetch(); void refetchRefunds(); } },
           )
         }
       >
         <div>
           <label htmlFor="pd-refund-amt" className="field-label">Amount (blank = full)</label>
           <Input id="pd-refund-amt" type="number" min={0} value={refundAmt} onChange={(e) => setRefundAmt(e.target.value)} />
+          <label htmlFor="pd-refund-reason" className="field-label mt-3">Reason</label>
+          <Input id="pd-refund-reason" value={refundReason} onChange={(e) => setRefundReason(e.target.value)} placeholder="Cancellation, service issue, duplicate charge..." />
         </div>
       </ConfirmDialog>
     </div>

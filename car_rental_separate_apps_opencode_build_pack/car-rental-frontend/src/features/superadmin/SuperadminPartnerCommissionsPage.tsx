@@ -29,7 +29,7 @@ export const SuperadminPartnerCommissionsPage: React.FC = () => {
   const partners = data?.partners || [];
   const weeklyTotal = data?.totalWeeklyCommissions || 0;
   const monthlyTotal = data?.totalMonthlyCommissions || 0;
-  const allTimeTotal = data?.totalAllTimeCommissions || 0;
+  const lifetimePaidTotal = data?.totalLifetimePaid || data?.totalAllTimeCommissions || 0;
 
   const handleTriggerPayout = async (partnerEmail: string, amount: number) => {
     setTriggeringPayout(true);
@@ -105,7 +105,7 @@ export const SuperadminPartnerCommissionsPage: React.FC = () => {
                   : 'bg-white text-slate-600 hover:bg-slate-100 border-slate-200'
               }`}
             >
-              {tab === 'weekly' ? '📅 Weekly Basis (7 Days)' : tab === 'monthly' ? '📆 Monthly Basis (Current Cycle)' : '📊 All-Time Cumulative Total'}
+              {tab === 'weekly' ? '📅 Weekly Basis (7 Days)' : tab === 'monthly' ? '📆 Monthly Basis (Current Cycle)' : '📊 Lifetime Paid Payouts'}
             </button>
           ))}
         </div>
@@ -130,9 +130,9 @@ export const SuperadminPartnerCommissionsPage: React.FC = () => {
           <div className="text-xs text-emerald-700 font-medium mt-1">Active Paid Subscriptions (10%)</div>
         </div>
         <div className="p-5 bg-white rounded-2xl border border-slate-200 shadow-sm">
-          <div className="text-xs font-bold uppercase text-slate-500">All-Time Cumulative Total</div>
-          <div className="text-2xl font-black text-purple-600 mt-1">₹{allTimeTotal.toLocaleString('en-IN')}</div>
-          <div className="text-xs text-slate-400 mt-1">Sum of All Historical Billing Cycles</div>
+          <div className="text-xs font-bold uppercase text-slate-500">Lifetime Paid Payouts</div>
+          <div className="text-2xl font-black text-purple-600 mt-1">₹{lifetimePaidTotal.toLocaleString('en-IN')}</div>
+          <div className="text-xs text-slate-400 mt-1">Processed settlement records only</div>
         </div>
       </div>
 
@@ -141,7 +141,7 @@ export const SuperadminPartnerCommissionsPage: React.FC = () => {
         <div className="p-4 border-b border-slate-100 font-bold text-slate-900 text-sm flex justify-between items-center">
           <span>Sales Partners Commission Roster — [{timeframe.toUpperCase()} VIEW]</span>
           <span className="text-xs text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-lg font-bold border border-indigo-200">
-            Total Filtered Commissions: ₹{(timeframe === 'weekly' ? weeklyTotal : timeframe === 'all' ? allTimeTotal : monthlyTotal).toLocaleString('en-IN')}
+            Total Filtered Commissions: ₹{(timeframe === 'weekly' ? weeklyTotal : timeframe === 'all' ? lifetimePaidTotal : monthlyTotal).toLocaleString('en-IN')}
           </span>
         </div>
         <div className="overflow-x-auto">
@@ -153,7 +153,7 @@ export const SuperadminPartnerCommissionsPage: React.FC = () => {
                 <th className="p-3.5">Referred Admins</th>
                 <th className="p-3.5">Weekly Share</th>
                 <th className="p-3.5">Monthly Share</th>
-                <th className="p-3.5">All-Time Total</th>
+                <th className="p-3.5">Lifetime Paid</th>
                 <th className="p-3.5 text-right">Commission Details</th>
               </tr>
             </thead>
@@ -180,7 +180,7 @@ export const SuperadminPartnerCommissionsPage: React.FC = () => {
                     </td>
                     <td className="p-3.5 font-bold text-indigo-700">₹{(partner.weeklyEarnings || 0).toLocaleString('en-IN')}/wk</td>
                     <td className="p-3.5 font-bold text-emerald-700">₹{(partner.monthlyEarnings || 0).toLocaleString('en-IN')}/mo</td>
-                    <td className="p-3.5 font-bold text-purple-700">₹{(partner.allTimeEarnings || 0).toLocaleString('en-IN')}</td>
+                    <td className="p-3.5 font-bold text-purple-700">₹{(partner.lifetimePaid ?? 0).toLocaleString('en-IN')}</td>
                     <td className="p-3.5 text-right space-x-2">
                       <button
                         onClick={() => { setActivePartner(partner); setPayoutSuccessMsg(null); }}
@@ -227,8 +227,8 @@ export const SuperadminPartnerCommissionsPage: React.FC = () => {
                 <div className="font-bold text-emerald-700 text-sm mt-0.5">₹{(activePartner.monthlyEarnings || 0).toLocaleString('en-IN')}</div>
               </div>
               <div>
-                <div className="text-slate-500">All-Time Cumulative</div>
-                <div className="font-bold text-purple-700 text-sm mt-0.5">₹{(activePartner.allTimeEarnings || 0).toLocaleString('en-IN')}</div>
+                <div className="text-slate-500">Lifetime Paid</div>
+                <div className="font-bold text-purple-700 text-sm mt-0.5">₹{(activePartner.lifetimePaid ?? 0).toLocaleString('en-IN')}</div>
               </div>
             </div>
 

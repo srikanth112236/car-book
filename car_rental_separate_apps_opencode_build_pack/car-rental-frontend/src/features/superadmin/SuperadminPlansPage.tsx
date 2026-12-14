@@ -11,6 +11,14 @@ interface SaaSPlan {
   priceYearlyINR: number;
   locationAccessMode: 'single' | 'multi';
   maxLocations: number;
+  maxVehicles?: number;
+  maxDrivers?: number;
+  maxStaff?: number;
+  maxBookingsPerMonth?: number;
+  maxCustomers?: number;
+  maxLeads?: number;
+  storageMb?: number;
+  apiCallsPerMonth?: number;
   features: string[];
   active: boolean;
 }
@@ -68,6 +76,7 @@ export const SuperadminPlansPage: React.FC = () => {
   const [promos, setPromos] = useState<SaaSPromo[]>([]);
   const [discounts, setDiscounts] = useState<TenantCustomDiscount[]>([]);
   const [featureMatrix, setFeatureMatrix] = useState<any[]>([]);
+  const [subscriptionMatrix, setSubscriptionMatrix] = useState<any>(null);
   const [platformSettings, setPlatformSettings] = useState<PlatformSettings>({
     defaultTrialBookingLimit: 10,
     defaultTrialVehicleLimit: 3,
@@ -105,6 +114,14 @@ export const SuperadminPlansPage: React.FC = () => {
   const [priceYearly, setPriceYearly] = useState<number>(29990);
   const [mode, setMode] = useState<'single' | 'multi'>('single');
   const [maxLocs, setMaxLocs] = useState<number>(1);
+  const [maxVehicles, setMaxVehicles] = useState<number>(0);
+  const [maxDrivers, setMaxDrivers] = useState<number>(0);
+  const [maxStaff, setMaxStaff] = useState<number>(0);
+  const [maxBookings, setMaxBookings] = useState<number>(0);
+  const [maxCustomers, setMaxCustomers] = useState<number>(0);
+  const [maxLeads, setMaxLeads] = useState<number>(0);
+  const [storageMb, setStorageMb] = useState<number>(0);
+  const [apiCalls, setApiCalls] = useState<number>(0);
   const [featureInput, setFeatureInput] = useState('');
 
   // Promo Form State
@@ -127,17 +144,19 @@ export const SuperadminPlansPage: React.FC = () => {
     setLoading(true);
     try {
       const session = readPersistedSession();
-      const [plansData, promosData, discountsData, matrixData, settingsData] = await Promise.all([
+      const [plansData, promosData, discountsData, matrixData, settingsData, fullMatrix] = await Promise.all([
         api<SaaSPlan[]>('/superadmin/saas-plans', { token: session?.accessToken }),
         api<SaaSPromo[]>('/superadmin/promotions', { token: session?.accessToken }),
         api<TenantCustomDiscount[]>('/superadmin/custom-discounts', { token: session?.accessToken }),
         api<any[]>('/superadmin/feature-matrix', { token: session?.accessToken }),
         api<PlatformSettings>('/superadmin/platform-settings', { token: session?.accessToken }).catch(() => null),
+        api<any>('/superadmin/subscription-matrix', { token: session?.accessToken }).catch(() => null),
       ]);
       setPlans(plansData);
       setPromos(promosData);
       setDiscounts(discountsData);
       setFeatureMatrix(matrixData);
+      setSubscriptionMatrix(fullMatrix);
       if (settingsData) {
         setPlatformSettings(settingsData);
       }
@@ -192,6 +211,14 @@ export const SuperadminPlansPage: React.FC = () => {
             priceYearlyINR: Number(priceYearly),
             locationAccessMode: mode,
             maxLocations: mode === 'single' ? 1 : Number(maxLocs),
+            maxVehicles: Number(maxVehicles),
+            maxDrivers: Number(maxDrivers),
+            maxStaff: Number(maxStaff),
+            maxBookingsPerMonth: Number(maxBookings),
+            maxCustomers: Number(maxCustomers),
+            maxLeads: Number(maxLeads),
+            storageMb: Number(storageMb),
+            apiCallsPerMonth: Number(apiCalls),
             features: featuresArray,
           },
         });
@@ -207,6 +234,14 @@ export const SuperadminPlansPage: React.FC = () => {
             priceYearlyINR: Number(priceYearly),
             locationAccessMode: mode,
             maxLocations: mode === 'single' ? 1 : Number(maxLocs),
+            maxVehicles: Number(maxVehicles),
+            maxDrivers: Number(maxDrivers),
+            maxStaff: Number(maxStaff),
+            maxBookingsPerMonth: Number(maxBookings),
+            maxCustomers: Number(maxCustomers),
+            maxLeads: Number(maxLeads),
+            storageMb: Number(storageMb),
+            apiCallsPerMonth: Number(apiCalls),
             features: featuresArray,
           },
         });
@@ -300,6 +335,22 @@ export const SuperadminPlansPage: React.FC = () => {
     }
   };
 
+  const applyRecommendedMatrix = async () => {
+    if (!window.confirm('Apply the recommended limits and feature matrix to the standard plan codes? This will overwrite their current limits/features.')) return;
+    try {
+      const session = readPersistedSession();
+      const res = await api<any>('/superadmin/subscription-matrix/apply-recommended', {
+        method: 'POST',
+        token: session?.accessToken,
+        body: {},
+      });
+      alert(res?.message || 'Recommended matrix applied.');
+      await fetchData();
+    } catch (err: any) {
+      alert(err?.message || 'Failed to apply recommended matrix');
+    }
+  };
+
   const handleToggleMatrixFeature = async (planCode: string, featureKey: string) => {
     try {
       const updated = featureMatrix.map((item) => {
@@ -337,6 +388,14 @@ export const SuperadminPlansPage: React.FC = () => {
     setPriceYearly(plan.priceYearlyINR);
     setMode(plan.locationAccessMode);
     setMaxLocs(plan.maxLocations);
+    setMaxVehicles(plan.maxVehicles || 0);
+    setMaxDrivers(plan.maxDrivers || 0);
+    setMaxStaff(plan.maxStaff || 0);
+    setMaxBookings(plan.maxBookingsPerMonth || 0);
+    setMaxCustomers(plan.maxCustomers || 0);
+    setMaxLeads(plan.maxLeads || 0);
+    setStorageMb(plan.storageMb || 0);
+    setApiCalls(plan.apiCallsPerMonth || 0);
     setFeatureInput((plan.features || []).join('\n'));
     setError(null);
   };
@@ -350,6 +409,14 @@ export const SuperadminPlansPage: React.FC = () => {
     setPriceYearly(29990);
     setMode('single');
     setMaxLocs(1);
+    setMaxVehicles(0);
+    setMaxDrivers(0);
+    setMaxStaff(0);
+    setMaxBookings(0);
+    setMaxCustomers(0);
+    setMaxLeads(0);
+    setStorageMb(0);
+    setApiCalls(0);
     setFeatureInput('Single Location (1 Branch)\nUnlimited Vehicles\nCRM & Bookings');
     setError(null);
   };
@@ -468,7 +535,10 @@ export const SuperadminPlansPage: React.FC = () => {
                           📍 Access: {p.locationAccessMode === 'single' ? 'Single Location (1 Branch)' : `Multi-Location (${p.maxLocations >= 999 ? 'Unlimited' : p.maxLocations} max)`}
                         </div>
                         <div className="text-xs font-semibold text-emerald-800 bg-emerald-50 p-2 rounded-lg border border-emerald-200">
-                          🚗 Vehicles: Unlimited Vehicles
+                          🚗 Vehicles: {p.maxVehicles === 0 ? 'Unlimited' : Number(p.maxVehicles || 0).toLocaleString()}
+                        </div>
+                        <div className="text-xs font-semibold text-sky-800 bg-sky-50 p-2 rounded-lg border border-sky-200">
+                          👥 Drivers: {p.maxDrivers === 0 ? 'Unlimited' : Number(p.maxDrivers || 0).toLocaleString()} · Staff: {p.maxStaff === 0 ? 'Unlimited' : Number(p.maxStaff || 0).toLocaleString()}
                         </div>
                       </div>
 
@@ -616,54 +686,82 @@ export const SuperadminPlansPage: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 4: Modular Feature Flag Matrix per Tier */}
+          {/* TAB 4: Server-backed plan + limit + feature matrix */}
           {activeTab === 'matrix' && (
             <div className="space-y-4">
-              <div className="flex justify-between items-center">
+              <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Modular Feature Flag Matrix per Tier</h2>
+                  <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Subscription Matrix</h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Toggle feature module availability globally across plan tiers.
+                    One persisted matrix for plan limits and feature gates. SuperAdmin writes; tenant portals read entitlements.
                   </p>
                 </div>
+                <button
+                  onClick={() => void applyRecommendedMatrix()}
+                  className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100"
+                >
+                  Apply recommended matrix
+                </button>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-                <table className="w-full text-left text-xs text-slate-800">
+              <div className="bg-white border border-slate-200 rounded-2xl overflow-auto shadow-sm">
+                <table className="min-w-[1100px] w-full text-left text-xs text-slate-800">
                   <thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-600 border-b border-slate-200 font-bold">
                     <tr>
-                      <th className="px-6 py-4">Plan Tier Name</th>
-                      <th className="px-6 py-4 text-center">AI Route Dispatcher</th>
-                      <th className="px-6 py-4 text-center">Fastag Toll Auto-Rec</th>
-                      <th className="px-6 py-4 text-center">Telematics OBD-II Live GPS</th>
-                      <th className="px-6 py-4 text-center">Chauffeur Duty Console</th>
-                      <th className="px-6 py-4 text-center">Self-Drive KYC OCR</th>
-                      <th className="px-6 py-4 text-center">B2B GST Invoicing</th>
+                      <th className="px-4 py-4 sticky left-0 bg-slate-50">Plan</th>
+                      {(subscriptionMatrix?.limitColumns || [
+                        { key: 'maxLocations', label: 'Branches' },
+                        { key: 'maxVehicles', label: 'Vehicles' },
+                        { key: 'maxDrivers', label: 'Drivers' },
+                        { key: 'maxStaff', label: 'Staff' },
+                        { key: 'maxBookingsPerMonth', label: 'Bookings/mo' },
+                        { key: 'maxCustomers', label: 'Customers' },
+                        { key: 'maxLeads', label: 'Leads' },
+                      ]).map((col: any) => (
+                        <th key={col.key} className="px-3 py-4 text-center whitespace-nowrap">{col.label}</th>
+                      ))}
+                      {(subscriptionMatrix?.featureColumns || []).map((col: any) => (
+                        <th key={col.key} className="px-3 py-4 text-center whitespace-nowrap">{col.label}</th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 font-medium">
-                    {featureMatrix.map((item) => (
-                      <tr key={item.code} className="hover:bg-slate-50/80 transition">
-                        <td className="px-6 py-4">
-                          <div className="font-bold text-slate-900">{item.name}</div>
-                          <div className="text-[10px] font-mono text-indigo-700">{item.code}</div>
-                        </td>
-                        {['aiDispatcher', 'fastagTolls', 'telematicsObd', 'chauffeurDuty', 'selfDriveKyc', 'b2bInvoice'].map((feat) => (
-                          <td key={feat} className="px-6 py-4 text-center">
-                            <button
-                              onClick={() => handleToggleMatrixFeature(item.code, feat)}
-                              className={`px-3 py-1 rounded-full text-[10px] font-extrabold border transition ${
-                                item.features[feat]
-                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                                  : 'bg-slate-100 text-slate-400 border-slate-200'
-                              }`}
-                            >
-                              {item.features[feat] ? '✓ Enabled' : '✕ Gated'}
-                            </button>
+                    {(subscriptionMatrix?.plans || plans).map((plan: any) => {
+                      const featureRow = featureMatrix.find((x) => x.code === plan.code);
+                      return (
+                        <tr key={plan.code} className="hover:bg-slate-50/80 transition">
+                          <td className="px-4 py-4 sticky left-0 bg-white">
+                            <div className="font-bold text-slate-900">{plan.name}</div>
+                            <div className="text-[10px] font-mono text-indigo-700">{plan.code}</div>
                           </td>
-                        ))}
-                      </tr>
-                    ))}
+                          {(subscriptionMatrix?.limitColumns || [
+                            { key: 'maxLocations' }, { key: 'maxVehicles' }, { key: 'maxDrivers' },
+                            { key: 'maxStaff' }, { key: 'maxBookingsPerMonth' }, { key: 'maxCustomers' }, { key: 'maxLeads' },
+                          ]).map((col: any) => (
+                            <td key={col.key} className="px-3 py-4 text-center font-mono">
+                              {Number(plan[col.key] || 0) === 0 && col.unlimited ? '∞' : Number(plan[col.key] || 0).toLocaleString()}
+                            </td>
+                          ))}
+                          {(subscriptionMatrix?.featureColumns || []).map((col: any) => {
+                            const enabled = Boolean(featureRow?.features?.[col.key] ?? plan.featureMatrix?.[col.key]);
+                            return (
+                              <td key={col.key} className="px-3 py-4 text-center">
+                                <button
+                                  onClick={() => handleToggleMatrixFeature(plan.code, col.key)}
+                                  className={`px-2 py-1 rounded-full text-[10px] font-extrabold border transition ${
+                                    enabled
+                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                      : 'bg-slate-100 text-slate-400 border-slate-200'
+                                  }`}
+                                >
+                                  {enabled ? '✓' : '—'}
+                                </button>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -689,6 +787,26 @@ export const SuperadminPlansPage: React.FC = () => {
                   <span>{settingsSuccess}</span>
                 </div>
               )}
+
+              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-700">Who may manage what</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Subscription governance is SuperAdmin-only. Tenant admins can buy or switch plans but cannot edit prices, limits or feature gates.
+                </p>
+                <div className="mt-3 overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 text-[10px] uppercase text-slate-500">
+                      <tr><th className="py-2 pr-4">Capability</th><th className="py-2 pr-4">SuperAdmin</th><th className="py-2 pr-4">Tenant Admin</th><th className="py-2">Tenant Staff</th></tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      <tr><td className="py-2 pr-4">Create/edit plan price</td><td className="py-2 pr-4 text-emerald-700 font-bold">Yes</td><td className="py-2 pr-4">No</td><td className="py-2">No</td></tr>
+                      <tr><td className="py-2 pr-4">Edit limits/features</td><td className="py-2 pr-4 text-emerald-700 font-bold">Yes</td><td className="py-2 pr-4">No</td><td className="py-2">No</td></tr>
+                      <tr><td className="py-2 pr-4">Buy/switch plan</td><td className="py-2 pr-4">Yes</td><td className="py-2 pr-4 text-emerald-700 font-bold">Yes</td><td className="py-2">No</td></tr>
+                      <tr><td className="py-2 pr-4">View entitlement/usage</td><td className="py-2 pr-4">Yes</td><td className="py-2 pr-4">Yes</td><td className="py-2">Role-gated</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
 
               <form onSubmit={handleSavePlatformSettings} className="space-y-6">
                 {/* SECTION 1: RESOURCE QUOTAS */}
@@ -1281,6 +1399,30 @@ export const SuperadminPlansPage: React.FC = () => {
                     />
                   </div>
                 )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                {[
+                  ['Max Vehicles (0 = unlimited)', maxVehicles, setMaxVehicles],
+                  ['Max Drivers (0 = unlimited)', maxDrivers, setMaxDrivers],
+                  ['Max Staff (0 = unlimited)', maxStaff, setMaxStaff],
+                  ['Bookings / Month (0 = unlimited)', maxBookings, setMaxBookings],
+                  ['Max Customers (0 = unlimited)', maxCustomers, setMaxCustomers],
+                  ['Max Leads (0 = unlimited)', maxLeads, setMaxLeads],
+                  ['Storage MB (0 = unlimited)', storageMb, setStorageMb],
+                  ['API Calls / Month (0 = unlimited)', apiCalls, setApiCalls],
+                ].map(([label, value, setter]: any) => (
+                  <div key={String(label)}>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">{label}</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={value}
+                      onChange={(e) => setter(Number(e.target.value))}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900"
+                    />
+                  </div>
+                ))}
               </div>
 
               <div>

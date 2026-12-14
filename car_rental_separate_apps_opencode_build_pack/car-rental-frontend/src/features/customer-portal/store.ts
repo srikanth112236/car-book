@@ -1,9 +1,11 @@
 import { create } from 'zustand';
 import { portalApi } from '@/features/customer-portal/api/portal.api';
 import { api } from '@/lib/api-client';
-import { disconnectSocket, getSocket } from '@/lib/socket';
+import { connectSocket, disconnectSocket } from '@/lib/socket';
 import { queryClient } from '@/lib/query-client';
 import type { PortalTrack } from '@/features/customer-portal/types';
+import { setCustomerAccessToken } from '@/lib/session-memory';
+import { clearAllHandoverMedia } from '@/shared/lib/handover-db';
 
 interface PortalState {
   phone: string | null;
@@ -25,11 +27,10 @@ function persist(phone: string | null) {
 function getInitialCustomerPhone(): string | null {
   try {
     if (typeof localStorage === 'undefined') return null;
-    const rawSession = localStorage.getItem('wh-customer-session');
-    if (!rawSession) return null;
-    const parsed = JSON.parse(rawSession);
-    if (!parsed?.accessToken) return null;
-    return localStorage.getItem('wh-portal') || parsed.phone || parsed.user?.phone || parsed.user?.email || null;
+    const rawIdentity = localStorage.getItem('wh-customer-identity');
+    if (!rawIdentity) return null;
+    const parsed = JSON.parse(rawIdentity);
+    return localStorage.getItem('wh-portal') || parsed.phone || parsed.email || null;
   } catch {
     return null;
   }
@@ -56,9 +57,25 @@ export const usePortalStore = create<PortalState>((set, get) => ({
 
     try {
       // 1. Strict backend authentication with password check
+      let companyId: string | undefined;
+      try {
+        const raw = localStorage.getItem('wh-customer-identity');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          companyId = parsed?.companyId || parsed?.user?.companyId;
+        }
+      } catch {
+        companyId = undefined;
+      }
+      companyId = companyId || (import.meta.env.VITE_LEAD_COMPANY_ID as string | undefined);
       const authData = await api<{ accessToken: string; refreshToken: string; user: any }>('/auth/login', {
         method: 'POST',
-        body: { email: input, password: password.trim(), role: 'CUSTOMER' },
+        body: {
+          email: input,
+          password: password.trim(),
+          role: 'CUSTOMER',
+          ...(companyId ? { companyId } : {}),
+        },
       });
 
       if (!authData?.accessToken) {
@@ -79,18 +96,16 @@ export const usePortalStore = create<PortalState>((set, get) => ({
         return;
       }
 
-      const session = {
-        accessToken: authData.accessToken,
-        refreshToken: authData.refreshToken,
+      // Access tokens stay volatile; refresh is HttpOnly-cookie based.
+      setCustomerAccessToken(authData.accessToken);
+      localStorage.setItem('wh-customer-identity', JSON.stringify({
         user: authData.user,
         companyId: authData.user?.companyId,
         customerId: authData.user?._id,
         phone: input,
-      };
-      localStorage.setItem('wh-customer-session', JSON.stringify(session));
+      }));
       try {
-        const s = getSocket(authData.accessToken);
-        if (!s.connected) s.connect();
+        const s = connectSocket(authData.accessToken);
       } catch {
         /* socket optional */
       }
@@ -101,7 +116,8 @@ export const usePortalStore = create<PortalState>((set, get) => ({
       set({ phone: input, snapshot, loading: false, error: null });
     } catch (err: unknown) {
       persist(null);
-      localStorage.removeItem('wh-customer-session');
+      setCustomerAccessToken(null);
+      localStorage.removeItem('wh-customer-identity');
       set({
         phone: null,
         snapshot: null,
@@ -120,22 +136,15 @@ export const usePortalStore = create<PortalState>((set, get) => ({
     if (!phone) return;
     set({ loading: true });
     try {
-      // Authenticated refresh: require customer Bearer token; unauthenticated fallback rejected.
-      let token: string | undefined;
       let companyId: string | undefined;
       try {
-        const raw = localStorage.getItem('wh-customer-session');
+        const raw = localStorage.getItem('wh-customer-identity');
         if (raw) {
           const parsed = JSON.parse(raw);
-          token = parsed.accessToken;
           companyId = parsed.companyId || parsed.user?.companyId;
         }
       } catch {
-        token = undefined;
-      }
-      if (!token) {
-        get().logout();
-        return;
+        companyId = undefined;
       }
       const snapshot = await portalApi.track(phone, undefined, companyId);
       set({ snapshot, loading: false, error: null });
@@ -153,7 +162,10 @@ export const usePortalStore = create<PortalState>((set, get) => ({
     }
     queryClient.clear();
     disconnectSocket();
+    setCustomerAccessToken(null);
+    void clearAllHandoverMedia();
     localStorage.removeItem('wh-customer-session');
+    localStorage.removeItem('wh-customer-identity');
     localStorage.removeItem('wh-portal');
     localStorage.removeItem('wh-session');
     try {

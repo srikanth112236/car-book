@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { usePortalStore } from '@/features/customer-portal/store';
-import { api } from '@/lib/api-client';
+import { portalApi } from '@/features/customer-portal/api/portal.api';
 import { fmtDateTime } from '@/lib/format';
 import { DigitalRentalAgreementDocument } from '@/features/bookings/components/DigitalRentalAgreementDocument';
 import { getSavedMasterSignature, saveContractSignature, getContractSignature } from '@/shared/components/ui/ESignatureSettingsCard';
@@ -77,7 +77,7 @@ export const CustomerESignPage: React.FC = () => {
     // 2. Server is the source of truth for signed status.
     if (!effectiveBookingId) return;
     let cancelled = false;
-    api<any>(`/bookings/${effectiveBookingId}/contract`)
+    portalApi.contract(effectiveBookingId)
       .then((contract) => {
         if (cancelled) return;
         const c = (contract as any)?.contract ?? contract;
@@ -181,10 +181,7 @@ export const CustomerESignPage: React.FC = () => {
     setSubmitting(true);
     try {
       // Phase 3: signature is valid only after the server records it.
-      await api(`/bookings/${effectiveBookingId}/contract/sign`, {
-        method: 'POST',
-        body: { signatureDataUrl: dataUrl },
-      });
+      await portalApi.signContract(effectiveBookingId, dataUrl);
     } catch (err: any) {
       setSubmitting(false);
       setSignError(err?.message || 'Failed to record signature on server. Please retry.');

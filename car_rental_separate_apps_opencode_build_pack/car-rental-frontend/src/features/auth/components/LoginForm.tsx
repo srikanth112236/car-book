@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link } from 'react-router-dom';
 import { useLogin } from '@/features/auth/hooks/useLogin';
+import type { WorkspaceOption } from '@/app/store';
 import { Button } from '@/shared/components/ui/Button';
 import { Input } from '@/shared/components/ui/Input';
 import { Checkbox } from '@/shared/components/ui/Checkbox';
@@ -26,7 +28,12 @@ interface LoginFormProps {
 }
 
 export function LoginForm({ defaultEmail = '' }: LoginFormProps) {
-  const { mutate, isPending } = useLogin();
+  const { mutateAsync, isPending } = useLogin();
+  const [workspaces, setWorkspaces] = useState<WorkspaceOption[] | null>(null);
+  const [selectedCompany, setSelectedCompany] = useState('');
+  const [pendingCreds, setPendingCreds] = useState<{ email: string; password: string } | null>(null);
+  const [mfaRequired, setMfaRequired] = useState(false);
+  const [mfaCode, setMfaCode] = useState('');
   const {
     register,
     handleSubmit,
@@ -40,8 +47,139 @@ export function LoginForm({ defaultEmail = '' }: LoginFormProps) {
     },
   });
 
+  const handleLogin = async (v: FormValues) => {
+    try {
+      const result = await mutateAsync({ email: v.email, password: v.password });
+      if (result?.requiresMfa) {
+        setMfaRequired(true);
+        setPendingCreds({ email: v.email, password: v.password });
+        return;
+      }
+      if (result?.requiresWorkspaceSelection && result.workspaces?.length) {
+        setWorkspaces(result.workspaces as WorkspaceOption[]);
+        setSelectedCompany(result.workspaces[0].companyId);
+        setPendingCreds({ email: v.email, password: v.password });
+      }
+    } catch {
+      /* error toast is handled by the mutation */
+    }
+  };
+
+  const continueToWorkspace = async () => {
+    if (!pendingCreds || !selectedCompany) return;
+    try {
+      const result = await mutateAsync({ ...pendingCreds, companyId: selectedCompany });
+      if (result?.requiresMfa) {
+        setMfaRequired(true);
+        setWorkspaces(null);
+      }
+    } catch {
+      /* error toast is handled by the mutation */
+    }
+  };
+
+  const verifyMfa = async () => {
+    if (!pendingCreds || !mfaCode.trim()) return;
+    try {
+      const result = await mutateAsync({ ...pendingCreds, mfaToken: mfaCode.trim() });
+      if (result?.requiresWorkspaceSelection && result.workspaces?.length) {
+        setMfaRequired(false);
+        setWorkspaces(result.workspaces as WorkspaceOption[]);
+        setSelectedCompany(result.workspaces[0].companyId);
+      }
+    } catch {
+      /* error toast is handled by the mutation */
+    }
+  };
+
+  if (mfaRequired) {
+    return (
+      <div className="space-y-4">
+        <div>
+          <h3 className="text-sm font-bold text-slate-900">Two-factor verification</h3>
+          <p className="mt-1 text-xs text-slate-500">
+            Enter the 6-digit code from your authenticator app. You can also use a recovery code.
+          </p>
+        </div>
+        <Input
+          id="mfa-code"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          placeholder="123456"
+          value={mfaCode}
+          onChange={(e) => setMfaCode(e.target.value)}
+          maxLength={12}
+        />
+        <Button type="button" className="w-full" loading={isPending} onClick={verifyMfa}>
+          Verify and sign in
+        </Button>
+        <button
+          type="button"
+          className="w-full text-center text-xs font-semibold text-slate-500 hover:text-slate-700"
+          onClick={() => {
+            setMfaRequired(false);
+            setMfaCode('');
+          }}
+        >
+          Back
+        </button>
+      </div>
+    );
+  }
+
+  if (workspaces) {
+    return (
+      <div className="space-y-4">
+        <div>
+          <h3 className="text-sm font-bold text-slate-900">Choose a business</h3>
+          <p className="mt-1 text-xs text-slate-500">
+            This account belongs to {workspaces.length} businesses. Select the workspace to open.
+          </p>
+        </div>
+        <div className="space-y-2">
+          {workspaces.map((w) => {
+            const active = selectedCompany === w.companyId;
+            return (
+              <button
+                key={w.companyId}
+                type="button"
+                onClick={() => setSelectedCompany(w.companyId)}
+                className={`w-full rounded-xl border p-3 text-left transition ${
+                  active
+                    ? 'border-teal-600 bg-teal-50 ring-1 ring-teal-600'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm font-bold text-slate-900">{w.name}</span>
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                    {w.isOwner ? 'Owner' : 'Member'}
+                  </span>
+                </div>
+                <div className="mt-0.5 font-mono text-[10.5px] text-slate-400">{w.companyId}</div>
+              </button>
+            );
+          })}
+        </div>
+        <Button type="button" className="w-full" loading={isPending} onClick={continueToWorkspace}>
+          Continue to workspace
+        </Button>
+        <button
+          type="button"
+          className="w-full text-center text-xs font-semibold text-slate-500 hover:text-slate-700"
+          onClick={() => {
+            setWorkspaces(null);
+            setPendingCreds(null);
+          }}
+        >
+          Use a different account
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <form onSubmit={handleSubmit((v) => mutate({ email: v.email, password: v.password }))} className="space-y-4" noValidate>
+    <form onSubmit={handleSubmit(handleLogin)} className="space-y-4" noValidate>
       <div>
         <label htmlFor="email" className="field-label">
           Email or Mobile Number

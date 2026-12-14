@@ -150,6 +150,22 @@ export const TenantSupportPage: React.FC = () => {
     }
   };
 
+  const handleSubmitCsat = async (ticket: any) => {
+    const rating = Number(window.prompt('Rate support from 1 to 5', '5') || 0);
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) return;
+    const comment = window.prompt('Optional comment', '') || '';
+    try {
+      await api.post(`/superadmin/support-tickets/${ticket._id || ticket.ticketId}/csat`, {
+        rating,
+        comment,
+      });
+      alert('Thank you. Your CSAT rating has been recorded.');
+      fetchTickets();
+    } catch (err: any) {
+      alert(err?.response?.data?.message || err?.message || 'Failed to submit CSAT');
+    }
+  };
+
   const filteredTickets = tickets.filter((t) => {
     if (filter === 'open') return t.status === 'open' || t.status === 'in_progress';
     if (filter === 'resolved') return t.status === 'resolved' || t.status === 'closed';
@@ -264,6 +280,19 @@ export const TenantSupportPage: React.FC = () => {
                     >
                       Cancel ❌
                     </button>
+                  )}
+                  {(ticket.status === 'resolved' || ticket.status === 'closed') && !ticket.csatRating && (
+                    <button
+                      onClick={() => handleSubmitCsat(ticket)}
+                      className="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-lg text-xs font-bold transition-all border border-amber-200"
+                    >
+                      Rate support ⭐
+                    </button>
+                  )}
+                  {ticket.csatRating && (
+                    <span className="px-3 py-2 bg-amber-50 text-amber-800 rounded-lg text-xs font-bold border border-amber-200">
+                      CSAT {ticket.csatRating}/5
+                    </span>
                   )}
                   {(isCancelled || ticket.status === 'resolved' || ticket.status === 'closed') && (
                     <button

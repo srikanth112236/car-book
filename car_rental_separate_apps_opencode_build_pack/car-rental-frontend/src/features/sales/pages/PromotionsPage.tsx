@@ -11,6 +11,7 @@ import { Select } from '@/shared/components/ui/Select';
 import { useToast } from '@/shared/components/feedback/Toast';
 import { AccessDenied } from '@/shared/components/feedback/AccessDenied';
 import { Skeleton } from '@/shared/components/feedback/Skeleton';
+import { sanitizeCampaignHtml } from '@/lib/sanitize-html';
 import {
   Send,
   Users,
@@ -189,12 +190,14 @@ export function PromotionsPage() {
 
   if (!can('offers.manage')) return <AccessDenied permission="offers.manage" />;
 
-  const resolvedPreviewHtml = htmlContent
-    .replace(/{{customer_name}}/gi, 'Jane Doe')
-    .replace(/{{discount_code}}/gi, discountCode || 'SAVE15')
-    .replace(/{{discount_value}}/gi, discountType === 'flat' ? `₹${discountValue}` : `${discountValue}%`)
-    .replace(/{{valid_until}}/gi, validUntil ? new Date(validUntil).toLocaleDateString('en-IN') : '30 Sept 2026')
-    .replace(/{{booking_link}}/gi, window.location.origin);
+  const resolvedPreviewHtml = sanitizeCampaignHtml(
+    htmlContent
+      .replace(/{{customer_name}}/gi, 'Jane Doe')
+      .replace(/{{discount_code}}/gi, discountCode || 'SAVE15')
+      .replace(/{{discount_value}}/gi, discountType === 'flat' ? `₹${discountValue}` : `${discountValue}%`)
+      .replace(/{{valid_until}}/gi, validUntil ? new Date(validUntil).toLocaleDateString('en-IN') : '30 Sept 2026')
+      .replace(/{{booking_link}}/gi, window.location.origin),
+  );
 
   return (
     <div className="space-y-6">

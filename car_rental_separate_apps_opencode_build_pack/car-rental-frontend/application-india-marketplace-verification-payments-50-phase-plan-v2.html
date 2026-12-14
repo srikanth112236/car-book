@@ -1,0 +1,759 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>WheelHouse India Marketplace - Verification, Payments & Compliance Build Plan</title>
+<style>
+  :root{
+    --bg:#f7f4ee;--paper:#fff;--ink:#0f172a;--soft:#475569;--mute:#64748b;--line:#e3ddd2;
+    --teal:#0f766e;--teal-soft:#e8f5f2;--gold:#9a5f0f;--gold-soft:#fbf1dc;--ok:#13795b;--ok-soft:#e7f7f0;
+    --danger:#b42318;--danger-soft:#fef0ee;--warn:#b45309;--warn-soft:#fff7e7;--blue:#1d4ed8;--blue-soft:#eef4ff;
+    --font:'Manrope','Segoe UI',system-ui,sans-serif;--display:'Syne','Manrope','Segoe UI',sans-serif;
+  }
+  *{box-sizing:border-box}html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.62}
+  .wrap{max-width:1320px;margin:0 auto;padding:38px 24px 90px}
+  .hero{border:1px solid var(--line);border-radius:28px;padding:40px;background:
+    radial-gradient(820px 360px at 92% -10%,rgba(15,118,110,.14),transparent 62%),
+    radial-gradient(620px 320px at 0% 8%,rgba(29,78,216,.08),transparent 58%),#fff;
+    box-shadow:0 30px 80px -60px rgba(15,23,42,.35)}
+  .eyebrow{margin:0 0 12px;color:var(--teal);font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
+  h1,h2,h3,h4{font-family:var(--display);letter-spacing:-.03em;line-height:1.12}
+  h1{margin:0;font-size:42px;max-width:1060px}
+  h2{margin:0 0 10px;font-size:27px}h3{margin:0 0 8px;font-size:18px}h4{margin:0 0 5px;font-size:13px}
+  p{margin:0 0 12px;color:var(--soft)}.lead{font-size:17px;max-width:1010px}
+  .meta{margin-top:16px;color:var(--mute);font-size:12px}
+  code,.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.86em}
+  code{background:#f4f0e8;border:1px solid var(--line);border-radius:5px;padding:1px 5px;color:#1f2937}
+  .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:26px}
+  .kpi{border:1px solid var(--line);border-radius:16px;background:#fff;padding:15px}
+  .kpi strong{display:block;font-family:var(--display);font-size:27px;line-height:1;color:var(--ink)}
+  .kpi span{display:block;margin-top:5px;color:var(--mute);font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+  .toc{margin-top:24px;border:1px solid var(--line);border-radius:18px;background:#fdfbf7;padding:18px 20px}
+  .toc strong{display:block;margin-bottom:8px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+  .toc-links{display:flex;flex-wrap:wrap;gap:8px}
+  .toc a{display:inline-block;border:1px solid var(--line);border-radius:999px;background:#fff;padding:5px 10px;color:var(--soft);font-size:11px;font-weight:700;text-decoration:none}
+  .toc a:hover{border-color:var(--teal);color:var(--teal)}
+  section.block{margin-top:30px;border:1px solid var(--line);border-radius:24px;background:#fff;padding:28px}
+  .callout{border-left:4px solid var(--teal);background:var(--teal-soft);border-radius:0 14px 14px 0;padding:16px 18px;margin:12px 0}
+  .callout.ok{border-left-color:var(--ok);background:var(--ok-soft)}
+  .callout.danger{border-left-color:var(--danger);background:var(--danger-soft)}
+  .callout.warn{border-left-color:var(--warn);background:var(--warn-soft)}
+  .callout.info{border-left-color:var(--blue);background:var(--blue-soft)}
+  .callout p:last-child{margin-bottom:0}
+  .badge{display:inline-flex;align-items:center;border-radius:999px;padding:3px 9px;font-size:9px;font-weight:900;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
+  .badge.p0{color:#fff;background:var(--danger)}
+  .badge.p1{color:#7c2d12;background:#ffedd5}
+  .badge.p2{color:#475569;background:#e2e8f0}
+  .badge.ok{color:var(--ok);background:var(--ok-soft)}
+  .badge.info{color:var(--teal);background:var(--teal-soft)}
+  .badge.free{color:#166534;background:#dcfce7}
+  .badge.paid{color:#9a3412;background:#ffedd5}
+  .badge.restricted{color:#991b1b;background:#fee2e2}
+  .grid{display:grid;gap:14px}.grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}.grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .card{border:1px solid var(--line);border-radius:16px;background:#fdfbf7;padding:17px}
+  .card strong{display:block;font-size:13px;margin-bottom:4px;color:var(--ink)}.card p{margin:0;font-size:13px}
+  .table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:#fff}
+  table{width:100%;border-collapse:collapse;font-size:12px;min-width:900px}
+  th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  th{color:var(--mute);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;background:#fbf9f4;position:sticky;top:0}
+  tr:last-child td{border-bottom:none}
+  .phase-table{font-size:11px;min-width:1450px}
+  .phase-table td:nth-child(1){font-weight:900;color:var(--teal);white-space:nowrap}
+  .phase-table td:nth-child(2){font-weight:800;color:var(--ink);min-width:138px}
+  .phase-table td:nth-child(3){white-space:nowrap;font-size:10px}
+  .phase-table td:nth-child(4){white-space:nowrap;font-size:10px;color:var(--gold)}
+  .phase-table td:nth-child(5){min-width:280px}
+  .phase-table td:nth-child(6){min-width:220px}
+  .phase-table td:nth-child(7){min-width:230px}
+  .phase-table td:nth-child(8){min-width:220px}
+  .phase-table tr.group td{background:#0f172a;color:#fff;font-weight:900;text-transform:uppercase;letter-spacing:.08em;font-size:10px}
+  .pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:4px 9px;margin:2px 3px 2px 0;font-size:11px;font-weight:700;color:var(--soft);background:#fbf9f4}
+  ul,ol{margin:8px 0 0 20px;padding:0}li{margin:5px 0;color:var(--soft)}
+  .arch{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;align-items:stretch}
+  .arch .box{border:1px solid var(--line);border-radius:14px;padding:14px;background:#fdfbf7;font-size:12px}
+  .arch .box strong{display:block;font-size:12px;color:var(--ink);margin-bottom:4px}
+  .arch .box.hot{border-color:#99f6e4;background:#f0fdfa}
+  .arch .box.money{border-color:#fcd34d;background:#fffbeb}
+  .flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+  .flow span{border:1px solid var(--line);border-radius:999px;background:#fff;padding:5px 9px;font-size:11px;font-weight:700;color:var(--soft)}
+  .flow b{color:var(--teal)}
+  .small{font-size:11px;color:var(--mute)}
+  .footer{margin-top:30px;text-align:center;color:var(--mute);font-size:12px}.top{font-size:11px;font-weight:700;text-decoration:none}
+  @media(max-width:1000px){.kpis{grid-template-columns:repeat(2,1fr)}.grid.two,.grid.three,.arch{grid-template-columns:1fr}h1{font-size:31px}.hero{padding:28px}section.block{padding:20px}}
+  @media print{body{background:#fff}.wrap{max-width:none;padding:0}.hero,section.block{break-inside:avoid;box-shadow:none}.toc,.top{display:none}th{position:static}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="hero" id="top">
+  <p class="eyebrow">WheelHouse India - Marketplace trust layer - Technical build blueprint</p>
+  <h1>Separate verification service, Razorpay payments and India compliance: 50-phase implementation plan</h1>
+  <p class="lead">
+    This is the pre-build technical plan for turning the existing rental operations platform into an India-ready
+    car marketplace. It defines the separate verification service, its data model, provider APIs, government-data
+    access reality, role ownership, Razorpay/payment architecture, GST, motor-vehicle/insurance controls, in-app
+    contract signing, testing, costs and a 50-phase delivery sequence.
+  </p>
+  <p class="meta">
+    Planning document only &middot; No product code has been started for this plan &middot; Prepared 7 November 2026<br />
+    Existing stack: NestJS + MongoDB + Redis + React &middot; Target market: India &middot; Initial launch model: closed pilot in 1-2 cities<br />
+    <strong>Plan version 2:</strong> locked to PAN/Aadhaar number + OCR, PAN + GST for vendor KYB, RC + insurance + PUC/permit for vehicles, and in-app contract signing.
+  </p>
+  <div class="kpis">
+    <div class="kpi"><strong>50</strong><span>Implementation phases</span></div>
+    <div class="kpi"><strong>1</strong><span>Separate verification service</span></div>
+    <div class="kpi"><strong>9</strong><span>Verification domains</span></div>
+    <div class="kpi"><strong>Razorpay</strong><span>Payments + Route</span></div>
+    <div class="kpi"><strong>India</strong><span>Compliance-first launch</span></div>
+  </div>
+  <div class="toc">
+    <strong>Contents</strong>
+    <div class="toc-links">
+      <a href="#verdict">Verdict</a>
+      <a href="#architecture">Architecture</a>
+      <a href="#roles">Roles / RACI</a>
+      <a href="#free-apis">Free API reality</a>
+      <a href="#provider-matrix">Provider &amp; cost matrix</a>
+      <a href="#models">Data models</a>
+      <a href="#flows">Verification flows</a>
+      <a href="#payments">Razorpay &amp; ledger</a>
+      <a href="#gst">GST &amp; invoices</a>
+      <a href="#motor">Motor &amp; insurance</a>
+      <a href="#esign">Contracts &amp; signing</a>
+      <a href="#security">Security / DPDP</a>
+      <a href="#phases">50 phases</a>
+      <a href="#execution">Execution standards</a><a href="#testing">Testing</a>
+      <a href="#costs">Cost model</a>
+      <a href="#gates">Launch gates</a>
+      <a href="#decisions">Decisions to confirm</a>
+    </div>
+  </div>
+</header>
+
+<section class="block" id="verdict">
+  <h2>1. Executive verdict</h2>
+  <div class="grid two">
+    <div class="callout ok">
+      <p><strong>What is strong today</strong></p>
+      <ul>
+        <li>Rental operations: CRM, quotes, bookings, dispatch, fleet, drivers, handover, inspections, payments and invoices.</li>
+        <li>Multi-branch, tenant isolation, RBAC, audit, private media, KYC/inspection approval and customer/driver portals.</li>
+        <li>A good foundation for the marketplace's fulfilment and operations layer.</li>
+      </ul>
+    </div>
+    <div class="callout warn">
+      <p><strong>What is not launch-ready</strong></p>
+      <ul>
+        <li>No first-class vendor/supply, listing, availability, commission, settlement or marketplace search layer.</li>
+        <li>No dedicated verification service with consent, claims, provider orchestration, manual review and re-verification.</li>
+        <li>No India-specific GST/e-invoice/TCS/TDS, motor insurance/RC/DL, PSV/police verification or e-sign/stamping workflow.</li>
+        <li>No production-grade marketplace payment model with advance, deposit, refunds, split settlement and reconciliation.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="callout info">
+    <p><strong>Recommended decision:</strong> build the verification layer as a <strong>separate service</strong> with its own
+    database, object vault and provider adapters. The main application stores only a verification case ID, verified claims,
+    status and expiry. It must not copy raw Aadhaar/PAN/RC/DL images or provider payloads into the booking database.</p>
+  </div>
+  <div class="callout danger">
+    <p><strong>Free-API reality:</strong> there is no free, unrestricted production API for Aadhaar eKYC, PAN, GSTIN, VAHAN RC,
+    Sarathi DL, insurance, police verification or PSV badge. DigiLocker/API Setu has a free-to-consume path for some
+    government-issued documents, but onboarding/approval is required. Production KYC needs licensed providers, GSPs,
+    aggregators and commercial contracts. Do not scrape government portals.</p>
+  </div>
+</section>
+
+<section class="block" id="locked-scope">
+  <h2>2. Locked scope decisions for this build</h2>
+  <p>These decisions replace the wider provider scope in the first draft. Build only what is listed here; optional providers
+  are marked and must not block the MVP.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Domain</th><th>Locked decision</th><th>Implementation rule</th><th>Not required now</th></tr></thead>
+      <tbody>
+        <tr><td>Customer PAN</td><td>PAN number verification through a licensed PAN provider; if provider is unavailable, OCR extraction + checksum + manual review.</td><td>Store masked PAN, name-match result and claim only. Never log full PAN.</td><td>No PAN image as the only proof of identity.</td></tr>
+        <tr><td>Customer Aadhaar</td><td>Aadhaar number validation + OCR of uploaded Aadhaar; use Google Cloud Vision or an India-region OCR provider.</td><td>Validate format/Verhoeff checksum, extract name/DOB/gender, compare to customer profile, route mismatch to manual review. Store masked Aadhaar only.</td><td>No UIDAI Aadhaar eKYC lookup, no Aadhaar authentication API, no raw Aadhaar XML storage. A number/checksum alone is not proof of identity.</td></tr>
+        <tr><td>Vendor KYB</td><td>PAN + GSTIN + payout bank account + in-app vendor agreement.</td><td>Verify PAN and GSTIN; optionally penny-drop bank; record agreement acceptance with user, timestamp, IP, device and document hash.</td><td>MCA/company director lookup is not required for launch. Add later if vendor risk requires it.</td></tr>
+        <tr><td>Vehicle onboarding</td><td>RC + insurance + PUC/permit + OCR.</td><td>Verify RC/insurance where provider access exists; OCR documents; manual review for unavailable checks; expiry blocks listing and booking.</td><td>No mandatory MCA/company lookup for vehicle owners.</td></tr>
+        <tr><td>Driver</td><td>DL + optional PSV/police verification for chauffeur operations.</td><td>Self-drive launch can defer PSV; chauffeur launch must add PSV/police. Keep fields and expiry engine ready.</td><td>Do not block self-drive pilot on PSV if not legally required for the chosen model.</td></tr>
+        <tr><td>Contracts</td><td>In-app electronic signature: draw signature/clickwrap, login/OTP confirmation, timestamp, document hash, immutable PDF.</td><td>No Aadhaar eSign dependency. Legal review of enforceability and state stamping; add Aadhaar eSign later only if counsel requires it.</td><td>No external ESP integration in MVP; design an adapter for future upgrade.</td></tr>
+        <tr><td>Payments</td><td>Razorpay PG + Razorpay Route for marketplace split settlement.</td><td>Advance/full payment, deposit, refunds, webhook truth, double-entry ledger, daily reconciliation.</td><td>No custom wallet/escrow; no card data storage.</td></tr>
+        <tr><td>GST/invoicing</td><td>GSTIN validation through GSP; GST tax engine; invoice/credit note; e-invoice adapter behind a feature flag.</td><td>CA signs off tax treatment and merchant-of-record model before production invoice code is final.</td><td>No hard-coded statutory tax assumptions.</td></tr>
+        <tr><td>Verification storage</td><td>Separate <code>verification-service</code> with own database and private vault.</td><td>Main app receives only status, claims, masks, case ID and expiry.</td><td>Raw documents never enter main booking/customer collections.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout danger">
+    <p><strong>Aadhaar reality check:</strong> Aadhaar number format/checksum validation and OCR are not the same as official
+    UIDAI verification. If the business needs legally authoritative Aadhaar eKYC, it must use an authorised UIDAI route.
+    For this plan, the application will clearly label the result <em>document-assisted verification</em>, not “UIDAI verified”.</p>
+  </div>
+  <div class="callout warn">
+    <p><strong>Google OCR:</strong> Google Cloud Vision can extract text, but it is not an identity authority. Send only the
+    minimum necessary image, use a data-processing agreement, avoid retaining provider copies, and prefer an India-region
+    OCR option if your DPDP review requires data residency. OCR confidence below threshold must go to manual review.</p>
+  </div>
+
+  <h3 style="margin-top:20px">PAN/Aadhaar number + OCR: exact technical rules</h3>
+  <div class="grid two">
+    <div class="card"><strong>PAN flow</strong>
+      <ol>
+        <li>Normalise uppercase, trim spaces and validate PAN regex <code>^[A-Z]{5}[0-9]{4}[A-Z]$</code>.</li>
+        <li>Call licensed PAN provider with PAN + name + optional DOB; store provider ref and name-match score.</li>
+        <li>If provider unavailable: OCR PAN image, compare extracted PAN/name, require reviewer approval.</li>
+        <li>Store masked PAN, match status, provider, checkedAt and expiry. Never store the full PAN in logs.</li>
+      </ol>
+    </div>
+    <div class="card"><strong>Aadhaar flow</strong>
+      <ol>
+        <li>Normalise 12 digits; reject spaces/hyphens; validate Verhoeff checksum.</li>
+        <li>Extract Aadhaar image text with Google Cloud Vision/India-region OCR: name, DOB/year, gender, masked number.</li>
+        <li>Compare extracted values to the customer profile and PAN name; calculate confidence per field.</li>
+        <li>Confidence &ge; 0.90 and no mismatch &rarr; document-assisted pass; 0.70–0.90 &rarr; manual review; below 0.70 &rarr; retry/reject.</li>
+      </ol>
+    </div>
+  </div>
+  <div class="table-wrap" style="margin-top:14px">
+    <table>
+      <thead><tr><th>Result</th><th>Rule</th><th>Claim returned to main app</th><th>User message</th></tr></thead>
+      <tbody>
+        <tr><td>PAN verified</td><td>Provider pass + name match above threshold</td><td><code>panVerified=true, nameMatch=true, panMasked</code></td><td>PAN verified</td></tr>
+        <tr><td>PAN manual</td><td>Provider unavailable or name mismatch</td><td><code>panStatus=manual</code></td><td>Under review</td></tr>
+        <tr><td>Aadhaar document-assisted</td><td>Checksum + OCR confidence high + profile match</td><td><code>aadhaarDocumentVerified=true, aadhaarMasked</code></td><td>Document verified (not UIDAI-verified)</td></tr>
+        <tr><td>Aadhaar review</td><td>Low confidence or mismatch</td><td><code>aadhaarStatus=manual</code></td><td>Additional review needed</td></tr>
+        <tr><td>Rejected</td><td>Invalid number, tampered image, repeated mismatch</td><td><code>aadhaarStatus=rejected</code></td><td>Could not verify; re-upload/appeal</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout info">
+    <p><strong>Google OCR implementation:</strong> use <code>DOCUMENT_TEXT_DETECTION</code> on a cropped document image, request
+    Hindi + English language hints, store only structured OCR fields/confidence (not the provider image), and set a provider
+    data-processing/retention agreement. If DPDP residency review blocks Google, swap the adapter to an India-region OCR
+    provider without changing the verification case schema.</p>
+  </div>
+</section>
+
+<section class="block" id="architecture">
+  <h2>3. Target architecture</h2>
+  <p>The verification service is a platform capability, not a tenant module. It serves customers, vendors, drivers and
+  vehicles for every application surface.</p>
+  <div class="arch">
+    <div class="box hot">
+      <strong>Applications</strong>
+      Public marketplace, customer portal, vendor portal, driver app, admin console, support console.
+      <div class="small" style="margin-top:8px">Never call providers directly. Call the main API/BFF.</div>
+    </div>
+    <div class="box">
+      <strong>Main application API</strong>
+      NestJS modular monolith: auth, tenants, branches, CRM, bookings, fleet, inspections, payments, invoices, notifications.
+      Stores <code>verificationCaseId</code>, claims and status only.
+    </div>
+    <div class="box">
+      <strong>Verification Service</strong>
+      Separate NestJS service: cases, checks, consent, documents, claims, provider adapters, manual review, re-verification,
+      webhooks, audit. Own database and vault.
+    </div>
+    <div class="box hot">
+      <strong>Verification vault</strong>
+      Private India-region object storage, SSE-KMS, virus scan, short-lived signed URLs, document hash, retention.
+    </div>
+    <div class="box money">
+      <strong>Razorpay</strong>
+      Orders, Checkout, webhooks, refunds, Route linked accounts, transfers, settlements. Platform ledger remains internal.
+    </div>
+    <div class="box">
+      <strong>External providers</strong>
+      PAN provider, Google/India-region OCR, GST GSP, VAHAN/Sarathi aggregator, insurance/IIB, bank penny-drop. Optional later: DigiLocker, MCA, external e-sign ESP.
+    </div>
+  </div>
+  <div class="flow" aria-label="Request flow">
+    <span>App</span><b>&rarr;</b><span>Main API (JWT + tenant/branch)</span><b>&rarr;</b><span>Verification Service (mTLS/JWT)</span><b>&rarr;</b><span>Provider adapter</span><b>&rarr;</b><span>Signed webhook/result</span><b>&rarr;</b><span>Claims + status to app</span>
+  </div>
+  <div class="grid two" style="margin-top:14px">
+    <div class="card"><strong>Recommended service split</strong><p><code>verification-service</code> owns raw documents, provider references, checks, consent and review. <code>main-api</code> owns customer/vendor/vehicle records and business decisions. <code>payments</code> can remain in main API initially but must own a double-entry ledger and idempotent webhook store.</p></div>
+    <div class="card"><strong>Recommended database</strong><p>Use a separate PostgreSQL database for verification state, checks and audit. Existing MongoDB remains for the rental domain. If the team wants one engine, use a separate MongoDB database with strict schemas; PostgreSQL is preferred for relational audit/reporting.</p></div>
+  </div>
+</section>
+
+<section class="block" id="roles">
+  <h2>4. Application roles and ownership</h2>
+  <p>New first-class roles must be added; do not overload Tenant Admin or Support with raw-KYC access.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Role</th><th>Owns</th><th>Can see raw documents?</th><th>Key restrictions</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Platform SuperAdmin</strong></td><td>Platform configuration, provider/tenant registry, audits</td><td>No</td><td>No tenant business records, no raw KYC, no customer impersonation.</td></tr>
+        <tr><td><strong>Verification Admin</strong></td><td>Verification templates, provider health, case routing, SLA</td><td>No by default</td><td>Cannot approve own review; all reveals audited with reason.</td></tr>
+        <tr><td><strong>KYC Reviewer</strong></td><td>Assigned customer/vendor/driver cases</td><td>Yes, assigned cases only</td><td>Purpose-bound access, masked IDs, no download; maker-checker.</td></tr>
+        <tr><td><strong>Compliance Analyst</strong></td><td>Vehicle RC/insurance/PUC/permit, vendor KYB, expiry</td><td>Yes, compliance scope</td><td>Cannot change payments; cannot reveal customer Aadhaar.</td></tr>
+        <tr><td><strong>Finance / CA</strong></td><td>GST, invoices, refunds, settlement, reconciliation</td><td>No KYC</td><td>Bank/vendor payout data only with finance permission.</td></tr>
+        <tr><td><strong>Support Engineer</strong></td><td>Assigned tenant tickets and diagnostics</td><td>No</td><td>Assigned tenants only; no raw KYC; audited impersonation.</td></tr>
+        <tr><td><strong>Vendor Owner</strong></td><td>Vendor profile, bank account, vehicles, listings, payouts</td><td>Own documents only</td><td>No other vendor or customer KYC; listing gated by verification.</td></tr>
+        <tr><td><strong>Vendor Staff</strong></td><td>Listings, calendar, booking acceptance, handover</td><td>No</td><td>Owner controls bank/payout and verification declarations.</td></tr>
+        <tr><td><strong>Tenant Admin / Branch Manager</strong></td><td>Own fleet operations and bookings</td><td>Status/claims only</td><td>No raw platform KYC; branch-scoped.</td></tr>
+        <tr><td><strong>Customer</strong></td><td>Own KYC, booking, payment, contract, dispute</td><td>Own documents only</td><td>Consent-based; cannot view other users.</td></tr>
+        <tr><td><strong>Driver</strong></td><td>Own DL/PSV/police docs, duty, trips</td><td>Own documents only</td><td>Self-scoped; no customer KYC.</td></tr>
+        <tr><td><strong>Auditor</strong></td><td>Read-only audit and compliance evidence</td><td>Metadata only</td><td>No mutation; time-limited access.</td></tr>
+        <tr><td><strong>Verification Service (machine)</strong></td><td>Cases, checks, provider calls, webhooks</td><td>Yes, service scope</td><td>mTLS/JWT, least privilege, no user login.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="block" id="free-apis">
+  <h2>5. Free vs paid government data: the honest reality</h2>
+  <div class="callout warn">
+    <p><strong>Do not design the business on the assumption that government KYC APIs are free.</strong> API Setu currently
+    states that APIs are free to access in its ecosystem, and DigiLocker has an authorised-partner onboarding process.
+    That is not the same as unlimited free Aadhaar, PAN, GST, RC, DL or insurance verification. Most production checks
+    run through licensed intermediaries with per-call pricing and contractual obligations.</p>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Capability</th><th>Official route</th><th>Cost reality</th><th>What to do</th></tr></thead>
+      <tbody>
+        <tr><td>DigiLocker-issued documents</td><td>API Setu / DigiLocker requester APIs</td><td><span class="badge free">Free to consume in many cases</span> but partner onboarding, consent and technical approval required</td><td>Onboard as partner; use for issuer-signed DL/RC/PAN/marksheets where available; store the issued document and signature metadata, not a screenshot.</td></tr>
+        <tr><td>Aadhaar number + OCR (locked scope)</td><td>No UIDAI lookup in MVP. Validate number format/checksum, OCR the uploaded Aadhaar, compare extracted name/DOB/gender, route mismatch to manual review.</td><td><span class="badge free">No per-call government fee</span> but OCR provider cost; not authoritative UIDAI verification</td><td>Do not label as “UIDAI verified”. Store masked Aadhaar only. Use authorised UIDAI eKYC only if legal counsel later requires it.</td></tr>
+        <tr><td>PAN verification</td><td>Protean/NSDL/UTIITSL or licensed API aggregator</td><td><span class="badge paid">Paid</span> roughly ₹1–10 per verification</td><td>Verify PAN + name match; store only masked PAN and match result.</td></tr>
+        <tr><td>GSTIN verification</td><td>GSTN through a GST Suvidha Provider/API provider</td><td><span class="badge paid">Paid</span> per call or annual plan</td><td>Use GSP; verify legal name, status, registration date, place of business. Cache result with TTL and re-check before payout.</td></tr>
+        <tr><td>MCA/company data</td><td>MCA21/API Setu or GSP</td><td><span class="badge paid">Optional for launch</span></td><td>Not required in locked vendor KYB. Add later for high-value corporate vendors or fraud review.</td></tr>
+        <tr><td>Vehicle RC</td><td>VAHAN/Parivahan data-sharing approval or licensed aggregator</td><td><span class="badge restricted">Not a free public API</span> paid per lookup</td><td>Use approved data-sharing or aggregator; match registration, owner, make/model, fuel, status, insurance fields.</td></tr>
+        <tr><td>Driving licence</td><td>Sarathi/Parivahan data-sharing or aggregator</td><td><span class="badge restricted">Not a free public API</span> paid per lookup</td><td>Verify DL number, validity, vehicle classes, expiry; do not accept a photo alone.</td></tr>
+        <tr><td>Vehicle insurance</td><td>VAHAN/IIB/insurer/aggregator</td><td><span class="badge paid">Paid/partner</span></td><td>Verify policy status and expiry; store policy metadata; block expired vehicles.</td></tr>
+        <tr><td>PUC, permit, fitness, road tax</td><td>VAHAN/state transport/aggregator or manual</td><td><span class="badge paid">Paid/manual</span></td><td>Use available data; otherwise require upload plus manual verification; expiry engine.</td></tr>
+        <tr><td>Police verification / PSV badge</td><td>State police / transport department portals</td><td><span class="badge restricted">No universal API</span> manual/partner</td><td>Upload certificate + manual verification; record verifier, date, expiry; re-verify.</td></tr>
+        <tr><td>Bank account verification</td><td>Penny drop via RazorpayX/Cashfree/Setu/bank</td><td><span class="badge paid">Paid</span> roughly ₹2–10</td><td>Verify account + beneficiary name match before first payout; store masked account.</td></tr>
+        <tr><td>In-app signature (locked scope)</td><td>Application canvas/clickwrap + login/OTP confirmation, timestamp, document hash, immutable PDF.</td><td><span class="badge free">No per-sign ESP fee</span>; legal review and stamping still required</td><td>No Aadhaar eSign dependency in MVP. Record signer, IP, device, consent and hash; upgrade to ESP later only if counsel requires it.</td></tr>
+        <tr><td>OCR / document extraction</td><td>Licensed OCR provider or in-house model</td><td><span class="badge paid">Paid</span> roughly ₹1–5/page</td><td>OCR is assistance, not verification. Always verify against source/provider data.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="small">Pricing is indicative and changes with volume/contracts. Get written quotes before committing. API Setu access and government data-sharing approvals can take weeks to months.</p>
+</section>
+
+<section class="block" id="provider-matrix">
+  <h2>6. Provider strategy and indicative costs</h2>
+  <div class="grid two">
+    <div class="card"><strong>Preferred production approach</strong><p>Use two providers per critical check where practical: a primary licensed aggregator and a secondary fallback. Keep all adapters behind one internal interface so provider changes do not touch booking code.</p></div>
+    <div class="card"><strong>Sandbox-first rule</strong><p>Every adapter must have a deterministic mock and a sandbox mode. Production credentials never exist in local/test environments. Contract tests run against recorded provider fixtures.</p></div>
+  </div>
+  <div class="table-wrap" style="margin-top:14px">
+    <table>
+      <thead><tr><th>Provider category</th><th>Examples</th><th>Indicative unit cost</th><th>Onboarding / notes</th></tr></thead>
+      <tbody>
+        <tr><td>DigiLocker</td><td>API Setu, DigiLocker Requester</td><td>Often ₹0 API fee; integration cost</td><td>Partner approval, consent callback, issuer-signed docs; not all documents available.</td></tr>
+        <tr><td>PAN</td><td>Protean/NSDL, UTIITSL, Surepass, AuthBridge, IDfy</td><td>₹1–10 per check</td><td>Commercial KYC/contract; use name match and masked storage.</td></tr>
+        <tr><td>GSTIN</td><td>GSP: ClearTax, Masters India, Quicko, GSTHero, Vayana</td><td>₹1–5 per lookup; plans from thousands/month</td><td>GSP/ASP agreement; GST public data + taxpayer APIs.</td></tr>
+        <tr><td>MCA/KYB</td><td>Optional later: MCA/API Setu or GSP</td><td>₹5–25 per company</td><td>Not in launch scope; use only for high-risk/high-value vendor review.</td></tr>
+        <tr><td>RC/DL</td><td>VAHAN/Sarathi approved data sharing, Surepass, Karza, IDfy, Signzy</td><td>₹5–30 per lookup</td><td>Government data-sharing approval or licensed aggregator; no scraping.</td></tr>
+        <tr><td>Insurance</td><td>IIB, VAHAN, insurer APIs, aggregators</td><td>₹5–25 per check</td><td>Policy status/expiry; insurer/partner access.</td></tr>
+        <tr><td>Bank account</td><td>RazorpayX, Cashfree, Setu, bank APIs</td><td>₹2–10 per penny drop</td><td>Name match; beneficial-owner checks for vendors.</td></tr>
+        <tr><td>In-app signature</td><td>Canvas/clickwrap in the application</td><td>No per-sign ESP fee; storage/compute only</td><td>No external eSign provider in MVP. Capture signer, timestamp, IP, device, consent, PDF hash.</td></tr>
+        <tr><td>OCR</td><td>Google Vision, AWS Textract, Azure, Indian KYC providers</td><td>₹1–5/page</td><td>Use for extraction and confidence; verify against source.</td></tr>
+        <tr><td>Razorpay</td><td>Payment Gateway</td><td>Standard 2% + 18% GST on domestic methods; confirm dashboard</td><td>KYC, webhooks, refunds, settlement; no card storage.</td></tr>
+        <tr><td>Razorpay Route</td><td>Linked Accounts / transfers</td><td>Contract-specific; transfer fee/instant settlement extra</td><td>Vendor sub-merchant KYC; delayed transfers; refunds/reversals.</td></tr>
+        <tr><td>GST e-invoice / e-way</td><td>IRP/GSP</td><td>Per invoice or annual plan</td><td>IRN, signed QR, cancellation; turnover applicability.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="block" id="models">
+  <h2>7. Separate verification service data model</h2>
+  <p>These models belong in <code>verification-service</code>. The main app stores only the case ID, claims, status and expiry.</p>
+  <div class="grid three">
+    <div class="card"><strong>VerificationCase</strong><p>id, subjectType (customer/vendor/driver/vehicle), subjectId, companyId, purpose, templateId/version, status, riskLevel, assignedReviewer, expiresAt, createdAt, decidedAt.</p></div>
+    <div class="card"><strong>VerificationSubject</strong><p>External subject reference, display name, masked identifiers, contact, country/state, relationship to tenant/vendor, consent state.</p></div>
+    <div class="card"><strong>VerificationDocument</strong><p>documentType, storageKey, hash, mime, size, issuer, issueDate, expiryDate, OCR fields, virusScan, uploadedBy, retentionAt, accessLog.</p></div>
+    <div class="card"><strong>VerificationCheck</strong><p>checkType, provider, providerRef, status (pending/pass/fail/manual/unavailable), confidence, requestHash, responseHash, cost, latency, errorCode, retryCount, checkedAt.</p></div>
+    <div class="card"><strong>VerificationClaim</strong><p>claim key/value: nameMatch, dobMatch, panStatus, gstinStatus, dlClass, rcOwnerMatch, insuranceActive, bankNameMatch, psvValid, policeValid. Expiry and evidence reference.</p></div>
+    <div class="card"><strong>VerificationConsent</strong><p>subject, purpose, consent text/version, language, IP, device, timestamp, expiry, withdrawal, evidence hash. DPDP record.</p></div>
+    <div class="card"><strong>VerificationTemplate</strong><p>subject type, purpose, required checks, manual-review rules, validity period, risk thresholds, version.</p></div>
+    <div class="card"><strong>ManualReviewTask</strong><p>caseId, queue, assignee, SLA, reason, decision, notes, maker-checker, escalation, audit.</p></div>
+    <div class="card"><strong>ProviderRequest / ProviderWebhook</strong><p>Provider, endpoint, idempotency key, request/response metadata, signature, inbound event ID, replay guard.</p></div>
+    <div class="card"><strong>VerificationEvent</strong><p>Append-only event log: created, consent, document-uploaded, check-completed, review, approved, rejected, expired, revoked.</p></div>
+    <div class="card"><strong>RiskSignal</strong><p>Duplicate ID/vehicle, name mismatch, velocity, device reuse, blacklist, provider anomaly, manual-review flag.</p></div>
+    <div class="card"><strong>RetentionPolicy / AccessLog</strong><p>Retention by purpose, legal hold, deletion job, access reason, actor, case/document, IP, timestamp.</p></div>
+  </div>
+  <div class="callout info">
+    <p><strong>Claims contract:</strong> the main app asks <code>GET /internal/verifications/:id/claims</code> and receives
+    only verified claims and masks, not raw documents. Example: <code>{ panVerified:true, nameMatch:true, panMasked:'XXXXX1234', gstinStatus:'Active' }</code>.</p>
+  </div>
+</section>
+
+<section class="block" id="flows">
+  <h2>8. Verification state machine</h2>
+  <div class="flow">
+    <span>DRAFT</span><b>&rarr;</b><span>CONSENTED</span><b>&rarr;</b><span>DOCUMENTS_UPLOADED</span><b>&rarr;</b><span>EXTRACTING</span><b>&rarr;</b><span>CHECKS_RUNNING</span><b>&rarr;</b><span>NEEDS_REVIEW</span><b>&rarr;</b><span>VERIFIED</span>
+  </div>
+  <div class="flow">
+    <span>CHECKS_RUNNING</span><b>&rarr;</b><span>FAILED / REJECTED</span><b>&rarr;</b><span>APPEAL</span><b>&rarr;</b><span>REVIEW</span>
+    <span>VERIFIED</span><b>&rarr;</b><span>EXPIRED / REVOKED</span>
+  </div>
+  <div class="grid two">
+    <div class="card"><strong>Mandatory rules</strong><p>No provider call without consent; no approval without required checks; no manual approval by the same person who uploaded/edited; every document access has a reason; every decision is immutable and audited.</p></div>
+    <div class="card"><strong>Failure handling</strong><p>Provider timeout &rarr; retry with backoff; repeated failure &rarr; manual review; partial data &rarr; manual review, never auto-pass; duplicate webhook &rarr; idempotent no-op; expired document &rarr; block listing/booking.</p></div>
+  </div>
+</section>
+
+<section class="block" id="payments">
+  <h2>9. Razorpay payments, advance and vendor settlement</h2>
+  <div class="grid two">
+    <div class="card"><strong>Payment flow</strong>
+      <ol>
+        <li>Server creates a Razorpay order for advance/full amount with a server-side price snapshot.</li>
+        <li>Checkout returns <code>razorpay_payment_id</code>, <code>razorpay_order_id</code>, <code>razorpay_signature</code>.</li>
+        <li>Server verifies signature and creates an internal <code>PaymentOrder</code> + ledger entries.</li>
+        <li>Webhook is the source of truth; browser callback is only UX.</li>
+        <li>Booking confirms only after captured payment + verification + inventory hold.</li>
+      </ol>
+    </div>
+    <div class="card"><strong>Vendor settlement</strong>
+      <ol>
+        <li>Vendor gets a Razorpay Route linked account after KYB/bank verification.</li>
+        <li>Platform captures customer payment and records commission/tax/vendor payable in its ledger.</li>
+        <li>Transfer to vendor after handover/return policy milestones; hold for disputes.</li>
+        <li>Refund/reversal handled through Route and internal ledger.</li>
+        <li>Daily reconciliation against Razorpay settlement reports.</li>
+      </ol>
+    </div>
+  </div>
+  <div class="table-wrap" style="margin-top:14px">
+    <table>
+      <thead><tr><th>Ledger account</th><th>Debit</th><th>Credit</th><th>When</th></tr></thead>
+      <tbody>
+        <tr><td>Customer receivable</td><td>Gross booking amount</td><td>&mdash;</td><td>Advance/order created</td></tr>
+        <tr><td>Payment gateway clearing</td><td>Captured amount</td><td>Customer receivable</td><td>Payment captured</td></tr>
+        <tr><td>Platform commission revenue</td><td>&mdash;</td><td>Commission income</td><td>Booking confirmed/handover</td></tr>
+        <tr><td>GST payable</td><td>&mdash;</td><td>Tax liability</td><td>Invoice issued</td></tr>
+        <tr><td>Vendor payable</td><td>&mdash;</td><td>Vendor share</td><td>Booking fulfilled</td></tr>
+        <tr><td>Security deposit liability</td><td>&mdash;</td><td>Deposit payable</td><td>Deposit collected</td></tr>
+        <tr><td>Refund expense/liability</td><td>Refund amount</td><td>Payment gateway clearing</td><td>Refund approved</td></tr>
+        <tr><td>Vendor payout clearing</td><td>Vendor payable</td><td>Bank/Route settlement</td><td>Transfer executed</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout danger">
+    <p><strong>Do not build a wallet/escrow.</strong> Razorpay holds an RBI Payment Aggregator licence. Use its regulated
+    payment and Route capabilities. The platform's ledger is for accounting/reconciliation, not for holding customer funds
+    outside the payment provider/bank structure. Get the final money-flow approved by a CA/lawyer.</p>
+  </div>
+</section>
+
+<section class="block" id="gst">
+  <h2>10. GST, invoices and marketplace tax</h2>
+  <div class="grid two">
+    <div class="card"><strong>Tax engine inputs</strong><p>Supplier GSTIN, customer GSTIN (B2B), place of supply, service type (self-drive/chauffeur/CaaS/commission), SAC/HSN, taxable value, discount, deposit treatment, state, invoice series, reverse charge, TCS/TDS.</p></div>
+    <div class="card"><strong>Invoice outputs</strong><p>Tax invoice/credit note, tax split (CGST/SGST/IGST), IRN/QR where applicable, e-way bill where applicable, PDF + JSON, customer/vendor/accounting export.</p></div>
+  </div>
+  <ul>
+    <li>Validate every vendor GSTIN through a GSP before onboarding and before payout.</li>
+    <li>Snapshot tax rules and commission at booking time; never recalculate historical invoices with new rules.</li>
+    <li>Keep platform commission invoice and vendor rental invoice distinct; model who is merchant of record before coding.</li>
+    <li>If the platform is an e-commerce operator, GST TCS and TDS 194-O may apply. Confirm with a CA; do not hard-code tax logic without sign-off.</li>
+    <li>E-invoice/IRP integration is mandatory only above applicable thresholds; design the adapter now, enable by configuration.</li>
+  </ul>
+</section>
+
+<section class="block" id="motor">
+  <h2>11. Motor vehicle, driver and insurance compliance</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Entity</th><th>Required checks</th><th>Blocking rule</th><th>Re-verification</th></tr></thead>
+      <tbody>
+        <tr><td>Vehicle</td><td>RC, owner match, make/model, fuel, registration status, insurance, PUC, permit, fitness, road tax, hypothecation where relevant</td><td>No active RC/insurance/PUC/permit/fitness &rarr; cannot list or confirm booking</td><td>Every 30 days or before each trip; expiry alerts at 30/15/7/1 days</td></tr>
+        <tr><td>Driver</td><td>DL number/class/expiry, PSV badge where applicable, police verification, background check, address/contact</td><td>Expired DL/PSV/police &rarr; cannot be assigned</td><td>Before duty and on expiry; periodic re-check</td></tr>
+        <tr><td>Vendor</td><td>PAN, GSTIN, payout bank account, in-app agreement, insurance responsibility</td><td>Unverified vendor &rarr; cannot list or receive payout</td><td>Annual KYB; before first payout; on bank change</td></tr>
+        <tr><td>Customer</td><td>Identity, DL for self-drive, age, address, payment instrument risk</td><td>No valid DL for self-drive &rarr; cannot book self-drive</td><td>At booking/expiry; re-KYC on risk trigger</td></tr>
+        <tr><td>Insurance claim</td><td>Policy, incident evidence, inspection damage, estimate, surveyor, settlement</td><td>No active policy &rarr; vehicle blocked; claim workflow mandatory</td><td>Per incident; policy renewal</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout warn">
+    <p>Self-drive and chauffeur rentals are treated differently under motor/transport rules. State aggregator rules may apply.
+    Verify the exact model (self-drive vs passenger transport) with Indian counsel before launch, especially in Delhi,
+    Karnataka, Maharashtra and other pilot states.</p>
+  </div>
+</section>
+
+<section class="block" id="esign">
+  <h2>12. Contracts and in-app signing</h2>
+  <div class="grid two">
+    <div class="card"><strong>Contract lifecycle</strong><p>Template &rarr; version &rarr; render with booking snapshot &rarr; customer/vendor accepts and signs in-app &rarr; optional state stamping &rarr; immutable PDF + hash &rarr; store &rarr; post-sign audit.</p></div>
+    <div class="card"><strong>Legal controls</strong><p>Consent, authenticated signer, timestamp, IP/device, drawn signature or clickwrap, document hash and immutable copy. Legal counsel must confirm enforceability, language and stamping for pilot states.</p></div>
+  </div>
+  <div class="callout warn">
+    <p><strong>Locked decision:</strong> no Aadhaar eSign dependency in the MVP. Sign inside the application after PAN/GST/company verification.
+    This removes per-sign Aadhaar/ESP cost, but it is still a legal contract: capture evidence, do not allow post-sign edits, and review state stamp duty with counsel.
+    A future ESP/Aadhaar eSign adapter can be added without changing the contract model.</p>
+  </div>
+  <p><strong>Recommended signature evidence:</strong> authenticated user ID, tenant/vendor ID, document version/hash, signer name, mobile/email OTP confirmation, drawn signature image or explicit “I agree” checkbox, timestamp, IP/device, consent text version, audit event, final PDF hash.</p>
+</section>
+
+<section class="block" id="security">
+  <h2>13. Security, DPDP and data protection</h2>
+  <div class="grid two">
+    <div class="card"><strong>Data minimisation</strong><p>Keep raw documents only in the verification vault. Main app stores masked IDs and claims. Never log full Aadhaar/PAN/account numbers. Redact provider payloads.</p></div>
+    <div class="card"><strong>Encryption</strong><p>TLS 1.2+, AES-256 at rest, KMS-managed keys, field-level encryption for identifiers, encrypted backups, secret manager, key rotation.</p></div>
+    <div class="card"><strong>Access control</strong><p>RBAC + ABAC, branch/tenant scope, maker-checker for KYC, reason-for-access, time-bound elevation, no downloads by default, session revocation.</p></div>
+    <div class="card"><strong>DPDP</strong><p>Notice, consent, purpose limitation, data-principal rights, grievance officer, breach process, retention/deletion, processor agreements, India data residency.</p></div>
+    <div class="card"><strong>Audit</strong><p>Append-only event log, actor/IP/device, document access, provider request/response hashes, approval reason, immutable evidence pack.</p></div>
+    <div class="card"><strong>Security testing</strong><p>Threat model, SAST/DAST, dependency scanning, secret scanning, VAPT before launch, webhook replay tests, rate limits, OTP abuse controls.</p></div>
+  </div>
+</section>
+
+<section class="block" id="phases">
+  <h2>14. 50-phase implementation plan</h2>
+  <p><strong>Owner legend:</strong> PRD=Product/Programme, LEG=Legal/CA, ARC=Architecture, VER=Verification backend, CORE=Main backend, FE=Frontend, FIN=Finance, OPS=Operations/Compliance, QA=QA, DEV=DevOps/Security, DATA=Data/Risk.</p>
+  <p><strong>Exit rule:</strong> every phase must ship code, tests, documentation, monitoring and an owner sign-off. No phase is “done” with only a UI screen.</p>
+  <div class="table-wrap">
+    <table class="phase-table">
+      <thead><tr><th>#</th><th>Phase</th><th>Workstream</th><th>Owner</th><th>What gets built</th><th>Application behaviour</th><th>Provider / API</th><th>Tests / exit criteria</th></tr></thead>
+      <tbody>
+        <tr class="group"><td colspan="8">A. Foundation and trust boundaries</td></tr>
+        <tr><td>01</td><td>Programme charter, legal model and provider decision</td><td>Foundation</td><td>PRD + LEG</td><td>Merchant-of-record decision, vendor model, data map, DPDP purpose register, provider shortlist, ADRs.</td><td>No UI change; signed decisions recorded.</td><td>DigiLocker/API Setu, PAN, GST GSP, RC/DL, insurance, eSign, Razorpay.</td><td>ADRs approved; DPA/vendor checklist; data-flow diagram reviewed.</td></tr>
+        <tr><td>02</td><td>Verification service skeleton and deployment</td><td>Foundation</td><td>ARC + VER + DEV</td><td>Separate NestJS service, India-region DB, Redis queue, object vault, CI/CD, health/metrics.</td><td>Main API points to service health; no customer flow yet.</td><td>Managed Postgres/Mongo, S3-compatible vault, KMS, Redis.</td><td>Deploy to staging; health 200; blue/green rollback; load smoke.</td></tr>
+        <tr><td>03</td><td>Verification domain model and migrations</td><td>Foundation</td><td>VER</td><td>Cases, subjects, documents, checks, claims, consent, templates, reviews, events, risk, retention.</td><td>Internal service can create a draft case.</td><td>Separate DB only.</td><td>Migration tests; schema validation; no PII in logs; seed fixtures.</td></tr>
+        <tr><td>04</td><td>Service-to-service auth and OpenAPI</td><td>Foundation</td><td>ARC + VER + CORE</td><td>mTLS or client-credentials JWT, scopes, request IDs, OpenAPI contract, generated clients.</td><td>Main API can create/read a case with a machine token.</td><td>Internal gateway/secret manager.</td><td>401/403 tests; token rotation; contract tests; no public admin surface.</td></tr>
+        <tr><td>05</td><td>Consent and purpose registry</td><td>Foundation</td><td>LEG + VER + FE</td><td>Consent versions, language, purpose, expiry, withdrawal, evidence hash, access log.</td><td>Customer/vendor/driver sees consent before upload; no consent = no provider call.</td><td>DPDP-aligned consent text.</td><td>Withdrawal stops checks; consent evidence immutable; localisation test.</td></tr>
+        <tr><td>06</td><td>Secure document vault</td><td>Foundation</td><td>VER + DEV</td><td>Private object storage, KMS encryption, signed upload/download, antivirus, MIME/magic checks, hash, retention.</td><td>Uploads never go to public /uploads; status shows scan progress.</td><td>S3-compatible storage, malware scanner, KMS.</td><td>Malware blocked; direct URL 403; signed URL expires; access audited.</td></tr>
+        <tr><td>07</td><td>OCR and field extraction</td><td>Foundation</td><td>VER + DATA</td><td>PAN/RC/DL/insurance extraction, confidence, mismatch flags, raw OCR retention policy.</td><td>User sees “reading document”; reviewer sees extracted values vs source.</td><td>OCR provider or in-house model.</td><td>Accuracy fixtures; low-confidence to manual review; no auto-pass.</td></tr>
+        <tr><td>08</td><td>Provider abstraction and mock sandbox</td><td>Foundation</td><td>VER + QA</td><td>Common adapter interface, mock provider, timeout/retry/circuit breaker, cost logging, provider health.</td><td>Local/staging flows work with deterministic mocks.</td><td>All future providers.</td><td>Contract tests; timeout/partial failure; sandbox no real PII.</td></tr>
+
+        <tr class="group"><td colspan="8">B. Customer, vendor and driver verification</td></tr>
+        <tr><td>09</td><td>Customer KYC orchestration</td><td>Identity</td><td>VER + CORE</td><td>Case creation, required checks, documents, claims, status API, re-KYC rules.</td><td>Customer sees verification centre and booking gate.</td><td>PAN provider, Aadhaar OCR, DL provider, optional bank, OCR.</td><td>Case state tests; booking blocked until verified; claims only returned.</td></tr>
+        <tr><td>10</td><td>DigiLocker integration (optional accelerator)</td><td>Identity</td><td>VER</td><td>OAuth/requester flow and issuer-signed document retrieval. Keep behind a feature flag.</td><td>Optional “Fetch from DigiLocker” for supported documents; the number+OCR path still works without it.</td><td>API Setu/DigiLocker requester.</td><td>Sandbox callback; revoked consent; document mismatch; feature flag off by default.</td></tr>
+        <tr><td>11</td><td>PAN number verification</td><td>Identity</td><td>VER</td><td>PAN format/checksum, licensed provider lookup and name match; OCR fallback + manual review if provider is unavailable.</td><td>PAN status appears as verified/mismatch/manual.</td><td>Protean/NSDL/UTIITSL or aggregator.</td><td>Name-match fixtures; provider outage fallback; no full PAN logs.</td></tr>
+        <tr><td>12</td><td>Aadhaar number + OCR verification</td><td>Identity</td><td>VER + OPS + LEG</td><td>Validate Aadhaar number format/checksum, OCR Aadhaar image, compare name/DOB/gender to profile, confidence scoring, manual review.</td><td>Shows “document-assisted verification”, never “UIDAI verified”. Mismatch goes to review.</td><td>Google Cloud Vision or India-region OCR; no UIDAI lookup.</td><td>Checksum tests; low-confidence manual; mismatch; no raw Aadhaar logs; DPDP review.</td></tr>
+        <tr><td>13</td><td>Bank account and penny-drop</td><td>Identity</td><td>VER + FIN</td><td>Account verification, beneficiary name match, masked account, bank change approval.</td><td>Vendor payout account gated; customer refund account optional.</td><td>RazorpayX/Cashfree/Setu/bank.</td><td>Name mismatch blocked; re-verify on change; audit.</td></tr>
+        <tr><td>14</td><td>Driving licence verification</td><td>Identity</td><td>VER</td><td>DL number, validity, vehicle classes, expiry, name match, self-drive eligibility.</td><td>Self-drive booking blocked if DL invalid/expired/class mismatch.</td><td>Sarathi/VAHAN aggregator.</td><td>Expiry/class tests; manual review path; re-check.</td></tr>
+        <tr><td>15</td><td>Customer manual review and appeal</td><td>Identity</td><td>OPS + VER + FE</td><td>Review queue, assignee, SLA, reason codes, maker-checker, appeal, notification.</td><td>Customer sees pending/review/appeal; reviewer sees masked docs.</td><td>Internal only.</td><td>Four-eyes test; SLA alert; reason required; access audit.</td></tr>
+        <tr><td>16</td><td>Vendor KYB (PAN + GSTIN + bank + in-app agreement)</td><td>Vendor</td><td>VER + OPS + LEG</td><td>PAN/GSTIN validation, legal name/status, payout bank verification, vendor agreement acceptance and evidence.</td><td>Vendor cannot list or receive payout before approval.</td><td>PAN provider + GST GSP + bank penny-drop + in-app signature.</td><td>Mismatch/manual; expired GSTIN; bank change; agreement hash; re-KYB.</td></tr>
+        <tr><td>17</td><td>Vendor bank and payout readiness</td><td>Vendor</td><td>FIN + VER</td><td>Beneficiary verification, payout account, Razorpay linked-account readiness, change controls.</td><td>Vendor payout profile shows verified/masked account.</td><td>Penny drop + Razorpay Route.</td><td>Name mismatch; bank change re-approval; no raw account logs.</td></tr>
+        <tr><td>18</td><td>Driver KYC, PSV and police verification</td><td>Driver</td><td>OPS + VER + FE</td><td>DL, PSV badge, police verification upload/manual, background status, expiry, assignment gate.</td><td>Driver cannot be assigned if any required document expired/rejected.</td><td>Sarathi/aggregator + manual police/PSV.</td><td>Expiry block; manual certificate check; periodic re-verification.</td></tr>
+
+        <tr class="group"><td colspan="8">C. Vehicle, insurance and continuous compliance</td></tr>
+        <tr><td>19</td><td>Vehicle RC verification</td><td>Vehicle</td><td>VER + OPS</td><td>RC lookup, owner match, make/model/fuel/status, registration validity, masked evidence.</td><td>Vehicle onboarding gated by RC match; mismatch to manual review.</td><td>VAHAN data-sharing/aggregator.</td><td>Fixture tests; owner mismatch; stolen/blacklisted status flag.</td></tr>
+        <tr><td>20</td><td>Insurance verification</td><td>Vehicle</td><td>VER + OPS</td><td>Policy status, insurer, expiry, coverage, vehicle match, claim history where available.</td><td>Expired/unverified insurance blocks listing/booking.</td><td>VAHAN/IIB/insurer/aggregator.</td><td>Expiry boundary; mismatch; provider unavailable manual path.</td></tr>
+        <tr><td>21</td><td>PUC, permit, fitness and road tax</td><td>Vehicle</td><td>OPS + VER</td><td>Automated where available; upload + manual otherwise; expiry tracking.</td><td>Compliance badge and blocking rules visible to vendor/admin.</td><td>VAHAN/state/aggregator/manual.</td><td>Expiry tests; missing doc blocks; audit.</td></tr>
+        <tr><td>22</td><td>Vehicle ownership and listing linkage</td><td>Vehicle</td><td>VER + CORE</td><td>Owner/vendor link, ownership proof, authority to list, duplicate VIN/RC detection.</td><td>Vendor can list only owned/authorised vehicles.</td><td>RC, agreement, manual proof.</td><td>Duplicate rejection; unauthorised listing denied; ownership audit.</td></tr>
+        <tr><td>23</td><td>Document expiry engine</td><td>Compliance</td><td>VER + DATA</td><td>Expiry jobs, 30/15/7/1-day alerts, status transitions, dashboard, webhook.</td><td>Vendor/customer/admin see “expiring”; booking gate reacts.</td><td>Internal scheduler + notifications.</td><td>Clock tests; alert delivery; auto-block; no silent expiry.</td></tr>
+        <tr><td>24</td><td>Compliance gating rules</td><td>Compliance</td><td>CORE + VER</td><td>Central rule engine: canList, canBook, canAssignDriver, canPayout, canHandover.</td><td>Every marketplace action checks claims + expiry, not just UI.</td><td>Verification claims API.</td><td>Rule matrix tests; bypass attempts; branch/tenant scope.</td></tr>
+        <tr><td>25</td><td>Re-verification and monitoring</td><td>Compliance</td><td>VER + OPS</td><td>Periodic re-checks, provider monitoring, revocation, expiry, adverse-status alerts.</td><td>Verified vendor/vehicle can move back to review/expired.</td><td>All provider APIs.</td><td>Scheduled jobs; revocation; customer/vendor notified; audit.</td></tr>
+
+        <tr class="group"><td colspan="8">D. Risk, review and UX</td></tr>
+        <tr><td>26</td><td>Risk scoring and fraud signals</td><td>Trust</td><td>DATA + VER</td><td>Duplicate identity/vehicle, name mismatch, velocity, device reuse, blacklist, manual-review flag.</td><td>High-risk cases route to review; low-risk can auto-approve only by policy.</td><td>Internal + provider signals.</td><td>Rule tests; false-positive review; override audit.</td></tr>
+        <tr><td>27</td><td>Manual review queue and escalation</td><td>Trust</td><td>OPS + VER</td><td>Queues by type/SLA, assignment, maker-checker, escalation, rejection reasons, appeal.</td><td>Reviewer console; customer/vendor sees status only.</td><td>Internal.</td><td>SLA, four-eyes, escalation, no self-approval.</td></tr>
+        <tr><td>28</td><td>Verification admin console</td><td>Trust</td><td>FE + VER</td><td>Case search, timeline, masked document viewer, provider health, template config, access reasons.</td><td>New platform verification screens, separate from tenant admin.</td><td>Internal service APIs.</td><td>Role tests; raw-doc access audit; no cross-tenant leakage.</td></tr>
+        <tr><td>29</td><td>Customer/vendor/driver verification UX</td><td>Trust</td><td>FE + PRD</td><td>Consent, document upload, optional DigiLocker, status, rejection reasons, re-upload, expiry reminders.</td><td>Unified verification centre in each portal; number+OCR is the primary path.</td><td>Main API + verification service.</td><td>Mobile-first; accessible; resumable; no dead ends.</td></tr>
+        <tr><td>30</td><td>Verification notifications and webhooks</td><td>Trust</td><td>CORE + VER</td><td>Event outbox, signed webhooks, email/SMS/push/in-app, retry, dedupe.</td><td>Status changes reflected across apps in near real time.</td><td>Existing notification adapters.</td><td>Retry/duplicate tests; stale event ignored; delivery audit.</td></tr>
+
+        <tr class="group"><td colspan="8">E. Razorpay, advance and settlement</td></tr>
+        <tr><td>31</td><td>Razorpay merchant onboarding and configuration</td><td>Payments</td><td>FIN + CORE</td><td>KYC, methods, webhook secrets, settlement account, refund policy, Route enablement.</td><td>Checkout enabled in staging; production keys only in secret manager.</td><td>Razorpay PG.</td><td>Account approved; webhook test; test payments; PCI scope review.</td></tr>
+        <tr><td>32</td><td>Payment order and checkout</td><td>Payments</td><td>CORE + FE</td><td>Server-side order, price snapshot, advance/full/deposit, checkout, verification, booking hold.</td><td>Customer sees transparent breakdown and pays advance.</td><td>Razorpay Orders/Checkout.</td><td>Amount tamper blocked; duplicate order; hold expiry; success page.</td></tr>
+        <tr><td>33</td><td>Webhooks, idempotency and event store</td><td>Payments</td><td>CORE + DEV</td><td>Signature verification, event table, replay guard, status machine, retry, reconciliation hooks.</td><td>Browser callback cannot mark paid; webhook can.</td><td>Razorpay webhooks.</td><td>Replay, forged signature, out-of-order, duplicate, timeout tests.</td></tr>
+        <tr><td>34</td><td>Refunds, cancellation and deposit</td><td>Payments</td><td>CORE + FIN + LEG</td><td>Policy snapshot, refund/partial refund, deposit release/charge, credit note, audit.</td><td>Customer sees policy and refund status; finance sees ledger.</td><td>Razorpay refunds.</td><td>Policy edge cases; partial capture; deposit deduction; credit note.</td></tr>
+        <tr><td>35</td><td>Razorpay Route linked accounts</td><td>Payments</td><td>CORE + FIN</td><td>Vendor linked account, KYC linkage, transfer, delay, reversal, refund from linked account.</td><td>Vendor sees settlement status; platform sees transfer state.</td><td>Razorpay Route.</td><td>Linked account KYC; delayed transfer; reversal; refund; settlement mismatch.</td></tr>
+        <tr><td>36</td><td>Double-entry ledger and settlement</td><td>Payments</td><td>CORE + FIN</td><td>Ledger accounts, commission, tax, vendor payable, deposit liability, payout batch, holds.</td><td>Finance can reconcile every booking to the rupee.</td><td>Internal + Razorpay.</td><td>Balance invariants; no negative wallet; daily trial balance.</td></tr>
+        <tr><td>37</td><td>Reconciliation and daily close</td><td>Payments</td><td>FIN + DATA</td><td>PG settlement report import, mismatch queue, missing payment, duplicate, chargeback, manual close.</td><td>Exception queue for finance; blocks payout on unresolved mismatch.</td><td>Razorpay reports/API.</td><td>Mismatch fixtures; EOD close; audit; owner sign-off.</td></tr>
+        <tr><td>38</td><td>Payment security and fraud controls</td><td>Payments</td><td>DEV + CORE</td><td>Rate limits, 3DS, device risk, promo abuse, chargeback rules, no card storage, SAQ scope.</td><td>High-risk payments to review; customer messaging.</td><td>Razorpay risk + internal rules.</td><td>PCI scope; fraud scenarios; VAPT; incident runbook.</td></tr>
+
+        <tr class="group"><td colspan="8">F. GST, e-invoice and contract compliance</td></tr>
+        <tr><td>39</td><td>GST decision and tax engine</td><td>GST</td><td>LEG + CA + CORE</td><td>Service classification, place of supply, rates, deposit treatment, commission, TCS/TDS decision.</td><td>Price breakdown shows tax before payment; invoices use snapshot.</td><td>CA sign-off; GST rules.</td><td>Tax matrix tests; state/UT; B2B/B2C; refund/credit note.</td></tr>
+        <tr><td>40</td><td>GSTIN validation and invoice model</td><td>GST</td><td>CORE + CA</td><td>GSTIN check, legal name, invoice fields, series, credit notes, exports.</td><td>Vendor onboarding/booking invoice captures correct GST data.</td><td>GST GSP.</td><td>Invalid GSTIN; state mismatch; credit note; PDF/JSON.</td></tr>
+        <tr><td>41</td><td>E-invoice/IRP and e-way bill</td><td>GST</td><td>CORE + CA</td><td>IRN/QR, cancellation, e-way bill adapter, flags by threshold/state.</td><td>Invoice issues only after IRP success where applicable.</td><td>IRP/GSP.</td><td>Sandbox IRN; failure/manual retry; QR verification.</td></tr>
+        <tr><td>42</td><td>GST TCS/TDS and ECO reporting</td><td>GST</td><td>FIN + CA</td><td>Ledger, returns/export, vendor deduction, reconciliation, CA approval.</td><td>Finance dashboard shows liabilities and exceptions.</td><td>GSTN/GSP/accounting export.</td><td>Rate/period tests; CA sign-off; no hard-coded statutory assumptions.</td></tr>
+        <tr><td>43</td><td>In-app signature and OTP confirmation</td><td>Contracts</td><td>LEG + FE + CORE</td><td>Drawn signature/clickwrap, login/OTP confirmation, signer identity, timestamp, IP/device, PDF hash, consent version.</td><td>Customer/vendor signs inside the application; no Aadhaar eSign dependency.</td><td>Internal signature component; notification OTP; PDF renderer.</td><td>Tamper detection; double-sign; wrong signer; OTP expiry; legal review.</td></tr>
+        <tr><td>44</td><td>Templates, versioning and optional stamping</td><td>Contracts</td><td>LEG + FE + CORE</td><td>State-wise templates, language, version, optional stamp duty workflow, immutable PDF.</td><td>Contract renders booking/vehicle/price snapshot; no local-only signature.</td><td>Internal templates + optional stamping vendor later.</td><td>Pilot states; version lock; stamping feature flag; evidence pack.</td></tr>
+        <tr><td>45</td><td>Contract lifecycle and audit</td><td>Contracts</td><td>CORE + LEG</td><td>Draft/sent/signed/declined/expired, evidence pack, download audit, retention.</td><td>Admin/customer sees signed copy; no overwrite after signing.</td><td>Internal + vault.</td><td>Immutability; hash; access log; retention deletion.</td></tr>
+
+        <tr class="group"><td colspan="8">G. Marketplace integration, scale and launch</td></tr>
+        <tr><td>46</td><td>Marketplace listing and booking gating</td><td>Marketplace</td><td>CORE + FE</td><td>Listing requires verified vendor/vehicle; booking requires verified customer/DL where needed; availability hold.</td><td>Only compliant supply is searchable/bookable.</td><td>Verification claims + internal rules.</td><td>CanList/canBook matrix; overbooking prevention; expiry block.</td></tr>
+        <tr><td>47</td><td>Public trust badges, disclosures and policies</td><td>Marketplace</td><td>FE + LEG</td><td>Verified badges, vendor identity, cancellation/refund/deposit/damage policy, grievance officer.</td><td>Customer sees who supplies the car and what is protected.</td><td>Internal content.</td><td>Disclosure completeness; policy snapshot; mobile/accessibility.</td></tr>
+        <tr><td>48</td><td>Dispute, damage and support flows</td><td>Marketplace</td><td>OPS + CORE + FE</td><td>Damage claim, deposit deduction, customer dispute, vendor response, evidence, SLA, escalation.</td><td>Customer/vendor/support have a single case timeline.</td><td>Inspection media + Razorpay refunds.</td><td>End-to-end damage case; deposit release; appeal; audit.</td></tr>
+        <tr><td>49</td><td>Observability, load, VAPT and DR</td><td>Reliability</td><td>DEV + SEC + QA</td><td>Dashboards, alerts, tracing, load tests, VAPT, backup restore, incident response, runbooks.</td><td>Operations can see provider/payment/verification health.</td><td>APM, logs, metrics, WAF.</td><td>Peak load; provider outage; restore drill; VAPT closure.</td></tr>
+        <tr><td>50</td><td>Closed pilot and launch gate</td><td>Launch</td><td>PRD + all</td><td>1–2 city pilot, owned fleet + 3–5 verified vendors, manual payout review, metrics, go/no-go.</td><td>Limited inventory, real customers, strict support and incident process.</td><td>Production providers + Razorpay live.</td><td>Conversion, cancellation, KYC pass rate, payment success, disputes, zero P0/P1, legal sign-off.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="block" id="execution">
+  <h2>15. Phase execution standards and start sequence</h2>
+  <div class="grid two">
+    <div class="card"><strong>Every phase must ship all six artifacts</strong>
+      <ol>
+        <li><strong>ADR/decision:</strong> what changed, why and what was rejected.</li>
+        <li><strong>API contract:</strong> OpenAPI endpoint, request/response schema, auth and errors.</li>
+        <li><strong>Data migration:</strong> versioned schema + rollback.</li>
+        <li><strong>Provider adapter:</strong> real provider, mock and sandbox fixture.</li>
+        <li><strong>App integration:</strong> role-aware API/UI path, not only backend code.</li>
+        <li><strong>Evidence:</strong> unit/integration/e2e tests, metrics, alert, runbook and owner sign-off.</li>
+      </ol>
+    </div>
+    <div class="card"><strong>Definition of done</strong>
+      <ul>
+        <li>No PII in logs; document access audited with a reason.</li>
+        <li>Permissions checked on the server; UI denial is not the control.</li>
+        <li>Provider timeout/failure has a manual-review or retry path.</li>
+        <li>Idempotency key and webhook replay protection tested.</li>
+        <li>Feature flag exists for risky provider/rollout paths.</li>
+        <li>Main app stores only claims and case references.</li>
+        <li>Rollback and incident note documented.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3 style="margin-top:20px">Recommended code structure</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Area</th><th>Folder / module</th><th>Responsibility</th></tr></thead>
+      <tbody>
+        <tr><td>Verification cases</td><td><code>src/cases/</code></td><td>Create case, assign template, status machine, claims, expiry.</td></tr>
+        <tr><td>Documents</td><td><code>src/documents/</code></td><td>Upload URL, vault, hash, virus scan, OCR job, retention.</td></tr>
+        <tr><td>Checks</td><td><code>src/checks/</code></td><td>PAN, Aadhaar OCR, GST, RC, insurance, DL, bank, manual review.</td></tr>
+        <tr><td>Providers</td><td><code>src/providers/pan/</code>, <code>ocr/</code>, <code>gst/</code>, <code>vahan/</code>, <code>insurance/</code>, <code>bank/</code></td><td>One adapter interface per provider category; mock + sandbox + production.</td></tr>
+        <tr><td>Consent</td><td><code>src/consent/</code></td><td>Purpose, version, language, evidence, withdrawal.</td></tr>
+        <tr><td>Manual review</td><td><code>src/review/</code></td><td>Queue, assignment, SLA, maker-checker, appeal, decision.</td></tr>
+        <tr><td>Risk</td><td><code>src/risk/</code></td><td>Duplicate ID/vehicle, mismatch, velocity, blacklist, review routing.</td></tr>
+        <tr><td>Webhooks</td><td><code>src/webhooks/</code></td><td>Signed events, idempotency, replay guard, event log.</td></tr>
+        <tr><td>Audit</td><td><code>src/audit/</code></td><td>Append-only events, document access, reviewer reasons.</td></tr>
+        <tr><td>Main app bridge</td><td><code>src/integrations/main-api/</code></td><td>Internal client, claims cache, status webhooks, retries.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3 style="margin-top:20px">Provider adapter contract</h3>
+  <pre style="overflow:auto;background:#0f172a;color:#e2e8f0;border-radius:14px;padding:16px;font-size:12px;line-height:1.6"><code>interface VerificationProvider {
+  key: string;
+  checkType: 'pan' | 'aadhaar_ocr' | 'gstin' | 'rc' | 'insurance' | 'bank' | 'dl';
+  verify(input: {
+    caseId: string;
+    subjectType: 'customer' | 'vendor' | 'driver' | 'vehicle';
+    identifiers: Record&lt;string, string&gt;;
+    documentRefs: string[];
+    consentId: string;
+    idempotencyKey: string;
+  }): Promise&lt;{
+    status: 'pass' | 'fail' | 'manual' | 'unavailable';
+    confidence?: number;
+    claims: Record&lt;string, unknown&gt;;
+    providerRef?: string;
+    costPaise?: number;
+    rawPayloadRef?: string;
+  }&gt;;
+}</code></pre>
+
+  <h3 style="margin-top:20px">Dependency waves</h3>
+  <div class="grid three">
+    <div class="card"><strong>Wave 1 — trusted core</strong><p>Phases 01–08: service, data model, consent, vault, OCR, mock provider. No production provider calls yet.</p></div>
+    <div class="card"><strong>Wave 2 — customer and vendor</strong><p>Phases 09–18: PAN, Aadhaar OCR, DL, bank, vendor KYB, driver readiness, manual review.</p></div>
+    <div class="card"><strong>Wave 3 — vehicle and compliance</strong><p>Phases 19–25: RC, insurance, PUC/permit, expiry and gating.</p></div>
+    <div class="card"><strong>Wave 4 — risk and console</strong><p>Phases 26–30: risk, review queue, admin console, portal UX, notifications.</p></div>
+    <div class="card"><strong>Wave 5 — money</strong><p>Phases 31–38: Razorpay, webhooks, refunds, Route, ledger, reconciliation.</p></div>
+    <div class="card"><strong>Wave 6 — tax, contracts and launch</strong><p>Phases 39–50: GST, e-invoice, in-app signing, marketplace gating, scale and pilot.</p></div>
+  </div>
+
+  <h3 style="margin-top:20px">First 10 phases — exact start order</h3>
+  <ol>
+    <li><strong>Phase 01:</strong> lock merchant-of-record, advance/deposit, vendor bank/settlement, Aadhaar-assisted verification and in-app contract decisions; legal/CA sign-off.</li>
+    <li><strong>Phase 02:</strong> create the separate service with staging database, vault and health checks; no main-app dependency yet.</li>
+    <li><strong>Phase 03:</strong> land the verification schema and immutable event/audit tables before provider code.</li>
+    <li><strong>Phase 04:</strong> add machine-to-machine auth, OpenAPI and generated client; main app can create a draft case.</li>
+    <li><strong>Phase 05:</strong> implement consent capture and withdrawal; block all checks until consent evidence exists.</li>
+    <li><strong>Phase 06:</strong> implement private upload/signed download and antivirus; prove direct public access is impossible.</li>
+    <li><strong>Phase 07:</strong> implement OCR extraction with confidence; low confidence always routes to review.</li>
+    <li><strong>Phase 08:</strong> implement provider interface, deterministic mock, retry/timeout/circuit breaker and cost log.</li>
+    <li><strong>Phase 09:</strong> create the customer verification case and booking gate; no provider live calls until phase 11/12.</li>
+    <li><strong>Phase 10:</strong> optionally add DigiLocker as an accelerator, behind a flag; never make it the only way to pass KYC.</li>
+  </ol>
+</section>
+
+<section class="block" id="testing">
+  <h2>16. Test strategy</h2>
+  <div class="grid two">
+    <div class="card"><strong>Automated layers</strong><ul><li>Unit tests for state machines, tax rules, ledger and masking.</li><li>Contract tests for every provider adapter.</li><li>Integration tests with mock provider and Razorpay test mode.</li><li>E2E: customer KYC, vendor onboarding, vehicle listing, advance booking, refund, e-sign, settlement.</li><li>Security tests: IDOR, role escalation, document URL leakage, webhook forgery.</li><li>Load tests: search, booking hold, payment callback, provider timeout.</li></ul></div>
+    <div class="card"><strong>Negative tests</strong><ul><li>Consent withdrawn mid-flow.</li><li>Provider timeout/partial response.</li><li>Duplicate webhook and out-of-order webhook.</li><li>Name mismatch and document tamper.</li><li>Expired DL/RC/insurance/PUC.</li><li>Payment succeeded but booking hold expired.</li><li>Refund after vendor transfer/reversal.</li><li>Reviewer tries to approve own case.</li></ul></div>
+  </div>
+  <div class="callout warn">
+    <p><strong>Do not use real Aadhaar/PAN/RC data in development.</strong> Use synthetic document fixtures, Google OCR
+    test images without real identities, provider sandboxes where available, and a controlled consented production UAT.
+    Never use a real Aadhaar number in a development database.</p>
+  </div>
+</section>
+
+<section class="block" id="costs">
+  <h2>17. Indicative cost model</h2>
+  <p>Per-check ranges below are planning estimates. Get written contracts before finalising unit economics.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Volume assumption</th><th>Checks</th><th>Indicative per unit</th><th>Monthly estimate</th></tr></thead>
+      <tbody>
+        <tr><td>1,000 customer KYC / month</td><td>PAN provider + Aadhaar OCR + DL (self-drive) + SMS</td><td>?20�65</td><td>?20,000�?65,000</td></tr>
+        <tr><td>100 vendor KYB / month</td><td>PAN + GSTIN + bank + in-app agreement</td><td>?15�60</td><td>?1,500�?6,000</td></tr>
+        <tr><td>1,000 vehicle onboarding / month</td><td>RC + insurance + PUC/permit + OCR</td><td>₹20–60</td><td>₹20,000–₹60,000</td></tr>
+        <tr><td>1,000 contracts / month</td><td>In-app signature + PDF + optional stamp duty</td><td>~?0 platform fee + duty</td><td>?0�?2,000 + actual stamp duty</td></tr>
+        <tr><td>₹1 crore monthly GMV</td><td>Razorpay standard domestic</td><td>2% + 18% GST on fee</td><td>≈₹2,00,000 + GST, before negotiated rate</td></tr>
+        <tr><td>Vendor payouts</td><td>Route transfer/instant settlement</td><td>Contract-specific</td><td>Model per payout batch; confirm with Razorpay</td></tr>
+        <tr><td>Infrastructure</td><td>Verification DB, vault, queue, monitoring</td><td>Usage-based</td><td>₹15,000–₹60,000 at pilot scale</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="small">Razorpay standard pricing is widely published at 2% + 18% GST for domestic methods, with custom pricing at volume; Route/instant settlement and e-invoice/GSP plans are contract-specific. DigiLocker/API Setu access is free to consume in many cases but has onboarding and integration cost.</p>
+</section>
+
+<section class="block" id="gates">
+  <h2>18. Launch gates</h2>
+  <div class="grid two">
+    <div class="card"><strong>Cannot launch without</strong><ul><li>Vendor KYB, bank verification and signed vendor agreement.</li><li>Vehicle RC/insurance/PUC/permit/fitness verification and expiry blocking.</li><li>Customer/driver KYC and self-drive DL validation.</li><li>GST/tax model signed off by CA; invoice/credit-note flow.</li><li>IT Act e-sign/stamping with immutable evidence.</li><li>Razorpay live approval, webhook verification, refunds and reconciliation.</li><li>DPDP consent, retention, deletion and grievance officer.</li><li>VAPT, load test, backup restore and incident response.</li></ul></div>
+    <div class="card"><strong>Pilot success metrics</strong><ul><li>KYC pass rate and time-to-verify.</li><li>Listing-to-booking conversion.</li><li>Payment success and refund turnaround.</li><li>Cancellation and dispute rate.</li><li>Document expiry blocking accuracy.</li><li>Vendor settlement accuracy and reconciliation exceptions.</li><li>Support first-response and resolution SLA.</li><li>Zero P0/P1 security or money-flow incidents.</li></ul></div>
+  </div>
+</section>
+
+<section class="block" id="decisions">
+  <h2>19. Decisions to confirm before coding</h2>
+  <ol>
+    <li><strong>Merchant of record:</strong> platform collects and pays vendors, or vendor is merchant of record? This changes GST, invoices, refunds and Razorpay Route design.</li>
+    <li><strong>Advance model:</strong> token advance, full prepay, or pay-at-pickup with authorization? Define cancellation/refund matrix.</li>
+    <li><strong>Security deposit:</strong> separate payment, authorization hold, or manual? Confirm legal/accounting treatment.</li>
+    <li><strong>Aadhaar:</strong> locked scope is Aadhaar number + OCR + manual review, not UIDAI lookup. Legal counsel must confirm that “document-assisted verification” is acceptable for the rental/self-drive risk model. If authoritative eKYC is required later, add an authorised AUA/KUA route.</li>
+    <li><strong>Pilot cities/states:</strong> self-drive only or chauffeur too? State aggregator rules differ.</li>
+    <li><strong>Vendor settlement timing:</strong> after pickup, after return, or T+1 after return? Define hold/dispute policy.</li>
+    <li><strong>Insurance claims:</strong> platform-managed or vendor-managed? Who pays and who approves?</li>
+    <li><strong>Data retention:</strong> raw documents, claims, KYC, contracts, payment records; legal-hold rules.</li>
+    <li><strong>Provider contracts:</strong> PAN provider, Google/India-region OCR, GST GSP, RC/DL, insurance, Razorpay Route. Optional later: DigiLocker/API Setu, MCA, external e-sign ESP.</li>
+    <li><strong>Tenant vs vendor:</strong> is a marketplace vendor a tenant, a sub-tenant, or a platform vendor? Keep it simple for pilot.</li>
+  </ol>
+</section>
+
+<section class="block" id="next">
+  <h2>20. Recommended next build sequence</h2>
+  <div class="grid three">
+    <div class="card"><strong>Sprint 1</strong><p>Approve decisions, create verification service skeleton, domain model, consent/vault, provider mock and internal APIs.</p></div>
+    <div class="card"><strong>Sprint 2</strong><p>Customer PAN/Aadhaar OCR/DL/bank optional, manual review, verification UX and booking gate.</p></div>
+    <div class="card"><strong>Sprint 3</strong><p>Vendor KYB, vehicle RC/insurance/PUC, expiry engine and compliance gating.</p></div>
+    <div class="card"><strong>Sprint 4</strong><p>Razorpay orders, webhooks, refunds, deposit and ledger.</p></div>
+    <div class="card"><strong>Sprint 5</strong><p>Razorpay Route settlement, reconciliation, vendor payouts.</p></div>
+    <div class="card"><strong>Sprint 6</strong><p>GST/e-invoice, in-app signature, immutable contract evidence, optional stamping and pilot launch gates.</p></div>
+  </div>
+  <div class="callout ok" style="margin-top:14px">
+    <p><strong>Best first move:</strong> approve the merchant-of-record, advance/deposit, vendor settlement and Aadhaar
+    decisions. Those four decisions determine the verification service, Razorpay flow, GST invoices and legal contracts.
+    Then implement phases 01–08 before any provider integration.</p>
+  </div>
+</section>
+
+<div class="footer">
+  WheelHouse Mobility &middot; India marketplace verification, payments and compliance blueprint &middot; Generated 7 November 2026 &middot;
+  <a class="top" href="#top">Back to top</a>
+</div>
+</div>
+</body>
+</html>
+
+
+
+

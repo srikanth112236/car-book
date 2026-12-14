@@ -69,7 +69,7 @@ export const PartnerTenantsPage: React.FC = () => {
                 <th className="p-3.5">Access Tier</th>
                 <th className="p-3.5">Status</th>
                 <th className="p-3.5">Plan Price</th>
-                <th className="p-3.5 text-right">Monthly Share (10%)</th>
+                <th className="p-3.5 text-right">Monthly Share</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -156,7 +156,7 @@ export const PartnerTenantsPage: React.FC = () => {
                   </div>
 
                   <div className="border-t border-slate-200/60 pt-2 flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-slate-500">Monthly Share (10%):</span>
+                    <span className="text-[11px] font-bold text-slate-500">Monthly Share:</span>
                     <div className="text-right">
                       <span className={`font-black text-sm ${isPaid ? 'text-emerald-700' : 'text-slate-500'}`}>
                         ₹{ref.monthlyCommissionEarned?.toLocaleString('en-IN') || 0}/mo

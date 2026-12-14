@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
+import { triggerRazorpayCheckout } from '@/lib/razorpay';
+import { useEntitlements } from '@/app/entitlements';
 import { useCan } from '@/app/permissions';
 import { useRecordPayment } from '@/features/bookings/hooks/useBookings';
 import { Card, CardTitle } from '@/shared/components/ui/Card';
@@ -24,8 +26,13 @@ interface Invoice {
 export function BookingFinance({ bookingId, booking }: { bookingId: string; booking: Booking }) {
   const can = useCan();
   const toast = useToast();
+  const queryClient = useQueryClient();
+  const { feature } = useEntitlements();
+  const onlineEnabled = feature('onlinePayments');
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState('UPI');
+  const [onlineBusy, setOnlineBusy] = useState(false);
+  const [depositBusy, setDepositBusy] = useState(false);
   const { mutate: pay, isPending: paying } = useRecordPayment();
 
   const { data: invoice, refetch: refetchInvoice } = useQuery({
@@ -45,6 +52,97 @@ export function BookingFinance({ bookingId, booking }: { bookingId: string; book
   });
 
   const balance = booking.paymentSummary?.balance ?? booking.pricingSnapshot.total;
+  const depositAmount = Number((booking as any).depositAmount ?? 0);
+  const depositStatus = String((booking as any).depositStatus || 'none');
+  const refreshBooking = () => {
+    void queryClient.invalidateQueries({ queryKey: ['booking', bookingId] });
+    void queryClient.invalidateQueries({ queryKey: ['bookings'] });
+  };
+
+  const payOnline = async () => {
+    setOnlineBusy(true);
+    try {
+      const order = await api<any>('/payments/razorpay/order', {
+        method: 'POST',
+        body: { bookingId, amount: amount ? Number(amount) : undefined },
+      });
+      const result = await triggerRazorpayCheckout({
+        key: order.keyId,
+        orderId: order.orderId,
+        amount: order.amount,
+        name: 'Fleet payment',
+        description: `Booking ${booking.bookingNumber}`,
+        prefillName: (booking as any).customerName || 'Customer',
+        prefillEmail: (booking as any).customerEmail || undefined,
+        prefillContact: (booking as any).customerPhone || undefined,
+      });
+      await api('/payments/razorpay/verify', {
+        method: 'POST',
+        body: {
+          bookingId,
+          razorpayOrderId: result.razorpay_order_id,
+          razorpayPaymentId: result.razorpay_payment_id,
+          razorpaySignature: result.razorpay_signature,
+        },
+      });
+      toast('Online payment verified and recorded', 'ok');
+      setAmount('');
+      refreshBooking();
+      void refetchInvoice();
+    } catch (err: any) {
+      toast(err?.message || 'Online payment failed', 'danger');
+    } finally {
+      setOnlineBusy(false);
+    }
+  };
+
+  const depositAction = async (action: 'hold' | 'release' | 'forfeit') => {
+    setDepositBusy(true);
+    try {
+      await api(`/bookings/${bookingId}/deposit`, {
+        method: 'POST',
+        body: { action, amount: action === 'hold' ? depositAmount : undefined },
+      });
+      toast(`Deposit ${action} recorded`, 'ok');
+      refreshBooking();
+      void refetchInvoice();
+    } catch (err: any) {
+      toast(err?.message || `Deposit ${action} failed`, 'danger');
+    } finally {
+      setDepositBusy(false);
+    }
+  };
+
+  const collectDepositOnline = async () => {
+    setDepositBusy(true);
+    try {
+      const order = await api<any>(`/bookings/${bookingId}/deposit/order`, { method: 'POST' });
+      const result = await triggerRazorpayCheckout({
+        key: order.keyId,
+        orderId: order.orderId,
+        amount: order.amount,
+        name: 'Refundable security deposit',
+        description: `Booking ${booking.bookingNumber}`,
+        prefillName: (booking as any).customerName || 'Customer',
+        prefillContact: (booking as any).customerPhone || undefined,
+      });
+      await api(`/bookings/${bookingId}/deposit/verify`, {
+        method: 'POST',
+        body: {
+          razorpayOrderId: result.razorpay_order_id,
+          razorpayPaymentId: result.razorpay_payment_id,
+          razorpaySignature: result.razorpay_signature,
+        },
+      });
+      toast('Deposit collected and held', 'ok');
+      refreshBooking();
+      void refetchInvoice();
+    } catch (err: any) {
+      toast(err?.message || 'Deposit collection failed', 'danger');
+    } finally {
+      setDepositBusy(false);
+    }
+  };
 
   return (
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
@@ -91,8 +189,49 @@ export function BookingFinance({ bookingId, booking }: { bookingId: string; book
             <Button type="submit" loading={paying} disabled={!amount}>
               Record
             </Button>
+            {can('payments.manage') && onlineEnabled && (
+              <Button type="button" variant="secondary" loading={onlineBusy} onClick={() => void payOnline()}>
+                Pay online
+              </Button>
+            )}
           </form>
         )}
+        <div className="mt-5 border-t border-line pt-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wider text-ink-mute">Security deposit</div>
+              <div className="mt-1 text-sm font-semibold text-ink">
+                ₹{depositAmount.toLocaleString()} · {depositStatus}
+              </div>
+            </div>
+            {can('payments.manage') && depositAmount > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {depositStatus !== 'held' && (
+                  <>
+                    <Button size="sm" variant="secondary" loading={depositBusy} onClick={() => void depositAction('hold')}>
+                      Hold
+                    </Button>
+                    {onlineEnabled && (
+                      <Button size="sm" variant="secondary" loading={depositBusy} onClick={() => void collectDepositOnline()}>
+                        Collect online
+                      </Button>
+                    )}
+                  </>
+                )}
+                {depositStatus === 'held' && (
+                  <>
+                    <Button size="sm" variant="secondary" loading={depositBusy} onClick={() => void depositAction('release')}>
+                      Release
+                    </Button>
+                    <Button size="sm" variant="danger" loading={depositBusy} onClick={() => void depositAction('forfeit')}>
+                      Forfeit
+                    </Button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
       </Card>
       <Card>
         <CardTitle>Invoice</CardTitle>

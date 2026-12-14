@@ -20,7 +20,7 @@ export function RequireSuperAdmin({ children }: { children: ReactNode }) {
     return <Navigate to="/login" replace />;
   }
 
-  if (!user.isPlatformSuperAdmin) {
+  if (!user.isPlatformSuperAdmin && String(user.role || '').toUpperCase() !== 'BILLING_MANAGER') {
     return <Navigate to="/403" replace />;
   }
 

@@ -8,6 +8,10 @@ import { fmtDateTime, inr } from '@/lib/format';
 import { getContractSignature } from '@/shared/components/ui/ESignatureSettingsCard';
 import { DigitalRentalAgreementDocument } from '@/features/bookings/components/DigitalRentalAgreementDocument';
 
+const API_ORIGIN = new URL(
+  import.meta.env.VITE_API_URL ?? import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000/api/v1',
+).origin;
+
 export function PortalContractsPage() {
   const bookings = usePortalStore((s) => s.snapshot?.bookings ?? []);
   const customer = usePortalStore((s) => s.snapshot?.customer);
@@ -19,9 +23,17 @@ export function PortalContractsPage() {
   const customerContracts = useMemo(() => {
     return bookings.map((b) => {
       const contractSig = getContractSignature(b._id, b.bookingNumber, customer?.phone);
-      const customerSigned = contractSig.signed;
+      const serverContract: any = (b as any).digitalContract || {};
+      const customerSigned =
+        serverContract.customerSigned === true ||
+        (serverContract.customerSigned === undefined && serverContract.status === 'Signed') ||
+        contractSig.signed;
       const signatureUrl = contractSig.signatureUrl;
-      const signedAt = contractSig.signedAt;
+      const signedAt = serverContract.signedAt || contractSig.signedAt;
+      const archivePath = serverContract.archive?.latest?.downloadUrl || null;
+      const archiveUrl = archivePath
+        ? (/^https?:\/\//i.test(archivePath) ? archivePath : `${API_ORIGIN}${archivePath}`)
+        : null;
 
       const startDate = b.scheduledAt ? fmtDateTime(b.scheduledAt) : '05 Sep 2026, 10:00 AM';
       const endDate = b.trip.returnAt ? fmtDateTime(b.trip.returnAt) : '08 Sep 2026, 10:00 AM';
@@ -33,6 +45,7 @@ export function PortalContractsPage() {
         customerSigned,
         signatureUrl,
         signedAt,
+        archiveUrl,
         contractRef: `RA-2026-${b.bookingNumber}`,
       };
     });
@@ -75,7 +88,7 @@ export function PortalContractsPage() {
                     <span className="font-mono font-extrabold text-teal-800 text-sm">{c.contractRef}</span>
                     {c.customerSigned ? (
                       <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 text-[10px] font-bold rounded-full border border-emerald-200">
-                        ✓ Signed & Verified
+                        ✓ Customer signed
                       </span>
                     ) : (
                       <span className="px-2.5 py-0.5 bg-amber-100 text-amber-900 text-[10px] font-bold rounded-full border border-amber-200">
@@ -120,12 +133,23 @@ export function PortalContractsPage() {
                     👁️ Preview Details
                   </button>
 
-                  <button
-                    onClick={() => setSelectedDocBooking(c)}
-                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs shadow transition flex items-center gap-1.5"
-                  >
-                    📥 Download Formal PDF
-                  </button>
+                  {c.archiveUrl ? (
+                    <a
+                      href={c.archiveUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs shadow transition flex items-center gap-1.5"
+                    >
+                      Download Signed PDF
+                    </a>
+                  ) : (
+                    <button
+                      onClick={() => setSelectedDocBooking(c)}
+                      className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs shadow transition flex items-center gap-1.5"
+                    >
+                      Download Formal PDF
+                    </button>
+                  )}
                 </div>
 
                 {!c.customerSigned ? (

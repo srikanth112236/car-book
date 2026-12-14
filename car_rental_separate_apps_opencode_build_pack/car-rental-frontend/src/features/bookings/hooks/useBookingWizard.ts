@@ -11,8 +11,23 @@ export interface WizardState {
   returnAt: string;
   flightNumber: string;
   vehicleCategory: string;
+  assetClass: string;
   vehicleId: string;
   packageId: string;
+  rateCardId: string;
+  rateUnit: string;
+  units: string;
+  passengers: string;
+  manifestText: string;
+  stopsText: string;
+  consignor: string;
+  consignee: string;
+  loadType: string;
+  tonnage: string;
+  projectSiteId: string;
+  siteName: string;
+  siteAddress: string;
+  containerNumber: string;
   estimatedKm: string;
   estimatedHours: string;
   notes: string;
@@ -41,8 +56,23 @@ export const EMPTY_WIZARD: WizardState = {
   returnAt: '',
   flightNumber: '',
   vehicleCategory: 'Sedan',
+  assetClass: 'car',
   vehicleId: '',
   packageId: '',
+  rateCardId: '',
+  rateUnit: '',
+  units: '',
+  passengers: '',
+  manifestText: '',
+  stopsText: '',
+  consignor: '',
+  consignee: '',
+  loadType: '',
+  tonnage: '',
+  projectSiteId: '',
+  siteName: '',
+  siteAddress: '',
+  containerNumber: '',
   estimatedKm: '',
   estimatedHours: '',
   notes: '',
@@ -70,6 +100,68 @@ export const WIZARD_STEPS = [
   'Review & confirm',
 ] as const;
 
+/** Map a wizard category or backend category to the asset class used by templates. */
+export function classFromCategory(category?: string): string {
+  const raw = String(category || '').toLowerCase();
+  if (raw.includes('bike') || raw.includes('scooter')) return 'bike';
+  if (raw.includes('auto') || raw.includes('3w')) return 'threeWheeler';
+  if (raw.includes('tempo') || raw.includes('traveller')) return 'tempo';
+  if (raw.includes('bus')) return 'bus';
+  if (raw.includes('truck') || raw.includes('lorry')) return 'truck';
+  if (raw.includes('trailer')) return 'trailer';
+  if (raw.includes('jcb') || raw.includes('excavator')) return 'jcb';
+  if (raw.includes('crane')) return 'crane';
+  if (raw.includes('equipment')) return 'equipment';
+  return 'car';
+}
+
+export const SITE_CLASSES = ['jcb', 'crane', 'equipment'];
+
+export function manifestFromText(text: string): { name: string; phone?: string }[] {
+  return String(text || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [name, phone] = line.split(',').map((v) => v.trim());
+      return { name, ...(phone ? { phone } : {}) };
+    });
+}
+
+export function stopsFromText(text: string): string[] {
+  return String(text || '')
+    .split(/\r?\n|;/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+/** Build the structured trip payload shared by quotes and bookings. */
+export function buildTrip(state: WizardState): Record<string, any> {
+  const manifest = manifestFromText(state.manifestText);
+  const stops = stopsFromText(state.stopsText);
+  const trip: Record<string, any> = {
+    pickup: state.pickup,
+    drop: state.drop,
+    ...(state.returnAt ? { returnAt: new Date(state.returnAt).toISOString() } : {}),
+    ...(state.flightNumber ? { flightNumber: state.flightNumber } : {}),
+    ...(state.passengers ? { passengers: Number(state.passengers) } : {}),
+    ...(manifest.length ? { manifest } : {}),
+    ...(stops.length ? { stops } : {}),
+    ...(state.containerNumber ? { containerNumber: state.containerNumber } : {}),
+  };
+  if (state.assetClass === 'truck') {
+    trip.consignor = state.consignor;
+    trip.consignee = state.consignee;
+    trip.loadType = state.loadType;
+    if (state.tonnage) trip.tonnage = Number(state.tonnage);
+  }
+  if (SITE_CLASSES.includes(state.assetClass)) {
+    trip.site = state.siteName;
+    trip.siteAddress = state.siteAddress;
+  }
+  return trip;
+}
+
 /** Phase 3: client-side guards (server re-validates everything). */
 export function validateWizard(state: WizardState): string[] {
   const errors: string[] = [];
@@ -77,6 +169,17 @@ export function validateWizard(state: WizardState): string[] {
   if (!state.pickup.trim()) errors.push('Pickup location is required');
   if (state.bookingType !== 'local package' && state.bookingType !== 'hourly' && !state.drop.trim()) {
     errors.push('Drop location is required');
+  }
+  if (state.assetClass === 'bus' && !state.manifestText.trim()) {
+    errors.push('A passenger manifest is required for bus bookings');
+  }
+  if (state.assetClass === 'truck') {
+    if (!state.consignor.trim()) errors.push('Consignor is required for truck trips');
+    if (!state.consignee.trim()) errors.push('Consignee is required for truck trips');
+    if (!state.loadType.trim()) errors.push('Load type is required for truck trips');
+  }
+  if (SITE_CLASSES.includes(state.assetClass) && !state.siteName.trim()) {
+    errors.push('Project site is required for equipment and crane bookings');
   }
   const now = Date.now();
   if (state.scheduledAt) {
@@ -112,8 +215,8 @@ export function useBookingWizard(initial?: Partial<WizardState>) {
   const patch = (p: Partial<WizardState>) => setState((s) => ({ ...s, ...p }));
 
   const trip = useMemo(
-    () => ({ pickup: state.pickup, drop: state.drop }),
-    [state.pickup, state.drop],
+    () => buildTrip(state),
+    [state],
   );
 
   const canNext = useMemo(() => {
@@ -126,6 +229,7 @@ export function useBookingWizard(initial?: Partial<WizardState>) {
       case 1: {
         if (!state.pickup) return false;
         if (!state.drop && state.bookingType !== 'local package' && state.bookingType !== 'hourly') return false;
+        if (errors.some((e) => e.includes('manifest') || e.includes('Consignor') || e.includes('Consignee') || e.includes('Load type') || e.includes('Project site'))) return false;
         const needsReturn = state.bookingType === 'round-trip' || state.bookingType === 'outstation';
         if (needsReturn && !state.returnAt) return false;
         if (state.scheduledAt) {
@@ -237,6 +341,7 @@ export function useBookingWizard(initial?: Partial<WizardState>) {
       drop: lead.drop || '',
       scheduledAt,
       vehicleCategory: category,
+      assetClass: classFromCategory(category),
       notes: lead.notes || (lead.leadNumber ? `Converted from Lead ${lead.leadNumber}` : ''),
     };
 

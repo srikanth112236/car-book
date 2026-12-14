@@ -50,15 +50,7 @@ export const AdminContractManager: React.FC = () => {
       ? bookingsData
       : bookingsData?.data || bookingsData?.items || bookingsData?.bookings || [];
 
-    let customCreated: any[] = [];
-    try {
-      const raw = localStorage.getItem('wh-custom-created-bookings');
-      if (raw) customCreated = JSON.parse(raw);
-    } catch {
-      /* ignore */
-    }
-
-    const combined = [...customCreated, ...list, ...fallbackBookings];
+    const combined = [...list, ...fallbackBookings];
     const uniqueMap = new Map();
     combined.forEach((item) => {
       const key = item._id || item.bookingNumber;
@@ -66,25 +58,10 @@ export const AdminContractManager: React.FC = () => {
     });
     const baseList = Array.from(uniqueMap.values());
 
-    return baseList.map((b: any) => {
-      let activeStatus = b.status || 'Assigned';
-      try {
-        const raw = localStorage.getItem(`wh-booking-status-${b._id}`) || localStorage.getItem(`wh-booking-status-${b.bookingNumber}`);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed.status) activeStatus = parsed.status;
-        }
-      } catch {
-        /* ignore */
-      }
-      if (statusOverrides[b._id] || statusOverrides[b.bookingNumber]) {
-        activeStatus = statusOverrides[b._id] || statusOverrides[b.bookingNumber];
-      }
-      return {
-        ...b,
-        status: activeStatus,
-      };
-    });
+    return baseList.map((b: any) => ({
+      ...b,
+      status: statusOverrides[b._id] || statusOverrides[b.bookingNumber] || b.status || 'Assigned',
+    }));
   }, [bookingsData, fallbackBookings, statusOverrides]);
 
   // Branch filter with direct driver match bypass
@@ -444,7 +421,28 @@ export const AdminContractManager: React.FC = () => {
       status: 'In Progress',
     };
 
-    // Save to IndexedDB & localStorage under both driver-pretrip and pickup keys
+    try {
+      await api('/inspections/staff', {
+        method: 'POST',
+        body: {
+          bookingId: contractInfo.id,
+          type: 'pickup',
+          checklist: payload,
+          media: { photos: preTrip.photos },
+          signatures: { driverSignatureUrl: finalSig },
+          odometer: Number(preTrip.odometerKm),
+          fuelLevel: Number(preTrip.fuelLevelPct),
+          notes: preTrip.notes,
+          damage: [],
+        },
+      });
+    } catch (err: any) {
+      toast(err?.message || 'Failed to save pre-trip inspection to the server', 'danger');
+      setSaving(false);
+      return;
+    }
+
+    // Keep local media as an offline convenience only after server persistence.
     await saveHandoverMedia(`wh-handover-driver-pretrip-${contractInfo.id}`, payload);
     await saveHandoverMedia(`wh-handover-driver-pretrip-${contractInfo.bookingNumber}`, payload);
     await saveHandoverMedia(`wh-handover-pickup-${contractInfo.id}`, payload);
@@ -455,9 +453,6 @@ export const AdminContractManager: React.FC = () => {
       localStorage.setItem(`wh-handover-driver-pretrip-${contractInfo.bookingNumber}`, JSON.stringify(payload));
       localStorage.setItem(`wh-handover-pickup-${contractInfo.id}`, JSON.stringify(payload));
       localStorage.setItem(`wh-handover-pickup-${contractInfo.bookingNumber}`, JSON.stringify(payload));
-
-      localStorage.setItem(`wh-booking-status-${contractInfo.id}`, JSON.stringify({ status: 'In Progress' }));
-      localStorage.setItem(`wh-booking-status-${contractInfo.bookingNumber}`, JSON.stringify({ status: 'In Progress' }));
     } catch {
       /* ignore */
     }
@@ -509,7 +504,30 @@ export const AdminContractManager: React.FC = () => {
       status: 'Completed',
     };
 
-    // Save to IndexedDB & localStorage under both driver-posttrip and return keys
+    try {
+      await api('/inspections/staff', {
+        method: 'POST',
+        body: {
+          bookingId: contractInfo.id,
+          type: 'return',
+          checklist: payload,
+          media: { photos: postTrip.photos },
+          signatures: { driverSignatureUrl: finalSig },
+          odometer: Number(postTrip.odometerEndKm),
+          fuelLevel: Number(postTrip.fuelEndPct),
+          notes: postTrip.newScratches,
+          damage: postTrip.newScratches
+            ? [{ description: postTrip.newScratches, charge: Number(postTrip.extraCharges || 0) }]
+            : [],
+        },
+      });
+    } catch (err: any) {
+      toast(err?.message || 'Failed to save return inspection to the server', 'danger');
+      setSaving(false);
+      return;
+    }
+
+    // Local storage is now only an offline convenience after server persistence.
     await saveHandoverMedia(`wh-handover-driver-posttrip-${contractInfo.id}`, payload);
     await saveHandoverMedia(`wh-handover-driver-posttrip-${contractInfo.bookingNumber}`, payload);
     await saveHandoverMedia(`wh-handover-return-${contractInfo.id}`, payload);
@@ -520,9 +538,6 @@ export const AdminContractManager: React.FC = () => {
       localStorage.setItem(`wh-handover-driver-posttrip-${contractInfo.bookingNumber}`, JSON.stringify(payload));
       localStorage.setItem(`wh-handover-return-${contractInfo.id}`, JSON.stringify(payload));
       localStorage.setItem(`wh-handover-return-${contractInfo.bookingNumber}`, JSON.stringify(payload));
-
-      localStorage.setItem(`wh-booking-status-${contractInfo.id}`, JSON.stringify({ status: 'Completed' }));
-      localStorage.setItem(`wh-booking-status-${contractInfo.bookingNumber}`, JSON.stringify({ status: 'Completed' }));
     } catch {
       /* ignore */
     }

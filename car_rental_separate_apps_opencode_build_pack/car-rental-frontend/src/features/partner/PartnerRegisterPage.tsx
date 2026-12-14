@@ -1,4 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { api, ApiError } from '@/lib/api-client';
+import { TurnstileWidget, type TurnstileHandle } from '@/shared/components/security/TurnstileWidget';
+
+const TURNSTILE_SITE_KEY = String(import.meta.env.VITE_TURNSTILE_SITEKEY || '').trim();
 
 export const PartnerRegisterPage: React.FC = () => {
   const [name, setName] = useState('');
@@ -7,10 +11,36 @@ export const PartnerRegisterPage: React.FC = () => {
   const [company, setCompany] = useState('');
   const [prefCode, setPrefCode] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const turnstileRef = useRef<TurnstileHandle | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitted(true);
+    setError('');
+    if (TURNSTILE_SITE_KEY && !turnstileToken) {
+      setError('Complete the human verification before submitting.');
+      return;
+    }
+    setLoading(true);
+    try {
+      await api.post('/public/partner-apply', {
+        name,
+        email,
+        phone,
+        companyName: company,
+        promoCode: prefCode,
+        ...(turnstileToken ? { 'cf-turnstile-response': turnstileToken } : {}),
+      });
+      setSubmitted(true);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not submit your application. Please try again.');
+    } finally {
+      // Turnstile tokens are single-use.
+      turnstileRef.current?.reset();
+      setLoading(false);
+    }
   };
 
   return (
@@ -23,6 +53,12 @@ export const PartnerRegisterPage: React.FC = () => {
             Earn 10% monthly recurring commission for every car rental operator you refer to VedaSynk Applications.
           </p>
         </div>
+
+        {error && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+            {error}
+          </div>
+        )}
 
         {submitted ? (
           <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-xl text-center space-y-3">
@@ -92,11 +128,13 @@ export const PartnerRegisterPage: React.FC = () => {
                 className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
               />
             </div>
+            <TurnstileWidget action="partner_apply" onToken={setTurnstileToken} handleRef={turnstileRef} />
             <button
               type="submit"
-              className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow transition-all mt-2"
+              disabled={loading || (Boolean(TURNSTILE_SITE_KEY) && !turnstileToken)}
+              className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white rounded-lg text-xs font-bold shadow transition-all mt-2"
             >
-              Submit Partner Application 🚀
+              {loading ? 'Submitting…' : 'Submit Partner Application 🚀'}
             </button>
           </form>
         )}

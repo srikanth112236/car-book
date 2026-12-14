@@ -1,9 +1,10 @@
-import { createContext, useContext, useEffect, useState, useRef, ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { io, Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
 import { readSession } from '@/lib/api-client';
 import { useAuthStore } from '@/app/store';
 import { useToast } from '@/shared/components/feedback/Toast';
+import { connectSocket, useSocket } from '@/lib/socket';
 
 interface RealtimeSocketContextType {
   socket: Socket | null;
@@ -18,76 +19,62 @@ const RealtimeSocketContext = createContext<RealtimeSocketContextType>({
 export const useRealtimeSocket = () => useContext(RealtimeSocketContext);
 
 export function RealtimeSocketProvider({ children }: { children: ReactNode }) {
-  const [socket, setSocket] = useState<Socket | null>(null);
+  const socket = useSocket();
   const [isConnected, setIsConnected] = useState(false);
   const user = useAuthStore((s) => s.user);
   const queryClient = useQueryClient();
   const toast = useToast();
-  const socketRef = useRef<Socket | null>(null);
-  const tokenRef = useRef<string | null>(null);
 
+  // Connect the shared client exactly once per access token.
   useEffect(() => {
     const session = readSession();
-    const token = session?.accessToken ?? null;
+    if (!session?.accessToken) return;
+    connectSocket(session.accessToken);
+  }, [user?._id]);
 
-    const envApi = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || 'https://car-rental-backend-2fat.onrender.com';
-    let rawApi = envApi.trim();
-    if (rawApi.includes('car-rental-backend.onrender.com')) {
-      rawApi = rawApi.replace('car-rental-backend.onrender.com', 'car-rental-backend-2fat.onrender.com');
-    }
-    const apiOrigin = new URL(rawApi).origin;
-
-    // Recreate the socket whenever the token changes (login/logout/tenant switch).
-    if (socketRef.current) {
-      if (tokenRef.current === token && socketRef.current.connected) {
-        return;
-      }
-      try {
-        socketRef.current.disconnect();
-      } catch {
-        /* ignore */
-      }
-      socketRef.current = null;
-      setSocket(null);
+  useEffect(() => {
+    if (!socket) {
       setIsConnected(false);
-    }
-    if (!token) {
-      tokenRef.current = null;
       return;
     }
-    tokenRef.current = token;
+    const sync = () => setIsConnected(socket.connected);
+    sync();
+    socket.on('connect', sync);
+    socket.on('disconnect', sync);
+    socket.on('connect_error', sync);
+    return () => {
+      socket.off('connect', sync);
+      socket.off('disconnect', sync);
+      socket.off('connect_error', sync);
+    };
+  }, [socket]);
 
-    // Connect to WebSocket backend namespace '/realtime' — identity derives from the token only.
-    const socketInstance = io(`${apiOrigin}/realtime`, {
-      auth: { token },
-      transports: ['polling', 'websocket'],
-      reconnection: true,
-      reconnectionAttempts: 15,
-      reconnectionDelay: 1000,
-      autoConnect: true,
-    });
-
-    socketRef.current = socketInstance;
-
-    socketInstance.on('connect', () => {
-      setIsConnected(true);
-    });
-
-    socketInstance.on('disconnect', () => {
-      setIsConnected(false);
-    });
-
-    socketInstance.on('connect_error', () => {
-      setIsConnected(false);
-    });
-
-    // Listen to real-time domain events across all roles
+  // Listen to real-time domain events across all roles.
+  useEffect(() => {
+    if (!socket) return;
     const domainEvents = [
       'booking.created',
       'booking.confirmed',
       'booking.cancelled',
       'booking.status_changed',
+      'booking.handover_updated',
+      'booking.assets_released',
+      'booking.rescheduled',
+      'booking.message',
+      'driver.assigned',
+      'driver.accepted',
+      'driver.arrived',
+      'driver.status_changed',
+      'ride.started',
+      'ride.completed',
+      'inspection.submitted',
+      'inspection.approved',
+      'inspection.rejected',
+      'inspection.damage_disputed',
+      'contract.signed',
       'lead.created',
+      'lead.assigned',
+      'lead.status_changed',
       'lead.stage_changed',
       'ticket.created',
       'ticket.comment_added',
@@ -99,20 +86,67 @@ export function RealtimeSocketProvider({ children }: { children: ReactNode }) {
       'tenant.created',
     ];
 
+    const handlers: Array<{ event: string; handler: (data: any) => void }> = [];
     domainEvents.forEach((eventName) => {
-      socketInstance.on(eventName, (data: any) => {
-        // Scoped React Query invalidation (E8) - prevents global cache purge storm
+      const handler = (data: any) => {
+        if (data?.id && data?.at) {
+          try {
+            socket.emit('realtime:ack', { eventId: data.id, at: data.at, event: eventName });
+          } catch {
+            /* telemetry must never break the UI */
+          }
+        }
+        if (eventName === 'booking.message') {
+          void queryClient.invalidateQueries({ queryKey: ['portal', 'booking-messages'] });
+          void queryClient.invalidateQueries({ queryKey: ['driver', 'booking-messages'] });
+          return;
+        }
         const [domain] = eventName.split('.');
         switch (domain) {
           case 'booking':
             void queryClient.invalidateQueries({ queryKey: ['admin', 'bookings'] });
             void queryClient.invalidateQueries({ queryKey: ['bookings'] });
+            void queryClient.invalidateQueries({ queryKey: ['dispatch'] });
+            void queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
+            void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            void queryClient.invalidateQueries({ queryKey: ['reports'] });
+            void queryClient.invalidateQueries({ queryKey: ['driver', 'duty'] });
+            void queryClient.invalidateQueries({ queryKey: ['driver', 'dispatch'] });
+            void queryClient.invalidateQueries({ queryKey: ['portal'] });
+            void queryClient.invalidateQueries({ queryKey: ['customer'] });
             if (data?.bookingId) {
               void queryClient.invalidateQueries({ queryKey: ['booking', data.bookingId] });
+              void queryClient.invalidateQueries({
+                queryKey: ['admin', 'booking', data.bookingId],
+              });
             }
             break;
           case 'lead':
             void queryClient.invalidateQueries({ queryKey: ['leads'] });
+            break;
+          case 'inspection':
+          case 'contract':
+            void queryClient.invalidateQueries({ queryKey: ['admin', 'bookings'] });
+            void queryClient.invalidateQueries({ queryKey: ['bookings'] });
+            void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            void queryClient.invalidateQueries({ queryKey: ['reports'] });
+            void queryClient.invalidateQueries({ queryKey: ['driver', 'duty'] });
+            void queryClient.invalidateQueries({ queryKey: ['portal'] });
+            if (data?.bookingId) {
+              void queryClient.invalidateQueries({
+                queryKey: ['admin', 'booking', data.bookingId],
+              });
+              void queryClient.invalidateQueries({ queryKey: ['booking', data.bookingId] });
+            }
+            break;
+          case 'driver':
+          case 'ride':
+            void queryClient.invalidateQueries({ queryKey: ['driver'] });
+            void queryClient.invalidateQueries({ queryKey: ['drivers'] });
+            void queryClient.invalidateQueries({ queryKey: ['dispatch'] });
+            void queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
+            void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            void queryClient.invalidateQueries({ queryKey: ['bookings'] });
             break;
           case 'ticket':
             void queryClient.invalidateQueries({ queryKey: ['tickets'] });
@@ -120,7 +154,12 @@ export function RealtimeSocketProvider({ children }: { children: ReactNode }) {
           case 'payment':
           case 'invoice':
             void queryClient.invalidateQueries({ queryKey: ['finance'] });
+            void queryClient.invalidateQueries({ queryKey: ['payments'] });
             void queryClient.invalidateQueries({ queryKey: ['invoices'] });
+            void queryClient.invalidateQueries({ queryKey: ['bookings'] });
+            void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            void queryClient.invalidateQueries({ queryKey: ['reports'] });
+            void queryClient.invalidateQueries({ queryKey: ['portal'] });
             break;
           case 'subscription':
             void queryClient.invalidateQueries({ queryKey: ['subscriptions'] });
@@ -133,23 +172,19 @@ export function RealtimeSocketProvider({ children }: { children: ReactNode }) {
             break;
         }
 
-        // Trigger dynamic Toast alert for user
-        const title = eventName.replace('.', ' ').toUpperCase();
-        const msg = data?.payload?.message || data?.message || `Realtime update received: ${eventName}`;
+        const title = eventName.replace(/\./g, ' ').toUpperCase();
+        const msg =
+          data?.payload?.message || data?.summary || data?.message || `Realtime update received: ${eventName}`;
         toast(`⚡ ${title}: ${msg}`, 'info');
-      });
+      };
+      handlers.push({ event: eventName, handler });
+      socket.on(eventName, handler);
     });
 
-    setSocket(socketInstance);
-
     return () => {
-      // Gracefully close on unmount only if connected
-      if (socketRef.current && socketRef.current.connected) {
-        socketRef.current.disconnect();
-        socketRef.current = null;
-      }
+      for (const { event, handler } of handlers) socket.off(event, handler);
     };
-  }, [user?._id, queryClient, toast]);
+  }, [socket, queryClient, toast]);
 
   return (
     <RealtimeSocketContext.Provider value={{ socket, isConnected }}>

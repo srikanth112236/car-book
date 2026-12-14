@@ -10,8 +10,13 @@ import { Badge } from '@/shared/components/ui/Badge';
 import { usePackages } from '@/features/bookings/hooks/useBookings';
 import { useVehicleAvailability } from '@/features/bookings/hooks/useVehicleAvailability';
 import type { WizardApi } from '@/features/bookings/hooks/useBookingWizard';
+import { classFromCategory } from '@/features/bookings/hooks/useBookingWizard';
+import { useBranchStore } from '@/app/branch-store';
 
-const CATEGORIES = ['Hatchback', 'Sedan', 'SUV', 'Luxury', 'Tempo', 'Bus'];
+const CATEGORIES = [
+  'Hatchback', 'Sedan', 'SUV', 'Luxury', 'Tempo', 'Bus',
+  'Bike', 'Auto', 'Truck', 'Trailer', 'JCB', 'Crane', 'Equipment',
+];
 
 /** Normalized category matching shared by vehicle + package filters.
  * Backend seeds use rich names ("Executive Sedan", "Premium SUV", "Luxury Sedan",
@@ -52,6 +57,7 @@ interface VehicleOption {
   registrationNumber: string;
   model?: string;
   categoryId?: string;
+  assetClass?: string;
   status: string;
 }
 
@@ -126,7 +132,14 @@ export function VehicleSection({ wizard }: { wizard: WizardApi }) {
             id="bw-cat"
             value={state.vehicleCategory}
             onChange={(v) => {
-              patch({ vehicleCategory: v, packageId: '' });
+              patch({
+                vehicleCategory: v,
+                packageId: '',
+                assetClass: classFromCategory(v),
+                rateCardId: '',
+                rateUnit: '',
+                units: '',
+              });
               if (state.vehicleId) {
                 const ok = allVehicles.some(
                   (veh) => veh._id === state.vehicleId && matchCategory(veh.categoryId, v),
@@ -214,12 +227,13 @@ export function VehicleSection({ wizard }: { wizard: WizardApi }) {
                 value={state.vehicleId}
                 onChange={(v) => {
                   const picked = allVehicles.find((veh) => veh._id === v);
+                  const pickedClass = picked?.assetClass || classFromCategory(picked?.categoryId);
                   if (picked?.categoryId && state.vehicleCategory && !matchPackageCategory(picked.categoryId, state.vehicleCategory) && !matchPackageCategory(state.vehicleCategory, picked.categoryId)) {
                     // Vehicle belongs to a different family (e.g. picked SUV while
                     // dropdown says Sedan) — follow the vehicle so its plans/prices show.
-                    patch({ vehicleId: v, vehicleCategory: picked.categoryId, packageId: '' });
+                    patch({ vehicleId: v, vehicleCategory: picked.categoryId, assetClass: pickedClass, packageId: '' });
                   } else {
-                    patch({ vehicleId: v });
+                    patch({ vehicleId: v, ...(pickedClass ? { assetClass: pickedClass } : {}) });
                   }
                 }}
                 placeholder={`Choose from ${filtered.length} Available ${showAllVehicles ? 'fleet' : state.vehicleCategory} vehicle(s)`}
@@ -412,6 +426,42 @@ export function VehicleLiveStatus({ vehicleId, scheduledAt }: { vehicleId: strin
 export function PackageSection({ wizard }: { wizard: WizardApi }) {
   const { state, patch } = wizard;
   const { data: packages, isLoading } = usePackages((state as any).branchId);
+  const { activeBranchId } = useBranchStore();
+  const { data: rateCards = [] } = useQuery({
+    queryKey: ['rate-cards', activeBranchId],
+    queryFn: () =>
+      api<any[]>(
+        `/rate-cards${activeBranchId && activeBranchId !== 'all' ? `?branchId=${encodeURIComponent(activeBranchId)}` : ''}`,
+      ),
+  });
+  const relevantCards = (rateCards as any[]).filter(
+    (c) => c.active !== false && c.assetClass === state.assetClass,
+  );
+  const selectedCard = (rateCards as any[]).find((c) => c._id === state.rateCardId) ?? null;
+
+  const selectPackage = (id: string) => {
+    patch({
+      packageId: state.packageId === id ? '' : id,
+      rateCardId: '',
+      rateUnit: '',
+      units: '',
+    });
+  };
+
+  const selectRateCard = (card: any) => {
+    if (state.rateCardId === card._id) {
+      patch({ rateCardId: '', rateUnit: '', units: '' });
+      return;
+    }
+    const firstRule = card.rules?.[0];
+    patch({
+      rateCardId: card._id,
+      assetClass: card.assetClass,
+      packageId: '',
+      rateUnit: firstRule?.unit ?? '',
+      units: String(firstRule?.minUnits || 1),
+    });
+  };
 
   // Selected vehicle's real family (e.g. "Sedan" from "Nexon EV (Sedan)").
   // Packages must follow the VEHICLE when one is picked, not just the dropdown.
@@ -475,7 +525,7 @@ export function PackageSection({ wizard }: { wizard: WizardApi }) {
               key={p._id}
               type="button"
               aria-pressed={state.packageId === p._id}
-              onClick={() => patch({ packageId: state.packageId === p._id ? '' : p._id })}
+              onClick={() => selectPackage(p._id)}
               className={
                 state.packageId === p._id
                   ? 'rounded-lg border-2 border-brand-600 bg-brand-50 p-3 text-left'
@@ -508,7 +558,7 @@ export function PackageSection({ wizard }: { wizard: WizardApi }) {
               key={p._id}
               type="button"
               aria-pressed={state.packageId === p._id}
-              onClick={() => patch({ packageId: state.packageId === p._id ? '' : p._id })}
+              onClick={() => selectPackage(p._id)}
               className={
                 state.packageId === p._id
                   ? 'rounded-lg border-2 border-brand-600 bg-brand-50 p-3 text-left'
@@ -524,6 +574,77 @@ export function PackageSection({ wizard }: { wizard: WizardApi }) {
           ))}
         </div>
       )}
+
+      <div className="mt-4 border-t border-line pt-3">
+        <span className="field-label">
+          Rate card {relevantCards.length > 0 ? `(${relevantCards.length} for ${state.assetClass})` : `(none for ${state.assetClass})`}
+        </span>
+        <p className="mt-0.5 text-xs text-ink-mute">
+          A rate card prices by hour, day, month, km, ton, lift or trip and overrides package pricing.
+        </p>
+        {relevantCards.length === 0 ? (
+          <p className="mt-1 text-sm text-ink-mute">
+            No rate card for this class — use a package or ad-hoc pricing, or create one under Fleet → Rate Cards.
+          </p>
+        ) : (
+          <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {relevantCards.map((card: any) => (
+              <button
+                key={card._id}
+                type="button"
+                aria-pressed={state.rateCardId === card._id}
+                onClick={() => selectRateCard(card)}
+                className={
+                  state.rateCardId === card._id
+                    ? 'rounded-lg border-2 border-brand-600 bg-brand-50 p-3 text-left'
+                    : 'rounded-lg border border-line bg-surface p-3 text-left hover:border-brand-500'
+                }
+              >
+                <span className="block text-sm font-bold text-ink">{card.name}</span>
+                <span className="mt-0.5 block text-xs text-ink-soft">
+                  {(card.rules ?? []).map((r: any) => r.unit).join(' · ')}
+                  {card.branchId ? ' · branch-specific' : ' · workspace default'}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {selectedCard && (
+          <div className="mt-3 rounded-lg border border-line bg-[#f7f9f8] p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wide text-ink-mute">Pricing unit</span>
+              {(selectedCard.rules ?? []).map((r: any) => (
+                <button
+                  key={r.unit}
+                  type="button"
+                  aria-pressed={state.rateUnit === r.unit}
+                  onClick={() => patch({ rateUnit: r.unit, units: String(r.minUnits || 1) })}
+                  className={
+                    state.rateUnit === r.unit
+                      ? 'rounded-full bg-brand-600 px-3 py-1 text-xs font-semibold text-white'
+                      : 'rounded-full border border-line bg-surface px-3 py-1 text-xs font-semibold text-ink-soft'
+                  }
+                >
+                  {r.unit} · ₹{Number(r.baseRate || 0).toLocaleString()}
+                </button>
+              ))}
+            </div>
+            <div className="mt-2 max-w-[180px]">
+              <label htmlFor="bw-units" className="field-label">
+                Units ({state.rateUnit || 'unit'})
+              </label>
+              <Input
+                id="bw-units"
+                type="number"
+                min={0}
+                value={state.units}
+                onChange={(e) => patch({ units: e.target.value })}
+              />
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

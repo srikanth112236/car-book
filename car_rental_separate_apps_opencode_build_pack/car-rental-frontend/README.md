@@ -12,7 +12,10 @@ npm run dev            # http://localhost:5173
 npm run build          # tsc + vite build
 ```
 
-Login with the backend seed admin (`admin@company.local` / `Admin@123`).
+Login with a tenant admin account created in your deployment. For the bundled
+demo data, use the credentials in the root `README.md`. Platform SuperAdmin
+accounts are seeded only when `SEED_SUPERADMIN_EMAIL` /
+`SEED_SUPERADMIN_PASSWORD` are set.
 
 ## Structure (mandatory component-level architecture)
 

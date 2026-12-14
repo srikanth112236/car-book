@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useCan } from '@/app/permissions';
 import { useBookingWizard } from '@/features/bookings/hooks/useBookingWizard';
+import { buildTrip } from '@/features/bookings/hooks/useBookingWizard';
 import { useCreateBooking, useRecordPayment, useQuotes } from '@/features/bookings/hooks/useBookings';
 import { leadsApi } from '@/features/leads/api/leads.api';
 import { useBranchStore } from '@/app/branch-store';
@@ -15,6 +16,7 @@ import { useToast } from '@/shared/components/feedback/Toast';
 import { ApiError } from '@/lib/api-client';
 import { BookingQuotaWidget } from '@/features/bookings/components/BookingQuotaWidget';
 import { useBookingQuota } from '@/features/bookings/hooks/useBookingQuota';
+import { Card } from '@/shared/components/ui/Card';
 
 export function BookingCreatePage() {
   const can = useCan();
@@ -27,6 +29,10 @@ export function BookingCreatePage() {
   const quota = useBookingQuota();
   const quotaLocked = Boolean(quota.data?.isTrial && quota.data.reached);
   const preset = quotes?.find((q) => q._id === quoteId);
+  const [doorstep, setDoorstep] = useState(false);
+  const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [waiverTier, setWaiverTier] = useState<'' | 'basic' | 'plus' | 'premium'>('');
+  const [waiverAccepted, setWaiverAccepted] = useState(false);
 
   const wizard = useBookingWizard(
     preset
@@ -34,7 +40,64 @@ export function BookingCreatePage() {
           customerId: preset.customerId ?? '',
           leadId: preset.leadId ?? '',
           vehicleCategory: preset.vehicleCategory,
+          assetClass: preset.assetClass ?? 'car',
           packageId: preset.packageId ?? '',
+          rateCardId: preset.rateCardId ?? '',
+          vehicleId: '',
+          projectSiteId: preset.projectSiteId ?? '',
+          pickup: String(preset.trip?.pickup ?? ''),
+          drop: String(preset.trip?.drop ?? ''),
+          flightNumber: String(preset.trip?.flightNumber ?? ''),
+          scheduledAt: (() => {
+            const raw = preset.trip?.scheduledAt ?? preset.trip?.pickupDate;
+            if (!raw) return '';
+            const d = new Date(String(raw));
+            if (!Number.isFinite(d.getTime())) return '';
+            const p = (n: number) => String(n).padStart(2, '0');
+            return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+          })(),
+          returnAt: (() => {
+            const raw = preset.trip?.returnAt;
+            if (!raw) return '';
+            const d = new Date(String(raw));
+            if (!Number.isFinite(d.getTime())) return '';
+            const p = (n: number) => String(n).padStart(2, '0');
+            return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+          })(),
+          passengers:
+            preset.trip?.passengers !== undefined ? String(preset.trip.passengers) : '',
+          manifestText: (() => {
+            const manifest = Array.isArray(preset.trip?.manifest)
+              ? preset.trip.manifest
+              : Array.isArray(preset.manifest)
+                ? preset.manifest
+                : [];
+            return manifest
+              .map((m: any) =>
+                m?.phone ? `${m.name ?? ''}, ${m.phone}` : String(m?.name ?? m ?? ''),
+              )
+              .filter(Boolean)
+              .join('\n');
+          })(),
+          stopsText: (() => {
+            const stops = Array.isArray(preset.trip?.stops)
+              ? preset.trip.stops
+              : Array.isArray(preset.stops)
+                ? preset.stops
+                : [];
+            return stops
+              .map((s: any) => (typeof s === 'string' ? s : String(s?.name ?? '')))
+              .filter(Boolean)
+              .join('\n');
+          })(),
+          consignor: String(preset.trip?.consignor ?? ''),
+          consignee: String(preset.trip?.consignee ?? ''),
+          loadType: String(preset.trip?.loadType ?? ''),
+          tonnage:
+            preset.trip?.tonnage !== undefined ? String(preset.trip.tonnage) : '',
+          siteName: String(preset.trip?.site ?? preset.trip?.siteName ?? ''),
+          siteAddress: String(preset.trip?.siteAddress ?? ''),
+          containerNumber: String(preset.trip?.containerNumber ?? ''),
         }
       : undefined,
   );
@@ -121,28 +184,35 @@ export function BookingCreatePage() {
 
   const buildInput = (force: boolean) => {
     const s = wizard.state;
+    const trip = buildTrip(s);
     return {
       bookingType: s.bookingType,
       // Stamp the active hub so hub-scoped staff see their bookings.
       branchId: activeBranchId && activeBranchId !== 'all' ? activeBranchId : undefined,
-      trip: {
-        pickup: s.pickup,
-        drop: s.drop,
-        ...(s.returnAt ? { returnAt: new Date(s.returnAt).toISOString() } : {}),
-        ...(s.flightNumber ? { flightNumber: s.flightNumber } : {}),
-      },
+      trip,
+      assetClass: s.assetClass,
+      stops: Array.isArray(trip.stops) ? trip.stops : undefined,
+      manifest: Array.isArray(trip.manifest) ? trip.manifest : undefined,
+      projectSiteId: s.projectSiteId || undefined,
       customerId: s.customerId || undefined,
       leadId: s.leadId || undefined,
       quoteId: quoteId ?? wizard.quote?._id,
       packageId: s.packageId || undefined,
+      rateCardId: s.rateCardId || undefined,
+      rateUnit: s.rateUnit || undefined,
+      units: s.units ? Number(s.units) : undefined,
       vehicleId: s.vehicleId || undefined,
       withDriver: s.withDriver,
       force,
       estimatedKm: s.estimatedKm ? Number(s.estimatedKm) : undefined,
       estimatedHours: s.estimatedHours ? Number(s.estimatedHours) : undefined,
-      discount: s.couponDiscount || undefined,
+      discountCode: s.couponDiscount > 0 && s.coupon.trim() ? s.coupon.trim() : undefined,
       scheduledAt: s.scheduledAt ? new Date(s.scheduledAt).toISOString() : undefined,
       notes: s.notes || undefined,
+      handoverMode: doorstep ? ('doorstep' as const) : ('hub' as const),
+      deliveryAddress: doorstep ? deliveryAddress.trim() || undefined : undefined,
+      damageWaiverTier: waiverTier || undefined,
+      damageWaiverAccepted: waiverTier ? waiverAccepted : undefined,
     };
   };
 
@@ -155,6 +225,14 @@ export function BookingCreatePage() {
     const s = wizard.state;
     if (!wizard.quote && !quoteId) {
       toast('Calculate a price first', 'danger');
+      return;
+    }
+    if (doorstep && !deliveryAddress.trim()) {
+      toast('Enter the doorstep delivery address', 'danger');
+      return;
+    }
+    if (waiverTier && !waiverAccepted) {
+      toast('Accept the damage waiver terms before confirming', 'danger');
       return;
     }
     create(
@@ -233,6 +311,68 @@ export function BookingCreatePage() {
         title="New booking"
         description={preset ? `From quote ${preset.quoteNumber} — server totals carry over.` : 'Every total is calculated by the server before you confirm.'}
       />
+
+      <Card className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-black text-ink">Handover & protection</h3>
+            <p className="text-xs text-ink-soft">Doorstep and damage waiver are priced by the server when you confirm.</p>
+          </div>
+          <label className="flex items-center gap-2 text-xs font-bold text-ink">
+            <input
+              type="checkbox"
+              checked={doorstep}
+              onChange={(e) => setDoorstep(e.target.checked)}
+              className="h-4 w-4 rounded border-line text-brand-600"
+            />
+            Doorstep delivery & collection
+          </label>
+        </div>
+        {doorstep && (
+          <div className="space-y-1">
+            <label className="field-label">Delivery address</label>
+            <input
+              value={deliveryAddress}
+              onChange={(e) => setDeliveryAddress(e.target.value)}
+              placeholder="Full address with landmark"
+              className="h-11 w-full rounded-md border border-line bg-surface px-3 text-sm text-ink"
+            />
+            <p className="text-[11px] text-ink-mute">
+              Doorstep fee is priced by the server (default ₹499; ₹0 when the selected package already includes mobilisation).
+            </p>
+          </div>
+        )}
+        <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+          <div className="space-y-1">
+            <label className="field-label">Damage waiver</label>
+            <select
+              value={waiverTier}
+              onChange={(e) => {
+                setWaiverTier(e.target.value as any);
+                setWaiverAccepted(false);
+              }}
+              className="h-11 w-full rounded-md border border-line bg-surface px-3 text-sm text-ink"
+            >
+              <option value="">No waiver</option>
+              <option value="basic">Basic · 5% · covers ₹15,000</option>
+              <option value="plus">Plus · 9% · covers ₹35,000</option>
+              <option value="premium">Premium · 14% · covers ₹60,000</option>
+            </select>
+          </div>
+          {waiverTier && (
+            <label className="flex max-w-sm items-start gap-2 rounded-lg border border-line bg-surface-soft/60 p-2 text-[11px] text-ink-soft">
+              <input
+                type="checkbox"
+                checked={waiverAccepted}
+                onChange={(e) => setWaiverAccepted(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-line text-brand-600"
+              />
+              I accept the waiver terms. The fee is charged now and covers approved damage up to the limit.
+            </label>
+          )}
+        </div>
+      </Card>
+
       <BookingWizard wizard={wizard} onConfirm={() => confirm(false)} confirming={creating} />
       {successOpen && wizard.booking && (
         <BookingSuccessOverlay
@@ -240,11 +380,7 @@ export function BookingCreatePage() {
           customerName={(wizard.booking.customer as any)?.name}
           customerPhone={(wizard.booking.customer as any)?.phone}
           customerEmail={(wizard.booking.customer as any)?.email}
-          payable={
-            wizard.quote
-              ? Math.max(0, wizard.quote.total - wizard.state.couponDiscount - wizard.state.rewardValue)
-              : wizard.booking.pricingSnapshot.total
-          }
+          payable={wizard.booking.pricingSnapshot.total}
           onDone={goToBooking}
         />
       )}

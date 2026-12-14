@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>WheelHouse Mobility — Complete All-Role Access Audit</title>
+<style>
+  :root{
+    --bg:#f7f4ee;--paper:#fff;--ink:#101826;--soft:#475569;--mute:#64748b;--line:#e3ddd2;
+    --teal:#0f766e;--teal-soft:#e8f5f2;--gold:#9a5f0f;--gold-soft:#fbf1dc;--ok:#13795b;--ok-soft:#e7f7f0;
+    --danger:#b42318;--danger-soft:#fef0ee;--warn:#b45309;--warn-soft:#fff7e7;
+    --font:'Manrope','Segoe UI',system-ui,sans-serif;--display:'Syne','Manrope','Segoe UI',sans-serif;
+  }
+  *{box-sizing:border-box}html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.6}
+  .wrap{max-width:1220px;margin:0 auto;padding:38px 24px 90px}
+  .hero{border:1px solid var(--line);border-radius:28px;padding:40px;background:
+    radial-gradient(820px 360px at 92% -10%,rgba(15,118,110,.13),transparent 62%),
+    radial-gradient(620px 320px at 0% 8%,rgba(154,95,15,.08),transparent 58%),#fff;
+    box-shadow:0 30px 80px -60px rgba(16,24,38,.35)}
+  .eyebrow{margin:0 0 12px;color:var(--teal);font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
+  h1,h2,h3,h4{font-family:var(--display);letter-spacing:-.03em;line-height:1.1}
+  h1{margin:0;font-size:40px;max-width:960px}
+  h2{margin:0 0 8px;font-size:26px}h3{margin:0 0 8px;font-size:18px}h4{margin:0 0 5px;font-size:13px}
+  p{margin:0 0 12px;color:var(--soft)}.lead{font-size:17px;max-width:920px}
+  .meta{margin-top:16px;color:var(--mute);font-size:12px}
+  code,.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.86em}
+  code{background:#f4f0e8;border:1px solid var(--line);border-radius:5px;padding:1px 5px;color:#1f2937}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:26px}
+  .kpi{border:1px solid var(--line);border-radius:16px;background:#fff;padding:15px}
+  .kpi strong{display:block;font-family:var(--display);font-size:27px;line-height:1;color:var(--ink)}
+  .kpi span{display:block;margin-top:5px;color:var(--mute);font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+  .kpi .bad{color:var(--danger)}.kpi .good{color:var(--ok)}.kpi .warn{color:var(--warn)}
+  .toc{margin-top:24px;border:1px solid var(--line);border-radius:18px;background:#fdfbf7;padding:18px 20px}
+  .toc strong{display:block;margin-bottom:8px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+  .toc-links{display:flex;flex-wrap:wrap;gap:8px}
+  .toc a{display:inline-block;border:1px solid var(--line);border-radius:999px;background:#fff;padding:5px 10px;color:var(--soft);font-size:11px;font-weight:700;text-decoration:none}
+  .toc a:hover{border-color:var(--teal);color:var(--teal)}
+  section.block{margin-top:30px;border:1px solid var(--line);border-radius:24px;background:#fff;padding:28px}
+  .callout{border-left:4px solid var(--teal);background:var(--teal-soft);border-radius:0 14px 14px 0;padding:16px 18px}
+  .callout.ok{border-left-color:var(--ok);background:var(--ok-soft)}
+  .callout.danger{border-left-color:var(--danger);background:var(--danger-soft)}
+  .callout.warn{border-left-color:var(--warn);background:var(--warn-soft)}
+  .callout p:last-child{margin-bottom:0}
+  .badge{display:inline-flex;align-items:center;border-radius:999px;padding:3px 9px;font-size:9px;font-weight:900;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
+  .badge.critical{color:#fff;background:var(--danger)}
+  .badge.high{color:#7c2d12;background:#ffedd5}
+  .badge.medium{color:#475569;background:#e2e8f0}
+  .badge.fixed{color:var(--ok);background:var(--ok-soft)}
+  .badge.partial{color:var(--gold);background:var(--gold-soft)}
+  .badge.open{color:var(--danger);background:var(--danger-soft)}
+  .badge.info{color:var(--teal);background:var(--teal-soft)}
+  .grid{display:grid;gap:14px}.grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}.grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .card{border:1px solid var(--line);border-radius:16px;background:#fdfbf7;padding:17px}
+  .card strong{display:block;font-size:13px;margin-bottom:4px;color:var(--ink)}.card p{margin:0;font-size:13px}
+  .table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px}
+  table{width:100%;border-collapse:collapse;font-size:12px;min-width:760px}
+  th,td{padding:8px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  th{color:var(--mute);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;background:#fbf9f4}
+  tr:last-child td{border-bottom:none}.center{text-align:center}.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .y{color:var(--ok);font-weight:900}.n{color:var(--danger);font-weight:900}.p{color:var(--warn);font-weight:900}
+  .finding{border:1px solid var(--line);border-left:5px solid var(--line);border-radius:16px;background:#fff;padding:18px;margin-top:14px}
+  .finding.c{border-left-color:var(--danger)}.finding.h{border-left-color:var(--warn)}.finding.m{border-left-color:#94a3b8}
+  .finding-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:7px}
+  .finding-head h3{margin:0;font-size:17px}
+  .impact{border-left:2px solid var(--line);padding-left:12px;margin:10px 0;color:var(--ink-soft);font-size:13px}
+  .evidence{background:#f8f6f1;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;font-size:11.5px;color:#334155;overflow-wrap:anywhere}
+  .evidence code{background:#fff;font-size:10.5px}
+  .fix{background:#f8faf9;border:1px solid #dce9e4;border-radius:10px;padding:10px 12px;margin-top:9px;font-size:12.5px;color:var(--ink-soft)}
+  .muted{color:var(--mute);font-size:12px}
+  ul,ol{margin:8px 0 0 20px;padding:0}li{margin:5px 0;color:var(--soft)}
+  .footer{margin-top:30px;text-align:center;color:var(--mute);font-size:12px}.top{font-size:11px;font-weight:700;text-decoration:none}
+  @media(max-width:900px){.kpis{grid-template-columns:repeat(2,1fr)}.grid.two,.grid.three{grid-template-columns:1fr}h1{font-size:31px}.hero{padding:28px}section.block{padding:20px}}
+  @media print{body{background:#fff}.wrap{max-width:none;padding:0}.hero,section.block{break-inside:avoid;box-shadow:none}.toc,.top{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="hero" id="top">
+  <p class="eyebrow">WheelHouse Mobility · All-role access audit · Diagnostic only</p>
+  <h1>Every role, every portal, every leak and every break</h1>
+  <p class="lead">
+    A complete role-by-role audit of the platform, tenant admin, staff, driver, customer, support and sales-partner
+    experiences: who can log in, what they can reach, what leaks across tenants or roles, and which workflows are
+    broken or missing. No fixes were applied while producing this report.
+  </p>
+  <p class="meta">
+    Audit date: 7 November 2026 · Tenant: <code>comp_demo_seed01</code> · Backend: <code>localhost:4100</code> ·
+    Runtime evidence: <code>scripts/role-audit-runtime.json</code> ·
+    Related branch report: <a href="./application-admin-branch-remediation-report.html">application-admin-branch-remediation-report.html</a>
+  </p>
+  <div class="kpis">
+    <div class="kpi"><strong>10</strong><span>Roles and portals audited</span></div>
+    <div class="kpi"><strong class="bad">3</strong><span>Roles with no usable login account</span></div>
+    <div class="kpi"><strong class="bad">4</strong><span>Confirmed cross-role / cross-tenant data leaks</span></div>
+    <div class="kpi"><strong class="warn">7</strong><span>Workflow breaks caused by role design</span></div>
+  </div>
+  <div class="toc">
+    <strong>Contents</strong>
+    <div class="toc-links">
+      <a href="#summary">Summary</a>
+      <a href="#roles">Role inventory</a>
+      <a href="#matrix">Capability matrix</a>
+      <a href="#critical">Critical leaks</a>
+      <a href="#breaks">Workflow breaks</a>
+      <a href="#missing">Missing roles & features</a>
+      <a href="#permissions">Permission drift</a>
+      <a href="#branch">Branch status</a>
+      <a href="#working">What works</a>
+      <a href="#tests">Test gaps</a>
+      <a href="#decisions">Decisions</a>
+      <a href="#appendix">Evidence</a>
+    </div>
+  </div>
+</header>
+
+<section class="block" id="summary">
+  <h2>Executive summary</h2>
+  <div class="callout danger">
+    <strong>The branch layer is much better. The role layer is not yet safe or complete.</strong>
+    <p style="margin-top:6px">
+      The platform has two different role systems: tenant roles in the <code>roles</code> collection and platform
+      team members in <code>superadminteams</code>. Only the first has login accounts. Support engineers and sales
+      partners exist as team records but have no user account, password, or invitation flow. Drivers exist as driver
+      records but <strong>no driver user account is ever created</strong>. At the same time, several role paths
+      expose data across tenants or outside the role's intended scope.
+    </p>
+  </div>
+  <div class="callout warn" style="margin-top:12px">
+    <strong>Most important distinction:</strong> 57 Playwright tests pass, but they cover tenant admin, fleet manager,
+    accountant, customer, superadmin and a temporary branch-restricted user. They do not cover the sales, booking-agent,
+    driver, support or partner portals, and they do not test cross-tenant support/payout access.
+  </div>
+
+  <h3 style="margin-top:22px">Top ten findings</h3>
+  <ol>
+    <li><strong>Tenant admin can read every tenant's support tickets and settlement ledger</strong>. Runtime probes returned 200 for another tenant's support and payouts.</li>
+    <li><strong>Customers receive staff notifications.</strong> A customer token returned a non-zero company notification list containing staff lead names; customer also reads branch metadata.</li>
+    <li><strong>Platform SuperAdmin can read tenant records by ID</strong> — booking, customer and vehicle detail returned 200 — despite a test that says platform superadmin should not receive tenant business records.</li>
+    <li><strong>Drivers cannot log in at all</strong>, and if an account is provisioned the driver role can list every booking and every driver in the branch, including bank details.</li>
+    <li><strong>Support and partner portals are unreachable</strong>: team records are not auth users, roles are not in the role catalogue, and partner registration is a fake local form.</li>
+    <li><strong>Tenant admins can edit/delete/comment on any tenant's support tickets</strong> and can spoof <code>senderRole: SUPERADMIN</code> because the controller trusts the body.</li>
+    <li><strong>Sales partners can approve/reject payouts and see all partners' commissions</strong> because the partner guard allows every path containing <code>/partner</code> and the service never checks ownership.</li>
+    <li><strong>Public registration is broken</strong>: <code>/register</code> posts to <code>/auth/register</code>, which does not exist (404).</li>
+    <li><strong>Token permissions and backend guard permissions disagree</strong>: Sales token includes customers/quotes create, but the guard recomputes from the role and returns 403.</li>
+    <li><strong>Non-admin dashboards and workflows break</strong>: the generic dashboard calls reports that Fleet, Sales, Booking and Accountant cannot read; Fleet Manager cannot assign drivers; Booking Agent cannot load vehicles/drivers.</li>
+  </ol>
+</section>
+
+<section class="block" id="roles">
+  <h2>Role inventory</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Role / portal</th><th>Login today</th><th>Where it lives</th><th>Current state</th></tr></thead>
+      <tbody>
+        <tr><td>Platform SuperAdmin</td><td class="y">Yes</td><td><code>users</code> + <code>isPlatformSuperAdmin</code></td><td><span class="badge critical">Tenant detail leak</span></td></tr>
+        <tr><td>Tenant Admin</td><td class="y">Yes</td><td><code>users</code> + Admin role</td><td><span class="badge high">Cross-tenant support/payout leak</span></td></tr>
+        <tr><td>Fleet Manager</td><td class="y">Yes</td><td>Roles collection</td><td><span class="badge high">Cannot assign drivers</span></td></tr>
+        <tr><td>Sales Executive</td><td class="y">Yes</td><td>Roles collection</td><td><span class="badge partial">Permission mismatch</span></td></tr>
+        <tr><td>Booking Agent</td><td class="y">Yes</td><td>Roles collection</td><td><span class="badge high">Cannot load fleet</span></td></tr>
+        <tr><td>Accountant</td><td class="y">Yes</td><td>Roles collection</td><td><span class="badge partial">No booking context</span></td></tr>
+        <tr><td>Driver</td><td class="n">No</td><td>Driver record + Driver role</td><td><span class="badge critical">No account / over-broad if added</span></td></tr>
+        <tr><td>Customer</td><td class="y">Yes</td><td>Customer portal</td><td><span class="badge critical">Staff notification leak</span></td></tr>
+        <tr><td>Support Engineer</td><td class="n">No</td><td><code>superadminteams</code> only</td><td><span class="badge critical">No auth account</span></td></tr>
+        <tr><td>Sales Partner</td><td class="n">No</td><td><code>superadminteams</code> only</td><td><span class="badge critical">No auth account / payout risk if added</span></td></tr>
+        <tr><td>Dispatcher</td><td class="p">Mapped to Fleet Manager</td><td>No separate role</td><td><span class="badge partial">Role missing</span></td></tr>
+        <tr><td>Billing Manager</td><td class="n">No</td><td>Team schema only</td><td><span class="badge medium">No role or user</span></td></tr>
+        <tr><td>Branch Manager</td><td class="n">No</td><td>Not modeled</td><td><span class="badge medium">No role</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="muted" style="margin-top:10px">Current tenant roles: Admin, Fleet Manager, Booking Agent, Accountant, Driver, Sales Executive. There is no Customer, Support Engineer, Sales Partner, Dispatcher, Branch Manager or Billing Manager role in the tenant role catalogue.</p>
+</section>
+
+<section class="block" id="matrix">
+  <h2>Runtime capability matrix</h2>
+  <p>Live API probes on the running demo backend. A green mark means HTTP 200; red means 403; amber means a role-specific limitation.</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Role</th><th>Bookings</th><th>CRM</th><th>Fleet</th><th>Finance</th><th>Reports</th><th>Settings</th><th>Admin</th><th>Superadmin</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Platform SuperAdmin</td><td class="y">200</td><td class="y">200</td><td class="y">200</td><td class="y">200</td><td class="y">200</td><td class="y">200</td><td class="y">200</td><td class="y">200</td></tr>
+        <tr><td>Tenant Admin</td><td class="y">200</td><td class="y">200</td><td class="y">200</td><td class="y">200</td><td class="y">200</td><td class="y">200</td><td class="y">200</td><td class="p">Support leak</td></tr>
+        <tr><td>Fleet Manager</td><td class="y">200</td><td class="n">403</td><td class="y">200</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="y">200</td><td class="n">403</td></tr>
+        <tr><td>Sales Executive</td><td class="y">200</td><td class="p">Leads 200 / Customers 403</td><td class="y">200</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="y">200</td><td class="n">403</td></tr>
+        <tr><td>Booking Agent</td><td class="y">200</td><td class="p">Customers 200 / Leads 403</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="y">200</td><td class="n">403</td></tr>
+        <tr><td>Accountant</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="y">200</td><td class="y">200</td><td class="n">403</td><td class="y">200</td><td class="n">403</td></tr>
+        <tr><td>Driver</td><td class="p">Branch-wide 200</td><td class="n">403</td><td class="p">Drivers 200</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="p">Driver routes only</td><td class="n">403</td></tr>
+        <tr><td>Customer</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="n">403</td></tr>
+        <tr><td>Support Engineer</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="y">Support 200</td></tr>
+        <tr><td>Sales Partner</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="n">403</td><td class="p">Partner 200</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="muted" style="margin-top:10px">
+    “Admin” means the role can open some admin shell routes; it does not mean the role can read every module.
+    Customer notifications and branch metadata returned 200 even though the customer has no staff permissions.
+    Driver results were measured with a temporary driver-role account because no official driver login exists.
+  </p>
+</section>
+
+<section class="block" id="critical">
+  <h2>Critical leaks and authorization gaps</h2>
+
+  <article class="finding c">
+    <div class="finding-head"><h3>R1 · Tenant admin can read another tenant's support tickets and payouts</h3><span class="badge critical">Critical</span></div>
+    <p>
+      The platform guard grants tenant admins access to any URL containing <code>/support-tickets</code>,
+      <code>/tenant-support</code> or <code>/tenant-payouts</code>. The controller passes the URL tenant ID
+      straight into the service with no ownership check.
+    </p>
+    <div class="evidence">
+      <code>superadmin.guard.ts:30-38</code> path-based tenant-admin allowance ·
+      <code>superadmin.controller.ts:165-166</code> all support tickets ·
+      <code>:210-211</code> tenant support by arbitrary ID ·
+      <code>:222-223</code> tenant payouts by arbitrary ID ·
+      <code>superadmin.service.ts:1043</code>, <code>:1448</code>, <code>:1462</code> no tenant ownership check.
+    </div>
+    <p class="impact"><strong>Runtime proof:</strong> tenant admin token returned 200 on <code>/superadmin/support-tickets</code> (2 tickets), <code>/superadmin/tenant-support/COMP-101</code> (1 ticket) and <code>/superadmin/tenant-payouts/COMP-101</code>.</p>
+    <div class="fix"><strong>Fix direction:</strong> tenant-admin support/payout routes must force <code>u.companyId</code>, never trust a URL tenant ID; separate the tenant-support controller from the platform support controller or add an explicit ownership guard.</div>
+  </article>
+
+  <article class="finding c">
+    <div class="finding-head"><h3>R2 · Customers receive staff notifications and branch metadata</h3><span class="badge critical">Critical</span></div>
+    <p>
+      The notifications endpoint has no permission requirement, and the customer user carries <code>allBranches:true</code>.
+      The notification list therefore returns company-wide staff notifications to the customer token. The branch list is
+      also readable by any authenticated role.
+    </p>
+    <div class="evidence">
+      <code>notifications.controller.ts:18-20</code> no permission decorator ·
+      <code>notifications.service.ts</code> company-wide notifications visible to all branches ·
+      <code>settings.controller.ts:36</code> branches readable by any authenticated user.
+    </div>
+    <p class="impact"><strong>Runtime proof:</strong> customer token returned 200 with a non-zero notification list containing staff lead names (92 notifications at probe time); customer token also returned all 4 branches with addresses and phone numbers.</p>
+    <div class="fix"><strong>Fix direction:</strong> require a staff notification permission or a customer-specific endpoint; never expose staff notifications to CUSTOMER role. Return only public branch fields if an unauthenticated/customer branch list is truly needed.</div>
+  </article>
+
+  <article class="finding c">
+    <div class="finding-head"><h3>R3 · Platform SuperAdmin can read tenant records by ID</h3><span class="badge critical">Critical</span></div>
+    <p>
+      <code>assertSameCompany</code> intentionally bypasses the company check for platform superadmins, but several
+      services load a record by ID and then rely on that helper. The platform admin can therefore read a tenant
+      booking, customer and vehicle by ID even though list endpoints return empty tenant data.
+    </p>
+    <div class="evidence">
+      <code>scope.util.ts:5-13</code> platform-admin bypass ·
+      <code>bookings.service.ts:911</code> booking detail ·
+      <code>crm.service.ts:605</code> customer detail ·
+      <code>fleet.service.ts:41</code> vehicle detail.
+    </div>
+    <p class="impact"><strong>Runtime proof:</strong> platform token returned 200 for a demo booking, customer and vehicle by ID; tenant list endpoints returned empty. The existing “platform superadmin should not receive tenant business records” test only checks lists, so it misses this.</p>
+    <div class="fix"><strong>Fix direction:</strong> decide whether platform support should use explicit impersonation instead of direct tenant reads. If not, remove the bypass for business services; if yes, apply a separate audited support scope and test it.</div>
+  </article>
+
+  <article class="finding c">
+    <div class="finding-head"><h3>R4 · Driver portal has no accounts, and driver access is branch-wide</h3><span class="badge critical">Critical</span></div>
+    <p>
+      Drivers are seeded as driver documents only. <code>createDriver</code> generates a temporary password and returns
+      it, but never creates a user, never hashes/stores the password, and the username is not the email used by login.
+      Separately, the Driver role has <code>bookings.view</code> and <code>drivers.view</code>, and the list endpoints
+      scope by branch, not by the driver's own ID.
+    </p>
+    <div class="evidence">
+      <code>fleet.service.ts:237-275</code> createDriver returns credentials without account creation ·
+      <code>fleet.service.ts:255-281</code> getDriverMe returns the full driver document ·
+      <code>fleet.service.ts:305-325</code> updateDriverMe accepts arbitrary fields without role restriction ·
+      <code>bookings.service.ts:862</code> listBookings branch fence only ·
+      <code>fleet.service.ts:289</code> listDrivers branch fence only.
+    </div>
+    <p class="impact"><strong>Runtime proof:</strong> no driver email exists in <code>users</code>. A temporary driver-role account returned 14 branch bookings, 2 drivers, and the driver record's bank account/IFSC; <code>/drivers/me</code> returned the full driver profile including bank details.</p>
+    <div class="fix"><strong>Fix direction:</strong> create a linked driver user with a real email/password invite; add driver-scoped endpoints (<code>/drivers/me/bookings</code>, <code>/drivers/me/documents</code>); remove broad <code>drivers.view</code>/<code>bookings.view</code> from the Driver role or add an explicit “self only” policy. Never return bank/Aadhaar fields in <code>me</code> unless required.</div>
+  </article>
+
+  <article class="finding c">
+    <div class="finding-head"><h3>R5 · Support and Sales Partner portals have no login accounts</h3><span class="badge critical">Critical</span></div>
+    <p>
+      Support engineers and sales partners exist only in <code>superadminteams</code>. They are not in <code>users</code>,
+      have no password hash or invitation flow, and their roles are not in the tenant role collection. The frontend
+      has full partner/support route trees, but no one can log in to use them.
+    </p>
+    <div class="evidence">
+      <code>superadmin/schemas/superadmin-team.schema.ts</code> team schema ·
+      <code>superadmin.service.ts:1019</code> team member creation only ·
+      <code>auth.service.ts</code> login queries <code>users</code> only ·
+      database: 3 team records (SUPERADMIN, SUPPORT_ENGINEER, SALES_PARTNER), 0 matching users · no partner/support roles.
+    </div>
+    <p class="impact"><strong>Runtime proof:</strong> team emails cannot log in. Temporary role users could access support/partner paths, proving the guard paths work; official provisioning is absent.</p>
+    <div class="fix"><strong>Fix direction:</strong> create a platform staff provisioning flow that writes a user, password hash/invite, role and company scope, and links the team record; add partner/support roles or a dedicated platform-team role model.</div>
+  </article>
+
+  <article class="finding c">
+    <div class="finding-head"><h3>R6 · Tenant admin can mutate any support ticket and spoof support identity</h3><span class="badge critical">Critical</span></div>
+    <p>
+      The tenant-admin guard allowance includes all <code>/support-tickets</code> paths. The update, delete and comment
+      methods never verify the ticket belongs to the tenant. Comment input accepts arbitrary <code>senderName</code>
+      and <code>senderRole</code>, so a tenant admin can post as <code>SUPERADMIN</code> or <code>SUPPORT_ENGINEER</code>.
+    </p>
+    <div class="evidence">
+      <code>superadmin.controller.ts:175-186</code> update/delete/comment with no CurrentUser ·
+      <code>superadmin.service.ts:1222</code> addTicketComment trusts senderName/senderRole.
+    </div>
+    <div class="fix"><strong>Fix direction:</strong> derive sender identity/role from the JWT; scope every ticket mutation to the tenant or support assignment; add an audit trail and prevent tenant admins from changing platform-only fields.</div>
+  </article>
+
+  <article class="finding c">
+    <div class="finding-head"><h3>R7 · Partner payout approvals and all-partner analytics are not ownership-scoped</h3><span class="badge critical">Critical</span></div>
+    <p>
+      Any user with role <code>SALES_PARTNER</code> is allowed by the guard on every path containing
+      <code>/partner</code>. The approve/reject payout endpoints accept any payout ID and never check that it belongs
+      to the caller. The commissions analytics endpoint returns all partners.
+    </p>
+    <div class="evidence">
+      <code>superadmin.guard.ts:45-47</code> partner path allow ·
+      <code>superadmin.controller.ts:255-261</code> approve/reject without CurrentUser ·
+      <code>superadmin.service.ts:1502</code> all-partner commissions ·
+      <code>:1671</code> and <code>:1710</code> payout mutation by ID.
+    </div>
+    <div class="fix"><strong>Fix direction:</strong> add ownership checks on every partner payout and scope analytics to the authenticated partner email; separate partner read endpoints from platform payout administration.</div>
+  </article>
+
+  <article class="finding c">
+    <div class="finding-head"><h3>R8 · Public registration is broken and partner registration is a fake form</h3><span class="badge critical">Critical</span></div>
+    <p>
+      The public “Create an account” form posts to <code>/auth/register</code>, which has no backend route. The partner
+      application page only flips a local <code>submitted</code> flag; it posts nothing.
+    </p>
+    <div class="evidence">
+      <code>RegisterForm.tsx:55</code> posts <code>/auth/register</code> ·
+      <code>auth.controller.ts</code> has no register route ·
+      runtime: POST <code>/auth/register</code> → 404 ·
+      <code>PartnerRegisterPage.tsx:11-13</code> local-only submit.
+    </div>
+    <div class="fix"><strong>Fix direction:</strong> implement tenant registration with email verification, slug/company creation, trial rules and admin account; implement partner application persistence with review/invite, or remove the fake page.</div>
+  </article>
+
+  <article class="finding c">
+    <div class="finding-head"><h3>R9 · Token permissions and backend guard permissions disagree</h3><span class="badge critical">Critical</span></div>
+    <p>
+      Login adds fallback permissions for Sales (customers, quotes create, etc.), but <code>JwtAuthGuard</code>
+      recomputes permissions only from the role documents. The UI/token can show an action that the backend rejects.
+    </p>
+    <div class="evidence">
+      <code>auth.service.ts:59-82</code> token permission fallback ·
+      <code>jwt-auth.guard.ts:96-122</code> guard-only role permissions ·
+      runtime: Sales token contains <code>customers.view</code> but <code>GET /customers</code> → 403.
+    </div>
+    <p class="impact"><strong>Impact:</strong> permission-aware navigation and buttons can be visible but non-functional; role behaviour differs between login response, token, UI and API.</p>
+    <div class="fix"><strong>Fix direction:</strong> one permission resolver shared by login, guard and UI; remove the Sales fallback or add the same permissions to the Sales role; test token permission lists against endpoint outcomes.</div>
+  </article>
+</section>
+
+<section class="block" id="breaks">
+  <h2>Workflow breaks by role</h2>
+
+  <article class="finding h">
+    <div class="finding-head"><h3>H1 · Booking Agent cannot load the fleet needed to create a booking</h3><span class="badge high">High</span></div>
+    <p>Booking Agent has bookings/customers/quotes, but no <code>vehicles.view</code> or <code>drivers.view</code>. The booking wizard needs both.</p>
+    <div class="evidence">Runtime: <code>GET /bookings</code> 200, <code>/customers</code> 200, <code>/vehicles</code> 403, <code>/drivers</code> 403. Booking Agent role lacks those permissions.</div>
+    <div class="fix"><strong>Fix:</strong> add read-only vehicles/drivers permissions or provide a booking-specific availability/vehicle lookup that does not expose full fleet administration.</div>
+  </article>
+
+  <article class="finding h">
+    <div class="finding-head"><h3>H2 · Fleet Manager cannot assign a driver</h3><span class="badge high">High</span></div>
+    <p>Fleet Manager has <code>drivers.manage</code> but not <code>drivers.assign</code>. The assignment endpoint and eligible-driver lookup require <code>drivers.assign</code>.</p>
+    <div class="evidence">Runtime: <code>GET /drivers/eligible</code> → 403. <code>bookings.controller.ts:110-111</code> requires <code>drivers.assign</code>.</div>
+    <div class="fix"><strong>Fix:</strong> grant <code>drivers.assign</code> to Fleet Manager or split dispatch assignment into a dedicated role.</div>
+  </article>
+
+  <article class="finding h">
+    <div class="finding-head"><h3>H3 · Accountant cannot open booking context from finance</h3><span class="badge high">High</span></div>
+    <p>Accountant can read payments/invoices/reports but not bookings. Finance rows link to bookings, and those links return 403.</p>
+    <div class="evidence">Runtime: <code>/payments</code>, <code>/invoices</code>, <code>/reports</code> 200; <code>/bookings</code> 403. Finance pages use booking links and booking enrichment.</div>
+    <div class="fix"><strong>Fix:</strong> add read-only bookings context for accountants or return a limited booking summary from finance endpoints.</div>
+  </article>
+
+  <article class="finding h">
+    <div class="finding-head"><h3>H4 · Non-admin dashboards call reports they cannot read</h3><span class="badge high">High</span></div>
+    <p>The shared dashboard always calls bookings, revenue, lead conversion, fleet utilisation, leads and follow-up reports. Fleet, Sales, Booking Agent and Accountant lack <code>reports.view</code>; the Promise fails and the dashboard shows empty/zero data.</p>
+    <div class="evidence"><code>useDashboard.ts:25-50</code> calls six report endpoints · runtime reports 403 for those roles · <code>ADMIN_NAV</code> Dashboard has no permission gate.</div>
+    <div class="fix"><strong>Fix:</strong> make the dashboard role-aware, use only permitted widgets, or add a permitted summary endpoint per role.</div>
+  </article>
+
+  <article class="finding h">
+    <div class="finding-head"><h3>H5 · Staff notification navigation is hidden while the API remains open</h3><span class="badge high">High</span></div>
+    <p>No staff role has <code>notifications.view</code>, so the Notifications nav is hidden. The API has no permission decorator, so any authenticated user can call it; customers currently receive staff notifications.</p>
+    <div class="evidence"><code>nav.ts</code> notifications permission; <code>notifications.controller.ts:18-20</code> no permission; runtime customer 200, staff 200.</div>
+    <div class="fix"><strong>Fix:</strong> add notifications permissions to staff roles, add a customer-specific notification feed, and enforce scope server-side.</div>
+  </article>
+
+  <article class="finding h">
+    <div class="finding-head"><h3>H6 · Support diagnostics and impersonation are fake</h3><span class="badge high">High</span></div>
+    <p>The support diagnostics page uses <code>setTimeout</code> to fabricate health data, and “Launch Impersonation” shows an alert and redirects to <code>/admin/dashboard</code> without generating or installing a token.</p>
+    <div class="evidence"><code>SupportDiagnosticsPage.tsx:8-27</code> fake diagnostics and alert-only impersonation; the real impersonation endpoint exists only for the platform superadmin.</div>
+    <div class="fix"><strong>Fix:</strong> wire diagnostics to real health endpoints and either implement audited support impersonation with a server-issued token or remove the button.</div>
+  </article>
+
+  <article class="finding h">
+    <div class="finding-head"><h3>H7 · Sales and Customer role coverage is inconsistent</h3><span class="badge high">High</span></div>
+    <p>Sales has leads/bookings/vehicles/drivers but customers is denied at the API while the token claims it. Customer has no staff permissions but can read branches and staff notifications. Driving role permission state is not verified in the UI.</p>
+    <div class="evidence">Runtime matrix; <code>auth.service.ts:59-82</code> vs <code>jwt-auth.guard.ts:96-122</code>.</div>
+    <div class="fix"><strong>Fix:</strong> define the intended Sales and Customer permission sets, put them in the role documents or portal guards, and add role-specific UI tests.</div>
+  </article>
+</section>
+
+<section class="block" id="missing">
+  <h2>Missing roles, portals and capabilities</h2>
+  <div class="grid two">
+    <div class="card"><span class="badge open">Missing</span><strong style="margin-top:8px">Driver provisioning and driver-scoped APIs</strong><p>No user account, no password persistence, no invitation, no self-only bookings/documents endpoint, and no driver mobile UI test.</p></div>
+    <div class="card"><span class="badge open">Missing</span><strong style="margin-top:8px">Support/partner login provisioning</strong><p>Team records are not auth records. There is no invite, password reset, MFA, role assignment or audit for platform team members.</p></div>
+    <div class="card"><span class="badge open">Missing</span><strong style="margin-top:8px">Public tenant registration</strong><p>The visible signup route is a dead form; no tenant, admin, trial, slug or verification workflow.</p></div>
+    <div class="card"><span class="badge open">Missing</span><strong style="margin-top:8px">Partner application backend</strong><p>The partner application is local-only; there is no review queue, approval, invite or promo-code assignment.</p></div>
+    <div class="card"><span class="badge open">Missing</span><strong style="margin-top:8px">Branch Manager / Dispatcher / Billing Manager</strong><p>No distinct roles; dispatch uses Fleet Manager and is missing assignment permission; Billing Manager exists only in the team schema.</p></div>
+    <div class="card"><span class="badge open">Missing</span><strong style="margin-top:8px">Role-specific dashboards</strong><p>One generic dashboard is shown to every staff role, but its reports require permissions most staff do not have.</p></div>
+    <div class="card"><span class="badge open">Missing</span><strong style="margin-top:8px">Customer notification scoping</strong><p>No customer-only notification model or endpoint; staff notifications are currently reachable by customer tokens.</p></div>
+    <div class="card"><span class="badge open">Missing</span><strong style="margin-top:8px">Support impersonation audit and scope</strong><p>The platform impersonation endpoint exists, but support UI does not use it; support has no assignment/tenant scope for tickets.</p></div>
+  </div>
+</section>
+
+<section class="block" id="permissions">
+  <h2>Permission and role-model gaps</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Issue</th><th>Evidence</th><th>Impact</th></tr></thead>
+      <tbody>
+        <tr><td>Two permission resolvers</td><td><code>AuthService.permissionsFor</code> vs <code>JwtAuthGuard</code></td><td>UI shows actions the API rejects; Sales customers is the concrete example.</td></tr>
+        <tr><td>No notification permission in any role</td><td>Role DB has no <code>notifications.view</code>; nav hides it; API has no guard.</td><td>Staff cannot use notifications; customer can read them.</td></tr>
+        <tr><td>Role cache</td><td>30s TTL in guard; role edits do not explicitly invalidate</td><td>Permission changes may take up to 30s and can confuse admins.</td></tr>
+        <tr><td>No role templates for Customer/Partner/Support</td><td>Only 6 tenant roles exist; portal/team roles are separate</td><td>No consistent provisioning or permission review for these roles.</td></tr>
+        <tr><td>Path-based platform guard</td><td><code>SuperAdminGuard</code> allows by URL substring, not route metadata</td><td>Tenant admins can reach support/payouts; partners can reach payout administration.</td></tr>
+        <tr><td>Direction of protection is inconsistent</td><td>Some endpoints have permissions, some only auth, some only path guard</td><td>New routes can accidentally become open to every authenticated user.</td></tr>
+        <tr><td>Branch scope vs role scope</td><td>Branch role is data attribute, not a role; no Branch Manager role</td><td>All-branch staff and branch-scoped staff share the same role names and nav.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="block" id="branch">
+  <h2>Branch layer status (from the remediation)</h2>
+  <p>The branch data/security remediation remains in place. These are the branch items still open:</p>
+  <div class="grid two">
+    <div class="card"><span class="badge partial">Open</span><strong style="margin-top:8px">Branch transfer workflow</strong><p>No move action for booking/customer/vehicle/subscription; deletion is blocked if dependants exist.</p></div>
+    <div class="card"><span class="badge partial">Open</span><strong style="margin-top:8px">Branch timezone / hierarchy / invoice series</strong><p>Stored timezone is not used in reporting or cut-offs; branches are flat; invoice numbering remains company-wide.</p></div>
+    <div class="card"><span class="badge partial">Open</span><strong style="margin-top:8px">CaaS branch live events</strong><p>Subscription events use the company realtime stream; branch staff may miss branch-specific CaaS updates, but no branch data leaks.</p></div>
+    <div class="card"><span class="badge partial">Open</span><strong style="margin-top:8px">Export completeness</strong><p>Invoices/expenses are included; subscriptions, rewards, referrals and campaigns are not.</p></div>
+    <div class="card"><span class="badge info">By design</span><strong style="margin-top:8px">Global catalogue rows</strong><p>CaaS plans and some packages are company-wide; they intentionally have no branch.</p></div>
+    <div class="card"><span class="badge info">Demo default</span><strong style="margin-top:8px">Global demo staff</strong><p>Seeded staff are <code>allBranches:true</code>; the branch test proves restriction when assigned.</p></div>
+  </div>
+</section>
+
+<section class="block" id="working">
+  <h2>What is working</h2>
+  <div class="grid three">
+    <div class="card"><span class="badge fixed">Working</span><strong style="margin-top:8px">Tenant Admin</strong><p>Can operate the tenant: bookings, CRM, fleet, finance, reports, settings, website and subscriptions. Blocked from platform tenant list and partner console.</p></div>
+    <div class="card"><span class="badge fixed">Working</span><strong style="margin-top:8px">Fleet Manager</strong><p>Can view/manage vehicles and drivers and view bookings. Correctly blocked from finance, CRM, reports and settings.</p></div>
+    <div class="card"><span class="badge fixed">Working</span><strong style="margin-top:8px">Sales Executive</strong><p>Can work leads, bookings, quotes, vehicles and drivers. Blocked from finance, reports and settings.</p></div>
+    <div class="card"><span class="badge fixed">Working</span><strong style="margin-top:8px">Booking Agent</strong><p>Can create/view bookings, quotes and customers. Blocked from finance, reports, settings and fleet administration.</p></div>
+    <div class="card"><span class="badge fixed">Working</span><strong style="margin-top:8px">Accountant</strong><p>Can manage payments, invoices and reports. Blocked from operations, CRM, fleet and settings.</p></div>
+    <div class="card"><span class="badge fixed">Working</span><strong style="margin-top:8px">Customer portal</strong><p>Customer is blocked from every staff module; portal IDOR/ownership tests pass.</p></div>
+    <div class="card"><span class="badge fixed">Working</span><strong style="margin-top:8px">Platform console</strong><p>Platform SuperAdmin can manage tenants, plans, billing, support, partner and health surfaces.</p></div>
+    <div class="card"><span class="badge fixed">Working</span><strong style="margin-top:8px">Branch isolation</strong><p>Branch-specific E2E tests prove restricted staff cannot query another branch's bookings, invoices, payments or exports.</p></div>
+    <div class="card"><span class="badge fixed">Working</span><strong style="margin-top:8px">Automated baseline</strong><p>57/57 Playwright tests pass; backend/frontend builds and unit tests are green.</p></div>
+  </div>
+</section>
+
+<section class="block" id="tests">
+  <h2>Test coverage gaps</h2>
+  <div class="grid two">
+    <div class="card"><strong>Not covered</strong>
+      <ul>
+        <li>Sales, Booking Agent, Driver, Support and Partner UI routes.</li>
+        <li>Cross-tenant support tickets and payouts as tenant admin.</li>
+        <li>Customer notification/branch response contents.</li>
+        <li>Platform SuperAdmin detail reads and mutations across tenants.</li>
+        <li>Driver provisioning, driver self-only bookings and driver field updates.</li>
+        <li>Partner payout approval/rejection ownership.</li>
+        <li>Support comment sender spoofing.</li>
+        <li>Token permissions vs guard outcomes.</li>
+        <li>Public registration and partner application backend.</li>
+        <li>Role-specific dashboards.</li>
+      </ul>
+    </div>
+    <div class="card"><strong>Current green tests</strong>
+      <ul>
+        <li>API auth, role login, protected routes and route inventory.</li>
+        <li>Tenant admin core modules; fleet/accountant/customer boundaries.</li>
+        <li>Superadmin tenant list and tenant-admin denial.</li>
+        <li>Customer portal ownership/IDOR checks.</li>
+        <li>Branch isolation and invoice consistency.</li>
+        <li>Public pages, CaaS, responsive layouts, forms and content sync.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="callout warn" style="margin-top:14px"><strong>Important:</strong> the green suite is a good company/branch baseline, not proof that all roles work. The new audit is intentionally adversarial: it creates temporary driver/support/partner accounts and probes cross-tenant paths.</div>
+</section>
+
+<section class="block" id="decisions">
+  <h2>Decisions needed before fixing</h2>
+  <ol>
+    <li><strong>Platform SuperAdmin tenant data:</strong> should platform admins read tenant business records directly, or only through audited impersonation? This determines whether <code>assertSameCompany</code> should bypass for business services.</li>
+    <li><strong>Support scope:</strong> should support engineers see all tenants, or only assigned tickets/tenants? Tenant admin support must always be own-tenant only.</li>
+    <li><strong>Partner payouts:</strong> should a partner be able to approve/reject any payout? Recommended: no; superadmin only, with ownership on reads.</li>
+    <li><strong>Driver role:</strong> should drivers have login accounts and self-only bookings/documents, or should driver features remain staff-preview only? If yes, provisioning and scoped endpoints are required.</li>
+    <li><strong>Sales permissions:</strong> should Sales have customers.create/view, quotes.create and reports? If yes, update the Sales role; if no, remove the token fallback and hide the UI.</li>
+    <li><strong>Role catalogue:</strong> add first-class Customer, Support Engineer, Sales Partner, Dispatcher, Branch Manager and Billing Manager roles, or keep portal roles outside the tenant catalogue.</li>
+    <li><strong>Public signup:</strong> is self-service tenant registration intended? If yes, implement it; if no, remove the <code>/register</code> link and route.</li>
+  </ol>
+</section>
+
+<section class="block" id="appendix">
+  <h2>Evidence appendix</h2>
+  <h3>Runtime evidence</h3>
+  <p>The audit script and raw matrix are stored at <code>car-rental-backend/scripts/role-audit-runtime.json</code>. It records login status, endpoint statuses, response counts and selected evidence. Temporary audit accounts were deactivated/deleted after the probe.</p>
+  <h3 style="margin-top:18px">Key source evidence</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Area</th><th>Evidence</th></tr></thead>
+      <tbody>
+        <tr><td>Platform guard</td><td><code>src/common/guards/superadmin.guard.ts</code> — URL-substring allowances for tenant admin, partner and support roles.</td></tr>
+        <tr><td>Support/payout leak</td><td><code>src/superadmin/superadmin.controller.ts:165-223</code>; <code>superadmin.service.ts:1043,1448,1462</code>.</td></tr>
+        <tr><td>Support ticket spoofing</td><td><code>superadmin.service.ts:1222</code>; controller <code>:175-186</code>.</td></tr>
+        <tr><td>Partner risk</td><td><code>superadmin.service.ts:1502,1671,1710</code>; controller <code>:255-261</code>.</td></tr>
+        <tr><td>Platform cross-tenant</td><td><code>src/common/utils/scope.util.ts:5-13</code>; booking/customer/vehicle detail services.</td></tr>
+        <tr><td>Driver provisioning</td><td><code>src/fleet/fleet.service.ts:237-325</code>; Driver schema without password account.</td></tr>
+        <tr><td>Public registration</td><td><code>RegisterForm.tsx:55</code>; <code>auth.controller.ts</code> has no register route; runtime 404.</td></tr>
+        <tr><td>Partner registration</td><td><code>PartnerRegisterPage.tsx:11-13</code> local-only submit.</td></tr>
+        <tr><td>Support fake UI</td><td><code>SupportDiagnosticsPage.tsx:8-27</code> setTimeout/alert impersonation.</td></tr>
+        <tr><td>Permission drift</td><td><code>auth.service.ts:59-82</code> vs <code>jwt-auth.guard.ts:96-122</code>.</td></tr>
+        <tr><td>Role/workflow breaks</td><td>Runtime matrix; <code>bookings.controller.ts:110-111</code>; <code>useDashboard.ts:25-50</code>; <code>nav.ts</code>.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <h3 style="margin-top:18px">Limits</h3>
+  <ul>
+    <li>This is a security and workflow audit, not a penetration test. Some destructive paths (partner payout approval, ticket deletion, booking mutation) were reviewed statically and not executed against shared demo data.</li>
+    <li>Runtime probes used temporary role accounts for driver/support/partner because no official accounts exist. The accounts were removed after the audit.</li>
+    <li>Permissions and route behavior may change after fixes; the report records the current implementation and live API behavior.</li>
+    <li>The branch remediation report remains the source for branch data/security status.</li>
+  </ul>
+  <div class="callout danger" style="margin-top:18px">
+    <strong>Recommended first workstream:</strong> close R1–R7 (tenant support/payout, customer notifications, platform tenant access, driver provisioning/scoping, support/partner provisioning, ticket spoofing, partner payouts) before adding new roles or self-service registration. These are privilege and data-leak issues, not cosmetic gaps.
+  </div>
+</section>
+
+<p class="footer">
+  WheelHouse Mobility · Complete all-role access audit · 7 November 2026 ·
+  <a class="top" href="#top">Back to top</a>
+</p>
+</div>
+</body>
+</html>

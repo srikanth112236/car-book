@@ -37,6 +37,37 @@ export function SuperadminEnterpriseContractsPage() {
     fetchContracts();
   }, []);
 
+  const handleRenew = async (contract: any) => {
+    const months = Number(window.prompt('Renew for how many months?', '12') || 0);
+    if (!months || months < 1) return;
+    try {
+      await api(`/superadmin/enterprise-contracts/${contract._id}/renew`, {
+        method: 'POST',
+        body: { months },
+      });
+      toast(`Contract ${contract.contractNumber} renewed for ${months} months`, 'ok');
+      fetchContracts();
+    } catch (err: any) {
+      toast(err?.message || 'Failed to renew contract', 'danger');
+    }
+  };
+
+  const handleTerminate = async (contract: any) => {
+    if (!window.confirm(`Terminate contract ${contract.contractNumber}?`)) return;
+    const reason = window.prompt('Termination reason', 'Terminated by platform admin') || '';
+    const credit = Number(window.prompt('SLA credit to record (INR)', '0') || 0);
+    try {
+      await api(`/superadmin/enterprise-contracts/${contract._id}/terminate`, {
+        method: 'POST',
+        body: { reason, slaCreditINR: credit },
+      });
+      toast('Contract terminated', 'ok');
+      fetchContracts();
+    } catch (err: any) {
+      toast(err?.message || 'Failed to terminate contract', 'danger');
+    }
+  };
+
   const handleCreateContract = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
@@ -85,6 +116,7 @@ export function SuperadminEnterpriseContractsPage() {
                   <th className="py-3 px-4">SLA Commitment</th>
                   <th className="py-3 px-4">Account Manager</th>
                   <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium">
@@ -100,9 +132,38 @@ export function SuperadminEnterpriseContractsPage() {
                     <td className="py-3.5 px-4 font-bold text-emerald-700">{c.slaUptime} Uptime SLA</td>
                     <td className="py-3.5 px-4 text-slate-700 font-semibold">{c.accountManager || 'Unassigned'}</td>
                     <td className="py-3.5 px-4">
-                      <span className="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-full font-bold text-[10px] uppercase">
+                      <span className={`px-2.5 py-1 rounded-full font-bold text-[10px] uppercase border ${
+                        c.status === 'terminated'
+                          ? 'bg-rose-50 text-rose-800 border-rose-200'
+                          : c.status === 'expired'
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      }`}>
                         {c.status}
                       </span>
+                      {c.endDate && (
+                        <div className="text-[10px] text-slate-500 mt-1">
+                          Ends {new Date(c.endDate).toLocaleDateString()}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          onClick={() => handleRenew(c)}
+                          className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-bold"
+                        >
+                          Renew
+                        </button>
+                        {c.status !== 'terminated' && (
+                          <button
+                            onClick={() => handleTerminate(c)}
+                            className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold"
+                          >
+                            Terminate
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

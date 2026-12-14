@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
+import { useBranchStore } from '@/app/branch-store';
 
 export interface DashboardData {
   bookingsTotal: number;
@@ -22,25 +23,32 @@ async function get<T>(path: string): Promise<T> {
 }
 
 export function useDashboard() {
+  const { activeBranchId } = useBranchStore();
+  const branchQuery = activeBranchId && activeBranchId !== 'all' ? `&branchId=${activeBranchId}` : '';
+
   return useQuery({
-    queryKey: ['dashboard'],
+    queryKey: ['dashboard', activeBranchId],
     queryFn: async (): Promise<DashboardData> => {
       const [bookings, revenue, conversion, fleet, leads, followups, drivers] = await Promise.all([
         get<{ success: boolean; meta: { total: number }; data: { _id: string; createdAt: string; status: string }[] }>(
-          '/reports/bookings?page=1&limit=200',
+          `/reports/bookings?page=1&limit=200${branchQuery}`,
         ),
         get<{ success: boolean; summary: { total: number; count: number }; data: { paidAt?: string; amount: number }[] }>(
-          '/reports/revenue?page=1&limit=200',
+          `/reports/revenue?page=1&limit=200${branchQuery}`,
         ),
         get<{ success: boolean; summary: { total: number; converted: number; rate: number } }>(
-          '/reports/lead-conversion',
+          `/reports/lead-conversion${branchQuery ? `?branchId=${activeBranchId}` : ''}`,
         ),
         get<{ success: boolean; data: { total: number; byStatus: Record<string, number>; activeBookings: number } }>(
-          '/reports/fleet-utilization',
+          `/reports/fleet-utilization${branchQuery ? `?branchId=${activeBranchId}` : ''}`,
         ),
-        get<{ success: boolean; meta: { total: number } }>('/reports/leads?status=New&page=1&limit=1'),
-        get<{ success: boolean; data: unknown[]; meta: { total: number } }>('/reports/followups-due?page=1&limit=1'),
-        get<{ _id: string; status: string }[]>('/drivers').catch(() => []),
+        get<{ success: boolean; meta: { total: number } }>(`/reports/leads?status=New&page=1&limit=1${branchQuery}`),
+        get<{ success: boolean; data: unknown[]; meta: { total: number } }>(
+          `/reports/followups-due?page=1&limit=1${branchQuery}`,
+        ),
+        get<{ _id: string; status: string; branchId?: string }[]>(
+          `/drivers${branchQuery ? `?branchId=${activeBranchId}` : ''}`,
+        ).catch(() => []),
       ]);
 
       const byDay = new Map<string, number>();
@@ -67,7 +75,7 @@ export function useDashboard() {
         bookingsTotal: bookings.meta?.total ?? 0,
         revenueTotal: revenue.summary?.total ?? 0,
         revenueCount: revenue.summary?.count ?? 0,
-        activeRides: fleet.data?.activeBookings ?? active.length,
+        activeRides: fleet.data?.activeBookings ?? 0,
         leadsNew: leads.meta?.total ?? 0,
         conversionRate: conversion.summary?.rate ?? 0,
         vehiclesTotal: fleet.data?.total ?? 0,

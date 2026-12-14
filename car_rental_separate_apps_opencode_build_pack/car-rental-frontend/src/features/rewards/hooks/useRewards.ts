@@ -23,9 +23,9 @@ export const rewardsApi = {
 };
 
 export const referralsApi = {
-  list: (status = '') =>
+  list: (status = '', branchId?: string) =>
     api<{ _id: string; code: string; status: string; referredCustomerId?: string; createdAt: string }[]>(
-      `/referrals${status ? `?status=${status}` : ''}`,
+      `/referrals${(status || branchId) ? `?${new URLSearchParams({ ...(status ? { status } : {}), ...(branchId && branchId !== 'all' ? { branchId } : {}) }).toString()}` : ''}`,
     ),
   advance: (id: string, to: string, bookingId?: string) =>
     api<unknown>(`/referrals/${id}/advance`, { method: 'POST', body: { to, bookingId } }),
@@ -80,8 +80,8 @@ export function useSaveRewardConfig() {
   });
 }
 
-export function useReferrals(status = '') {
-  return useQuery({ queryKey: ['referrals', status], queryFn: () => referralsApi.list(status) });
+export function useReferrals(status = '', branchId?: string) {
+  return useQuery({ queryKey: ['referrals', status, branchId ?? 'all'], queryFn: () => referralsApi.list(status, branchId) });
 }
 
 export function useAdvanceReferral() {

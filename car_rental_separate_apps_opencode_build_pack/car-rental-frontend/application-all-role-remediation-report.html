@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>WheelHouse Mobility - All-Role Remediation Report</title>
+<style>
+  :root{
+    --bg:#f7f4ee;--paper:#fff;--ink:#101826;--soft:#475569;--mute:#64748b;--line:#e3ddd2;
+    --teal:#0f766e;--teal-soft:#e8f5f2;--gold:#9a5f0f;--gold-soft:#fbf1dc;--ok:#13795b;--ok-soft:#e7f7f0;
+    --danger:#b42318;--danger-soft:#fef0ee;--warn:#b45309;--warn-soft:#fff7e7;
+    --font:'Manrope','Segoe UI',system-ui,sans-serif;--display:'Syne','Manrope','Segoe UI',sans-serif;
+  }
+  *{box-sizing:border-box}html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.6}
+  .wrap{max-width:1240px;margin:0 auto;padding:38px 24px 90px}
+  .hero{border:1px solid var(--line);border-radius:28px;padding:40px;background:
+    radial-gradient(820px 360px at 92% -10%,rgba(15,118,110,.13),transparent 62%),
+    radial-gradient(620px 320px at 0% 8%,rgba(154,95,15,.08),transparent 58%),#fff;
+    box-shadow:0 30px 80px -60px rgba(16,24,38,.35)}
+  .eyebrow{margin:0 0 12px;color:var(--teal);font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
+  h1,h2,h3,h4{font-family:var(--display);letter-spacing:-.03em;line-height:1.1}
+  h1{margin:0;font-size:40px;max-width:980px}
+  h2{margin:0 0 8px;font-size:26px}h3{margin:0 0 8px;font-size:18px}h4{margin:0 0 5px;font-size:13px}
+  p{margin:0 0 12px;color:var(--soft)}.lead{font-size:17px;max-width:960px}
+  .meta{margin-top:16px;color:var(--mute);font-size:12px}
+  code,.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.86em}
+  code{background:#f4f0e8;border:1px solid var(--line);border-radius:5px;padding:1px 5px;color:#1f2937}
+  .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:26px}
+  .kpi{border:1px solid var(--line);border-radius:16px;background:#fff;padding:15px}
+  .kpi strong{display:block;font-family:var(--display);font-size:27px;line-height:1;color:var(--ink)}
+  .kpi span{display:block;margin-top:5px;color:var(--mute);font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+  .kpi .good{color:var(--ok)}.kpi .warn{color:var(--warn)}
+  .toc{margin-top:24px;border:1px solid var(--line);border-radius:18px;background:#fdfbf7;padding:18px 20px}
+  .toc strong{display:block;margin-bottom:8px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+  .toc-links{display:flex;flex-wrap:wrap;gap:8px}
+  .toc a{display:inline-block;border:1px solid var(--line);border-radius:999px;background:#fff;padding:5px 10px;color:var(--soft);font-size:11px;font-weight:700;text-decoration:none}
+  .toc a:hover{border-color:var(--teal);color:var(--teal)}
+  section.block{margin-top:30px;border:1px solid var(--line);border-radius:24px;background:#fff;padding:28px}
+  .callout{border-left:4px solid var(--teal);background:var(--teal-soft);border-radius:0 14px 14px 0;padding:16px 18px}
+  .callout.ok{border-left-color:var(--ok);background:var(--ok-soft)}
+  .callout.danger{border-left-color:var(--danger);background:var(--danger-soft)}
+  .callout.warn{border-left-color:var(--warn);background:var(--warn-soft)}
+  .callout p:last-child{margin-bottom:0}
+  .badge{display:inline-flex;align-items:center;border-radius:999px;padding:3px 9px;font-size:9px;font-weight:900;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
+  .badge.fixed{color:var(--ok);background:var(--ok-soft)}
+  .badge.partial{color:var(--gold);background:var(--gold-soft)}
+  .badge.open{color:var(--danger);background:var(--danger-soft)}
+  .badge.info{color:var(--teal);background:var(--teal-soft)}
+  .badge.warn{color:var(--warn);background:var(--warn-soft)}
+  .grid{display:grid;gap:14px}.grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}.grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .card{border:1px solid var(--line);border-radius:16px;background:#fdfbf7;padding:17px}
+  .card strong{display:block;font-size:13px;margin-bottom:4px;color:var(--ink)}.card p{margin:0;font-size:13px}
+  .table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px}
+  table{width:100%;border-collapse:collapse;font-size:12px;min-width:820px}
+  th,td{padding:8px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  th{color:var(--mute);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;background:#fbf9f4}
+  tr:last-child td{border-bottom:none}.center{text-align:center}.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .y{color:var(--ok);font-weight:900}.n{color:var(--danger);font-weight:900}.p{color:var(--warn);font-weight:900}
+  .finding{border:1px solid var(--line);border-left:5px solid var(--ok);border-radius:16px;background:#fff;padding:18px;margin-top:14px}
+  .finding.pending{border-left-color:var(--warn)}
+  .finding-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:7px}
+  .finding-head h3{margin:0;font-size:17px}
+  .evidence{background:#f8f6f1;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;font-size:11.5px;color:#334155;overflow-wrap:anywhere}
+  .fix{background:#f8faf9;border:1px solid #dce9e4;border-radius:10px;padding:10px 12px;margin-top:9px;font-size:12.5px;color:var(--soft)}
+  .muted{color:var(--mute);font-size:12px}
+  .pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:4px 9px;margin:2px 3px 2px 0;font-size:11px;font-weight:700;color:var(--soft);background:#fbf9f4}
+  ul,ol{margin:8px 0 0 20px;padding:0}li{margin:5px 0;color:var(--soft)}
+  .footer{margin-top:30px;text-align:center;color:var(--mute);font-size:12px}.top{font-size:11px;font-weight:700;text-decoration:none}
+  @media(max-width:1000px){.kpis{grid-template-columns:repeat(2,1fr)}.grid.two,.grid.three{grid-template-columns:1fr}h1{font-size:31px}.hero{padding:28px}section.block{padding:20px}}
+  @media print{body{background:#fff}.wrap{max-width:none;padding:0}.hero,section.block{break-inside:avoid;box-shadow:none}.toc,.top{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="hero" id="top">
+  <p class="eyebrow">WheelHouse Mobility - All-role remediation - Post-fix report</p>
+  <h1>Role security, multi-branch isolation and workflow remediation</h1>
+  <p class="lead">
+    The all-role audit findings have been remediated across tenant, branch, driver, customer, support, partner,
+    platform-finance and platform-superadmin access. The role catalogue is now first-class, public signup and partner
+    applications have real backends, and every role has a working login and portal surface. This report records what
+    changed, the live evidence, the final test result and the remaining product work.
+  </p>
+  <p class="meta">
+    Completed: 7 November 2026 &middot; Tenant: <code>comp_demo_seed01</code> &middot;
+    Backend: <code>http://localhost:4100/api/v1</code> &middot; Frontend: <code>http://localhost:5174</code><br />
+    Related: <a href="./application-all-role-audit.html">original all-role audit</a> &middot;
+    <a href="./application-admin-branch-remediation-report.html">branch remediation report</a> &middot;
+    <a href="./application-crm-bookings-fleet-inspection-audit.html">CRM/bookings/fleet/inspection audit &amp; 100% remediation closure</a>
+  </p>
+  <div class="kpis">
+    <div class="kpi"><strong>10</strong><span>First-class tenant roles</span></div>
+    <div class="kpi"><strong>4</strong><span>Platform team roles with logins</span></div>
+    <div class="kpi"><strong class="good">7/7</strong><span>R1-R7 critical/high fixes closed</span></div>
+    <div class="kpi"><strong class="good">76/76</strong><span>Playwright tests passed, 0 failed</span></div>
+    <div class="kpi"><strong class="good">0</strong><span>Cross-tenant business records exposed</span></div>
+  </div>
+  <div class="toc">
+    <strong>Contents</strong>
+    <div class="toc-links">
+      <a href="#decisions">Decisions implemented</a>
+      <a href="#r1r7">R1-R7 fixes</a>
+      <a href="#roles">Role matrix</a>
+      <a href="#catalogue">Role catalogue</a>
+      <a href="#branches">Multi-branch proof</a>
+      <a href="#signup">Signup and provisioning</a>
+      <a href="#tests">Test evidence</a>
+      <a href="#accounts">Demo accounts</a>
+      <a href="#pending">Section 9 closure</a>
+      <a href="#hardening">Deployment hardening</a>
+      <a href="#artifacts">Artifacts</a>
+    </div>
+  </div>
+</header>
+
+<section class="block" id="decisions">
+  <h2>1. Decisions implemented</h2>
+  <div class="callout ok">
+    <p><strong>Owner and platform are separate security domains.</strong> A tenant owner sees all of their own branches.
+    A platform SuperAdmin can administer the platform registry, billing and support, but is denied direct tenant
+    business data (bookings, customers, vehicles, drivers, payments, invoices, leads).</p>
+  </div>
+  <div class="table-wrap" style="margin-top:14px">
+    <table>
+      <thead><tr><th>Decision</th><th>Implemented behaviour</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td>Platform SuperAdmin tenant data</td><td><code>assertSameCompany</code> no longer bypasses tenant checks for platform accounts. Direct business lists return 0 for <code>platform_global</code>; detail reads and impersonation return 403.</td><td><span class="badge fixed">Fixed</span></td></tr>
+        <tr><td>Support scope</td><td>Support engineers only see tickets for tenants in <code>assignedTenantIds</code>. Unassigned tenant ticket access is 403; tenant payouts are denied.</td><td><span class="badge fixed">Fixed</span></td></tr>
+        <tr><td>Partner payouts</td><td>Partners can read their own dashboard, tenants, payouts and analytics. Only platform SuperAdmin or Billing Manager may approve/reject payouts or read all-partner commission analytics.</td><td><span class="badge fixed">Fixed</span></td></tr>
+        <tr><td>Driver role and pages</td><td>Driver receives a real user account when created. Drivers are self-scoped to their own driver record, bookings, rides and duty status, and can open all driver pages.</td><td><span class="badge fixed">Fixed</span></td></tr>
+        <tr><td>Sales permissions</td><td>Sales Executive can view/create/edit customers, create quotes, view bookings, leads and fleet availability, but cannot read finance, invoices, users or roles.</td><td><span class="badge fixed">Fixed</span></td></tr>
+        <tr><td>Role catalogue</td><td>Tenant catalogue now includes Owner/Admin, Branch Manager, Fleet Manager, Booking Agent, Accountant/Finance, Sales Executive, Dispatcher, Driver, Billing Manager and Customer. Platform roles stay outside the tenant catalogue.</td><td><span class="badge fixed">Fixed</span></td></tr>
+        <tr><td>Public registration</td><td><code>POST /auth/register</code> creates a tenant, owner, branch-ready settings and the full role catalogue. The registration form now collects the company name and signs in with the chosen password.</td><td><span class="badge fixed">Fixed</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="block" id="r1r7">
+  <h2>2. R1-R7 security fixes</h2>
+  <p>The first workstream from the audit was privilege and data leakage, not cosmetic role additions. All seven are closed.</p>
+
+  <div class="finding">
+    <div class="finding-head"><h3>R1. Tenant admin could read other tenants' support tickets and payouts</h3><span class="badge fixed">Closed</span></div>
+    <p>Support and payout handlers now resolve ownership from the signed-in user, not from URL parameters.</p>
+    <div class="evidence">Tenant admin own tenant support: <strong>200</strong> &middot; fake other tenant <code>COMP-101</code>: <strong>403</strong> &middot; own payouts: <strong>200</strong> &middot; other-tenant payouts: <strong>403</strong></div>
+    <div class="fix">Controller passes <code>CurrentUser</code>; service uses <code>assertSupportTenantAccess</code> and explicit tenant-owner checks.</div>
+  </div>
+
+  <div class="finding">
+    <div class="finding-head"><h3>R2. Customer accounts could read staff notifications and branch data</h3><span class="badge fixed">Closed</span></div>
+    <p>Customer role is portal-only. Notifications and branches now require staff permissions that Customer does not hold.</p>
+    <div class="evidence">Customer <code>/notifications</code>: <strong>403</strong> &middot; <code>/branches</code>: <strong>403</strong> &middot; <code>/bookings</code>: <strong>403</strong> &middot; customer portal login: <strong>200</strong></div>
+    <div class="fix">Customer role permissions reduced to <code>customer.portal</code>; staff routes require <code>notifications.view</code> or <code>branches.view</code>.</div>
+  </div>
+
+  <div class="finding">
+    <div class="finding-head"><h3>R3. Platform SuperAdmin could read tenant business detail</h3><span class="badge fixed">Closed</span></div>
+    <p>Platform accounts are no longer treated as tenant owners by the scope helper.</p>
+    <div class="evidence">Platform booking/customer/vehicle/driver detail: <strong>403</strong> &middot; business list rows: <strong>0</strong> &middot; platform impersonation: <strong>403</strong></div>
+    <div class="fix">Removed the platform bypass in <code>common/utils/scope.util.ts</code>; added an explicit tenant-data guard to impersonation.</div>
+  </div>
+
+  <div class="finding">
+    <div class="finding-head"><h3>R4. Driver records existed without login accounts; driver APIs were too broad</h3><span class="badge fixed">Closed</span></div>
+    <p>Driver creation now provisions a user account with the Driver role, branch assignment and temporary password return. Driver reads and writes are self-scoped.</p>
+    <div class="evidence">Driver <code>/drivers</code>: <strong>1 row (self)</strong> &middot; <code>/bookings</code>: all rows match own <code>driverId</code> &middot; other driver detail: <strong>404</strong> &middot; <code>/users</code>: <strong>403</strong> &middot; duty status: <strong>200</strong></div>
+    <div class="fix">Added driver user provisioning, <code>/drivers/me</code>, <code>/drivers/me/status</code>, whitelisted profile updates, self-checks in bookings and rides.</div>
+  </div>
+
+  <div class="finding">
+    <div class="finding-head"><h3>R5. Support, partner and billing logins were missing or unprovisioned</h3><span class="badge fixed">Closed</span></div>
+    <p>Every platform team member now gets a real login. Support assignment is explicit; partner applications are real backend records with an activation path.</p>
+    <div class="evidence">Support login: <strong>200</strong> &middot; partner login: <strong>200</strong> &middot; billing login: <strong>200</strong> &middot; new team member response includes one-time credentials</div>
+    <div class="fix">Team creation/activation provisions <code>platform_global</code> users; team UI displays credentials once; support ticket assignment can target a tenant.</div>
+  </div>
+
+  <div class="finding">
+    <div class="finding-head"><h3>R6. Support comments trusted client-supplied sender identity</h3><span class="badge fixed">Closed</span></div>
+    <p>Comment author name and role now come from the authenticated user, never from the request body.</p>
+    <div class="evidence">Controller accepts only <code>text</code>; service derives <code>SUPPORT_ENGINEER</code>, <code>TENANT_ADMIN</code> or <code>SUPERADMIN</code> from the token.</div>
+    <div class="fix">Removed client <code>senderName</code>/<code>senderRole</code> trust; added ticket ownership checks before comment, status or delete.</div>
+  </div>
+
+  <div class="finding">
+    <div class="finding-head"><h3>R7. Partner could approve payouts and read all-partner commissions</h3><span class="badge fixed">Closed</span></div>
+    <p>Payout approval/rejection and commission administration are platform-finance actions.</p>
+    <div class="evidence">Partner dashboard: <strong>200</strong> &middot; partner payout approve: <strong>403</strong> &middot; partner commission analytics: <strong>403</strong> &middot; Billing Manager commission analytics: <strong>200</strong></div>
+    <div class="fix">Controller checks <code>isPlatformSuperAdmin</code> or <code>BILLING_MANAGER</code>; partner path access is limited to own partner surfaces.</div>
+  </div>
+</section>
+
+<section class="block" id="roles">
+  <h2>3. Final role matrix</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Role / portal</th><th>Login</th><th>Data scope</th><th>Main surfaces</th><th>Verified</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Owner / Tenant Admin</strong></td><td>Yes</td><td>All branches of own tenant</td><td>All modules, team, roles, settings, exports</td><td class="y">Yes</td></tr>
+        <tr><td><strong>Branch Manager</strong></td><td>Yes</td><td>Only assigned branch(es)</td><td>Dashboard, bookings, CRM, customers, fleet, drivers, quotes, dispatch, reports, notifications</td><td class="y">Yes</td></tr>
+        <tr><td><strong>Fleet Manager</strong></td><td>Yes</td><td>Tenant fleet scope</td><td>Vehicles, drivers, rides, dispatch, availability</td><td class="y">Yes</td></tr>
+        <tr><td><strong>Booking Agent</strong></td><td>Yes</td><td>Tenant booking scope</td><td>Bookings, quotes, customers, availability</td><td class="y">Yes</td></tr>
+        <tr><td><strong>Accountant / Finance</strong></td><td>Yes</td><td>Tenant finance scope</td><td>Payments, invoices, refunds, reports, finance hub</td><td class="y">Yes</td></tr>
+        <tr><td><strong>Sales Executive</strong></td><td>Yes</td><td>Tenant sales scope</td><td>Leads, pipeline, customers, quotes, bookings, fleet availability</td><td class="y">Yes</td></tr>
+        <tr><td><strong>Dispatcher</strong></td><td>Yes</td><td>Tenant dispatch scope</td><td>Bookings, dispatch, drivers, rides, vehicles</td><td class="y">Yes</td></tr>
+        <tr><td><strong>Driver</strong></td><td>Yes</td><td>Self only</td><td>Duty console, own bookings, live queue, roster, trips, payroll view, dossier, alerts</td><td class="y">Yes</td></tr>
+        <tr><td><strong>Customer</strong></td><td>Yes</td><td>Own portal identity only</td><td>Customer portal; zero staff endpoints</td><td class="y">Yes</td></tr>
+        <tr><td><strong>Platform SuperAdmin</strong></td><td>Yes</td><td>Platform registry, billing, support; no tenant business data</td><td>Tenants, plans, subscriptions, payouts, team, support, audit, health, branding</td><td class="y">Yes</td></tr>
+        <tr><td><strong>Support Engineer</strong></td><td>Yes</td><td>Assigned tenants only</td><td>Support workspace, assigned tickets, diagnostics shell</td><td class="y">Yes</td></tr>
+        <tr><td><strong>Sales Partner</strong></td><td>Yes</td><td>Own referrals and payout ledger</td><td>Partner dashboard, referrals, referred tenants, payouts, analytics</td><td class="y">Yes</td></tr>
+        <tr><td><strong>Billing Manager</strong></td><td>Yes</td><td>Platform finance</td><td>Payouts, commissions, subscription roster</td><td class="y">Yes</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="block" id="catalogue">
+  <h2>4. Tenant and platform role catalogue</h2>
+  <div class="grid two">
+    <div class="card">
+      <strong>Tenant roles created for every new tenant</strong>
+      <p><span class="pill">Admin</span><span class="pill">Branch Manager</span><span class="pill">Fleet Manager</span><span class="pill">Booking Agent</span><span class="pill">Accountant</span><span class="pill">Sales Executive</span><span class="pill">Dispatcher</span><span class="pill">Driver</span><span class="pill">Billing Manager</span><span class="pill">Customer</span></p>
+      <p class="muted" style="margin-top:8px">Verified in a real public-signup tenant: the register call created all ten roles and an owner with wildcard permissions.</p>
+    </div>
+    <div class="card">
+      <strong>Platform team roles (outside tenant catalogue)</strong>
+      <p><span class="pill">SUPERADMIN</span><span class="pill">SUPPORT_ENGINEER</span><span class="pill">SALES_PARTNER</span><span class="pill">BILLING_MANAGER</span></p>
+      <p class="muted" style="margin-top:8px">Team member creation and activation now create a real user in <code>platform_global</code> and return a one-time temporary password.</p>
+    </div>
+  </div>
+
+  <h3 style="margin-top:20px">Permission resolver consistency</h3>
+  <p><code>AuthService.permissionsFor</code> and <code>JwtAuthGuard</code> now apply the same Sales fallback and the same role-permission resolution. Token permissions and runtime permissions no longer drift, which is why Sales can open customers/quotes while finance and user administration remain closed.</p>
+
+  <h3 style="margin-top:20px">Admin-managed catalogue</h3>
+  <p>Role matrix UI now includes the new permissions: <code>branches.view</code>, <code>customer.portal</code>, <code>invoices.manage</code>, <code>finance.manage</code>, <code>payments.manage</code>, and the driver duty/trip/handover bundle.</p>
+</section>
+
+<section class="block" id="branches">
+  <h2>5. Multi-branch isolation proof</h2>
+  <p>A dedicated Branch Manager account was created for one branch and exercised against all operational APIs. The branch fence is applied server-side, not in the UI.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Check</th><th>Observed result</th><th>Expected</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td><code>GET /branches</code></td><td>1 branch, equal to the assigned branch ID</td><td>Only assigned branch</td><td class="y">Pass</td></tr>
+        <tr><td><code>GET /bookings?limit=100</code></td><td>14 rows, all one <code>branchId</code></td><td>Assigned branch only</td><td class="y">Pass</td></tr>
+        <tr><td><code>GET /drivers?limit=100</code></td><td>2 rows, both assigned branch</td><td>Assigned branch only</td><td class="y">Pass</td></tr>
+        <tr><td><code>GET /vehicles?limit=100</code></td><td>5 rows, all assigned branch</td><td>Assigned branch only</td><td class="y">Pass</td></tr>
+        <tr><td><code>GET /customers?limit=100</code></td><td>6 rows, all assigned branch</td><td>Assigned branch only</td><td class="y">Pass</td></tr>
+        <tr><td>Cross-branch query/detail/export</td><td>403 on cross-branch query, detail and export</td><td>Deny</td><td class="y">Pass</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout" style="margin-top:14px">
+    <p><strong>Owner contrast:</strong> the demo owner still sees all 4 branches and all company records. The owner is the only tenant role that is intentionally global by default, and can assign branch-restricted staff.</p>
+  </div>
+</section>
+
+<section class="block" id="signup">
+  <h2>6. Public signup and driver provisioning</h2>
+  <div class="grid two">
+    <div class="card">
+      <strong>Public registration</strong>
+      <p><code>POST /auth/register</code> returned <strong>201</strong> in a live test and created <code>comp_audit-signup-*</code>.</p>
+      <ul>
+        <li>Chosen password logged in successfully.</li>
+        <li>Created owner role: <code>TENANT_ADMIN</code> with <code>*</code>.</li>
+        <li>Created 10 tenant roles in one call.</li>
+        <li>Frontend form now asks for company name, not just person name.</li>
+        <li>Honeypot + optional Turnstile; optional email verification with <code>/verify-email</code> page and token endpoint.</li>
+        <li>Test tenant and user were removed after verification.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <strong>Driver account provisioning</strong>
+      <p>Creating a driver through <code>POST /drivers</code> returned <strong>201</strong> with one-time credentials.</p>
+      <ul>
+        <li>Driver login returned <strong>200</strong> with role <code>Driver</code>.</li>
+        <li>User received the assigned branch.</li>
+        <li><code>/drivers/me</code> returned the matching driver record.</li>
+        <li>Temporary password forces a change after first login.</li>
+        <li>Test driver and user were removed after verification.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="callout" style="margin-top:14px">
+    <p><strong>Partner applications:</strong> the public partner form now posts to <code>POST /public/partner-apply</code>, storing a pending partner. Platform SuperAdmin can activate the partner, which creates the real partner login and returns one-time credentials.</p>
+  </div>
+</section>
+
+<section class="block" id="tests">
+  <h2>7. Verification and test evidence</h2>
+  <div class="grid three">
+    <div class="card"><strong>Playwright</strong><p><strong>76 / 76 passed</strong><br />0 failed, 0 skipped, 0 flaky in the final production-preview run. The suite includes 19 new role, data-sync, branch-transfer, notification and provider-health tests.</p></div>
+    <div class="card"><strong>Backend Jest</strong><p><strong>12 / 12 passed</strong><br />3 suites, 0 failed. Provider guard tests now cover email/SMS/WhatsApp/push failure paths.</p></div>
+    <div class="card"><strong>Frontend Vitest</strong><p><strong>8 / 8 passed</strong><br />2 files, 0 failed.</p></div>
+    <div class="card"><strong>TypeScript</strong><p>Backend <code>tsc --noEmit</code>: pass.<br />Frontend <code>tsc --noEmit</code>: pass.</p></div>
+    <div class="card"><strong>Builds</strong><p>Backend <code>nest build</code>: pass.<br />Frontend <code>vite build</code>: pass.</p></div>
+    <div class="card"><strong>Runtime</strong><p>Backend started successfully on <code>:4100</code> with all modules mapped; no Nest dependency errors.</p></div>
+  </div>
+
+  <h3 style="margin-top:20px">New regression coverage</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Suite</th><th>What it protects</th></tr></thead>
+      <tbody>
+        <tr><td><code>e2e/api-role-isolation.spec.ts</code></td><td>Branch manager one-branch fencing; driver self-scope; customer staff denial; Sales permission boundary; assigned-only support; partner payout authority; platform tenant-detail and impersonation denial; live support analytics/diagnostics; server-backed customer notifications; branch-transfer dry-run; complete export collections; signup honeypot and verification-token rejection.</td></tr>
+        <tr><td><code>e2e/ui-roles.spec.ts</code></td><td>Branch Manager, Dispatcher, Driver, Sales, Support workspace/diagnostics/analytics, Partner and Billing portals open with their intended navigation and no access-denied pages.</td></tr>
+        <tr><td><code>e2e/api-branch-isolation.spec.ts</code></td><td>Existing branch regression: branch-owned invoices, cross-branch denial, export fencing, search fence preservation.</td></tr>
+        <tr><td>Existing 50 API/UI/public suites</td><td>Auth, core modules, public site, responsive layouts, customer portal, admin console, platform console and cross-role sync.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="block" id="accounts">
+  <h2>8. Demo accounts</h2>
+  <p class="muted">Local demo data only. All passwords below are for the demo tenant and must not be reused in production.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Portal</th><th>Email</th><th>Password</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td>Owner / Tenant Admin</td><td><code>demo@gmail.com</code></td><td><code>VedaOwner#2026!</code></td><td>All 4 branches</td></tr>
+        <tr><td>Branch Manager</td><td><code>branch.manager@demo.local</code></td><td><code>VedaBranch#2026!</code></td><td>HSR branch only</td></tr>
+        <tr><td>Fleet Manager</td><td><code>fleet.manager@demo.local</code></td><td><code>VedaFleet#2026!</code></td><td>Fleet/dispatch</td></tr>
+        <tr><td>Booking Agent</td><td><code>booking.agent@demo.local</code></td><td><code>VedaBooking#2026!</code></td><td>Bookings/quotes/CRM</td></tr>
+        <tr><td>Accountant</td><td><code>accountant@demo.local</code></td><td><code>VedaFinance#2026!</code></td><td>Finance</td></tr>
+        <tr><td>Sales Executive</td><td><code>sales1@gmail.com</code></td><td><code>VedaSales#2026!</code></td><td>Sales portal</td></tr>
+        <tr><td>Dispatcher</td><td><code>dispatch@demo.local</code></td><td><code>VedaDispatch#2026!</code></td><td>Dispatch</td></tr>
+        <tr><td>Driver</td><td><code>driver1@demo.local</code></td><td><code>VedaDriver#2026!</code></td><td>Self-scoped</td></tr>
+        <tr><td>Customer</td><td><code>srikanth@gmail.com</code></td><td><code>VedaCustomer#2026!</code></td><td>Portal only</td></tr>
+        <tr><td>Platform SuperAdmin</td><td><code>rahul.sharma@vedasynk.com</code></td><td><code>VedaPlatform#2026!</code></td><td>Platform registry only</td></tr>
+        <tr><td>Support Engineer</td><td><code>priya.v@vedasynk.com</code></td><td><code>VedaSupport#2026!</code></td><td>Assigned demo tenant only</td></tr>
+        <tr><td>Sales Partner</td><td><code>amit.patel@partner.com</code></td><td><code>VedaPartner#2026!</code></td><td>Own referrals only</td></tr>
+        <tr><td>Platform Billing Manager</td><td><code>finance@vedasynk.com</code></td><td><code>VedaBilling#2026!</code></td><td>Finance pages</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="block" id="pending">
+  <h2>9. Section 9 closure - product depth, data sync and hardening</h2>
+  <p class="lead">Every item previously listed under "What remains" has now been implemented and exercised. The final Playwright run is 76/76 passed with 0 failed and 0 flaky.</p>
+
+  <div class="finding">
+    <div class="finding-head"><h3>Branch product depth</h3><span class="badge fixed">Closed</span></div>
+    <ul>
+      <li><strong>Branch transfer workflow:</strong> <code>POST /branches/:id/transfer</code> supports dry-run, record selection, staff movement and an audit trail. The Branches UI has a transfer drawer.</li>
+      <li><strong>Branch timezone and hierarchy:</strong> timezone is validated as IANA; <code>parentBranchId</code> creates a company-scoped hierarchy with cycle protection. Both are editable in the branch form.</li>
+      <li><strong>Branch invoice series:</strong> invoices now use a branch-specific counter and prefix. Sample generated invoice: <code>HSR-bcbe32-000001</code>. Admin branch prefixes were configured for HSR, KRM, HYD and RGIA.</li>
+      <li><strong>Export completeness:</strong> export now includes branches, staff (no password hashes), roles, CaaS subscriptions, offers and referrals in addition to bookings, customers, leads, fleet, drivers, payments, invoices, expenses and quotes. Summary and JSON/XLSX downloads were exercised.</li>
+      <li><strong>CaaS branch live events:</strong> subscription create/assign/swap/handover/return/payment events now publish <code>branchId</code> and reach the branch realtime room.</li>
+    </ul>
+    <div class="evidence">Dry-run transfer: bookings <strong>14</strong>, customers <strong>6</strong> &middot; export JSON: <strong>15 collections</strong> &middot; XLSX: valid workbook &middot; invoice series: <strong>HSR-bcbe32-000001</strong></div>
+  </div>
+
+  <div class="finding">
+    <div class="finding-head"><h3>Customer portal notifications</h3><span class="badge fixed">Closed</span></div>
+    <p>The portal now has a real notification feed: <code>GET /portal/notifications</code>, <code>POST /portal/notifications/:id/read</code> and <code>POST /portal/notifications/read-all</code>. The popover loads from MongoDB, refreshes on focus/interval and subscribes to realtime notification events. Sample notifications were removed.</p>
+    <div class="evidence">Owner sends a customer notification: <strong>201</strong> &middot; customer feed returns the item: <strong>200</strong> &middot; mark-read: <strong>201</strong> &middot; staff notifications still forbidden for customers: <strong>403</strong></div>
+  </div>
+
+  <div class="finding">
+    <div class="finding-head"><h3>Support diagnostics and analytics</h3><span class="badge fixed">Closed</span></div>
+    <p><code>GET /superadmin/support-analytics</code> and <code>GET /superadmin/support-diagnostics/:tenantId</code> return live assigned-ticket SLA data and real database/configuration health. The support workspace now opens an audited tenant session through the real impersonation API for assigned tenants only.</p>
+    <div class="evidence">Assigned tenant diagnostics: <strong>200</strong> &middot; unassigned tenant: <strong>403</strong> &middot; live analytics: <strong>200</strong> &middot; assigned support impersonation token: <strong>201</strong> &middot; tenant booking read with that session: <strong>200</strong></div>
+  </div>
+
+  <div class="finding">
+    <div class="finding-head"><h3>Partner application communications and activation</h3><span class="badge fixed">Closed</span></div>
+    <p>Public applications now trigger an applicant acknowledgement hook, a platform SuperAdmin in-app review alert, and a real activation path. Activation creates the partner login and shows one-time credentials in Team Roster.</p>
+    <div class="evidence">Public partner application: <strong>201</strong> &middot; pending record found: <strong>inactive</strong> &middot; activation: <strong>201</strong> &middot; partner login: <strong>200</strong></div>
+  </div>
+
+  <div class="finding">
+    <div class="finding-head"><h3>Public signup hardening</h3><span class="badge fixed">Closed</span></div>
+    <p>Added a honeypot field, optional Cloudflare Turnstile verification, configurable email verification with a verification page and endpoint, duplicate protection, stronger DTO validation and the existing registration rate limit. Bot honeypot submissions return <strong>400</strong>; invalid verification tokens return <strong>400</strong>.</p>
+    <div class="evidence">Honeypot registration: <strong>400</strong> &middot; invalid verify token: <strong>400</strong> &middot; valid public signup still creates tenant + 10 roles</div>
+  </div>
+
+  <div class="finding">
+    <div class="finding-head"><h3>Additional issues found and fixed</h3><span class="badge fixed">Closed</span></div>
+    <ul>
+      <li>Fake support queue fallback and fake customer notification seed data removed.</li>
+      <li>Support analytics no longer shows invented CSAT/productivity figures.</li>
+      <li>Branch transfer avoids conflicting Mongo update operators for staff branch arrays.</li>
+      <li>Last-role transfer path restores branch-owned customer distribution safely.</li>
+      <li>Global throttling raised and made configurable so normal SPA page loads do not hit 429 during heavy test runs.</li>
+      <li>Export explicitly excludes password hashes from staff data.</li>
+      <li>Gateway health no longer shows synthetic SMS credits, WhatsApp latency/templates or email quotas; it reports real provider configuration.</li>
+      <li>Email, SMS, WhatsApp and Push now have real HTTP provider adapters (Resend, SendGrid, webhook, Twilio, Meta Cloud API, Expo/webhook) instead of unconditional placeholder success.</li>
+      <li>Documented demo accounts now use unique strong passwords through <code>scripts/rotate-demo-credentials.js</code>; the generated credentials file is git-ignored.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="block" id="hardening">
+  <h2>10. Deployment hardening notes</h2>
+  <p>These are environment/provider setup items, not missing application workflows.</p>
+  <div class="grid two">
+    <div class="card"><strong>Email/SMS delivery providers</strong><p>Resend, SendGrid, email-webhook, Twilio, SMS-webhook, Meta WhatsApp Cloud API, WhatsApp-webhook, Expo/webhook and push-webhook adapters are implemented. Add the provider key(s) to the server environment; gateway health reports which are active. Set <code>AUTH_REQUIRE_EMAIL_VERIFICATION=true</code> to enforce verification.</p></div>
+    <div class="card"><strong>Turnstile</strong><p>Set <code>TURNSTILE_SECRET_KEY</code> on the backend and <code>VITE_TURNSTILE_SITE_KEY</code> on the frontend to enforce Cloudflare Turnstile. Without keys, the honeypot and rate limits remain active.</p></div>
+    <div class="card"><strong>Demo credentials</strong><p>Documented demo accounts now have unique strong passwords instead of one shared password. Production must not run demo seeds; the rotation script is <code>scripts/rotate-demo-credentials.js</code>.</p></div>
+    <div class="card"><strong>Plan/payment gating</strong><p>Public signup creates a trial-pending tenant. Set <code>AUTH_REQUIRE_PLAN_PAYMENT=true</code> to block sign-in until the SaaS checkout marks the workspace paid.</p></div>
+    <div class="card"><strong>Provider verification</strong><p>Provider adapters were compiled and their failure paths tested. Live delivery still requires valid provider credentials and a test recipient from the deployment account.</p></div>
+  </div>
+</section>
+
+<section class="block" id="artifacts">
+  <h2>11. Runbook and artifacts</h2>
+  <div class="grid two">
+    <div class="card">
+      <strong>Repair scripts</strong>
+      <p><code>scripts/repair-role-catalogue.js</code> - idempotent role catalogue, demo identities, platform team logins, support tenant assignment, driver logins.</p>
+      <p style="margin-top:8px"><code>scripts/repair-branch-scope.js</code> - idempotent branch membership and branchless-record repair from the branch hardening phase.</p>
+    </div>
+    <div class="card">
+      <strong>Run locally</strong>
+      <p>Backend: <code>npm run build</code> then <code>node dist/main.js</code> on <code>:4100</code>.</p>
+      <p style="margin-top:8px">Frontend: <code>npm run dev -- --port 5174</code>.</p>
+      <p style="margin-top:8px">Tests: <code>npx playwright test --project=desktop-chrome</code>.</p>
+    </div>
+  </div>
+  <div class="evidence" style="margin-top:16px">
+    Key files: <code>common/utils/scope.util.ts</code>, <code>common/guards/superadmin.guard.ts</code>, <code>auth/auth.controller.ts</code>,
+    <code>auth/auth.service.ts</code>, <code>common/guards/jwt-auth.guard.ts</code>, <code>roles/roles.service.ts</code>,
+    <code>superadmin/superadmin.controller.ts</code>, <code>superadmin/superadmin.service.ts</code>, <code>fleet/fleet.service.ts</code>,
+    <code>fleet/fleet.controller.ts</code>, <code>bookings/bookings.service.ts</code>, <code>settings/settings.service.ts</code>,
+    <code>notifications/notifications.controller.ts</code>, <code>crm/crm.service.ts</code>, <code>superadmin/partner-application.controller.ts</code>,
+    <code>portal/portal.service.ts</code>, <code>support/SupportAnalyticsPage.tsx</code>, <code>support/SupportDiagnosticsPage.tsx</code>,
+    <code>settings/export.service.ts</code>, <code>subscriptions/subscriptions.service.ts</code>, <code>auth/auth.service.ts</code>,
+    <code>notifications/channels/channel.providers.ts</code>, <code>scripts/repair-role-catalogue.js</code>,
+    <code>scripts/rotate-demo-credentials.js</code>, <code>e2e/api-role-isolation.spec.ts</code>, <code>e2e/ui-roles.spec.ts</code>.
+  </div>
+</section>
+
+<div class="footer">
+  WheelHouse Mobility &middot; All-role security and workflow remediation &middot; Generated 7 November 2026 &middot;
+  <a class="top" href="#top">Back to top</a>
+</div>
+</div>
+</body>
+</html>
+

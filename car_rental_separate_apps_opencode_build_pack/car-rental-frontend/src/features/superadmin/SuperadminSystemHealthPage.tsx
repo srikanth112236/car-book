@@ -41,6 +41,11 @@ export function SuperadminSystemHealthPage() {
     fetchDiagnostics();
   }, []);
 
+  const healthy = health?.status === 'healthy';
+  const mongoStatus = health?.mongodb?.status || 'unknown';
+  const redisStatus = health?.redis?.status || 'unknown';
+  const slo = health?.slo;
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto bg-slate-50 min-h-screen p-6 text-slate-900">
       <PageHeader
@@ -54,32 +59,58 @@ export function SuperadminSystemHealthPage() {
       />
 
       {/* Primary KPI Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-1 shadow-sm">
-          <span className="text-xs font-semibold text-emerald-800 uppercase tracking-wider">Overall Platform Status</span>
-          <div className="text-xl font-black text-emerald-950 flex items-center gap-2">
-            <span className="h-3 w-3 rounded-full bg-emerald-500 animate-pulse" />
-            <span>Operational (Healthy)</span>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className={`rounded-2xl border p-4 space-y-1 shadow-sm ${healthy ? 'border-emerald-200 bg-emerald-50/50' : 'border-rose-200 bg-rose-50/60'}`}>
+          <span className={`text-xs font-semibold uppercase tracking-wider ${healthy ? 'text-emerald-800' : 'text-rose-800'}`}>Overall Platform Status</span>
+          <div className={`text-xl font-black flex items-center gap-2 ${healthy ? 'text-emerald-950' : 'text-rose-950'}`}>
+            <span className={`h-3 w-3 rounded-full ${healthy ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
+            <span>{loading ? 'Checking…' : healthy ? 'Operational (Healthy)' : 'Degraded'}</span>
           </div>
-          <span className="text-[11px] font-bold text-emerald-700">All Core Services Online</span>
+          <span className={`text-[11px] font-bold ${healthy ? 'text-emerald-700' : 'text-rose-700'}`}>
+            {health?.instance?.hostname ? `${health.instance.hostname} · PID ${health.instance.pid}` : 'Instance identity unavailable'}
+          </span>
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-1 shadow-sm">
           <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Server Uptime</span>
           <div className="text-2xl font-black text-slate-900">{health?.uptimeSeconds ?? 0} s</div>
-          <span className="text-[11px] font-bold text-teal-700">Node.js Engine Uptime</span>
+          <span className="text-[11px] font-bold text-teal-700">Node.js engine uptime</span>
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-1 shadow-sm">
           <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">MongoDB Connection</span>
-          <div className="text-xl font-black text-emerald-600">CONNECTED</div>
-          <span className="text-[11px] font-bold text-slate-500">Database Pool Active</span>
+          <div className={`text-xl font-black ${mongoStatus === 'connected' ? 'text-emerald-600' : 'text-rose-600'}`}>{mongoStatus.toUpperCase()}</div>
+          <span className="text-[11px] font-bold text-slate-500">Database pool state</span>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-1 shadow-sm">
+          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Redis / Queue</span>
+          <div className={`text-xl font-black ${redisStatus === 'active' ? 'text-emerald-600' : redisStatus === 'disabled' ? 'text-amber-600' : 'text-rose-600'}`}>{redisStatus.toUpperCase()}</div>
+          <span className="text-[11px] font-bold text-slate-500">{redisStatus === 'disabled' ? 'Cache/queue disabled' : 'Shared cache state'}</span>
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-1 shadow-sm">
           <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Process Memory (Heap)</span>
           <div className="text-2xl font-black text-indigo-900">{health?.memoryUsage?.heapUsedMb ?? 0} MB</div>
-          <span className="text-[11px] font-bold text-indigo-700">Heap Total: {health?.memoryUsage?.heapTotalMb ?? 0} MB</span>
+          <span className="text-[11px] font-bold text-indigo-700">Heap total: {health?.memoryUsage?.heapTotalMb ?? 0} MB</span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className={`rounded-2xl border p-4 ${slo?.slo?.latencyOk === false ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-white'}`}>
+          <span className="text-[10px] font-bold uppercase text-slate-500">Request p95</span>
+          <div className="text-xl font-black text-slate-900">{slo?.p95Ms ?? 0} ms</div>
+          <span className="text-[11px] text-slate-500">Threshold {slo?.thresholds?.p95Ms ?? '—'} ms</span>
+        </div>
+        <div className={`rounded-2xl border p-4 ${slo?.slo?.errorRateOk === false ? 'border-rose-200 bg-rose-50' : 'border-slate-200 bg-white'}`}>
+          <span className="text-[10px] font-bold uppercase text-slate-500">5xx error rate</span>
+          <div className="text-xl font-black text-slate-900">{Math.round(Number(slo?.errorRate || 0) * 10000) / 100}%</div>
+          <span className="text-[11px] text-slate-500">{slo?.errors ?? 0} errors / {slo?.requests ?? 0} requests</span>
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4">
+          <span className="text-[10px] font-bold uppercase text-slate-500">Active alerts</span>
+          <div className="text-xl font-black text-slate-900">{slo?.alerts?.length ?? 0}</div>
+          <span className="text-[11px] text-slate-500">{slo?.alerts?.length ? slo.alerts.map((a: any) => a.code).join(', ') : 'No threshold breach'}</span>
         </div>
       </div>
 
@@ -90,30 +121,31 @@ export function SuperadminSystemHealthPage() {
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
             <div className="flex justify-between items-center">
               <span className="font-bold text-slate-900">DLT SMS Portal</span>
-              <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold text-[10px]">{gateways?.dltSms?.status || 'APPROVED'}</span>
+              <span className="px-2 py-0.5 bg-slate-100 text-slate-800 rounded font-bold text-[10px]">{gateways?.dltSms?.status || 'NOT_CONFIGURED'}</span>
             </div>
-            <div className="text-slate-600">Provider: <span className="font-semibold text-slate-900">{gateways?.dltSms?.provider}</span></div>
-            <div className="text-slate-600">DLT Entity ID: <span className="font-mono text-slate-800">{gateways?.dltSms?.dltEntityId}</span></div>
-            <div className="text-emerald-700 font-bold">Credits Remaining: {gateways?.dltSms?.creditsRemaining?.toLocaleString()}</div>
+            <div className="text-slate-600">Provider: <span className="font-semibold text-slate-900">{gateways?.dltSms?.provider || 'None'}</span></div>
+            <div className="text-slate-600">From number configured: <span className="font-mono text-slate-800">{gateways?.dltSms?.fromNumberConfigured ? 'Yes' : 'No'}</span></div>
+            <div className="text-slate-500">SMS credentials are read from server environment variables; no synthetic credits are displayed.</div>
           </div>
 
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
             <div className="flex justify-between items-center">
               <span className="font-bold text-slate-900">Meta WhatsApp Cloud API</span>
-              <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold text-[10px]">{gateways?.whatsApp?.status || 'CONNECTED'}</span>
+              <span className="px-2 py-0.5 bg-slate-100 text-slate-800 rounded font-bold text-[10px]">{gateways?.whatsApp?.status || 'NOT_CONFIGURED'}</span>
             </div>
-            <div className="text-slate-600">Provider: <span className="font-semibold text-slate-900">{gateways?.whatsApp?.provider}</span></div>
-            <div className="text-slate-600">API Latency: <span className="font-mono text-slate-800">{gateways?.whatsApp?.latencyMs} ms</span></div>
-            <div className="text-indigo-700 font-bold">Active Templates: {gateways?.whatsApp?.activeTemplates}</div>
+            <div className="text-slate-600">Provider: <span className="font-semibold text-slate-900">{gateways?.whatsApp?.provider || 'None'}</span></div>
+            <div className="text-slate-600">Phone number ID configured: <span className="font-mono text-slate-800">{gateways?.whatsApp?.phoneNumberIdConfigured ? 'Yes' : 'No'}</span></div>
+            <div className="text-slate-500">WhatsApp Cloud API / webhook credentials are server-managed.</div>
           </div>
 
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
             <div className="flex justify-between items-center">
               <span className="font-bold text-slate-900">Email SMTP Relay</span>
-              <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold text-[10px]">{gateways?.emailSmtp?.status || 'OPERATIONAL'}</span>
+              <span className="px-2 py-0.5 bg-slate-100 text-slate-800 rounded font-bold text-[10px]">{gateways?.emailSmtp?.status || 'NOT_CONFIGURED'}</span>
             </div>
-            <div className="text-slate-600">Provider: <span className="font-semibold text-slate-900">{gateways?.emailSmtp?.provider}</span></div>
-            <div className="text-slate-600">Daily Quota Used: <span className="font-mono text-slate-800">{gateways?.emailSmtp?.dailyQuotaUsed}</span></div>
+            <div className="text-slate-600">Provider: <span className="font-semibold text-slate-900">{gateways?.emailSmtp?.provider || 'None'}</span></div>
+            <div className="text-slate-600">Configured: <span className="font-mono text-slate-800">{gateways?.emailSmtp?.configured ? 'Yes' : 'No'}</span></div>
+            <div className="text-slate-500">Resend / SendGrid / webhook credentials are server-managed.</div>
           </div>
         </div>
       </div>

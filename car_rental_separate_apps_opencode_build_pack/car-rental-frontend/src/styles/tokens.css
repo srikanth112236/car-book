@@ -16,7 +16,7 @@
 
   --ink: 15 23 42;
   --ink-soft: 71 85 105;
-  --ink-mute: 148 163 184;
+  --ink-mute: 100 116 139;
   --line: 226 232 240;
 
   --ok: 22 163 74;
@@ -36,6 +36,22 @@
   --sidebar-w: 15.5rem;
   --sidebar-w-collapsed: 4rem;
   --header-h: 3.5rem;
+
+  /* --- Layout & density (Phase 0 foundations) -------------------------- */
+  /* One content width for every admin screen. */
+  --content-max: 80rem; /* 1280px */
+  --content-wide: 90rem; /* 1440px */
+  /* Overlay widths. */
+  --overlay-sm: 35rem; /* 560px, confirmations */
+  --overlay-md: 40rem; /* 640px, side panels */
+  --overlay-lg: 60rem; /* 960px, document previews */
+  /* Control and row heights on the 4px grid. */
+  --control-h: 2.5rem; /* 40px */
+  --control-h-lg: 2.75rem; /* 44px */
+  --row-h: 3rem; /* 48px table rows */
+  --action-bar-h: 4rem; /* 64px sticky footer */
+  /* Optical spacing between a label and its value. */
+  --label-gap: 0.375rem;
 }
 
 * {

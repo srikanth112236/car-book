@@ -27,7 +27,14 @@ export interface Quote {
   branchId?: string;
   trip: Record<string, any>;
   vehicleCategory: string;
+  assetClass?: string;
+  templateCode?: string;
   packageId?: string;
+  rateCardId?: string;
+  stops?: Record<string, any>[];
+  manifest?: Record<string, any>[];
+  projectSiteId?: string;
+  loadDetails?: Record<string, any>;
   withDriver?: boolean;
   lineItems: PriceLine[];
   subtotal: number;
@@ -96,6 +103,13 @@ export interface Booking {
   quoteId?: string;
   bookingType: string;
   trip: Record<string, unknown>;
+  assetClass?: string;
+  templateCode?: string;
+  stops?: Record<string, unknown>[];
+  manifest?: Record<string, unknown>[];
+  projectSiteId?: string;
+  loadDetails?: Record<string, unknown>;
+  rateCardId?: string;
   vehicleId?: string;
   driverId?: string;
   withDriver: boolean;

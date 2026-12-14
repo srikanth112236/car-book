@@ -2,11 +2,13 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { cn } from '@/lib/cn';
 import { Icon } from '@/shared/components/ui/Icon';
 import type { NavItem } from '@/app/nav';
-import { useCan } from '@/app/permissions';
+import { useCanAny } from '@/app/permissions';
+import { ApprovalNavBadge } from './ApprovalNavBadge';
 
-function isVisible(item: NavItem, can: (p: string | string[]) => boolean): boolean {
+/** A group is visible when the user holds at least one of its permissions. */
+function isVisible(item: NavItem, canAny: (p: string | readonly string[] | string[]) => boolean): boolean {
   if (!item.permission) return true;
-  return can(item.permission);
+  return canAny(item.permission);
 }
 
 interface SidebarNavItemProps {
@@ -17,9 +19,9 @@ interface SidebarNavItemProps {
 }
 
 export function SidebarNavItem({ item, collapsed, isOpen, onToggle }: SidebarNavItemProps) {
-  const can = useCan();
+  const canAny = useCanAny();
   const location = useLocation();
-  if (!isVisible(item, can)) return null;
+  if (!isVisible(item, canAny)) return null;
 
   const hasActiveChild = Boolean(item.children?.some((c) => c.to && location.pathname.startsWith(c.to)));
 
@@ -43,6 +45,7 @@ export function SidebarNavItem({ item, collapsed, isOpen, onToggle }: SidebarNav
           <>
             <Icon name={item.icon} className={cn('h-4 w-4 shrink-0', isActive ? 'text-white' : '')} />
             {!collapsed && <span className="truncate flex-1">{item.label}</span>}
+            {item.to === '/admin/approvals' && <ApprovalNavBadge collapsed={collapsed} />}
 
             {/* Collapsed Tooltip */}
             {collapsed && (
@@ -56,7 +59,7 @@ export function SidebarNavItem({ item, collapsed, isOpen, onToggle }: SidebarNav
     );
   }
 
-  const visibleChildren = item.children.filter((c) => isVisible(c, can));
+  const visibleChildren = item.children.filter((c) => isVisible(c, canAny));
   if (visibleChildren.length === 0) return null;
 
   // Render for COLLAPSED mode (Hover Flyout Popover containing all available sub-options)

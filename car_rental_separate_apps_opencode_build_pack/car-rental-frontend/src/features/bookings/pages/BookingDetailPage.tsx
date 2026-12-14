@@ -6,6 +6,7 @@ import { nextBookingStatuses } from '@/features/bookings/types';
 import { BookingStatusTimeline } from '@/features/bookings/components/BookingStatusTimeline';
 import { BookingAssignBar } from '@/features/bookings/components/BookingAssignBar';
 import { BookingFinance } from '@/features/bookings/components/BookingFinance';
+import { BookingManifest } from '@/features/bookings/components/BookingManifest';
 import { PageHeader } from '@/shared/components/layout/PageHeader';
 import { Card, CardTitle } from '@/shared/components/ui/Card';
 import { Button } from '@/shared/components/ui/Button';
@@ -17,6 +18,9 @@ import { AccessDenied } from '@/shared/components/feedback/AccessDenied';
 import { ConfirmDialog } from '@/shared/components/feedback/ConfirmDialog';
 import { QRCodeGenerator } from '@/shared/components/ui/QRCodeGenerator';
 import { ImagePreviewModal } from '@/shared/components/ui/ImagePreviewModal';
+import { DoorstepPanel } from '@/features/bookings/components/DoorstepPanel';
+import { EvidenceChainCard } from '@/features/bookings/components/EvidenceChainCard';
+import { DamageClaimPanel } from '@/features/bookings/components/DamageClaimPanel';
 
 export function BookingDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -46,6 +50,9 @@ export function BookingDetailPage() {
         description={`${booking.bookingType} · ${trip.pickup ?? ''} → ${trip.drop ?? ''}`}
         actions={<StatusBadge status={booking.status} />}
       />
+      <DoorstepPanel booking={booking} />
+      <DamageClaimPanel bookingId={booking._id} bookingNumber={booking.bookingNumber} />
+      <EvidenceChainCard bookingId={booking._id} />
       {booking.assignmentOverride && (
         <p role="status" className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-sm font-medium text-warn">
           Assigned with override on {new Date(booking.assignmentOverride.at).toLocaleString()} — double-booking was explicitly confirmed.
@@ -83,7 +90,10 @@ export function BookingDetailPage() {
       {/* Admin Assigned Driver & Duty Card */}
       {(() => {
         // Phase 3: QR pass is server-issued (booking.qrPassToken); no local codes.
-        const tokens = { pickupPassCode: (booking as any).qrPassToken || '' };
+        const tokens = {
+          pickupPassCode: (booking as any).qrPickupToken || '',
+          returnPassCode: (booking as any).qrReturnToken || '',
+        };
         const driverName = (booking as any).driverName || (booking as any).driver?.name || '—';
         const driverPhone = (booking as any).driverPhone || (booking as any).driver?.phone || '—';
         const driverDl = (booking as any).licenseNumber || '—';
@@ -264,6 +274,7 @@ export function BookingDetailPage() {
         </div>
       </Card>
 
+      <BookingManifest bookingId={booking._id} booking={booking} onUpdated={() => void refetch()} />
       <BookingFinance bookingId={booking._id} booking={booking} />
 
       {/* Confirm Dialog */}

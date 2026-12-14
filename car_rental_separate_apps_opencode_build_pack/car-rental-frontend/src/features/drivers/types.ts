@@ -30,11 +30,18 @@ export interface Driver {
   licenseExpiry?: string;
   drivingExperienceYears?: number;
   preferredShift?: string;
+  shiftStart?: string;
+  shiftEnd?: string;
+  maxDutyHours?: number;
 
   aadhaarNumber?: string;
   policeVerificationStatus?: string;
   policeVerificationRef?: string;
   backgroundCheckStatus?: string;
+  documentReviewStatus?: 'pending' | 'approved' | 'rejected';
+  documentReviewNote?: string;
+  documentReviewedBy?: string;
+  documentReviewedAt?: string;
 
   status: string;
   availability?: boolean;

@@ -95,6 +95,8 @@ function useInvalidateBookings() {
       qc.invalidateQueries({ queryKey: ['admin'] }),
       qc.invalidateQueries({ queryKey: ['dispatch'] }),
       qc.invalidateQueries({ queryKey: ['dispatch-board'] }),
+      qc.invalidateQueries({ queryKey: ['dashboard'] }),
+      qc.invalidateQueries({ queryKey: ['reports'] }),
     ]);
 }
 
@@ -131,21 +133,6 @@ export function useCreateBooking() {
     mutationFn: (input: BookingInput) => bookingsApi.create(input),
     onSuccess: async (createdBooking: any) => {
       if (createdBooking) {
-        try {
-          const raw = localStorage.getItem('wh-custom-created-bookings');
-          const list = raw ? JSON.parse(raw) : [];
-          list.unshift(createdBooking);
-          localStorage.setItem('wh-custom-created-bookings', JSON.stringify(list));
-          if (createdBooking._id) {
-            localStorage.setItem(`wh-booking-status-${createdBooking._id}`, JSON.stringify({ status: createdBooking.status || 'Assigned' }));
-          }
-          if (createdBooking.bookingNumber) {
-            localStorage.setItem(`wh-booking-status-${createdBooking.bookingNumber}`, JSON.stringify({ status: createdBooking.status || 'Assigned' }));
-          }
-        } catch {
-          /* ignore */
-        }
-
         emitHandoverRealtimeEvent({
           type: 'PICKUP_SAVED',
           bookingId: createdBooking._id || 'new-bk',
@@ -169,11 +156,6 @@ export function useTransitionBooking() {
       bookingsApi.transition(id, to, reason),
     onSuccess: async (_, { id, to }) => {
       toast(`Booking ${to.toLowerCase()}`, 'ok');
-      try {
-        localStorage.setItem(`wh-booking-status-${id}`, JSON.stringify({ status: to }));
-      } catch {
-        /* ignore */
-      }
       emitHandoverRealtimeEvent({
         type: 'PICKUP_SAVED',
         bookingId: id,
@@ -196,15 +178,6 @@ export function useAssignBooking() {
       bookingsApi.assign(id, patch),
     onSuccess: async (_, { id, patch }) => {
       toast('Assignment saved', 'ok');
-      try {
-        localStorage.setItem(`wh-booking-status-${id}`, JSON.stringify({ status: 'Assigned' }));
-        if (patch.driverId) {
-          localStorage.setItem(`wh-booking-driver-${id}`, JSON.stringify({ driverId: patch.driverId }));
-        }
-      } catch {
-        /* ignore */
-      }
-
       emitHandoverRealtimeEvent({
         type: 'PICKUP_SAVED',
         bookingId: id,

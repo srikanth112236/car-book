@@ -23,8 +23,18 @@ export function useCreateCustomer(onDone: () => void) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: CreateCustomerInput) => customersApi.create(input),
-    onSuccess: async () => {
-      toast('Customer created', 'ok');
+    onSuccess: async (created: any) => {
+      const invite = created?.portalInviteUrl || created?.data?.portalInviteUrl;
+      if (invite) {
+        try {
+          await navigator.clipboard.writeText(invite);
+          toast('Customer created — portal invite link copied to clipboard', 'ok');
+        } catch {
+          toast('Customer created. Copy the portal invite link from the API response.', 'ok');
+        }
+      } else {
+        toast('Customer created', 'ok');
+      }
       await qc.invalidateQueries({ queryKey: ['customers'] });
       onDone();
     },

@@ -4,6 +4,7 @@ import { Button } from '@/shared/components/ui/Button';
 import { Input } from '@/shared/components/ui/Input';
 import { Badge } from '@/shared/components/ui/Badge';
 import type { WizardApi } from '@/features/bookings/hooks/useBookingWizard';
+import { buildTrip } from '@/features/bookings/hooks/useBookingWizard';
 
 /** Trip days for driver billing: return date wins, else estimated hours, min 1. */
 export function driverDaysFor(state: {
@@ -25,6 +26,34 @@ export function driverDaysFor(state: {
   return 1;
 }
 
+/** The payload that produces a server-priced quote for the current wizard state. */
+export function quoteInputFromState(state: any) {
+  const num = (v: string) => (v && Number(v) > 0 ? Number(v) : undefined);
+  return {
+    customerId: state.customerId || undefined,
+    leadId: state.leadId || undefined,
+    bookingType: state.bookingType,
+    trip: buildTrip(state),
+    vehicleCategory: state.vehicleCategory,
+    assetClass: state.assetClass,
+    packageId: state.packageId || undefined,
+    rateCardId: state.rateCardId || undefined,
+    projectSiteId: state.projectSiteId || undefined,
+    rateUnit: state.rateUnit || undefined,
+    units: state.units ? Number(state.units) : undefined,
+    estimatedKm: state.estimatedKm ? Number(state.estimatedKm) : undefined,
+    estimatedHours: state.estimatedHours ? Number(state.estimatedHours) : undefined,
+    withDriver: state.withDriver,
+    driverDays: driverDaysFor(state),
+    driverCharge: num(state.driverCharge),
+    toll: num(state.toll),
+    parking: num(state.parking),
+    airportFee: num(state.airportFee),
+    nightCharge: num(state.nightCharge),
+    taxRate: state.taxRate ? Number(state.taxRate) / 100 : undefined,
+  };
+}
+
 export function PricingSection({ wizard }: { wizard: WizardApi }) {
   const { state, patch, trip, quote, setQuote, setStep } = wizard;
   const { mutate: createQuote, isPending } = useCreateQuote();
@@ -35,20 +64,19 @@ export function PricingSection({ wizard }: { wizard: WizardApi }) {
   const quoteRef = useRef(quote);
   quoteRef.current = quote;
 
-  const num = (v: string) => (v && Number(v) > 0 ? Number(v) : undefined);
-
   // Every input that affects the server total. If any of these change after a
   // calculation, the old numbers are stale and must NOT be used — the user
   // must press Calculate/Recalculate so totals always come from the server.
   const pricingSig = JSON.stringify({
-    pickup: state.pickup,
-    drop: state.drop,
-    returnAt: state.returnAt,
-    flightNumber: state.flightNumber,
+    trip: buildTrip(state),
     customerId: state.customerId,
     leadId: state.leadId,
     vehicleCategory: state.vehicleCategory,
+    assetClass: state.assetClass,
     packageId: state.packageId,
+    rateCardId: state.rateCardId,
+    rateUnit: state.rateUnit,
+    units: state.units,
     estimatedKm: state.estimatedKm,
     estimatedHours: state.estimatedHours,
     withDriver: state.withDriver,
@@ -64,28 +92,7 @@ export function PricingSection({ wizard }: { wizard: WizardApi }) {
   const calculate = () => {
     const sigAtClick = pricingSig;
     createQuote(
-      {
-        customerId: state.customerId || undefined,
-        leadId: state.leadId || undefined,
-        trip: {
-          pickup: state.pickup,
-          drop: state.drop,
-          ...(state.returnAt ? { returnAt: new Date(state.returnAt).toISOString() } : {}),
-          ...(state.flightNumber ? { flightNumber: state.flightNumber } : {}),
-        },
-        vehicleCategory: state.vehicleCategory,
-        packageId: state.packageId || undefined,
-        estimatedKm: state.estimatedKm ? Number(state.estimatedKm) : undefined,
-        estimatedHours: state.estimatedHours ? Number(state.estimatedHours) : undefined,
-        withDriver: state.withDriver,
-        driverDays: driverDaysFor(state),
-        driverCharge: num(state.driverCharge),
-        toll: num(state.toll),
-        parking: num(state.parking),
-        airportFee: num(state.airportFee),
-        nightCharge: num(state.nightCharge),
-        taxRate: state.taxRate ? Number(state.taxRate) / 100 : undefined,
-      },
+      quoteInputFromState(state),
       {
         onSuccess: (q) => {
           setQuote(q);
@@ -213,21 +220,42 @@ export function PricingSection({ wizard }: { wizard: WizardApi }) {
 }
 
 export function DiscountSection({ wizard }: { wizard: WizardApi }) {
-  const { state, patch, quote } = wizard;
-  const { mutate, data, isPending, reset } = useValidateCoupon();
+  const { state, patch, quote, setQuote } = wizard;
+  const { mutate: validate, data, isPending: validating, reset } = useValidateCoupon();
+  const { mutate: createQuote, isPending: pricing } = useCreateQuote();
+  const busy = validating || pricing;
 
   const apply = () => {
-    if (!state.coupon.trim() || !quote) return;
-    mutate(
+    const code = state.coupon.trim();
+    if (!code || !quote) return;
+    validate(
       {
-        code: state.coupon.trim(),
-        amount: quote.total,
+        code,
+        // Coupons apply to the pre-tax subtotal, the same base the server uses.
+        amount: quote.subtotal,
         customerId: state.customerId || undefined,
         vehicleCategory: state.vehicleCategory,
         packageId: state.packageId || undefined,
       },
       {
-        onSuccess: (r) => patch({ couponDiscount: r.eligible ? r.discount : 0 }),
+        onSuccess: (r) => {
+          if (!r.eligible) {
+            patch({ couponDiscount: 0 });
+            return;
+          }
+          // Re-price a fresh server quote with the code. The quote snapshot is
+          // what the booking later converts, so the discount cannot be edited.
+          createQuote(
+            { ...quoteInputFromState(state), discountCode: code },
+            {
+              onSuccess: (q) => {
+                setQuote(q);
+                patch({ couponDiscount: Number((q as any).discount || r.discount) });
+              },
+              onError: () => patch({ couponDiscount: 0 }),
+            },
+          );
+        },
         onError: () => patch({ couponDiscount: 0 }),
       },
     );
@@ -235,7 +263,7 @@ export function DiscountSection({ wizard }: { wizard: WizardApi }) {
 
   return (
     <div className="space-y-2">
-      <label htmlFor="bw-coupon" className="field-label">Coupon (validated server-side)</label>
+      <label htmlFor="bw-coupon" className="field-label">Coupon (validated by server)</label>
       <div className="flex gap-2">
         <Input
           id="bw-coupon"
@@ -243,19 +271,22 @@ export function DiscountSection({ wizard }: { wizard: WizardApi }) {
           onChange={(e) => {
             patch({ coupon: e.target.value, couponDiscount: 0 });
             reset();
+            // A quote that already carries a discount is no longer valid once
+            // the code changes; force a fresh server price.
+            if (Number((quote as any)?.discount || 0) > 0) setQuote(null);
           }}
           placeholder="SAVE10"
           className="uppercase"
         />
-        <Button variant="secondary" onClick={apply} disabled={isPending || !state.coupon.trim() || !quote}>
-          {isPending ? '…' : 'Apply'}
+        <Button variant="secondary" onClick={apply} disabled={busy || !state.coupon.trim() || !quote}>
+          {busy ? '…' : 'Apply'}
         </Button>
       </div>
       {!quote && <p className="text-xs text-ink-mute">Calculate a price first.</p>}
       {data && (
         <p role="status" className="text-sm font-medium">
           {data.eligible ? (
-            <Badge tone="ok">−₹{data.discount.toLocaleString()} · new total ₹{data.total.toLocaleString()}</Badge>
+            <Badge tone="ok">−₹{data.discount.toLocaleString()} before tax</Badge>
           ) : (
             <Badge tone="danger">{data.reason}</Badge>
           )}

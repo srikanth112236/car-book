@@ -6,7 +6,12 @@ export const PartnerPayoutsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [bankAccount, setBankAccount] = useState('');
   const [upiId, setUpiId] = useState('');
+  const [accountName, setAccountName] = useState('');
+  const [ifsc, setIfsc] = useState('');
+  const [payoutMethod, setPayoutMethod] = useState<'bank' | 'upi'>('bank');
   const [requesting, setRequesting] = useState(false);
+  const [savingBank, setSavingBank] = useState(false);
+  const [bankError, setBankError] = useState('');
 
   // Custom UI Modals
   const [showWithdrawModal, setShowWithdrawModal] = useState(false);
@@ -23,6 +28,9 @@ export const PartnerPayoutsPage: React.FC = () => {
       setLedger(res.data);
       if (res.data?.bankAccount) setBankAccount(res.data.bankAccount);
       if (res.data?.upiId) setUpiId(res.data.upiId);
+      if (res.data?.accountName) setAccountName(res.data.accountName);
+      if (res.data?.ifsc) setIfsc(res.data.ifsc);
+      if (res.data?.payoutMethod === 'upi' || res.data?.payoutMethod === 'bank') setPayoutMethod(res.data.payoutMethod);
     } catch (e) {
       // API fallback
     } finally {
@@ -68,13 +76,26 @@ export const PartnerPayoutsPage: React.FC = () => {
     }
   };
 
-  const handleSaveBankDetails = (e: React.FormEvent) => {
+  const handleSaveBankDetails = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBankSavedSuccess(true);
-    setTimeout(() => {
-      setBankSavedSuccess(false);
-      setShowBankModal(false);
-    }, 1800);
+    setSavingBank(true);
+    setBankError('');
+    try {
+      const body = payoutMethod === 'bank'
+        ? { method: 'bank', bankAccount, ifsc, accountName }
+        : { method: 'upi', upiId };
+      await api.patch('/superadmin/partner/payout-method', body);
+      setBankSavedSuccess(true);
+      await fetchLedger();
+      setTimeout(() => {
+        setBankSavedSuccess(false);
+        setShowBankModal(false);
+      }, 1800);
+    } catch (err: any) {
+      setBankError(err?.message || 'Failed to save payout method.');
+    } finally {
+      setSavingBank(false);
+    }
   };
 
   const pendingHold = ledger?.pendingHold || 0;
@@ -140,7 +161,7 @@ export const PartnerPayoutsPage: React.FC = () => {
             <div className="flex justify-between items-center">
               <h3 className="text-base font-extrabold text-slate-900">Direct Bank Payout Settings</h3>
               <span className="text-xs font-bold font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
-                Verified Account
+                KYC: {ledger?.kycStatus || 'pending'}
               </span>
             </div>
             <div className="grid grid-cols-2 gap-4 text-xs">
@@ -309,34 +330,73 @@ export const PartnerPayoutsPage: React.FC = () => {
               </div>
             ) : (
               <form onSubmit={handleSaveBankDetails} className="space-y-4 text-xs">
-                <div>
-                  <label className="block text-slate-700 font-bold mb-1">Bank Name & Account Number</label>
-                  <input
-                    type="text"
-                    required
-                    value={bankAccount}
-                    onChange={(e) => setBankAccount(e.target.value)}
-                    placeholder="e.g. HDFC Bank ••••• 4912"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                  />
+                {bankError && <div className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-rose-700">{bankError}</div>}
+                <div className="flex gap-2">
+                  {(['bank', 'upi'] as const).map((method) => (
+                    <button
+                      key={method}
+                      type="button"
+                      onClick={() => setPayoutMethod(method)}
+                      className={`flex-1 rounded-xl border px-3 py-2 font-bold uppercase ${payoutMethod === method ? 'border-blue-500 bg-blue-50 text-blue-800' : 'border-slate-200 bg-white text-slate-600'}`}
+                    >
+                      {method}
+                    </button>
+                  ))}
                 </div>
-                <div>
-                  <label className="block text-slate-700 font-bold mb-1">VPA / UPI ID</label>
-                  <input
-                    type="text"
-                    required
-                    value={upiId}
-                    onChange={(e) => setUpiId(e.target.value)}
-                    placeholder="e.g. partner@upi"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                  />
-                </div>
+                {payoutMethod === 'bank' ? (
+                  <>
+                    <div>
+                      <label className="block text-slate-700 font-bold mb-1">Account Holder Name</label>
+                      <input
+                        type="text"
+                        value={accountName}
+                        onChange={(e) => setAccountName(e.target.value)}
+                        placeholder="e.g. Amit Patel"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-700 font-bold mb-1">Bank Account Number</label>
+                      <input
+                        type="text"
+                        required
+                        value={bankAccount}
+                        onChange={(e) => setBankAccount(e.target.value)}
+                        placeholder="e.g. 123456789012"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-700 font-bold mb-1">IFSC Code</label>
+                      <input
+                        type="text"
+                        required
+                        value={ifsc}
+                        onChange={(e) => setIfsc(e.target.value.toUpperCase())}
+                        placeholder="e.g. HDFC0001234"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-mono focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <div>
+                    <label className="block text-slate-700 font-bold mb-1">VPA / UPI ID</label>
+                    <input
+                      type="text"
+                      required
+                      value={upiId}
+                      onChange={(e) => setUpiId(e.target.value)}
+                      placeholder="e.g. partner@upi"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    />
+                  </div>
+                )}
                 <div className="flex justify-end gap-3 pt-2 border-t border-slate-100">
                   <button type="button" onClick={() => setShowBankModal(false)} className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl">
                     Cancel
                   </button>
-                  <button type="submit" className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow transition">
-                    Save Account Details ✓
+                  <button type="submit" disabled={savingBank} className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow transition disabled:opacity-50">
+                    {savingBank ? 'Saving...' : 'Save Account Details ✓'}
                   </button>
                 </div>
               </form>

@@ -45,22 +45,22 @@ export const PartnerAnalyticsPage: React.FC = () => {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div className="p-5 bg-white rounded-2xl border border-slate-200 shadow-sm">
           <div className="text-xs font-bold uppercase text-slate-500">Total Referred Onboarded</div>
-          <div className="text-2xl font-black text-slate-900 mt-1">{data?.totalReferred || 3}</div>
+          <div className="text-2xl font-black text-slate-900 mt-1">{data?.totalReferred ?? 0}</div>
           <div className="text-xs text-slate-400 mt-1">Registered Tenant Accounts</div>
         </div>
         <div className="p-5 bg-white rounded-2xl border border-slate-200 shadow-sm">
           <div className="text-xs font-bold uppercase text-slate-500">Active Paid Subscribers</div>
-          <div className="text-2xl font-black text-emerald-600 mt-1">{data?.activePaidCount || 2}</div>
-          <div className="text-xs text-emerald-700 font-medium mt-1">Paying 10% Revenue Share</div>
+          <div className="text-2xl font-black text-emerald-600 mt-1">{data?.activePaidCount ?? 0}</div>
+          <div className="text-xs text-emerald-700 font-medium mt-1">Paying referred subscriptions</div>
         </div>
         <div className="p-5 bg-white rounded-2xl border border-slate-200 shadow-sm">
           <div className="text-xs font-bold uppercase text-slate-500">Weekly Partner Share</div>
-          <div className="text-2xl font-black text-indigo-600 mt-1">₹{(data?.weeklyEarnings || 105).toLocaleString('en-IN')}/wk</div>
-          <div className="text-xs text-slate-400 mt-1">Estimated 7-Day Revenue</div>
+          <div className="text-2xl font-black text-indigo-600 mt-1">₹{(data?.weeklyEarnings ?? 0).toLocaleString('en-IN')}/wk</div>
+          <div className="text-xs text-slate-400 mt-1">Monthly commission ÷ 4</div>
         </div>
         <div className="p-5 bg-white rounded-2xl border border-slate-200 shadow-sm">
           <div className="text-xs font-bold uppercase text-slate-500">Monthly Partner Share</div>
-          <div className="text-2xl font-black text-purple-600 mt-1">₹{(data?.monthlyEarnings || 420).toLocaleString('en-IN')}/mo</div>
+          <div className="text-2xl font-black text-purple-600 mt-1">₹{(data?.monthlyEarnings ?? 0).toLocaleString('en-IN')}/mo</div>
           <div className="text-xs text-purple-700 font-medium mt-1">Active Billing Cycle</div>
         </div>
       </div>

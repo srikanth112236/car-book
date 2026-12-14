@@ -3,7 +3,7 @@ import { useCan } from '@/app/permissions';
 import { useDrivers } from '@/features/drivers/hooks/useDrivers';
 import { DriverTable } from '@/features/drivers/components/DriverTable';
 import { DriverForm } from '@/features/drivers/components/DriverForm';
-import { PageHeader } from '@/shared/components/layout/PageHeader';
+import { FleetPageHeader } from '@/features/fleet/components/FleetHelp';
 import { Button } from '@/shared/components/ui/Button';
 import { Select } from '@/shared/components/ui/Select';
 import { Input } from '@/shared/components/ui/Input';
@@ -74,71 +74,92 @@ export function DriversPage() {
   return (
     <div className="space-y-6 text-slate-800 font-sans pb-12">
       {/* 1. Page Header & Primary Actions */}
-      <PageHeader
-        title="Drivers & Fleet Chauffeurs Management"
-        description={`Manage company driver profiles, commercial license verification, availability and payroll — Hub: ${activeBranchName}`}
+      <FleetPageHeader
+        title="Drivers"
+        description={`Every driver who works with ${activeBranchName}. Keep their licence, papers and contact details up to date.`}
+        help={{
+          title: 'Drivers — how this page works',
+          intro:
+            'A driver record holds the licence, identity papers and contact details for someone who drives your vehicles. It is also where you set whether they are available for work.',
+          sections: [
+            {
+              heading: 'Available, on duty, off duty',
+              body: 'Available means free for a new trip. On duty means currently working on a booking. Off duty or on leave means do not assign work.',
+            },
+            {
+              heading: 'Papers and verification',
+              body: 'Record the licence number and expiry, plus police verification where you have it. A driver whose licence has expired is flagged on their profile.',
+            },
+            {
+              heading: 'Pay and bank details',
+              body: 'Optional. If you record salary or bank details, only people with payroll access can see the bank information.',
+            },
+            {
+              heading: 'Open a profile',
+              body: 'Click any driver to see their full profile, papers and duty history, and to edit their details.',
+            },
+          ],
+        }}
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="px-3 py-1 bg-amber-100 text-amber-900 border border-amber-300 font-extrabold text-xs rounded-full">
-              📍 Hub: {activeBranchName}
-            </span>
-            {can('drivers.manage') && (
-              <Button
-                onClick={() => {
-                  setEditingDriver(null);
-                  setCreating(true);
-                }}
-                className="bg-slate-900 text-white font-extrabold text-xs shadow-xs"
-              >
-                + Add New Driver
-              </Button>
-            )}
-          </div>
+          can('drivers.manage') ? (
+            <Button
+              onClick={() => {
+                setEditingDriver(null);
+                setCreating(true);
+              }}
+            >
+              + Add driver
+            </Button>
+          ) : undefined
         }
       />
 
       {/* 2. Key Metrics Summary Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-xs">
-          <span className="text-[10px] text-slate-500 uppercase font-bold block">TOTAL REGISTERED DRIVERS</span>
-          <div className="text-2xl font-black text-slate-900 mt-1">{stats.total}</div>
-          <span className="text-[10px] text-slate-400">All Company Chauffeurs</span>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-xl border border-line bg-surface p-4">
+          <span className="block text-[11px] font-bold uppercase tracking-wide text-ink-mute">All drivers</span>
+          <div className="mt-1 text-2xl font-bold text-ink">{stats.total}</div>
+          <span className="text-[11px] text-ink-mute">In this branch</span>
         </div>
 
-        <div className="bg-emerald-50 border border-emerald-200 p-4 rounded-2xl shadow-xs">
-          <span className="text-[10px] text-emerald-800 uppercase font-bold block">AVAILABLE FOR DUTY</span>
-          <div className="text-2xl font-black text-emerald-700 mt-1">{stats.available}</div>
-          <span className="text-[10px] text-emerald-800">Ready for Trip Assignment</span>
+        <div className="rounded-xl border border-ok/30 bg-ok/5 p-4">
+          <span className="block text-[11px] font-bold uppercase tracking-wide text-ok">Free to work</span>
+          <div className="mt-1 text-2xl font-bold text-ok">{stats.available}</div>
+          <span className="text-[11px] text-ink-mute">Can take a trip now</span>
         </div>
 
-        <div className="bg-blue-50 border border-blue-200 p-4 rounded-2xl shadow-xs">
-          <span className="text-[10px] text-blue-800 uppercase font-bold block">ON DUTY / ASSIGNED</span>
-          <div className="text-2xl font-black text-blue-700 mt-1">{stats.onDuty}</div>
-          <span className="text-[10px] text-blue-800">Active Rides & Handover</span>
+        <div className="rounded-xl border border-info/30 bg-info/5 p-4">
+          <span className="block text-[11px] font-bold uppercase tracking-wide text-info">On a trip</span>
+          <div className="mt-1 text-2xl font-bold text-info">{stats.onDuty}</div>
+          <span className="text-[11px] text-ink-mute">Currently working</span>
         </div>
 
-        <div className="bg-slate-50 border border-slate-200 p-4 rounded-2xl shadow-xs">
-          <span className="text-[10px] text-slate-500 uppercase font-bold block">OFF DUTY / ON LEAVE</span>
-          <div className="text-2xl font-black text-slate-700 mt-1">{stats.offDuty}</div>
-          <span className="text-[10px] text-slate-500">Unavailable Currently</span>
+        <div className="rounded-xl border border-line bg-surface p-4">
+          <span className="block text-[11px] font-bold uppercase tracking-wide text-ink-mute">Off duty</span>
+          <div className="mt-1 text-2xl font-bold text-ink">{stats.offDuty}</div>
+          <span className="text-[11px] text-ink-mute">On leave or not working</span>
         </div>
       </div>
 
       {/* 3. Search & Filter Toolbar */}
-      <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex flex-col sm:flex-row items-center gap-3 flex-1">
+      <div className="card flex flex-col justify-between gap-4 p-4 md:flex-row md:items-end">
+        <div className="flex flex-1 flex-col items-end gap-3 sm:flex-row">
           <div className="w-full sm:w-72">
+            <label htmlFor="drv-search" className="field-label">Search</label>
             <Input
-              placeholder="Search driver by name, phone, DL, Aadhaar..."
+              id="drv-search"
+              placeholder="Name, phone or licence number"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="text-xs"
+              className="text-sm"
             />
           </div>
 
           <div className="w-full sm:w-48">
+            <label htmlFor="drv-status" className="field-label">Show only</label>
             <Select
-              placeholder="Filter by status"
+              id="drv-status"
+              placeholder="All drivers"
               value={status}
               options={DRIVER_STATUSES.map((s) => ({ value: s, label: s }))}
               onChange={setStatus}
@@ -146,8 +167,8 @@ export function DriversPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-slate-500">
-          <span>Showing <strong>{filteredDrivers.length}</strong> drivers</span>
+        <div className="text-sm text-ink-mute">
+          Showing <strong className="text-ink">{filteredDrivers.length}</strong> driver(s)
         </div>
       </div>
 
@@ -174,7 +195,7 @@ export function DriversPage() {
           setCreating(false);
           setEditingDriver(null);
         }}
-        title={editingDriver ? `Edit Driver: ${editingDriver.name}` : 'Register New Company Driver'}
+        title={editingDriver ? `Edit driver: ${editingDriver.name}` : 'Add a driver'}
         className="max-w-2xl sm:max-w-3xl"
       >
         <DriverForm
@@ -187,105 +208,113 @@ export function DriversPage() {
         />
       </Drawer>
 
-      {/* Drawer 2: Driver Verification Dossier & Profile Modal */}
-      {selectedDossierDriver && (
-        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
-          <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl space-y-0 text-xs animate-in fade-in my-auto">
-            {/* Dossier Header */}
-            <div className="bg-slate-900 text-white p-5 flex items-center justify-between">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 bg-emerald-500 text-slate-950 text-[10px] font-black rounded uppercase">
-                    Official Company Driver Dossier
-                  </span>
-                  <span className="text-[10px] font-mono text-slate-400">ID: {selectedDossierDriver._id}</span>
-                </div>
-                <h2 className="text-xl font-black text-white">{selectedDossierDriver.name}</h2>
-                <p className="text-slate-400 text-xs font-mono">{selectedDossierDriver.phone} | {selectedDossierDriver.email || 'No Email'}</p>
-              </div>
-              <button onClick={() => setSelectedDossierDriver(null)} className="text-slate-400 hover:text-white font-bold text-xl">✕</button>
-            </div>
-
-            {/* Dossier Content */}
-            <div className="p-6 space-y-5 bg-slate-50/50 max-h-[75vh] overflow-y-auto">
-              {/* Status Banner */}
-              <div className="flex items-center justify-between p-3.5 bg-white border border-slate-200 rounded-xl">
+      {/* Drawer 2: Driver profile */}
+      {selectedDossierDriver && (() => {
+        const d: any = selectedDossierDriver;
+        const licenceExpiry = d.licenseExpiry ? new Date(d.licenseExpiry) : null;
+        const licenceExpired = licenceExpiry ? licenceExpiry.getTime() < Date.now() : false;
+        const maskedAadhaar = d.aadhaarNumber
+          ? `•••• •••• ${String(d.aadhaarNumber).replace(/\s/g, '').slice(-4)}`
+          : 'Not provided';
+        const maskedBank = d.bankAccountNumber
+          ? `••••${String(d.bankAccountNumber).replace(/\s/g, '').slice(-4)}`
+          : null;
+        const emergency = d.emergencyContactName || d.emergencyContactPhone;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink/60 p-4">
+            <div className="my-auto w-full max-w-2xl overflow-hidden rounded-xl border border-line bg-surface shadow-pop">
+              <div className="flex items-start justify-between gap-3 bg-brand-700 p-5 text-white">
                 <div>
-                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Current Duty Status</span>
-                  <span className="font-extrabold text-slate-900 text-sm">{selectedDossierDriver.status || 'Available'}</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide">
+                      Driver profile
+                    </span>
+                    {d.status && (
+                      <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold">{d.status}</span>
+                    )}
+                  </div>
+                  <h2 className="mt-2 text-xl font-bold">{d.name}</h2>
+                  <p className="mt-0.5 text-sm text-white/80">
+                    {d.phone}
+                    {d.email ? ` · ${d.email}` : ''}
+                  </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="px-3 py-1 bg-emerald-100 text-emerald-800 font-bold text-xs rounded-full">
-                    {selectedDossierDriver.policeVerificationStatus || 'Cleared ✓'}
-                  </span>
-                  <span className="px-2.5 py-1 bg-amber-50 text-amber-900 font-extrabold text-xs rounded-full border border-amber-200">
-                    ★ {Number(selectedDossierDriver.rating || 5.0).toFixed(1)} Rating
-                  </span>
-                </div>
+                <button
+                  onClick={() => setSelectedDossierDriver(null)}
+                  aria-label="Close profile"
+                  className="rounded-md p-1 text-2xl leading-none text-white/80 hover:bg-white/10 hover:text-white"
+                >
+                  ×
+                </button>
               </div>
 
-              {/* Grid Details */}
-              <div className="grid grid-cols-2 gap-3 font-mono">
-                <div className="bg-white p-3 rounded-xl border border-slate-200">
-                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Driving License (DL)</span>
-                  <span className="font-bold text-slate-900">{selectedDossierDriver.licenseNumber || 'TS-09-2022-008921'}</span>
-                  <span className="text-[10px] text-slate-500 block mt-0.5">{selectedDossierDriver.licenseType || 'Commercial LMV'}</span>
+              <div className="max-h-[75vh] space-y-4 overflow-y-auto bg-brand-50/30 p-5">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-lg border border-line bg-surface p-3">
+                    <span className="block text-[11px] font-bold uppercase tracking-wide text-ink-mute">Driving licence</span>
+                    <span className="font-semibold text-ink">{d.licenseNumber || 'Not provided'}</span>
+                    <span className="mt-0.5 block text-xs text-ink-soft">{d.licenseType || 'Type not recorded'}</span>
+                  </div>
+                  <div className="rounded-lg border border-line bg-surface p-3">
+                    <span className="block text-[11px] font-bold uppercase tracking-wide text-ink-mute">Licence expiry</span>
+                    <span className={`font-semibold ${licenceExpired ? 'text-danger' : 'text-ink'}`}>
+                      {licenceExpiry ? licenceExpiry.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Not recorded'}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-ink-soft">
+                      {licenceExpiry ? (licenceExpired ? 'Expired — renew before assigning trips' : 'Valid') : 'Add the expiry date to get reminders'}
+                    </span>
+                  </div>
+                  <div className="rounded-lg border border-line bg-surface p-3">
+                    <span className="block text-[11px] font-bold uppercase tracking-wide text-ink-mute">ID number (Aadhaar)</span>
+                    <span className="font-semibold text-ink">{maskedAadhaar}</span>
+                  </div>
+                  <div className="rounded-lg border border-line bg-surface p-3">
+                    <span className="block text-[11px] font-bold uppercase tracking-wide text-ink-mute">Police verification</span>
+                    <span className="font-semibold text-ink">{d.policeVerificationStatus || 'Not recorded'}</span>
+                  </div>
                 </div>
-                <div className="bg-white p-3 rounded-xl border border-slate-200">
-                  <span className="text-[10px] text-slate-400 font-bold uppercase block">License Expiry</span>
-                  <span className="font-bold text-amber-700">
-                    {selectedDossierDriver.licenseExpiry
-                      ? new Date(selectedDossierDriver.licenseExpiry).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-                      : '28 Sep 2038'}
-                  </span>
-                  <span className="text-[10px] text-emerald-700 font-bold block mt-0.5">Valid & Active ✓</span>
-                </div>
-                <div className="bg-white p-3 rounded-xl border border-slate-200 col-span-2">
-                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Aadhaar Card No.</span>
-                  <span className="font-bold text-slate-900">{selectedDossierDriver.aadhaarNumber || 'XXXX-XXXX-8921'}</span>
-                  <span className="text-[10px] text-emerald-700 font-bold block mt-0.5">eKYC Matched ✓</span>
-                </div>
+
+                {(d.city || d.hub || d.preferredShift || d.baseSalary || d.hourlyRate || maskedBank) && (
+                  <div className="rounded-lg border border-line bg-surface p-3">
+                    <div className="text-sm font-bold text-ink">Work and pay</div>
+                    <div className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
+                      {d.city || d.hub ? <div><span className="text-ink-mute">Base:</span> <strong className="text-ink">{d.hub || d.city}</strong></div> : null}
+                      {d.preferredShift ? <div><span className="text-ink-mute">Preferred shift:</span> <strong className="text-ink">{d.preferredShift}</strong></div> : null}
+                      {d.baseSalary ? <div><span className="text-ink-mute">Monthly salary:</span> <strong className="text-ink">{inr(d.baseSalary)}</strong></div> : null}
+                      {d.hourlyRate ? <div><span className="text-ink-mute">Hourly rate:</span> <strong className="text-ink">{inr(d.hourlyRate)}</strong></div> : null}
+                      {maskedBank ? <div><span className="text-ink-mute">Bank account:</span> <strong className="text-ink">{maskedBank}</strong></div> : null}
+                      {d.ifscCode ? <div><span className="text-ink-mute">Bank code:</span> <strong className="text-ink">{d.ifscCode}</strong></div> : null}
+                    </div>
+                  </div>
+                )}
+
+                {emergency ? (
+                  <div className="rounded-lg border border-warn/30 bg-warn/5 p-3 text-sm">
+                    <div className="font-bold text-ink">Emergency contact</div>
+                    <div className="mt-1 text-ink-soft">
+                      {d.emergencyContactName || 'Contact'}{d.emergencyContactPhone ? ` · ${d.emergencyContactPhone}` : ''}
+                    </div>
+                  </div>
+                ) : null}
               </div>
 
-              {/* Hub & Financial Payroll Details */}
-              <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-2">
-                <span className="font-bold text-slate-900 text-xs block border-b pb-1.5">Hub Assignment & Financial Payroll</span>
-                <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
-                  <div>Assigned Hub: <strong>{selectedDossierDriver.city || selectedDossierDriver.hub || 'Hyderabad Hub'}</strong></div>
-                  <div>Shift: <strong>{selectedDossierDriver.preferredShift || 'Day Shift'}</strong></div>
-                  <div>Base Monthly Salary: <strong className="text-emerald-700">{inr(selectedDossierDriver.baseSalary || 22000)}</strong></div>
-                  <div>Overtime Rate: <strong>₹{selectedDossierDriver.hourlyRate || 150} / hr</strong></div>
-                  <div>Bank Account: <strong>{selectedDossierDriver.bankAccountNumber || '990812345678'}</strong></div>
-                  <div>Bank IFSC: <strong>{selectedDossierDriver.ifscCode || 'HDFC0000123'}</strong></div>
-                </div>
+              <div className="flex items-center justify-between gap-2 border-t border-line bg-surface p-4">
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setEditingDriver(selectedDossierDriver);
+                    setSelectedDossierDriver(null);
+                    setCreating(true);
+                  }}
+                >
+                  Edit details
+                </Button>
+                <Button onClick={() => setSelectedDossierDriver(null)}>Close</Button>
               </div>
-
-              {/* Emergency Contact */}
-              <div className="bg-rose-50 border border-rose-200 p-3 rounded-xl text-rose-900 text-[11px] font-mono flex justify-between">
-                <span>Emergency Contact Person: <strong>{selectedDossierDriver.emergencyContactName || 'Spouse / Parent'}</strong></span>
-                <span>Phone: <strong>{selectedDossierDriver.emergencyContactPhone || '+91 98765 43210'}</strong></span>
-              </div>
-            </div>
-
-            {/* Dossier Footer */}
-            <div className="bg-slate-100 p-4 border-t flex justify-between items-center">
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setEditingDriver(selectedDossierDriver);
-                  setSelectedDossierDriver(null);
-                  setCreating(true);
-                }}
-              >
-                ✏️ Edit Profile Details
-              </Button>
-              <Button onClick={() => setSelectedDossierDriver(null)} className="bg-slate-900 text-white font-bold">
-                Close Driver Dossier
-              </Button>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

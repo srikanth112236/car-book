@@ -3,101 +3,152 @@ import { Suspense, lazy, type ReactNode } from 'react';
 import { NAV_CHUNKS } from '@/app/nav-chunks';
 import { AdminShell } from '@/app/layouts/AdminShell';
 import { CustomerLayout } from '@/app/layouts/CustomerLayout';
-import { LoginPage } from '@/features/auth/pages/LoginPage';
-import { ForgotPasswordPage } from '@/features/auth/pages/ForgotPasswordPage';
-import { ResetPasswordPage } from '@/features/auth/pages/ResetPasswordPage';
-import { ProfilePage } from '@/features/auth/pages/ProfilePage';
+import { DriverShell } from '@/app/layouts/DriverShell';
+const LoginPage = lazy(() => import('@/features/auth/pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const ForgotPasswordPage = lazy(() => import('@/features/auth/pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })));
+const ResetPasswordPage = lazy(() => import('@/features/auth/pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
+const AcceptInvitePage = lazy(() => import('@/features/auth/pages/AcceptInvitePage').then((m) => ({ default: m.AcceptInvitePage })));
+const VerifyEmailPage = lazy(() => import('@/features/auth/pages/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage })));
+const ProfilePage = lazy(() => import('@/features/auth/pages/ProfilePage').then((m) => ({ default: m.ProfilePage })));
 import { ProtectedRoute } from '@/features/auth/components/ProtectedRoute';
+import { AdminPortalGuard } from '@/features/auth/components/AdminPortalGuard';
 import { RequireSuperAdmin } from '@/features/auth/components/RequireSuperAdmin';
 import { RequirePermission } from '@/features/rbac/components/RequirePermission';
 import { RequireRole } from '@/features/auth/components/RequireRole';
 import { ROUTE_PERMISSIONS } from '@/app/route-permissions';
-import { StaffListPage } from '@/features/rbac/pages/StaffListPage';
-import { RoleListPage } from '@/features/rbac/pages/RoleListPage';
-import { RoleEditPage } from '@/features/rbac/pages/RoleEditPage';
-import { LeadListPage } from '@/features/leads/pages/LeadListPage';
-import { LeadPipelinePage } from '@/features/leads/pages/LeadPipelinePage';
-import { AssignLeadsPage } from '@/features/leads/pages/AssignLeadsPage';
-import { LeadDetailPage } from '@/features/leads/pages/LeadDetailPage';
-import { FollowUpsPage } from '@/features/leads/pages/FollowUpsPage';
-import { CustomerListPage } from '@/features/customers/pages/CustomerListPage';
-import { CustomerDetailPage } from '@/features/customers/pages/CustomerDetailPage';
-import { BookingListPage } from '@/features/bookings/pages/BookingListPage';
-import { BookingCreatePage } from '@/features/bookings/pages/BookingCreatePage';
-import { BookingDetailPage } from '@/features/bookings/pages/BookingDetailPage';
-import { AdminHandoverPage } from '@/features/bookings/pages/AdminHandoverPage';
-import { QuoteListPage } from '@/features/bookings/pages/QuoteListPage';
-import { QuoteDetailPage } from '@/features/bookings/pages/QuoteDetailPage';
-import { QuoteCreatePage } from '@/features/bookings/pages/QuoteCreatePage';
-import { CustomerQuoteViewPage } from '@/features/bookings/pages/CustomerQuoteViewPage';
-import { PackagesPage } from '@/features/bookings/pages/PackagesPage';
-import { BookingCalendarPage } from '@/features/bookings/pages/BookingCalendarPage';
-import { AvailabilityPage } from '@/features/bookings/pages/AvailabilityPage';
-import { VehiclesPage } from '@/features/fleet/pages/VehiclesPage';
-import { VehicleDetailPage } from '@/features/fleet/pages/VehicleDetailPage';
-import { CategoriesPage } from '@/features/fleet/pages/CategoriesPage';
-import { FeaturesPage } from '@/features/fleet/pages/FeaturesPage';
-import { DocumentsPage } from '@/features/fleet/pages/DocumentsPage';
-import { DriversPage } from '@/features/drivers/pages/DriversPage';
-import { DriverDetailPage } from '@/features/drivers/pages/DriverDetailPage';
-import { DispatchBoardPage } from '@/features/operations/pages/DispatchBoardPage';
-import { PaymentsPage } from '@/features/finance/pages/PaymentsPage';
-import { PaymentDetailPage } from '@/features/finance/pages/PaymentDetailPage';
-import { InvoicesPage } from '@/features/finance/pages/InvoicesPage';
-import { InvoiceDetailPage } from '@/features/finance/pages/InvoiceDetailPage';
-import { DiscountsPage } from '@/features/finance/pages/DiscountsPage';
-import { OffersPage } from '@/features/finance/pages/OffersPage';
-import { RewardsPage } from '@/features/rewards/pages/RewardsPage';
-import { ReferralsPage } from '@/features/rewards/pages/ReferralsPage';
-import { ReportsHubPage } from '@/features/reports/pages/ReportsHubPage';
-import { ReportDetailPage } from '@/features/reports/pages/ReportDetailPage';
-import { CompanySettingsPage } from '@/features/settings/pages/CompanySettingsPage';
-import { BranchesPage } from '@/features/settings/pages/BranchesPage';
-import { FeatureFlagsPage } from '@/features/settings/pages/FeatureFlagsPage';
+const StaffListPage = lazy(() => import('@/features/rbac/pages/StaffListPage').then((m) => ({ default: m.StaffListPage })));
+const RoleListPage = lazy(() => import('@/features/rbac/pages/RoleListPage').then((m) => ({ default: m.RoleListPage })));
+const RoleEditPage = lazy(() => import('@/features/rbac/pages/RoleEditPage').then((m) => ({ default: m.RoleEditPage })));
+const LeadListPage = lazy(() => import('@/features/leads/pages/LeadListPage').then((m) => ({ default: m.LeadListPage })));
+const LeadPipelinePage = lazy(() => import('@/features/leads/pages/LeadPipelinePage').then((m) => ({ default: m.LeadPipelinePage })));
+const AssignLeadsPage = lazy(() => import('@/features/leads/pages/AssignLeadsPage').then((m) => ({ default: m.AssignLeadsPage })));
+const LeadDetailPage = lazy(() => import('@/features/leads/pages/LeadDetailPage').then((m) => ({ default: m.LeadDetailPage })));
+const FollowUpsPage = lazy(() => import('@/features/leads/pages/FollowUpsPage').then((m) => ({ default: m.FollowUpsPage })));
+const CustomerListPage = lazy(() => import('@/features/customers/pages/CustomerListPage').then((m) => ({ default: m.CustomerListPage })));
+const CustomerDetailPage = lazy(() => import('@/features/customers/pages/CustomerDetailPage').then((m) => ({ default: m.CustomerDetailPage })));
+const BookingListPage = lazy(() => import('@/features/bookings/pages/BookingListPage').then((m) => ({ default: m.BookingListPage })));
+const BookingCreatePage = lazy(() => import('@/features/bookings/pages/BookingCreatePage').then((m) => ({ default: m.BookingCreatePage })));
+const BookingAutomationPage = lazy(() => import('@/features/bookings/pages/BookingAutomationPage').then((m) => ({ default: m.BookingAutomationPage })));
+const AllocationsPage = lazy(() => import('@/features/bookings/pages/AllocationsPage').then((m) => ({ default: m.AllocationsPage })));
+const BookingDetailPage = lazy(() => import('@/features/bookings/pages/BookingDetailPage').then((m) => ({ default: m.BookingDetailPage })));
+const AdminHandoverPage = lazy(() => import('@/features/bookings/pages/AdminHandoverPage').then((m) => ({ default: m.AdminHandoverPage })));
+const OfflineQueuePage = lazy(() => import('@/features/bookings/pages/OfflineQueuePage').then((m) => ({ default: m.OfflineQueuePage })));
+const QuoteListPage = lazy(() => import('@/features/bookings/pages/QuoteListPage').then((m) => ({ default: m.QuoteListPage })));
+const QuoteDetailPage = lazy(() => import('@/features/bookings/pages/QuoteDetailPage').then((m) => ({ default: m.QuoteDetailPage })));
+const QuoteCreatePage = lazy(() => import('@/features/bookings/pages/QuoteCreatePage').then((m) => ({ default: m.QuoteCreatePage })));
+const CustomerQuoteViewPage = lazy(() => import('@/features/bookings/pages/CustomerQuoteViewPage').then((m) => ({ default: m.CustomerQuoteViewPage })));
+const PackagesPage = lazy(() => import('@/features/bookings/pages/PackagesPage').then((m) => ({ default: m.PackagesPage })));
+const BookingCalendarPage = lazy(() => import('@/features/bookings/pages/BookingCalendarPage').then((m) => ({ default: m.BookingCalendarPage })));
+const AvailabilityPage = lazy(() => import('@/features/bookings/pages/AvailabilityPage').then((m) => ({ default: m.AvailabilityPage })));
+const VehiclesPage = lazy(() => import('@/features/fleet/pages/VehiclesPage').then((m) => ({ default: m.VehiclesPage })));
+const VehicleDetailPage = lazy(() => import('@/features/fleet/pages/VehicleDetailPage').then((m) => ({ default: m.VehicleDetailPage })));
+const AssetClassesPage = lazy(() => import('@/features/fleet/pages/AssetClassesPage').then((m) => ({ default: m.AssetClassesPage })));
+const AssetClassDetailPage = lazy(() => import('@/features/fleet/pages/AssetClassesPage').then((m) => ({ default: m.AssetClassDetailPage })));
+const TelematicsPage = lazy(() => import('@/features/fleet/pages/TelematicsPage').then((m) => ({ default: m.TelematicsPage })));
+const CategoriesPage = lazy(() => import('@/features/fleet/pages/CategoriesPage').then((m) => ({ default: m.CategoriesPage })));
+const RateCardsPage = lazy(() => import('@/features/fleet/pages/RateCardsPage').then((m) => ({ default: m.RateCardsPage })));
+const ProjectSitesPage = lazy(() => import('@/features/fleet/pages/ProjectSitesPage').then((m) => ({ default: m.ProjectSitesPage })));
+const FleetOpsPage = lazy(() => import('@/features/fleet/pages/FleetOpsPage').then((m) => ({ default: m.FleetOpsPage })));
+const ComplianceCenterPage = lazy(() => import('@/features/fleet/pages/ComplianceCenterPage').then((m) => ({ default: m.ComplianceCenterPage })));
+const FeaturesPage = lazy(() => import('@/features/fleet/pages/FeaturesPage').then((m) => ({ default: m.FeaturesPage })));
+const DocumentsPage = lazy(() => import('@/features/fleet/pages/DocumentsPage').then((m) => ({ default: m.DocumentsPage })));
+const DriversPage = lazy(() => import('@/features/drivers/pages/DriversPage').then((m) => ({ default: m.DriversPage })));
+const DriverDetailPage = lazy(() => import('@/features/drivers/pages/DriverDetailPage').then((m) => ({ default: m.DriverDetailPage })));
+const DispatchBoardPage = lazy(() => import('@/features/operations/pages/DispatchBoardPage').then((m) => ({ default: m.DispatchBoardPage })));
+const PaymentsPage = lazy(() => import('@/features/finance/pages/PaymentsPage').then((m) => ({ default: m.PaymentsPage })));
+const ReconciliationPage = lazy(() => import('@/features/finance/pages/ReconciliationPage').then((m) => ({ default: m.ReconciliationPage })));
+const GstReconciliationPage = lazy(() => import('@/features/finance/pages/GstReconciliationPage').then((m) => ({ default: m.GstReconciliationPage })));
+const PaymentDetailPage = lazy(() => import('@/features/finance/pages/PaymentDetailPage').then((m) => ({ default: m.PaymentDetailPage })));
+const InvoicesPage = lazy(() => import('@/features/finance/pages/InvoicesPage').then((m) => ({ default: m.InvoicesPage })));
+const InvoiceDetailPage = lazy(() => import('@/features/finance/pages/InvoiceDetailPage').then((m) => ({ default: m.InvoiceDetailPage })));
+const DiscountsPage = lazy(() => import('@/features/finance/pages/DiscountsPage').then((m) => ({ default: m.DiscountsPage })));
+const OffersPage = lazy(() => import('@/features/finance/pages/OffersPage').then((m) => ({ default: m.OffersPage })));
+const RewardsPage = lazy(() => import('@/features/rewards/pages/RewardsPage').then((m) => ({ default: m.RewardsPage })));
+const ReferralsPage = lazy(() => import('@/features/rewards/pages/ReferralsPage').then((m) => ({ default: m.ReferralsPage })));
+const ReportsHubPage = lazy(() => import('@/features/reports/pages/ReportsHubPage').then((m) => ({ default: m.ReportsHubPage })));
+const ReportDetailPage = lazy(() => import('@/features/reports/pages/ReportDetailPage').then((m) => ({ default: m.ReportDetailPage })));
+const ConsolidatedDashboardPage = lazy(() => import('@/features/reports/pages/ConsolidatedDashboardPage').then((m) => ({ default: m.ConsolidatedDashboardPage })));
+const Reports360Page = lazy(() => import('@/features/reports/pages/Reports360Page').then((m) => ({ default: m.Reports360Page })));
+const CompanySettingsPage = lazy(() => import('@/features/settings/pages/CompanySettingsPage').then((m) => ({ default: m.CompanySettingsPage })));
+const BranchesPage = lazy(() => import('@/features/settings/pages/BranchesPage').then((m) => ({ default: m.BranchesPage })));
+const FeatureFlagsPage = lazy(() => import('@/features/settings/pages/FeatureFlagsPage').then((m) => ({ default: m.FeatureFlagsPage })));
+const ApprovalsPage = lazy(() => import('@/features/settings/pages/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })));
+const AccountConsolePage = lazy(() => import('@/features/settings/pages/AccountConsolePage').then((m) => ({ default: m.AccountConsolePage })));
+const OutboxPage = lazy(() => import('@/features/settings/pages/OutboxPage').then((m) => ({ default: m.OutboxPage })));
+const TenantControlCenterPage = lazy(() => import('@/features/settings/pages/TenantControlCenterPage').then((m) => ({ default: m.TenantControlCenterPage })));
+const TenantEntitlementsPage = lazy(() => import('@/features/settings/pages/TenantEntitlementsPage').then((m) => ({ default: m.TenantEntitlementsPage })));
+const TenantIntegrationsPage = lazy(() => import('@/features/settings/pages/TenantIntegrationsPage').then((m) => ({ default: m.TenantIntegrationsPage })));
+const TenantAuditLogsPage = lazy(() => import('@/features/settings/pages/TenantAuditLogsPage').then((m) => ({ default: m.TenantAuditLogsPage })));
+const PilotUatPage = lazy(() => import('@/features/pilot-uat/pages/PilotUatPage').then((m) => ({ default: m.PilotUatPage })));
 import { PortalGuard } from '@/features/customer-portal/components/PortalGuard';
-import { PortalLoginPage } from '@/features/customer-portal/pages/PortalLoginPage';
-import { PortalDashboardPage } from '@/features/customer-portal/pages/PortalDashboardPage';
-import { PortalBookingsPage } from '@/features/customer-portal/pages/PortalBookingsPage';
-import { PortalBookingDetailPage } from '@/features/customer-portal/pages/PortalBookingDetailPage';
-import { PortalHandoverPage } from '@/features/customer-portal/pages/PortalHandoverPage';
-import { PortalInvoicesPage, PortalPaymentsPage } from '@/features/customer-portal/pages/PortalMoneyPages';
-import { PortalReferralsPage, PortalRewardsPage } from '@/features/customer-portal/pages/PortalRewardsPages';
-import { PortalOffersPage, PortalProfilePage, PortalReviewsPage } from '@/features/customer-portal/pages/PortalMorePages';
-import { PortalQuotePage } from '@/features/customer-portal/pages/PortalQuotePage';
-import { DashboardPage } from '@/features/dashboard/pages/DashboardPage';
-import { CustomerHomePage } from '@/features/customer/pages/CustomerHomePage';
-import { NotificationsPage } from '@/features/notifications/pages/NotificationsPage';
-import { AiOptimizerPage } from '@/features/operations/AiOptimizerPage';
-import { AdminSubscriptionsPage } from '@/features/finance/AdminSubscriptionsPage';
-import { AdminContractManager } from '@/features/bookings/AdminContractManager';
-import { CustomerSubscriptionPage } from '@/features/customer-portal/CustomerSubscriptionPage';
-import { CustomerESignPage } from '@/features/customer-portal/CustomerESignPage';
-import { AdminContractsListPage } from '@/features/bookings/pages/AdminContractsListPage';
-import { DriverDutyPage } from '@/features/drivers/pages/DriverDutyPage';
-import { DriverBookingsPage } from '@/features/drivers/pages/DriverBookingsPage';
-import { DriverDispatchPage } from '@/features/drivers/pages/DriverDispatchPage';
-import { DriverAvailabilityPage } from '@/features/drivers/pages/DriverAvailabilityPage';
-import { PromotionsPage } from '@/features/sales/pages/PromotionsPage';
-import { DataExportPage } from '@/features/settings/pages/DataExportPage';
-import { DriverTripsHistoryPage } from '@/features/drivers/pages/DriverTripsHistoryPage';
-import { PortalContractsPage } from '@/features/customer-portal/pages/PortalContractsPage';
-import { AdminFinancePage } from '@/features/finance/pages/AdminFinancePage';
-import { RevenueCollectionsPage } from '@/features/finance/pages/RevenueCollectionsPage';
-import { DriverPayrollPage } from '@/features/finance/pages/DriverPayrollPage';
-import { OperationalExpensesPage } from '@/features/finance/pages/OperationalExpensesPage';
-import { PaymentRemindersPage } from '@/features/finance/pages/PaymentRemindersPage';
+const PortalLoginPage = lazy(() => import('@/features/customer-portal/pages/PortalLoginPage').then((m) => ({ default: m.PortalLoginPage })));
+const PortalDashboardPage = lazy(() => import('@/features/customer-portal/pages/PortalDashboardPage').then((m) => ({ default: m.PortalDashboardPage })));
+const PortalBookingsPage = lazy(() => import('@/features/customer-portal/pages/PortalBookingsPage').then((m) => ({ default: m.PortalBookingsPage })));
+const PortalBookingDetailPage = lazy(() => import('@/features/customer-portal/pages/PortalBookingDetailPage').then((m) => ({ default: m.PortalBookingDetailPage })));
+const PortalHandoverPage = lazy(() => import('@/features/customer-portal/pages/PortalHandoverPage').then((m) => ({ default: m.PortalHandoverPage })));
+const PortalInvoicesPage = lazy(() => import('@/features/customer-portal/pages/PortalMoneyPages').then((m) => ({ default: m.PortalInvoicesPage })));
+const PortalPaymentsPage = lazy(() => import('@/features/customer-portal/pages/PortalMoneyPages').then((m) => ({ default: m.PortalPaymentsPage })));
+const PortalReferralsPage = lazy(() => import('@/features/customer-portal/pages/PortalRewardsPages').then((m) => ({ default: m.PortalReferralsPage })));
+const PortalRewardsPage = lazy(() => import('@/features/customer-portal/pages/PortalRewardsPages').then((m) => ({ default: m.PortalRewardsPage })));
+const PortalOffersPage = lazy(() => import('@/features/customer-portal/pages/PortalMorePages').then((m) => ({ default: m.PortalOffersPage })));
+const PortalProfilePage = lazy(() => import('@/features/customer-portal/pages/PortalMorePages').then((m) => ({ default: m.PortalProfilePage })));
+const PortalReviewsPage = lazy(() => import('@/features/customer-portal/pages/PortalMorePages').then((m) => ({ default: m.PortalReviewsPage })));
+const PortalPaymentMethodsPage = lazy(() => import('@/features/customer-portal/pages/PortalSupportPrivacyPages').then((m) => ({ default: m.PortalPaymentMethodsPage })));
+const PortalPrivacyPage = lazy(() => import('@/features/customer-portal/pages/PortalSupportPrivacyPages').then((m) => ({ default: m.PortalPrivacyPage })));
+const PortalSupportPage = lazy(() => import('@/features/customer-portal/pages/PortalSupportPrivacyPages').then((m) => ({ default: m.PortalSupportPage })));
+const PortalQuotePage = lazy(() => import('@/features/customer-portal/pages/PortalQuotePage').then((m) => ({ default: m.PortalQuotePage })));
+const PortalBookPage = lazy(() => import('@/features/customer-portal/pages/PortalBookPage').then((m) => ({ default: m.PortalBookPage })));
+const DashboardPage = lazy(() => import('@/features/dashboard/pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const CommandCenterPage = lazy(() => import('@/features/operations/pages/CommandCenterPage').then((m) => ({ default: m.CommandCenterPage })));
+import { PublicLayout } from '@/features/public/layouts/PublicLayout';
+const PublicHomePage = lazy(() => import('@/features/public/pages/HomePage').then((m) => ({ default: m.HomePage })));
+const PublicServicesPage = lazy(() => import('@/features/public/pages/ServicesPage').then((m) => ({ default: m.ServicesPage })));
+const PublicFleetPage = lazy(() => import('@/features/public/pages/FleetPage').then((m) => ({ default: m.FleetPage })));
+const PublicBookingPage = lazy(() => import('@/features/public/pages/PublicBookingPage').then((m) => ({ default: m.PublicBookingPage })));
+const CataloguePage = lazy(() => import('@/features/superadmin/CataloguePage').then((m) => ({ default: m.CataloguePage })));
+const SuperadminGovernancePage = lazy(() => import('@/features/superadmin/SuperadminGovernancePage').then((m) => ({ default: m.SuperadminGovernancePage })));
+const SuperadminTenant360Page = lazy(() => import('@/features/superadmin/SuperadminTenant360Page').then((m) => ({ default: m.SuperadminTenant360Page })));
+const BillingOperationsPage = lazy(() => import('@/features/superadmin/BillingOperationsPage').then((m) => ({ default: m.BillingOperationsPage })));
+const PublicTrackingPage = lazy(() => import('@/features/public/pages/PublicTrackingPage').then((m) => ({ default: m.PublicTrackingPage })));
+const PublicGuestRecoveryPage = lazy(() => import('@/features/public/pages/PublicGuestRecoveryPage').then((m) => ({ default: m.PublicGuestRecoveryPage })));
+const PublicPricingPage = lazy(() => import('@/features/public/pages/PricingPage').then((m) => ({ default: m.PricingPage })));
+const PublicAboutPage = lazy(() => import('@/features/public/pages/AboutPage').then((m) => ({ default: m.AboutPage })));
+const PublicContactPage = lazy(() => import('@/features/public/pages/ContactPage').then((m) => ({ default: m.ContactPage })));
+const PublicFaqPage = lazy(() => import('@/features/public/pages/FaqPage').then((m) => ({ default: m.FaqPage })));
+const CustomerHomePage = lazy(() => import('@/features/customer/pages/CustomerHomePage').then((m) => ({ default: m.CustomerHomePage })));
+const NotificationsPage = lazy(() => import('@/features/notifications/pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
+const AiOptimizerPage = lazy(() => import('@/features/operations/AiOptimizerPage').then((m) => ({ default: m.AiOptimizerPage })));
+const AdminSubscriptionsPage = lazy(() => import('@/features/finance/AdminSubscriptionsPage').then((m) => ({ default: m.AdminSubscriptionsPage })));
+const AdminContractManager = lazy(() => import('@/features/bookings/AdminContractManager').then((m) => ({ default: m.AdminContractManager })));
+const CustomerSubscriptionPage = lazy(() => import('@/features/customer-portal/CustomerSubscriptionPage').then((m) => ({ default: m.CustomerSubscriptionPage })));
+const CustomerESignPage = lazy(() => import('@/features/customer-portal/CustomerESignPage').then((m) => ({ default: m.CustomerESignPage })));
+const AdminContractsListPage = lazy(() => import('@/features/bookings/pages/AdminContractsListPage').then((m) => ({ default: m.AdminContractsListPage })));
+const DriverDutyPage = lazy(() => import('@/features/drivers/pages/DriverDutyPage').then((m) => ({ default: m.DriverDutyPage })));
+const DriverBookingsPage = lazy(() => import('@/features/drivers/pages/DriverBookingsPage').then((m) => ({ default: m.DriverBookingsPage })));
+const DriverDispatchPage = lazy(() => import('@/features/drivers/pages/DriverDispatchPage').then((m) => ({ default: m.DriverDispatchPage })));
+const DriverAvailabilityPage = lazy(() => import('@/features/drivers/pages/DriverAvailabilityPage').then((m) => ({ default: m.DriverAvailabilityPage })));
+const PromotionsPage = lazy(() => import('@/features/sales/pages/PromotionsPage').then((m) => ({ default: m.PromotionsPage })));
+const DataExportPage = lazy(() => import('@/features/settings/pages/DataExportPage').then((m) => ({ default: m.DataExportPage })));
+const DriverTripsHistoryPage = lazy(() => import('@/features/drivers/pages/DriverTripsHistoryPage').then((m) => ({ default: m.DriverTripsHistoryPage })));
+const DriverProfilePage = lazy(() => import('@/features/drivers/pages/DriverProfilePage').then((m) => ({ default: m.DriverProfilePage })));
+const PortalContractsPage = lazy(() => import('@/features/customer-portal/pages/PortalContractsPage').then((m) => ({ default: m.PortalContractsPage })));
+const AdminFinancePage = lazy(() => import('@/features/finance/pages/AdminFinancePage').then((m) => ({ default: m.AdminFinancePage })));
+const RevenueCollectionsPage = lazy(() => import('@/features/finance/pages/RevenueCollectionsPage').then((m) => ({ default: m.RevenueCollectionsPage })));
+const DriverPayrollPage = lazy(() => import('@/features/finance/pages/DriverPayrollPage').then((m) => ({ default: m.DriverPayrollPage })));
+const OperationalExpensesPage = lazy(() => import('@/features/finance/pages/OperationalExpensesPage').then((m) => ({ default: m.OperationalExpensesPage })));
+const PaymentRemindersPage = lazy(() => import('@/features/finance/pages/PaymentRemindersPage').then((m) => ({ default: m.PaymentRemindersPage })));
 import { NotFoundPage } from '@/app/pages/NotFoundPage';
 import { ForbiddenPage } from '@/app/pages/ForbiddenPage';
-import { SalesDashboardPage } from '@/features/sales/pages/SalesDashboardPage';
-import { SalesLeadListPage } from '@/features/sales/pages/SalesLeadListPage';
-import { SalesPipelinePage } from '@/features/sales/pages/SalesPipelinePage';
-import { SalesBookingsPage } from '@/features/sales/pages/SalesBookingsPage';
-import { SalesFollowUpsPage } from '@/features/sales/pages/SalesFollowUpsPage';
-import { SalesPackagesPage } from '@/features/sales/pages/SalesPackagesPage';
-import { SalesVehiclesPage } from '@/features/sales/pages/SalesVehiclesPage';
-import { SalesDriversPage } from '@/features/sales/pages/SalesDriversPage';
-import { SalesAvailabilityPage } from '@/features/sales/pages/SalesAvailabilityPage';
-import { SalesDispatchPage } from '@/features/sales/pages/SalesDispatchPage';
+const SalesDashboardPage = lazy(() => import('@/features/sales/pages/SalesDashboardPage').then((m) => ({ default: m.SalesDashboardPage })));
+const SalesLeadListPage = lazy(() => import('@/features/sales/pages/SalesLeadListPage').then((m) => ({ default: m.SalesLeadListPage })));
+const SalesPipelinePage = lazy(() => import('@/features/sales/pages/SalesPipelinePage').then((m) => ({ default: m.SalesPipelinePage })));
+const SalesBookingsPage = lazy(() => import('@/features/sales/pages/SalesBookingsPage').then((m) => ({ default: m.SalesBookingsPage })));
+const SalesFollowUpsPage = lazy(() => import('@/features/sales/pages/SalesFollowUpsPage').then((m) => ({ default: m.SalesFollowUpsPage })));
+const SalesPackagesPage = lazy(() => import('@/features/sales/pages/SalesPackagesPage').then((m) => ({ default: m.SalesPackagesPage })));
+const SalesVehiclesPage = lazy(() => import('@/features/sales/pages/SalesVehiclesPage').then((m) => ({ default: m.SalesVehiclesPage })));
+const SalesDriversPage = lazy(() => import('@/features/sales/pages/SalesDriversPage').then((m) => ({ default: m.SalesDriversPage })));
+const SalesAvailabilityPage = lazy(() => import('@/features/sales/pages/SalesAvailabilityPage').then((m) => ({ default: m.SalesAvailabilityPage })));
+const SalesDispatchPage = lazy(() => import('@/features/sales/pages/SalesDispatchPage').then((m) => ({ default: m.SalesDispatchPage })));
 // Phase 5 harden: role chunks load lazily — one bundle per role (see nav-chunks.ts).
 const SuperadminDashboardPage = lazy(() =>
   import(/* webpackChunkName: "superadmin-pages" */ '@/features/superadmin/SuperadminDashboardPage').then((m) => ({
@@ -159,6 +210,11 @@ const SuperadminEnterpriseContractsPage = lazy(() =>
     default: m.SuperadminEnterpriseContractsPage,
   })),
 );
+const SuperadminKnowledgeBasePage = lazy(() =>
+  import(/* webpackChunkName: "superadmin-pages" */ '@/features/superadmin/SuperadminKnowledgeBasePage').then((m) => ({
+    default: m.SuperadminKnowledgeBasePage,
+  })),
+);
 const SuperadminPayoutsSettlementsPage = lazy(() =>
   import(/* webpackChunkName: "superadmin-pages" */ '@/features/superadmin/SuperadminPayoutsSettlementsPage').then((m) => ({
     default: m.SuperadminPayoutsSettlementsPage,
@@ -187,6 +243,11 @@ const PartnerTenantsPage = lazy(() =>
 const PartnerPayoutsPage = lazy(() =>
   import(/* webpackChunkName: "partner-pages" */ '@/features/partner/PartnerPayoutsPage').then((m) => ({
     default: m.PartnerPayoutsPage,
+  })),
+);
+const PartnerStatementPage = lazy(() =>
+  import(/* webpackChunkName: "partner-pages" */ '@/features/partner/PartnerStatementPage').then((m) => ({
+    default: m.PartnerStatementPage,
   })),
 );
 const PartnerAnalyticsPage = lazy(() =>
@@ -221,23 +282,74 @@ void NAV_CHUNKS;
 function Chunk({ children }: { children: ReactNode }) {
   return <Suspense fallback={<p className="p-6 text-sm text-ink-mute">Loading…</p>}>{children}</Suspense>;
 }
-import { AdminSaaSBillingPage } from '@/features/admin/AdminSaaSBillingPage';
-import { TenantSupportPage } from '@/features/admin/TenantSupportPage';
-import { VendorPayoutsPage } from '@/features/admin/VendorPayoutsPage';
-import { PlatformOffersPage } from '@/features/admin/PlatformOffersPage';
-import { SaasInvoicesPage } from '@/features/admin/SaasInvoicesPage';
-import { RegisterPage } from '@/features/auth/pages/RegisterPage';
+const AdminSaaSBillingPage = lazy(() => import('@/features/admin/AdminSaaSBillingPage').then((m) => ({ default: m.AdminSaaSBillingPage })));
+const TenantSupportPage = lazy(() => import('@/features/admin/TenantSupportPage').then((m) => ({ default: m.TenantSupportPage })));
+const VendorPayoutsPage = lazy(() => import('@/features/admin/VendorPayoutsPage').then((m) => ({ default: m.VendorPayoutsPage })));
+const PlatformOffersPage = lazy(() => import('@/features/admin/PlatformOffersPage').then((m) => ({ default: m.PlatformOffersPage })));
+const SaasInvoicesPage = lazy(() => import('@/features/admin/SaasInvoicesPage').then((m) => ({ default: m.SaasInvoicesPage })));
+const RegisterPage = lazy(() => import('@/features/auth/pages/RegisterPage').then((m) => ({ default: m.RegisterPage })));
 
 /**
  * Phase 2 routes: auth + RBAC screens.
  * Domain routes (crm, bookings, fleet, …) land here in later phases.
  */
+const PublicSaasPage = lazy(() =>
+  import('@/features/public/pages/SaasPage').then((m) => ({ default: m.SaasPage })),
+);
+const PublicCaasPage = lazy(() =>
+  import('@/features/public/pages/CaasPage').then((m) => ({ default: m.CaasPage })),
+);
+const PublicFleetDetailPage = lazy(() =>
+  import('@/features/public/pages/FleetDetailPage').then((m) => ({ default: m.FleetDetailPage })),
+);
+const PublicBlogPage = lazy(() =>
+  import('@/features/public/pages/BlogPage').then((m) => ({ default: m.BlogPage })),
+);
+const PublicBlogPostPage = lazy(() =>
+  import('@/features/public/pages/BlogPostPage').then((m) => ({ default: m.BlogPostPage })),
+);
+const PublicLegalPage = lazy(() =>
+  import('@/features/public/pages/LegalPage').then((m) => ({ default: m.LegalPage })),
+);
+const BlogAdminPage = lazy(() =>
+  import('@/features/content/pages/BlogAdminPage').then((m) => ({ default: m.BlogAdminPage })),
+);
+const PricingAdminPage = lazy(() =>
+  import('@/features/content/pages/PricingAdminPage').then((m) => ({ default: m.PricingAdminPage })),
+);
+const NewsletterAdminPage = lazy(() =>
+  import('@/features/content/pages/NewsletterAdminPage').then((m) => ({
+    default: m.NewsletterAdminPage,
+  })),
+);
+const CaasAdminPage = lazy(() =>
+  import('@/features/content/pages/CaasAdminPage').then((m) => ({ default: m.CaasAdminPage })),
+);
+
+function PublicChunk({ children }: { children: ReactNode }) {
+  return (
+    <Suspense
+      fallback={
+        <div className="pub-section">
+          <div className="pub-container">
+            <p className="text-sm font-semibold text-[var(--pub-ink-mute)]">Loading…</p>
+          </div>
+        </div>
+      }
+    >
+      {children}
+    </Suspense>
+  );
+}
+
 export const router = createBrowserRouter(
   [
   { path: '/login', element: <LoginPage /> },
   { path: '/register', element: <RegisterPage /> },
   { path: '/forgot-password', element: <ForgotPasswordPage /> },
   { path: '/reset-password', element: <ResetPasswordPage /> },
+  { path: '/accept-invite', element: <AcceptInvitePage /> },
+  { path: '/verify-email', element: <VerifyEmailPage /> },
   { path: '/403', element: <ForbiddenPage /> },
   { path: '/quotes/view/:id', element: <CustomerQuoteViewPage /> },
   {
@@ -263,6 +375,11 @@ export const router = createBrowserRouter(
       { path: 'team', element: <SuperadminTeamPage />, handle: { crumb: 'Team Roster' } },
       { path: 'commissions', element: <SuperadminPartnerCommissionsPage />, handle: { crumb: 'Partner Commissions Hub' } },
       { path: 'support-tickets', element: <SuperadminSupportTicketsPage />, handle: { crumb: 'Support Desk Tickets' } },
+      { path: 'knowledge-base', element: <SuperadminKnowledgeBasePage />, handle: { crumb: 'Support Knowledge Base' } },
+      { path: 'catalogue', element: <CataloguePage />, handle: { crumb: 'Unified Catalogue' } },
+      { path: 'governance', element: <SuperadminGovernancePage />, handle: { crumb: 'Governance Console' } },
+      { path: 'billing-operations', element: <BillingOperationsPage />, handle: { crumb: 'Billing Operations' } },
+      { path: 'tenants/:id/360', element: <SuperadminTenant360Page />, handle: { crumb: 'Tenant 360' } },
       { path: 'enterprise-contracts', element: <SuperadminEnterpriseContractsPage />, handle: { crumb: 'Enterprise SLA Contracts' } },
       { path: 'dlt-templates', element: <SuperadminDltTemplatesPage />, handle: { crumb: 'DLT SMS & WhatsApp Templates' } },
     ],
@@ -271,9 +388,11 @@ export const router = createBrowserRouter(
     path: '/admin',
     element: (
       <ProtectedRoute>
-        <Chunk>
-          <AdminShell />
-        </Chunk>
+        <AdminPortalGuard>
+          <Chunk>
+            <AdminShell />
+          </Chunk>
+        </AdminPortalGuard>
       </ProtectedRoute>
     ),
     children: [
@@ -286,6 +405,60 @@ export const router = createBrowserRouter(
           </RequirePermission>
         ),
         handle: { crumb: 'Dashboard' },
+      },
+      {
+        path: 'command-center',
+        element: (
+          <RequirePermission permission="bookings.view">
+            <CommandCenterPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Command Center' },
+      },
+      {
+        path: 'control-center',
+        element: (
+          <RequirePermission permission="settings.manage">
+            <TenantControlCenterPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Control Center' },
+      },
+      {
+        path: 'entitlements',
+        element: (
+          <RequirePermission permission="settings.manage">
+            <TenantEntitlementsPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Plan and usage' },
+      },
+      {
+        path: 'integrations',
+        element: (
+          <RequirePermission permission="settings.manage" feature="apiWebhooks">
+            <TenantIntegrationsPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Apps and connections' },
+      },
+      {
+        path: 'audit-logs',
+        element: (
+          <RequirePermission permission="settings.manage">
+            <TenantAuditLogsPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'History of changes' },
+      },
+      {
+        path: 'owner-dashboard',
+        element: (
+          <RequirePermission permission="reports.view">
+            <ConsolidatedDashboardPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Owner Dashboard' },
       },
       {
         path: 'profile',
@@ -405,6 +578,15 @@ export const router = createBrowserRouter(
         handle: { crumb: 'New booking' },
       },
       {
+        path: 'bookings/automation',
+        element: (
+          <RequirePermission permission="bookings.view">
+            <BookingAutomationPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Booking automation' },
+      },
+      {
         path: 'bookings/:id',
         element: (
           <RequirePermission permission="bookings.view">
@@ -430,6 +612,15 @@ export const router = createBrowserRouter(
           </RequirePermission>
         ),
         handle: { crumb: 'Vehicle Handover Details' },
+      },
+      {
+        path: 'offline-queue',
+        element: (
+          <RequirePermission permission={['inspection.manage', 'settings.manage']} match="any">
+            <OfflineQueuePage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Saved on this device' },
       },
       {
         path: 'quotes',
@@ -488,7 +679,7 @@ export const router = createBrowserRouter(
       {
         path: 'dispatch',
         element: (
-          <RequirePermission permission="bookings.view">
+          <RequirePermission permission="bookings.view" feature="dispatchDriverDuty">
             <DispatchBoardPage />
           </RequirePermission>
         ),
@@ -497,11 +688,47 @@ export const router = createBrowserRouter(
       {
         path: 'ai-optimizer',
         element: (
-          <RequirePermission permission="bookings.view">
+          <RequirePermission permission="bookings.view" feature="dispatchDriverDuty">
             <AiOptimizerPage />
           </RequirePermission>
         ),
         handle: { crumb: 'AI Route & Shift Dispatcher' },
+      },
+      {
+        path: 'asset-classes',
+        element: (
+          <RequirePermission permission="vehicles.view">
+            <AssetClassesPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Asset classes' },
+      },
+      {
+        path: 'asset-classes/:code',
+        element: (
+          <RequirePermission permission="vehicles.view">
+            <AssetClassDetailPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Asset class' },
+      },
+      {
+        path: 'telematics',
+        element: (
+          <RequirePermission permission="vehicles.view">
+            <TelematicsPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Trackers & alerts' },
+      },
+      {
+        path: 'allocations',
+        element: (
+          <RequirePermission permission="vehicles.view">
+            <AllocationsPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Allocation Ledger' },
       },
       {
         path: 'vehicles',
@@ -528,7 +755,43 @@ export const router = createBrowserRouter(
             <CategoriesPage />
           </RequirePermission>
         ),
-        handle: { crumb: 'Categories' },
+        handle: { crumb: 'Vehicle categories' },
+      },
+      {
+        path: 'rate-cards',
+        element: (
+          <RequirePermission permission="quotes.view">
+            <RateCardsPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Rate cards' },
+      },
+      {
+        path: 'project-sites',
+        element: (
+          <RequirePermission permission="vehicles.view">
+            <ProjectSitesPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Project sites' },
+      },
+      {
+        path: 'fleet-ops',
+        element: (
+          <RequirePermission permission="vehicles.view">
+            <FleetOpsPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Fleet operations' },
+      },
+      {
+        path: 'compliance',
+        element: (
+          <RequirePermission permission="vehicles.view">
+            <ComplianceCenterPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Paperwork & safety' },
       },
       {
         path: 'features',
@@ -537,16 +800,16 @@ export const router = createBrowserRouter(
             <FeaturesPage />
           </RequirePermission>
         ),
-        handle: { crumb: 'Features' },
+        handle: { crumb: 'Vehicle features' },
       },
       {
         path: 'documents',
         element: (
-          <RequirePermission permission="vehicles.view">
+          <RequirePermission permission="vehicle.documents">
             <DocumentsPage />
           </RequirePermission>
         ),
-        handle: { crumb: 'Documents' },
+        handle: { crumb: 'Fleet papers' },
       },
       {
         path: 'drivers',
@@ -603,6 +866,42 @@ export const router = createBrowserRouter(
         handle: { crumb: 'Operational Expenses' },
       },
       {
+        path: 'website/blog',
+        element: (
+          <RequirePermission permission="content.manage">
+            <BlogAdminPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Website · Blog' },
+      },
+      {
+        path: 'website/pricing',
+        element: (
+          <RequirePermission permission="content.manage">
+            <PricingAdminPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Website · Pricing' },
+      },
+      {
+        path: 'website/newsletter',
+        element: (
+          <RequirePermission permission="content.manage">
+            <NewsletterAdminPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Website · Newsletter' },
+      },
+      {
+        path: 'website/caas',
+        element: (
+          <RequirePermission permission="content.manage">
+            <CaasAdminPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Website · CaaS plans' },
+      },
+      {
         path: 'finance/reminders',
         element: (
           <RequirePermission permission="payments.view">
@@ -628,6 +927,24 @@ export const router = createBrowserRouter(
           </RequirePermission>
         ),
         handle: { crumb: 'Payment details' },
+      },
+      {
+        path: 'reconciliation',
+        element: (
+          <RequirePermission permission="payments.view">
+            <ReconciliationPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Payment matching' },
+      },
+      {
+        path: 'gst',
+        element: (
+          <RequirePermission permission="invoices.view">
+            <GstReconciliationPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'GST & E-Invoice' },
       },
       {
         path: 'invoices',
@@ -668,7 +985,7 @@ export const router = createBrowserRouter(
       {
         path: 'rewards',
         element: (
-          <RequirePermission permission="rewards.view">
+          <RequirePermission permission="rewards.view" feature="rewards">
             <RewardsPage />
           </RequirePermission>
         ),
@@ -677,7 +994,7 @@ export const router = createBrowserRouter(
       {
         path: 'referrals',
         element: (
-          <RequirePermission permission="referrals.view">
+          <RequirePermission permission="referrals.view" feature="referrals">
             <ReferralsPage />
           </RequirePermission>
         ),
@@ -693,6 +1010,15 @@ export const router = createBrowserRouter(
         handle: { crumb: 'Reports' },
       },
       {
+        path: 'reports/360',
+        element: (
+          <RequirePermission permission="reports.view">
+            <Reports360Page />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Asset & Operator 360' },
+      },
+      {
         path: 'reports/:key',
         element: (
           <RequirePermission permission="reports.view">
@@ -704,7 +1030,7 @@ export const router = createBrowserRouter(
       {
         path: 'saas-billing',
         element: <AdminSaaSBillingPage />,
-        handle: { crumb: 'SaaS Plan & Billing' },
+        handle: { crumb: 'Subscription and billing' },
       },
       {
         path: 'settings',
@@ -734,6 +1060,45 @@ export const router = createBrowserRouter(
         handle: { crumb: 'Feature flags' },
       },
       {
+        path: 'approvals',
+        element: (
+          <RequirePermission
+            permission={['settings.manage', 'inspection.manage', 'payments.refund', 'payments.manage', 'invoices.manage']}
+            match="any"
+          >
+            <ApprovalsPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Approvals' },
+      },
+      {
+        path: 'account',
+        element: (
+          <RequirePermission permission="settings.manage">
+            <AccountConsolePage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Account & billing' },
+      },
+      {
+        path: 'outbox',
+        element: (
+          <RequirePermission permission="settings.manage">
+            <OutboxPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Connected app updates' },
+      },
+      {
+        path: 'pilot-uat',
+        element: (
+          <RequireRole roles={['TENANT_ADMIN', 'STAFF']}>
+            <PilotUatPage />
+          </RequireRole>
+        ),
+        handle: { crumb: 'Pilot UAT sign-off' },
+      },
+      {
         path: 'notifications',
         element: (
           <RequirePermission permission="notifications.view">
@@ -745,7 +1110,7 @@ export const router = createBrowserRouter(
       {
         path: 'ai-optimizer',
         element: (
-          <RequirePermission permission="bookings.view">
+          <RequirePermission permission="bookings.view" feature="dispatchDriverDuty">
             <AiOptimizerPage />
           </RequirePermission>
         ),
@@ -866,12 +1231,12 @@ export const router = createBrowserRouter(
             <SaasInvoicesPage />
           </RequirePermission>
         ),
-        handle: { crumb: 'SaaS Tax Invoices' },
+        handle: { crumb: 'Tax invoices' },
       },
       {
         path: 'promotions',
         element: (
-          <RequirePermission permission="discounts.manage">
+          <RequirePermission permission="discounts.manage" feature="whatsappSms">
             <PromotionsPage />
           </RequirePermission>
         ),
@@ -931,6 +1296,24 @@ export const router = createBrowserRouter(
         handle: { crumb: 'Quotation Details' },
       },
       { path: 'followups', element: <SalesFollowUpsPage />, handle: { crumb: 'Follow-ups Desk' } },
+      {
+        path: 'customers',
+        element: (
+          <RequirePermission permission="customers.view">
+            <CustomerListPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Customers' },
+      },
+      {
+        path: 'customers/:id',
+        element: (
+          <RequirePermission permission="customers.view">
+            <CustomerDetailPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Customer Details' },
+      },
       { path: 'packages', element: <SalesPackagesPage />, handle: { crumb: 'Rental Packages' } },
       { path: 'vehicles', element: <SalesVehiclesPage />, handle: { crumb: 'Fleet Inventory' } },
       { path: 'drivers', element: <SalesDriversPage />, handle: { crumb: 'Chauffeur Directory' } },
@@ -950,11 +1333,12 @@ export const router = createBrowserRouter(
     ),
     children: [
       { index: true, element: <Navigate to="dashboard" replace /> },
-      { path: 'dashboard', element: <PartnerDashboardPage />, handle: { crumb: 'Partner Dashboard' } },
-      { path: 'referrals', element: <PartnerReferralsPage />, handle: { crumb: 'Referral Links & Promos' } },
-      { path: 'tenants', element: <PartnerTenantsPage />, handle: { crumb: 'Referred Tenants' } },
-      { path: 'payouts', element: <PartnerPayoutsPage />, handle: { crumb: 'Commission Payouts' } },
-      { path: 'analytics', element: <PartnerAnalyticsPage />, handle: { crumb: 'Partner Analytics' } },
+      { path: 'dashboard', element: <Chunk><PartnerDashboardPage /></Chunk>, handle: { crumb: 'Partner Dashboard' } },
+      { path: 'referrals', element: <Chunk><PartnerReferralsPage /></Chunk>, handle: { crumb: 'Referral Links & Promos' } },
+      { path: 'tenants', element: <Chunk><PartnerTenantsPage /></Chunk>, handle: { crumb: 'Referred Tenants' } },
+      { path: 'payouts', element: <Chunk><PartnerPayoutsPage /></Chunk>, handle: { crumb: 'Commission Payouts' } },
+      { path: 'statement', element: <Chunk><PartnerStatementPage /></Chunk>, handle: { crumb: 'Statement & Compliance' } },
+      { path: 'analytics', element: <Chunk><PartnerAnalyticsPage /></Chunk>, handle: { crumb: 'Partner Analytics' } },
     ],
   },
   { path: '/partner/register', element: <Chunk><PartnerRegisterPage /></Chunk> },
@@ -983,6 +1367,7 @@ export const router = createBrowserRouter(
       { index: true, element: <CustomerHomePage /> },
       { path: 'login', element: <PortalLoginPage /> },
       { path: 'quote', element: <PortalQuotePage /> },
+      { path: 'book', element: <PortalGuard><PortalBookPage /></PortalGuard> },
       { path: 'dashboard', element: <PortalGuard><PortalDashboardPage /></PortalGuard> },
       { path: 'subscriptions', element: <PortalGuard><CustomerSubscriptionPage /></PortalGuard> },
       { path: 'contracts', element: <PortalGuard><PortalContractsPage /></PortalGuard> },
@@ -998,6 +1383,9 @@ export const router = createBrowserRouter(
       { path: 'offers', element: <PortalGuard><PortalOffersPage /></PortalGuard> },
       { path: 'reviews', element: <PortalGuard><PortalReviewsPage /></PortalGuard> },
       { path: 'profile', element: <PortalGuard><PortalProfilePage /></PortalGuard> },
+      { path: 'support', element: <PortalGuard><PortalSupportPage /></PortalGuard> },
+      { path: 'privacy', element: <PortalGuard><PortalPrivacyPage /></PortalGuard> },
+      { path: 'payment-methods', element: <PortalGuard><PortalPaymentMethodsPage /></PortalGuard> },
     ],
   },
   {
@@ -1005,7 +1393,7 @@ export const router = createBrowserRouter(
     element: (
       <ProtectedRoute>
         <RequireRole roles={['DRIVER', 'TENANT_ADMIN', 'SUPERADMIN', 'Admin']}>
-          <AdminShell />
+          <DriverShell />
         </RequireRole>
       </ProtectedRoute>
     ),
@@ -1018,11 +1406,52 @@ export const router = createBrowserRouter(
       { path: 'availability', element: <DriverAvailabilityPage />, handle: { crumb: 'Duty Roster & Fleet Readiness' } },
       { path: 'trips', element: <DriverTripsHistoryPage />, handle: { crumb: 'Trip History Logbook' } },
       { path: 'payroll', element: <DriverPayrollPage />, handle: { crumb: 'Batta & Payroll Ledger' } },
-      { path: 'profile', element: <ProfilePage />, handle: { crumb: 'Driver Dossier & Profile' } },
+      { path: 'profile', element: <DriverProfilePage />, handle: { crumb: 'Driver Dossier & Profile' } },
       { path: 'notifications', element: <NotificationsPage />, handle: { crumb: 'Duty Alerts & Notifications' } },
     ],
   },
-  { path: '/', element: <Navigate to="/admin" replace /> },
+  {
+    path: '/',
+    element: <PublicLayout />,
+    children: [
+      { index: true, element: <PublicHomePage /> },
+      { path: 'services', element: <PublicServicesPage /> },
+      { path: 'fleet', element: <PublicFleetPage /> },
+      { path: 'fleet/:id', element: <PublicChunk><PublicFleetDetailPage /></PublicChunk> },
+      { path: 'book', element: <PublicBookingPage /> },
+      { path: 'book/recover', element: <PublicGuestRecoveryPage /> },
+      { path: 'book/track/:id', element: <PublicTrackingPage /> },
+      { path: 'pricing', element: <PublicPricingPage /> },
+      { path: 'about', element: <PublicAboutPage /> },
+      { path: 'contact', element: <PublicContactPage /> },
+      { path: 'faq', element: <PublicFaqPage /> },
+      { path: 'saas', element: <PublicChunk><PublicSaasPage /></PublicChunk> },
+      { path: 'caas', element: <PublicChunk><PublicCaasPage /></PublicChunk> },
+      { path: 'subscriptions', element: <Navigate to="/caas" replace /> },
+      { path: 'blog', element: <PublicChunk><PublicBlogPage /></PublicChunk> },
+      { path: 'blog/:slug', element: <PublicChunk><PublicBlogPostPage /></PublicChunk> },
+      {
+        path: 'privacy-policy',
+        element: <PublicChunk><PublicLegalPage slug="privacy-policy" /></PublicChunk>,
+      },
+      {
+        path: 'terms-and-conditions',
+        element: <PublicChunk><PublicLegalPage slug="terms-and-conditions" /></PublicChunk>,
+      },
+      {
+        path: 'refund-cancellation-policy',
+        element: <PublicChunk><PublicLegalPage slug="refund-cancellation-policy" /></PublicChunk>,
+      },
+      {
+        path: 'data-protection-policy',
+        element: <PublicChunk><PublicLegalPage slug="data-protection-policy" /></PublicChunk>,
+      },
+      {
+        path: 'cookie-policy',
+        element: <PublicChunk><PublicLegalPage slug="cookie-policy" /></PublicChunk>,
+      },
+    ],
+  },
   { path: '*', element: <NotFoundPage /> },
   ],
 );

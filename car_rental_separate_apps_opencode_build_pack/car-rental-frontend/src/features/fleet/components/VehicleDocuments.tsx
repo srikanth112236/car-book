@@ -54,7 +54,11 @@ export function VehicleDocuments({ vehicle }: { vehicle: Vehicle }) {
               {d.number && <span className="font-mono text-xs text-ink-soft">{d.number}</span>}
               {d.fileRef ? (
                 <a
-                  href={`${(import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api/v1').replace('/api/v1', '')}${d.fileRef}`}
+                  href={
+                    d.url
+                      ? `${(import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api/v1').replace('/api/v1', '')}${d.url}`
+                      : d.fileRef
+                  }
                   target="_blank"
                   rel="noreferrer"
                   className="font-medium text-brand-700 hover:underline"
@@ -78,7 +82,7 @@ export function VehicleDocuments({ vehicle }: { vehicle: Vehicle }) {
           <CardTitle>Add document</CardTitle>
           <FileUpload
             label="Drop RC/insurance scan or click to browse (PDF/JPG/PNG/WebP, 10 MB)"
-            onUploaded={(f) => setValue('fileRef', f.url)}
+            onUploaded={(f) => setValue('fileRef', f.fileRef ?? f.url)}
           />
           <form
             className="mt-3 space-y-3"

@@ -27,11 +27,14 @@ export function PortalHandoverPage() {
     ? bookings.find((b) => b._id === id || b.bookingNumber === id)
     : bookings[0];
 
-  // Phase 3: QR tokens are server-issued (booking.qrPassToken); never generated locally.
-  const serverQrToken = (booking as any)?.qrPassToken || '';
+  // Purpose-bound QR tokens are server-issued and single-purpose.
+  const pickupToken = (booking as any)?.qrPickupToken || '';
+  const returnToken = (booking as any)?.qrReturnToken || '';
   const stageTokens = {
-    pickupToken: serverQrToken, returnToken: serverQrToken,
-    pickupPassCode: serverQrToken, returnPassCode: serverQrToken,
+    pickupToken,
+    returnToken,
+    pickupPassCode: pickupToken,
+    returnPassCode: returnToken,
   };
 
   const [activeTab, setActiveTab] = useState<'kyc' | 'pickupQr' | 'pickup' | 'returnQr' | 'return'>('kyc');
@@ -41,13 +44,31 @@ export function PortalHandoverPage() {
   const [handshakeModal, setHandshakeModal] = useState<any | null>(null);
   const [fileErrorModal, setFileErrorModal] = useState<{ fileName: string; fileSizeMb: string; maxLimitMb: string } | null>(null);
 
-  // Helper to load profile saved KYC from localStorage
-  const phoneKey = customer?.phone || 'default';
-  const profileStorageKey = `wh-profile-${phoneKey}`;
+  // Legacy profile cache is read for non-KYC fields only. KYC media must come
+  // from the server or the scoped IndexedDB draft, never localStorage.
+  const phoneKey = customer?.phone || '';
+  const profileScope =
+    customer?.companyId && (customer?._id || phoneKey)
+      ? `${customer.companyId}:${customer._id || phoneKey}`
+      : '';
+  const profileStorageKey = profileScope ? `wh-profile-${profileScope}` : '';
+  const isPersistedMedia = (value?: string) =>
+    Boolean(value && !value.startsWith('data:') && !value.startsWith('blob:'));
   const loadSavedProfile = () => {
+    if (!profileStorageKey) return null;
     try {
       const raw = localStorage.getItem(profileStorageKey);
-      return raw ? JSON.parse(raw) : null;
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return {
+        ...parsed,
+        savedPan: undefined,
+        savedPanFront: undefined,
+        savedPanBack: undefined,
+        savedAadhaarFront: undefined,
+        savedAadhaarBack: undefined,
+        savedCustomerPhoto: undefined,
+      };
     } catch {
       return null;
     }
@@ -78,13 +99,17 @@ export function PortalHandoverPage() {
   );
 
   // Verification QR token state
-  const [verifiedQrToken, setVerifiedQrToken] = useState<string | null>(booking?.qrPassToken ?? null);
+  const [verifiedQrToken, setVerifiedQrToken] = useState<string | null>(
+    (booking as any)?.qrPickupVerifiedAt ? (booking as any)?.qrPickupToken ?? null : null,
+  );
   const [manualCodeInput, setManualCodeInput] = useState('');
   const [showPickupQrAgain, setShowPickupQrAgain] = useState(false);
   const [showReturnQrAgain, setShowReturnQrAgain] = useState(false);
   const [pickupQrVerified, setPickupQrVerified] = useState(false);
   const [returnQrVerified, setReturnQrVerified] = useState(false);
-
+  const [verifiedQrPurpose, setVerifiedQrPurpose] = useState<'pickup' | 'return' | null>(
+    (booking as any)?.qrPickupVerifiedAt ? 'pickup' : null,
+  );
   const handleVerifyManualCode = async () => {
     if (!booking) return;
     const code = manualCodeInput.trim();
@@ -93,14 +118,15 @@ export function PortalHandoverPage() {
       return;
     }
     // Phase 3: server-only verification, no local prefix acceptance.
-    const res = await validateHandshakeCode(code, false, booking.bookingNumber);
+    const res = await validateHandshakeCode(code, isReturnStage, booking.bookingNumber);
     if (!res.valid) {
       toast(res.error || 'Invalid Pickup Pass Code', 'danger');
       return;
     }
     setVerifiedQrToken(res.verifiedToken || code);
-    setPickupQrVerified(true);
-    toast(`✓ Pickup Pass Code "${code}" Confirmed & Handshake Verified!`, 'ok');
+    setVerifiedQrPurpose(isReturnStage ? 'return' : 'pickup');
+    if (isReturnStage) setReturnQrVerified(true); else setPickupQrVerified(true);
+    toast(`${isReturnStage ? 'Return' : 'Pickup'} Pass Code confirmed and handshake verified.`, 'ok');
     emitHandoverRealtimeEvent({
       type: 'QR_SCANNED',
       bookingId: booking._id,
@@ -122,25 +148,27 @@ export function PortalHandoverPage() {
     const unsubscribe = subscribeHandoverRealtimeEvent((event) => {
       if (booking && (event.bookingId === booking._id || event.bookingNumber === booking.bookingNumber)) {
         if (event.type === 'PICKUP_QR_VERIFIED') {
-          toast('⚡ Staff verified vehicle pickup QR pass code!', 'ok');
+          toast('âš¡ Staff verified vehicle pickup QR pass code!', 'ok');
           setPickupQrVerified(true);
+          setVerifiedQrPurpose('pickup');
           setRealtimeTick((t) => t + 1);
           refresh();
         }
         if (event.type === 'RETURN_QR_VERIFIED') {
-          toast('⚡ Staff verified vehicle return QR pass code!', 'ok');
+          toast('âš¡ Staff verified vehicle return QR pass code!', 'ok');
           setReturnQrVerified(true);
+          setVerifiedQrPurpose('return');
           setRealtimeTick((t) => t + 1);
           refresh();
         }
         if (event.type === 'PICKUP_SAVED' && event.handoverData) {
           if (event.senderRole === 'driver') {
-            toast('⚡ Driver submitted Pre-Trip Vehicle Inspection record!', 'ok');
+            toast('âš¡ Driver submitted Pre-Trip Vehicle Inspection record!', 'ok');
             setCachedDriverPreTrip(event.handoverData);
             saveHandoverMedia(`wh-handover-driver-pretrip-${booking._id}`, event.handoverData);
             saveHandoverMedia(`wh-handover-driver-pretrip-${booking.bookingNumber}`, event.handoverData);
           } else {
-            toast('⚡ Staff updated vehicle pickup inspection record & photos!', 'ok');
+            toast('âš¡ Staff updated vehicle pickup inspection record & photos!', 'ok');
             setCachedPickup(event.handoverData);
             saveHandoverMedia(`wh-handover-pickup-${booking._id}`, event.handoverData);
             saveHandoverMedia(`wh-handover-pickup-${booking.bookingNumber}`, event.handoverData);
@@ -150,12 +178,12 @@ export function PortalHandoverPage() {
         }
         if ((event.type === 'RETURN_SAVED' || event.type === 'RETURN_VERIFIED') && event.handoverData) {
           if (event.senderRole === 'driver' || event.handoverData.driverSignatureUrl) {
-            toast('⚡ Driver completed Post-Trip Vehicle Inspection & dropoff sign-off!', 'ok');
+            toast('âš¡ Driver completed Post-Trip Vehicle Inspection & dropoff sign-off!', 'ok');
             setCachedDriverPostTrip(event.handoverData);
             saveHandoverMedia(`wh-handover-driver-posttrip-${booking._id}`, event.handoverData);
             saveHandoverMedia(`wh-handover-driver-posttrip-${booking.bookingNumber}`, event.handoverData);
           } else {
-            toast('⚡ Staff completed vehicle return inspection & dropoff photos!', 'ok');
+            toast('âš¡ Staff completed vehicle return inspection & dropoff photos!', 'ok');
             setCachedReturn(event.handoverData);
             saveHandoverMedia(`wh-handover-return-${booking._id}`, event.handoverData);
             saveHandoverMedia(`wh-handover-return-${booking.bookingNumber}`, event.handoverData);
@@ -178,13 +206,15 @@ export function PortalHandoverPage() {
     if (booking) {
       if (booking.pickupHandover?.qrVerified || ['Ride Started', 'Ride In Progress', 'Completed'].includes(booking.status)) {
         setPickupQrVerified(true);
+          setVerifiedQrPurpose('pickup');
       }
       if (booking.returnHandover?.qrVerified || booking.status === 'Completed') {
         setReturnQrVerified(true);
+          setVerifiedQrPurpose('return');
       }
 
       const loadInspectionCache = async () => {
-        // Pickup load — booking-specific keys only (NO *-latest fallback)
+        // Pickup load â€” booking-specific keys only (NO *-latest fallback)
         const pickDbId = await getHandoverMedia(`wh-handover-pickup-${booking._id}`);
         const pickDbNum = await getHandoverMedia(`wh-handover-pickup-${booking.bookingNumber}`);
         const dedicatedPickVideo =
@@ -208,7 +238,7 @@ export function PortalHandoverPage() {
           if (finalPick.qrVerified || finalPick.scannedAt) setPickupQrVerified(true);
         }
 
-        // Driver Pre-Trip load (booking-specific keys only — no mock fallbacks)
+        // Driver Pre-Trip load (booking-specific keys only â€” no mock fallbacks)
         const dPreDbId = await getHandoverMedia(`wh-handover-driver-pretrip-${booking._id}`);
         const dPreDbNum = await getHandoverMedia(`wh-handover-driver-pretrip-${booking.bookingNumber}`);
 
@@ -223,7 +253,7 @@ export function PortalHandoverPage() {
         const finalDpre = dPreDbId || dPreDbNum || dPreLs;
         if (finalDpre && isMounted) setCachedDriverPreTrip(finalDpre);
 
-        // Return load — booking-specific keys only (NO *-latest fallback)
+        // Return load â€” booking-specific keys only (NO *-latest fallback)
         const retDbId = await getHandoverMedia(`wh-handover-return-${booking._id}`);
         const retDbNum = await getHandoverMedia(`wh-handover-return-${booking.bookingNumber}`);
         const dedicatedRetVideo =
@@ -247,7 +277,7 @@ export function PortalHandoverPage() {
           if (finalRet.qrVerified || finalRet.scannedAt) setReturnQrVerified(true);
         }
 
-        // Driver Post-Trip load (booking-specific keys only — no mock fallbacks)
+        // Driver Post-Trip load (booking-specific keys only â€” no mock fallbacks)
         const dPostDbId = await getHandoverMedia(`wh-handover-driver-posttrip-${booking._id}`);
         const dPostDbNum = await getHandoverMedia(`wh-handover-driver-posttrip-${booking.bookingNumber}`);
 
@@ -278,31 +308,26 @@ export function PortalHandoverPage() {
     }
   }, [useSavedKyc]);
 
-  // Auto sync active customer KYC to IndexedDB & localStorage for instant Admin inspection
+  // Cache only server-backed references for instant Admin inspection. Base64
+  // previews stay in React state and are never persisted to IndexedDB/localStorage.
   useEffect(() => {
-    if (booking && (panDoc || panBackDoc || aadhaarFront || aadhaarBack || customerPhoto)) {
-      const kycPayload = {
-        panUrl: panDoc,
-        panFrontUrl: panDoc,
-        panBackUrl: panBackDoc,
-        aadhaarFrontUrl: aadhaarFront,
-        aadhaarBackUrl: aadhaarBack,
-        customerPhotoUrl: customerPhoto,
-        verifiedAt: new Date().toISOString(),
-      };
-      saveHandoverMedia(`wh-booking-kyc-${booking._id}`, kycPayload);
-      saveHandoverMedia(`wh-booking-kyc-${booking.bookingNumber}`, kycPayload);
-      saveHandoverMedia(`wh-booking-kyc-latest`, kycPayload);
-      saveHandoverMedia(profileStorageKey, kycPayload);
-      try {
-        localStorage.setItem(`wh-booking-kyc-${booking._id}`, JSON.stringify(kycPayload));
-        localStorage.setItem(`wh-booking-kyc-${booking.bookingNumber}`, JSON.stringify(kycPayload));
-        localStorage.setItem(`wh-booking-kyc-latest`, JSON.stringify(kycPayload));
-      } catch {
-        /* ignore */
-      }
-    }
-  }, [booking, panDoc, panBackDoc, aadhaarFront, aadhaarBack, customerPhoto]);
+    if (!booking) return;
+    const media = [panDoc, panBackDoc, aadhaarFront, aadhaarBack, customerPhoto].filter(Boolean);
+    if (media.length === 0 || !media.every(isPersistedMedia)) return;
+    const kycPayload = {
+      panUrl: panDoc,
+      panFrontUrl: panDoc,
+      panBackUrl: panBackDoc,
+      aadhaarFrontUrl: aadhaarFront,
+      aadhaarBackUrl: aadhaarBack,
+      customerPhotoUrl: customerPhoto,
+      status: 'submitted',
+      submittedAt: new Date().toISOString(),
+    };
+    void saveHandoverMedia(`wh-booking-kyc-${booking._id}`, kycPayload);
+    void saveHandoverMedia(`wh-booking-kyc-${booking.bookingNumber}`, kycPayload);
+    if (profileStorageKey) void saveHandoverMedia(profileStorageKey, kycPayload);
+  }, [booking, panDoc, panBackDoc, aadhaarFront, aadhaarBack, customerPhoto, profileStorageKey]);
 
   const [activePortalBookingId, setActivePortalBookingId] = useState<string | null>(null);
   useEffect(() => {
@@ -320,55 +345,38 @@ export function PortalHandoverPage() {
     return (
       <div className="space-y-4">
         <Link to="/customer/bookings" className="text-xs font-bold text-teal-700 hover:underline inline-flex items-center gap-1">
-          ← Back to All Trips
+          â† Back to All Trips
         </Link>
         <ErrorState error="No active booking found for vehicle handover." />
       </div>
     );
   }
-  const localStatusRaw = (() => {
-    try {
-      return localStorage.getItem(`wh-booking-status-${booking._id}`);
-    } catch {
-      return null;
-    }
-  })();
-  const localStatusObj = localStatusRaw ? JSON.parse(localStatusRaw) : null;
-  const effectiveStatus = localStatusObj?.status || booking.status;
-  const rideStartedTime = localStatusObj?.rideStartedAt || booking.pickupHandover?.scannedAt || (effectiveStatus === 'Ride Started' ? new Date().toISOString() : null);
+  const effectiveStatus = booking.status;
+  const kycVerified = Boolean(booking?.kycDocuments?.verifiedAt || booking?.kycDocuments?.status === 'verified');
+  const rideStartedTime = booking.pickupHandover?.scannedAt || (effectiveStatus === 'Ride Started' ? new Date().toISOString() : null);
 
   const rawPickupHandover = cachedPickup || (() => {
     try {
       const byId = localStorage.getItem(`wh-handover-pickup-${booking._id}`);
       const byNum = localStorage.getItem(`wh-handover-pickup-${booking.bookingNumber}`);
-      const latest = localStorage.getItem(`wh-handover-pickup-latest`);
       if (byId) return JSON.parse(byId);
       if (byNum) return JSON.parse(byNum);
-      if (latest) return JSON.parse(latest);
     } catch {
       /* ignore */
     }
-    return booking?.pickupHandover || { odometer: 12450, fuelLevel: 80, notes: 'Vehicle in pristine condition.', videoUrl: '', photos: [] };
+    return booking?.pickupHandover || null;
   })();
 
   const rawReturnHandover = cachedReturn || (() => {
     try {
       const byId = localStorage.getItem(`wh-handover-return-${booking._id}`);
       const byNum = localStorage.getItem(`wh-handover-return-${booking.bookingNumber}`);
-      const latest = localStorage.getItem(`wh-handover-return-latest`);
       if (byId) return JSON.parse(byId);
       if (byNum) return JSON.parse(byNum);
-      if (latest) return JSON.parse(latest);
     } catch {
       /* ignore */
     }
-    return booking?.returnHandover || {
-      odometer: 12680,
-      fuelLevel: 75,
-      notes: 'Vehicle returned in clean condition with no new damages.',
-      videoUrl: '',
-      photos: [],
-    };
+    return booking?.returnHandover || null;
   })();
 
   const isReturnStage =
@@ -381,7 +389,7 @@ export function PortalHandoverPage() {
     booking?.pickupHandover?.scannedAt ||
     ['Ride Started', 'Ride In Progress', 'Completed'].includes(effectiveStatus) ||
     pickupQrVerified ||
-    verifiedQrToken
+    verifiedQrPurpose === 'pickup'
   );
 
   const isReturnQrDone = Boolean(
@@ -392,6 +400,11 @@ export function PortalHandoverPage() {
   );
 
   const confirmHandshakeAndCompleteBooking = async () => {
+    const requiredPurpose = isReturnStage ? 'return' : 'pickup';
+    if (!verifiedQrToken || verifiedQrPurpose !== requiredPurpose) {
+      toast(`Verify the ${requiredPurpose} pass code before confirming the handshake.`, 'danger');
+      return;
+    }
     setSaving(true);
     const nowIso = new Date().toISOString();
     try {
@@ -402,21 +415,10 @@ export function PortalHandoverPage() {
         customerId: customer?._id || (booking as any).customerId,
         handoverData: {
           scannedAt: nowIso,
-          qrToken: verifiedQrToken || currentQrValue,
+          qrToken: verifiedQrToken,
           status: isReturnStage ? 'Completed' : 'Ride Started',
         },
       });
-
-      // Save live booking ride status locally for instant customer portal & dashboard sync
-      try {
-        localStorage.setItem(`wh-booking-status-${booking._id}`, JSON.stringify({
-          status: isReturnStage ? 'Completed' : 'Ride Started',
-          rideStartedAt: nowIso,
-          kycVerified: true,
-        }));
-      } catch {
-        /* ignore */
-      }
 
       emitHandoverRealtimeEvent({
         type: isReturnStage ? 'RETURN_SAVED' : 'PICKUP_SAVED',
@@ -424,14 +426,14 @@ export function PortalHandoverPage() {
         bookingNumber: booking.bookingNumber,
         senderRole: 'customer',
         timestamp: nowIso,
-        handoverData: { status: isReturnStage ? 'Completed' : 'Ride Started', rideStartedAt: nowIso },
+        handoverData: { status: 'submitted', submittedAt: nowIso },
       });
 
       await refresh().catch(() => {});
       toast(
         isReturnStage
-          ? 'Trip Handshake Confirmed! Booking is now Completed.'
-          : '✓ Pickup QR Verified! KYC complete & Ride Started. Showing Staff Pickup Inspection Record.',
+          ? 'Return handover submitted. Staff inspection approval is pending; the booking will complete after payment settlement.'
+          : 'Pickup evidence submitted. Staff approval is required before the ride starts.',
         'ok'
       );
       setHandshakeModal(null);
@@ -440,36 +442,12 @@ export function PortalHandoverPage() {
       } else {
         navigate('/customer/bookings');
       }
-    } catch {
-      toast(
-        isReturnStage
-          ? 'Trip Handshake Confirmed!'
-          : '✓ Pickup QR Verified! KYC complete & Ride Started. Showing Staff Inspection Record.',
-        'ok'
-      );
-      try {
-        localStorage.setItem(`wh-booking-status-${booking._id}`, JSON.stringify({
-          status: isReturnStage ? 'Completed' : 'Ride Started',
-          rideStartedAt: nowIso,
-          kycVerified: true,
-        }));
-      } catch {
-        /* ignore */
-      }
-      setHandshakeModal(null);
-      if (!isReturnStage) {
-        setActiveTab('pickup');
-      } else {
-        navigate('/customer/bookings');
-      }
+    } catch (err: any) {
+      toast(err?.message || 'The handover could not be saved. Please retry.', 'danger');
     } finally {
       setSaving(false);
     }
   };
-
-  const pickupQrValue = `QR-PICKUP-#${booking.bookingNumber}`;
-  const returnQrValue = `QR-RETURN-#${booking.bookingNumber}`;
-  const currentQrValue = isReturnStage ? returnQrValue : pickupQrValue;
 
   const compressAndGetUrl = (file: File): Promise<string> => {
     return new Promise((resolve) => {
@@ -561,50 +539,23 @@ export function PortalHandoverPage() {
       return;
     }
 
-    const url = await compressAndGetUrl(file);
-    if (!url) return;
-    setter(url);
+    const localPreview = await compressAndGetUrl(file);
+    if (!localPreview) {
+      toast('Could not read that image. Please retake or choose another file.', 'danger');
+      e.target.value = '';
+      return;
+    }
+    setter(localPreview);
 
-    if (booking) {
-      let existing: any = {};
-      try {
-        const fromDb = await getHandoverMedia(`wh-booking-kyc-${booking._id}`);
-        if (fromDb) {
-          existing = fromDb;
-        } else {
-          const existingRaw = localStorage.getItem(`wh-booking-kyc-${booking._id}`);
-          if (existingRaw) existing = JSON.parse(existingRaw);
-        }
-      } catch {}
-
-      const updated = {
-        ...existing,
-        panUrl: keyName === 'pan' ? url : (existing.panUrl || panDoc),
-        aadhaarFrontUrl: keyName === 'aadhaarFront' ? url : (existing.aadhaarFrontUrl || aadhaarFront),
-        aadhaarBackUrl: keyName === 'aadhaarBack' ? url : (existing.aadhaarBackUrl || aadhaarBack),
-        customerPhotoUrl: keyName === 'photo' ? url : (existing.customerPhotoUrl || customerPhoto),
-        verifiedAt: new Date().toISOString(),
-      };
-
-      await saveHandoverMedia(`wh-booking-kyc-${booking._id}`, updated);
-      await saveHandoverMedia(`wh-booking-kyc-${booking.bookingNumber}`, updated);
-      await saveHandoverMedia(profileStorageKey, updated);
-
-      try {
-        localStorage.setItem(`wh-booking-kyc-${booking._id}`, JSON.stringify(updated));
-        localStorage.setItem(`wh-booking-kyc-${booking.bookingNumber}`, JSON.stringify(updated));
-      } catch {
-        /* ignore */
-      }
-
-      emitHandoverRealtimeEvent({
-        type: 'KYC_SUBMITTED',
-        bookingId: booking._id,
-        bookingNumber: booking.bookingNumber,
-        senderRole: 'customer',
-        timestamp: new Date().toISOString(),
-        kycData: updated,
-      });
+    try {
+      const serverUrl = await portalApi.uploadKycImage(localPreview, keyName || 'document');
+      if (!serverUrl) throw new Error('Server did not return a document URL');
+      setter(serverUrl);
+      toast('Document uploaded to the server.', 'ok');
+    } catch (err: any) {
+      toast(err?.message || 'Upload failed. The document is not saved; please retry.', 'danger');
+    } finally {
+      e.target.value = '';
     }
   };
 
@@ -615,66 +566,54 @@ export function PortalHandoverPage() {
     }
     setSaving(true);
 
-    const [cPan, cFront, cBack, cPhoto] = await Promise.all([
-      ensureCompressedUrl(panDoc),
-      ensureCompressedUrl(aadhaarFront),
-      ensureCompressedUrl(aadhaarBack),
-      ensureCompressedUrl(customerPhoto),
-    ]);
-
-    const kycPayload = {
-      panUrl: cPan,
-      aadhaarFrontUrl: cFront,
-      aadhaarBackUrl: cBack,
-      customerPhotoUrl: cPhoto,
-      verifiedAt: new Date().toISOString(),
-    };
-
-    // Save FULL image data to IndexedDB & localStorage for instant cross-portal sync & profile prefill
-    await saveHandoverMedia(`wh-booking-kyc-${booking._id}`, kycPayload);
-    await saveHandoverMedia(`wh-booking-kyc-${booking.bookingNumber}`, kycPayload);
-    await saveHandoverMedia('wh-booking-kyc-latest', kycPayload);
-    await saveHandoverMedia(profileStorageKey, kycPayload);
-
     try {
-      localStorage.setItem(`wh-booking-kyc-${booking._id}`, JSON.stringify(kycPayload));
-      localStorage.setItem(`wh-booking-kyc-${booking.bookingNumber}`, JSON.stringify(kycPayload));
-      localStorage.setItem(`wh-booking-kyc-latest`, JSON.stringify(kycPayload));
-      localStorage.setItem(profileStorageKey, JSON.stringify({
-        ...(savedProfile || {}),
-        savedPan: cPan,
-        savedAadhaarFront: cFront,
-        savedAadhaarBack: cBack,
-        savedCustomerPhoto: cPhoto,
-        verifiedAt: new Date().toISOString(),
-      }));
-    } catch {
-      /* ignore */
-    }
-
-    // Send only METADATA (no base64 images) to backend to avoid payload size errors
-    const kycMetadata = {
-      panUrl: 'verified',
-      aadhaarFrontUrl: 'verified',
-      aadhaarBackUrl: cBack ? 'verified' : '',
-      customerPhotoUrl: cPhoto ? 'verified' : '',
-      verifiedAt: new Date().toISOString(),
-    };
-
-    try {
-      if (customer?.phone) {
-        await portalApi.updateProfile({
-          phone: customer.phone,
-          savedKyc: kycMetadata,
-        }).catch((err) => console.warn('Profile sync warning:', err));
+      const [cPan, cFront, cBack, cPhoto] = await Promise.all([
+        ensureCompressedUrl(panDoc),
+        ensureCompressedUrl(aadhaarFront),
+        ensureCompressedUrl(aadhaarBack),
+        ensureCompressedUrl(customerPhoto),
+      ]);
+      const upload = (value: string, key: string) =>
+        value?.startsWith('data:') ? portalApi.uploadKycImage(value, key) : Promise.resolve(value);
+      const [panUrl, frontUrl, backUrl, photoUrl] = await Promise.all([
+        upload(cPan, 'pan_front'),
+        upload(cFront, 'aadhaar_front'),
+        upload(cBack, 'aadhaar_back'),
+        upload(cPhoto, 'customer_photo'),
+      ]);
+      if (!panUrl || !frontUrl || !backUrl || !photoUrl) {
+        throw new Error('One or more KYC documents could not be uploaded. Please retry.');
       }
+
+      const kycPayload = {
+        panUrl,
+        panFrontUrl: panUrl,
+        aadhaarFrontUrl: frontUrl,
+        aadhaarBackUrl: backUrl,
+        customerPhotoUrl: photoUrl,
+        status: 'submitted',
+        submittedAt: new Date().toISOString(),
+      };
+
+      // Cache only server-backed references; logout still purges the draft.
+      await saveHandoverMedia(`wh-booking-kyc-${booking._id}`, kycPayload);
+      await saveHandoverMedia(`wh-booking-kyc-${booking.bookingNumber}`, kycPayload);
+      if (profileStorageKey) await saveHandoverMedia(profileStorageKey, kycPayload);
+
       await portalApi.saveHandover({
         bookingId: booking._id,
         type: 'kyc',
         companyId: (booking as any).companyId,
         customerId: customer?._id || (booking as any).customerId,
-        kycData: kycMetadata,
-      }).catch((err) => console.warn('Handover save warning:', err));
+        kycData: kycPayload,
+      });
+
+      if (customer?.phone) {
+        await portalApi.updateProfile({
+          phone: customer.phone,
+          savedKyc: kycPayload,
+        }).catch((err) => console.warn('Profile sync warning:', err));
+      }
 
       emitHandoverRealtimeEvent({
         type: 'KYC_SUBMITTED',
@@ -685,16 +624,15 @@ export function PortalHandoverPage() {
         kycData: kycPayload,
       });
       refresh().catch(() => {});
-      toast('PAN & Aadhaar KYC verified & saved permanently!', 'ok');
+      toast('PAN & Aadhaar KYC submitted. Staff verification is pending.', 'ok');
     } catch (err: any) {
-      toast(err?.message || 'Failed to upload & verify KYC with server. Please try again.', 'danger');
-      return;
+      toast(err?.message || 'Failed to submit KYC to the server. Please retry.', 'danger');
     } finally {
       setSaving(false);
     }
   };
 
-  const price = booking.pricingSnapshot || { total: Number((booking as any).total ?? 1400) };
+  const price = booking.pricingSnapshot || { total: 0 };
   const pay = booking.paymentSummary || {
     paid: Number((booking as any).paid ?? 0),
     balance: Math.max(0, Number(price.total) - Number((booking as any).paid ?? 0)),
@@ -705,7 +643,7 @@ export function PortalHandoverPage() {
       {/* Top Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <Link to={`/customer/bookings/${booking._id}`} className="text-xs font-bold text-teal-700 hover:underline inline-flex items-center gap-1">
-          ← Back to Booking Details
+          â† Back to Booking Details
         </Link>
         <Badge tone={effectiveStatus === 'Completed' ? 'ok' : 'warn'}>
           Status: {effectiveStatus}
@@ -719,7 +657,7 @@ export function PortalHandoverPage() {
             <div className="text-xs font-bold uppercase tracking-wider text-teal-800 block">Vehicle Handover & Inspection Hub</div>
             <h1 className="text-2xl font-extrabold text-slate-900 font-mono">#{booking.bookingNumber}</h1>
             <p className="text-xs text-slate-500">
-              Mode: <strong className="text-slate-800">{booking.withDriver ? 'Chauffeured Ride' : 'Self-Drive Vehicle'}</strong> · Pickup: {booking.trip.pickup}
+              Mode: <strong className="text-slate-800">{booking.withDriver ? 'Chauffeured Ride' : 'Self-Drive Vehicle'}</strong> Â· Pickup: {booking.trip.pickup}
             </p>
           </div>
           <StatusBadge status={effectiveStatus} />
@@ -727,11 +665,11 @@ export function PortalHandoverPage() {
 
         <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
           <span>Scheduled: <strong>{fmtDateTime(booking.scheduledAt)}</strong></span>
-          <span>•</span>
-          <span className="text-teal-800 font-bold">KYC Verification: <strong>✓ Verified & Approved</strong></span>
+          <span>â€¢</span>
+          <span className="text-teal-800 font-bold">KYC Verification: <strong>{kycVerified ? 'Verified & Approved' : 'Verification pending'}</strong></span>
           {rideStartedTime && (
             <>
-              <span>•</span>
+              <span>â€¢</span>
               <span className="text-emerald-800 font-extrabold flex items-center gap-1 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
                 <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
                 Ride Started: <strong>{fmtDateTime(rideStartedTime)}</strong>
@@ -744,11 +682,11 @@ export function PortalHandoverPage() {
       {/* Navigation Tabs (handover & inspection process) */}
       <div className="flex border-b border-slate-200 overflow-x-auto space-x-2 text-xs font-bold">
         {[
-          { id: 'kyc', label: '🪪 1. PAN & Aadhaar KYC' },
-          { id: 'pickupQr', label: '📱 2. Pickup Handshake QR Pass' },
-          { id: 'pickup', label: '🚗 3. Staff Pickup Inspection Record' },
-          { id: 'returnQr', label: '📱 4. Return Pass QR Code' },
-          { id: 'return', label: '🏁 5. Staff Return Inspection Record' },
+          { id: 'kyc', label: 'ðŸªª 1. PAN & Aadhaar KYC' },
+          { id: 'pickupQr', label: 'ðŸ“± 2. Pickup Handshake QR Pass' },
+          { id: 'pickup', label: 'ðŸš— 3. Staff Pickup Inspection Record' },
+          { id: 'returnQr', label: 'ðŸ“± 4. Return Pass QR Code' },
+          { id: 'return', label: 'ðŸ 5. Staff Return Inspection Record' },
         ].map((tab) => {
           const active = activeTab === tab.id;
           return (
@@ -790,7 +728,7 @@ export function PortalHandoverPage() {
                       onChange={() => setUseSavedKyc(true)}
                       className="text-teal-700 focus:ring-teal-500"
                     />
-                    <span>🟢 Use Saved Profile KYC</span>
+                    <span>ðŸŸ¢ Use Saved Profile KYC</span>
                   </label>
                   <label className="flex items-center gap-1.5 cursor-pointer text-slate-700">
                     <input
@@ -800,7 +738,7 @@ export function PortalHandoverPage() {
                       onChange={() => setUseSavedKyc(false)}
                       className="text-teal-700 focus:ring-teal-500"
                     />
-                    <span>⚪ Upload New KYC for Trip</span>
+                    <span>âšª Upload New KYC for Trip</span>
                   </label>
                 </div>
               </div>
@@ -809,9 +747,9 @@ export function PortalHandoverPage() {
 
           {useSavedKyc && hasSavedProfileKyc && (
             <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-xs font-bold text-emerald-800 flex items-center justify-between">
-              <span>✓ Auto-prefilled from your Saved Customer Profile KYC (Read-only for trip pickup)</span>
+              <span>âœ“ Auto-prefilled from your Saved Customer Profile KYC (Read-only for trip pickup)</span>
               <Link to="/customer/profile" className="text-teal-700 underline font-extrabold hover:text-teal-900">
-                Edit Profile KYC in Settings →
+                Edit Profile KYC in Settings â†’
               </Link>
             </div>
           )}
@@ -827,7 +765,7 @@ export function PortalHandoverPage() {
                     onClick={() => setPreviewModal({ title: 'PAN Card Inspection Preview', url: panDoc })}
                     className="text-[11px] font-bold text-teal-700 hover:underline"
                   >
-                    🔍 Zoom Preview
+                    ðŸ” Zoom Preview
                   </button>
                 )}
               </div>
@@ -839,11 +777,11 @@ export function PortalHandoverPage() {
                     onClick={() => setPreviewModal({ title: 'PAN Card Inspection Preview', url: panDoc })}
                     className="h-32 w-full object-cover rounded-lg border cursor-pointer hover:opacity-90 transition"
                   />
-                  <span className="text-xs font-bold text-emerald-700 block">✓ PAN Card (Front) Verified</span>
+                  <span className="text-xs font-bold text-emerald-700 block">âœ“ PAN Card (Front) uploaded</span>
                 </div>
               ) : (
                 <label className="flex flex-col items-center justify-center h-32 border-2 border-dashed border-slate-300 rounded-lg cursor-pointer hover:bg-slate-100">
-                  <span className="text-2xl">🪪</span>
+                  <span className="text-2xl">ðŸªª</span>
                   <span className="text-xs font-bold text-teal-700 mt-1">Upload PAN Card (Front)</span>
                   <input type="file" accept="image/*" onChange={handleFileUpload(setPanDoc, 'pan')} className="hidden" />
                 </label>
@@ -860,7 +798,7 @@ export function PortalHandoverPage() {
                     onClick={() => setPreviewModal({ title: 'PAN Card Back Preview', url: panBackDoc })}
                     className="text-[11px] font-bold text-teal-700 hover:underline"
                   >
-                    🔍 Zoom Preview
+                    ðŸ” Zoom Preview
                   </button>
                 )}
               </div>
@@ -872,11 +810,11 @@ export function PortalHandoverPage() {
                     onClick={() => setPreviewModal({ title: 'PAN Card Back Preview', url: panBackDoc })}
                     className="h-32 w-full object-cover rounded-lg border cursor-pointer hover:opacity-90 transition"
                   />
-                  <span className="text-xs font-bold text-emerald-700 block">✓ PAN Card (Back) Verified</span>
+                  <span className="text-xs font-bold text-emerald-700 block">âœ“ PAN Card (Back) uploaded</span>
                 </div>
               ) : (
                 <label className="flex flex-col items-center justify-center h-32 border-2 border-dashed border-slate-300 rounded-lg cursor-pointer hover:bg-slate-100">
-                  <span className="text-2xl">🪪</span>
+                  <span className="text-2xl">ðŸªª</span>
                   <span className="text-xs font-bold text-teal-700 mt-1">Upload PAN Card (Back)</span>
                   <input type="file" accept="image/*" onChange={handleFileUpload(setPanBackDoc, 'panBack')} className="hidden" />
                 </label>
@@ -893,7 +831,7 @@ export function PortalHandoverPage() {
                     onClick={() => setPreviewModal({ title: 'Aadhaar Front Inspection Preview', url: aadhaarFront })}
                     className="text-[11px] font-bold text-teal-700 hover:underline"
                   >
-                    🔍 Zoom Preview
+                    ðŸ” Zoom Preview
                   </button>
                 )}
               </div>
@@ -905,11 +843,11 @@ export function PortalHandoverPage() {
                     onClick={() => setPreviewModal({ title: 'Aadhaar Front Inspection Preview', url: aadhaarFront })}
                     className="h-32 w-full object-cover rounded-lg border cursor-pointer hover:opacity-90 transition"
                   />
-                  <span className="text-xs font-bold text-emerald-700 block">✓ Aadhaar Front Captured</span>
+                  <span className="text-xs font-bold text-emerald-700 block">âœ“ Aadhaar Front Captured</span>
                 </div>
               ) : (
                 <label className="flex flex-col items-center justify-center h-32 border-2 border-dashed border-slate-300 rounded-lg cursor-pointer hover:bg-slate-100">
-                  <span className="text-2xl">🆔</span>
+                  <span className="text-2xl">ðŸ†”</span>
                   <span className="text-xs font-bold text-teal-700 mt-1">Upload Aadhaar Front</span>
                   <input type="file" accept="image/*" onChange={handleFileUpload(setAadhaarFront, 'aadhaarFront')} className="hidden" />
                 </label>
@@ -926,7 +864,7 @@ export function PortalHandoverPage() {
                     onClick={() => setPreviewModal({ title: 'Aadhaar Back Inspection Preview', url: aadhaarBack })}
                     className="text-[11px] font-bold text-teal-700 hover:underline"
                   >
-                    🔍 Zoom Preview
+                    ðŸ” Zoom Preview
                   </button>
                 )}
               </div>
@@ -938,11 +876,11 @@ export function PortalHandoverPage() {
                     onClick={() => setPreviewModal({ title: 'Aadhaar Back Inspection Preview', url: aadhaarBack })}
                     className="h-32 w-full object-cover rounded-lg border cursor-pointer hover:opacity-90 transition"
                   />
-                  <span className="text-xs font-bold text-emerald-700 block">✓ Aadhaar Back Captured</span>
+                  <span className="text-xs font-bold text-emerald-700 block">âœ“ Aadhaar Back Captured</span>
                 </div>
               ) : (
                 <label className="flex flex-col items-center justify-center h-32 border-2 border-dashed border-slate-300 rounded-lg cursor-pointer hover:bg-slate-100">
-                  <span className="text-2xl">📄</span>
+                  <span className="text-2xl">ðŸ“„</span>
                   <span className="text-xs font-bold text-teal-700 mt-1">Upload Aadhaar Back</span>
                   <input type="file" accept="image/*" onChange={handleFileUpload(setAadhaarBack, 'aadhaarBack')} className="hidden" />
                 </label>
@@ -959,7 +897,7 @@ export function PortalHandoverPage() {
                     onClick={() => setPreviewModal({ title: 'Customer Selfie Inspection Preview', url: customerPhoto })}
                     className="text-[11px] font-bold text-teal-700 hover:underline"
                   >
-                    🔍 Zoom Preview
+                    ðŸ” Zoom Preview
                   </button>
                 )}
               </div>
@@ -971,11 +909,11 @@ export function PortalHandoverPage() {
                     onClick={() => setPreviewModal({ title: 'Customer Selfie Inspection Preview', url: customerPhoto })}
                     className="h-32 w-full object-cover rounded-lg border cursor-pointer hover:opacity-90 transition"
                   />
-                  <span className="text-xs font-bold text-emerald-700 block">✓ Customer Selfie Verified</span>
+                  <span className="text-xs font-bold text-emerald-700 block">âœ“ Customer selfie uploaded</span>
                 </div>
               ) : (
                 <label className="flex flex-col items-center justify-center h-32 border-2 border-dashed border-slate-300 rounded-lg cursor-pointer hover:bg-slate-100">
-                  <span className="text-2xl">📸</span>
+                  <span className="text-2xl">ðŸ“¸</span>
                   <span className="text-xs font-bold text-teal-700 mt-1">Take Customer Live Selfie</span>
                   <input type="file" accept="image/*" capture="user" onChange={handleFileUpload(setCustomerPhoto, 'photo')} className="hidden" />
                 </label>
@@ -985,7 +923,7 @@ export function PortalHandoverPage() {
 
           <div className="flex justify-end pt-3">
             <Button onClick={handleSaveKyc} loading={saving} className="bg-teal-700 hover:bg-teal-800 text-white font-bold">
-              Save & Proceed to QR Pass →
+              Save & Proceed to QR Pass â†’
             </Button>
           </div>
         </Card>
@@ -995,7 +933,7 @@ export function PortalHandoverPage() {
       {activeTab === 'pickupQr' && (
         <Card className="p-6 space-y-6 text-center">
           <div>
-            <CardTitle>📱 2. Pickup Verification — Scan Admin QR</CardTitle>
+            <CardTitle>ðŸ“± 2. Pickup Verification â€” Scan Admin QR</CardTitle>
             <CardDescription>
               Scan the QR code displayed on the Admin / Staff device, or enter the pickup pass code manually.
             </CardDescription>
@@ -1005,7 +943,7 @@ export function PortalHandoverPage() {
           {isPickupQrDone && (
             <div className="rounded-2xl border-2 border-emerald-500 bg-emerald-50 p-5 space-y-3 shadow-xs text-center max-w-xl mx-auto">
               <div className="flex items-center justify-center gap-2 text-emerald-900 font-extrabold text-sm sm:text-base">
-                <span className="text-xl">✅</span>
+                <span className="text-xl">âœ…</span>
                 <span>Pickup Pass QR Code Verified & Completed</span>
               </div>
               <p className="text-xs text-emerald-800 font-medium max-w-md mx-auto">
@@ -1018,13 +956,13 @@ export function PortalHandoverPage() {
                   onClick={() => setShowPickupQrAgain((prev) => !prev)}
                   className="text-xs font-bold bg-white text-emerald-900 border border-emerald-300 hover:bg-emerald-100"
                 >
-                  {showPickupQrAgain ? '🙈 Hide QR Code' : '👁️ Show QR Code Again'}
+                  {showPickupQrAgain ? 'ðŸ™ˆ Hide QR Code' : 'ðŸ‘ï¸ Show QR Code Again'}
                 </Button>
                 <Button
                   onClick={() => setActiveTab('pickup')}
                   className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs py-2 px-4 shadow-sm"
                 >
-                  🚗 View 3. Staff Pickup Inspection Record →
+                  ðŸš— View 3. Staff Pickup Inspection Record â†’
                 </Button>
               </div>
             </div>
@@ -1039,14 +977,14 @@ export function PortalHandoverPage() {
                 </span>
 
                 <div className="p-4 bg-white rounded-2xl border-2 border-dashed border-teal-400 shadow-xs w-full flex flex-col items-center justify-center min-h-[180px] gap-3">
-                  <span className="text-4xl">📷</span>
+                  <span className="text-4xl">ðŸ“·</span>
                   <p className="text-xs font-bold text-slate-700">
                     Point your camera at the QR code on the Admin / Staff screen
                   </p>
                 </div>
 
                 <Button onClick={() => setShowScanner(true)} className="w-full bg-teal-700 hover:bg-teal-800 text-white font-bold text-xs py-2.5">
-                  📷 Open Camera QR Scanner
+                  ðŸ“· Open Camera QR Scanner
                 </Button>
               </div>
 
@@ -1074,13 +1012,13 @@ export function PortalHandoverPage() {
                     onClick={handleVerifyManualCode}
                     className="w-full bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs py-2.5"
                   >
-                    ✓ Verify Pickup Code & Confirm Handshake
+                    âœ“ Verify Pickup Code & Confirm Handshake
                   </Button>
                 </div>
 
-                {verifiedQrToken && (
+                {verifiedQrToken && verifiedQrPurpose === 'pickup' && (
                   <div className="rounded-lg bg-emerald-100 p-2 text-xs font-bold text-emerald-800 text-center">
-                    ✓ Pickup Handshake Verified: {verifiedQrToken}
+                    âœ“ Pickup Handshake Verified: {verifiedQrToken}
                   </div>
                 )}
               </div>
@@ -1093,7 +1031,7 @@ export function PortalHandoverPage() {
       {activeTab === 'returnQr' && (
         <Card className="p-6 space-y-6 text-center">
           <div>
-            <CardTitle>📱 4. Return Pass QR Code — Show to Staff</CardTitle>
+            <CardTitle>ðŸ“± 4. Return Pass QR Code â€” Show to Staff</CardTitle>
             <CardDescription>
               Show your Return Pass QR to staff camera scanner at dropoff station, or share your manual return pass code.
             </CardDescription>
@@ -1103,7 +1041,7 @@ export function PortalHandoverPage() {
           {isReturnQrDone && (
             <div className="rounded-2xl border-2 border-emerald-500 bg-emerald-50 p-5 space-y-3 shadow-xs text-center max-w-xl mx-auto">
               <div className="flex items-center justify-center gap-2 text-emerald-900 font-extrabold text-sm sm:text-base">
-                <span className="text-xl">✅</span>
+                <span className="text-xl">âœ…</span>
                 <span>Return Pass QR Code Verified & Recorded in Database</span>
               </div>
               <p className="text-xs text-emerald-800 font-medium max-w-md mx-auto">
@@ -1116,13 +1054,13 @@ export function PortalHandoverPage() {
                   onClick={() => setShowReturnQrAgain((prev) => !prev)}
                   className="text-xs font-bold bg-white text-emerald-900 border border-emerald-300 hover:bg-emerald-100"
                 >
-                  {showReturnQrAgain ? '🙈 Hide QR Code' : '👁️ Show QR Code Again'}
+                  {showReturnQrAgain ? 'ðŸ™ˆ Hide QR Code' : 'ðŸ‘ï¸ Show QR Code Again'}
                 </Button>
                 <Button
                   onClick={() => setActiveTab('return')}
                   className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs py-2 px-4 shadow-sm"
                 >
-                  🏁 View 4. Staff Return Inspection Record →
+                  ðŸ View 4. Staff Return Inspection Record â†’
                 </Button>
               </div>
             </div>
@@ -1137,7 +1075,11 @@ export function PortalHandoverPage() {
                 </span>
 
                 <div className="p-2 bg-white rounded-2xl border-2 border-teal-500 shadow-md">
-                  <QRCodeGenerator value={stageTokens.returnToken} size={180} />
+                  {stageTokens.returnToken ? (
+                    <QRCodeGenerator value={stageTokens.returnToken} size={180} />
+                  ) : (
+                    <p className="p-6 text-xs font-semibold text-slate-500">Return pass not issued yet.</p>
+                  )}
                 </div>
 
                 <p className="text-[11px] text-slate-500 font-medium">
@@ -1149,7 +1091,7 @@ export function PortalHandoverPage() {
               <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-6 space-y-4 shadow-sm flex flex-col justify-between text-left">
                 <div>
                   <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-900 bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full">
-                    🔑 MANUAL VERIFICATION PASS CODE
+                    ðŸ”‘ MANUAL VERIFICATION PASS CODE
                   </span>
                   <p className="text-xs text-slate-600 mt-2">
                     If staff camera scanner is offline, share this pass code with staff:
@@ -1165,18 +1107,23 @@ export function PortalHandoverPage() {
                     size="sm"
                     variant="secondary"
                     onClick={() => {
+                      if (!stageTokens.returnToken) {
+                        toast('Return pass is not issued yet.', 'info');
+                        return;
+                      }
                       navigator.clipboard.writeText(stageTokens.returnToken);
                       toast('Return Pass Code copied to clipboard!', 'ok');
                     }}
+                    disabled={!stageTokens.returnToken}
                     className="w-full text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800"
                   >
-                    📋 Copy Pass Code
+                    ðŸ“‹ Copy Pass Code
                   </Button>
                 </div>
 
-                {Boolean(effectiveStatus === 'Completed' || rawReturnHandover?.scannedAt || verifiedQrToken) ? (
+                {effectiveStatus === 'Completed' || rawReturnHandover?.scannedAt || verifiedQrPurpose === 'return' ? (
                   <div className="rounded-xl bg-emerald-100 border border-emerald-300 p-3 text-xs font-bold text-emerald-900 text-center space-y-1">
-                    <span className="block text-xs font-extrabold uppercase tracking-wider text-emerald-900">✓ VERIFICATION DONE ALREADY (EXPIRED)</span>
+                    <span className="block text-xs font-extrabold uppercase tracking-wider text-emerald-900">âœ“ VERIFICATION DONE ALREADY (EXPIRED)</span>
                     <p className="text-[11px] font-medium text-emerald-800">
                       This Return Pass QR Code has already been scanned & verified by staff. Return dropoff inspection is complete.
                     </p>
@@ -1184,7 +1131,7 @@ export function PortalHandoverPage() {
                 ) : (
                   verifiedQrToken && (
                     <div className="rounded-lg bg-emerald-100 p-2 text-xs font-bold text-emerald-800 text-center">
-                      ✓ Handshake Verified: {verifiedQrToken}
+                      âœ“ Handshake Verified: {verifiedQrToken}
                     </div>
                   )
                 )}
@@ -1200,9 +1147,9 @@ export function PortalHandoverPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b pb-4">
             <div>
               <CardTitle>3. Staff Pickup Inspection Record</CardTitle>
-              <CardDescription>Read-only record of vehicle condition, odometer & 360° video logged by dispatch staff before handover</CardDescription>
+              <CardDescription>Read-only record of vehicle condition, odometer & 360Â° video logged by dispatch staff before handover</CardDescription>
             </div>
-            <Badge tone="ok">✓ Staff Verified Handover</Badge>
+            <Badge tone={rawPickupHandover?.status === 'approved' || rawPickupHandover?.verifiedAt ? 'ok' : 'warn'}>{rawPickupHandover?.status === 'approved' || rawPickupHandover?.verifiedAt ? 'Staff verified' : 'Awaiting staff verification'}</Badge>
           </div>
 
           {rawPickupHandover ? (
@@ -1211,13 +1158,13 @@ export function PortalHandoverPage() {
                 <div className="rounded-xl border p-4 bg-slate-50 space-y-1">
                   <span className="text-xs text-slate-500 font-bold block">Starting Odometer Reading</span>
                   <span className="text-xl font-extrabold text-slate-900 font-mono">
-                    {rawPickupHandover.odometer ?? 12450} KM
+                    {rawPickupHandover.odometer ?? 'â€”'} KM
                   </span>
                 </div>
                 <div className="rounded-xl border p-4 bg-slate-50 space-y-1">
                   <span className="text-xs text-slate-500 font-bold block">Starting Fuel Level</span>
                   <span className="text-xl font-extrabold text-emerald-700">
-                    {rawPickupHandover.fuelLevel ?? 80}% Full Tank
+                    {rawPickupHandover.fuelLevel ?? 'â€”'}% Full Tank
                   </span>
                 </div>
               </div>
@@ -1229,17 +1176,17 @@ export function PortalHandoverPage() {
                 </div>
               )}
 
-              {/* 360° Inspection Video Player */}
+              {/* 360Â° Inspection Video Player */}
               {rawPickupHandover.videoUrl ? (
                 <div className="space-y-2">
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <span>📹</span> 360° Vehicle Pickup Inspection Video Recorded by Staff
+                    <span>ðŸ“¹</span> 360Â° Vehicle Pickup Inspection Video Recorded by Staff
                   </span>
                   <video src={resolveMediaUrl(rawPickupHandover.videoUrl)} controls className="w-full max-h-72 rounded-xl border border-slate-300 object-cover shadow-sm bg-black" />
                 </div>
               ) : (
                 <div className="rounded-xl border border-slate-200 p-4 bg-slate-50 text-xs text-slate-600 space-y-1">
-                  <span className="font-bold text-slate-800 block">📹 360° Inspection Video</span>
+                  <span className="font-bold text-slate-800 block">ðŸ“¹ 360Â° Inspection Video</span>
                   <p className="text-[11px] text-slate-500">Video inspection recorded by staff at pickup station (available in portal log).</p>
                 </div>
               )}
@@ -1249,7 +1196,7 @@ export function PortalHandoverPage() {
                 (rawPickupHandover?.referencePhotos && rawPickupHandover.referencePhotos.length > 0)) && (
                 <div className="space-y-2 pt-2 border-t">
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <span>📷</span> Vehicle Condition Reference Photos (Before Handover)
+                    <span>ðŸ“·</span> Vehicle Condition Reference Photos (Before Handover)
                   </span>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     {(rawPickupHandover.photos || rawPickupHandover.referencePhotos || []).map((imgUrl: string, idx: number) => (
@@ -1261,7 +1208,7 @@ export function PortalHandoverPage() {
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                         />
                         <span className="absolute bottom-1 right-1 bg-slate-900/80 text-white text-[10px] px-1.5 py-0.5 rounded font-mono">
-                          🔍 Zoom
+                          ðŸ” Zoom
                         </span>
                       </div>
                     ))}
@@ -1271,10 +1218,10 @@ export function PortalHandoverPage() {
             </div>
           ) : (
             <div className="rounded-xl border-2 border-dashed p-8 text-center space-y-2">
-              <span className="text-3xl block">🚗</span>
+              <span className="text-3xl block">ðŸš—</span>
               <h3 className="font-bold text-slate-800 text-sm">Pickup Inspection Pending Staff Log</h3>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
-                Company dispatch staff will inspect the vehicle, verify odometer readings, and record a 360° video at pickup time.
+                Company dispatch staff will inspect the vehicle, verify odometer readings, and record a 360Â° video at pickup time.
               </p>
             </div>
           )}
@@ -1287,17 +1234,17 @@ export function PortalHandoverPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b pb-4">
             <div>
               <CardTitle>4. Staff Vehicle Return Inspection Record</CardTitle>
-              <CardDescription>Read-only record of vehicle dropoff condition, ending odometer & 360° video logged by staff</CardDescription>
+              <CardDescription>Read-only record of vehicle dropoff condition, ending odometer & 360Â° video logged by staff</CardDescription>
             </div>
-            <Badge tone="ok">🏁 Return Inspection Logged</Badge>
+            <Badge tone="ok">ðŸ Return Inspection Logged</Badge>
           </div>
 
           {/* Reference Pickup Summary */}
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 text-xs space-y-1">
-            <span className="font-bold text-emerald-900 block">✓ Reference Pickup Condition Record:</span>
+            <span className="font-bold text-emerald-900 block">âœ“ Reference Pickup Condition Record:</span>
             <div className="text-emerald-800 flex items-center gap-4">
-              <span>Starting Odo: <strong>{rawPickupHandover?.odometer ?? 12450} KM</strong></span>
-              <span>Fuel: <strong>{rawPickupHandover?.fuelLevel ?? 80}%</strong></span>
+              <span>Starting Odo: <strong>{rawPickupHandover?.odometer ?? '—'} KM</strong></span>
+              <span>Fuel: <strong>{rawPickupHandover?.fuelLevel ?? '—'}%</strong></span>
               {rawPickupHandover?.notes && <span>Notes: <em>{rawPickupHandover.notes}</em></span>}
             </div>
           </div>
@@ -1308,19 +1255,21 @@ export function PortalHandoverPage() {
                 <div className="rounded-xl border p-4 bg-slate-50 space-y-1">
                   <span className="text-xs text-slate-500 font-bold block">Ending Odometer Reading</span>
                   <span className="text-xl font-extrabold text-slate-900 font-mono">
-                    {rawReturnHandover.odometer ?? 12680} KM
+                    {rawReturnHandover.odometer ?? 'â€”'} KM
                   </span>
                 </div>
                 <div className="rounded-xl border p-4 bg-slate-50 space-y-1">
                   <span className="text-xs text-slate-500 font-bold block">Return Fuel Level</span>
                   <span className="text-xl font-extrabold text-emerald-700">
-                    {rawReturnHandover.fuelLevel ?? 75}%
+                    {rawReturnHandover.fuelLevel ?? 'â€”'}%
                   </span>
                 </div>
                 <div className="rounded-xl border p-4 bg-teal-50/60 border-teal-200 space-y-1">
                   <span className="text-xs text-teal-800 font-bold block">Total Distance Driven</span>
                   <span className="text-xl font-extrabold text-teal-900 font-mono">
-                    {Math.max(0, (rawReturnHandover.odometer ?? 12680) - (rawPickupHandover?.odometer ?? 12450))} KM
+                    {rawReturnHandover.odometer != null && rawPickupHandover?.odometer != null
+                      ? `${Math.max(0, Number(rawReturnHandover.odometer) - Number(rawPickupHandover.odometer))} KM`
+                      : 'â€”'}
                   </span>
                 </div>
               </div>
@@ -1332,17 +1281,17 @@ export function PortalHandoverPage() {
                 </div>
               )}
 
-              {/* 360° Return Video Player */}
+              {/* 360Â° Return Video Player */}
               {rawReturnHandover.videoUrl ? (
                 <div className="space-y-2">
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <span>📹</span> 360° Vehicle Return Dropoff Inspection Video Recorded by Staff
+                    <span>ðŸ“¹</span> 360Â° Vehicle Return Dropoff Inspection Video Recorded by Staff
                   </span>
                   <video src={resolveMediaUrl(rawReturnHandover.videoUrl)} controls className="w-full max-h-72 rounded-xl border border-slate-300 object-cover shadow-sm bg-black" />
                 </div>
               ) : (
                 <div className="rounded-xl border border-slate-200 p-4 bg-slate-50 text-xs text-slate-600 space-y-1">
-                  <span className="font-bold text-slate-800 block">📹 360° Return Inspection Video</span>
+                  <span className="font-bold text-slate-800 block">ðŸ“¹ 360Â° Return Inspection Video</span>
                   <p className="text-[11px] text-slate-500">Video inspection recorded by staff at dropoff station.</p>
                 </div>
               )}
@@ -1351,7 +1300,7 @@ export function PortalHandoverPage() {
               {rawReturnHandover.photos && rawReturnHandover.photos.length > 0 && (
                 <div className="space-y-2 pt-2 border-t">
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <span>📷</span> Vehicle Condition Reference Photos (After Dropoff Check)
+                    <span>ðŸ“·</span> Vehicle Condition Reference Photos (After Dropoff Check)
                   </span>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     {rawReturnHandover.photos.map((imgUrl: string, idx: number) => (
@@ -1363,7 +1312,7 @@ export function PortalHandoverPage() {
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                         />
                         <span className="absolute bottom-1 right-1 bg-slate-900/80 text-white text-[10px] px-1.5 py-0.5 rounded font-mono">
-                          🔍 Zoom
+                          ðŸ” Zoom
                         </span>
                       </div>
                     ))}
@@ -1373,7 +1322,7 @@ export function PortalHandoverPage() {
             </div>
           ) : (
             <div className="rounded-xl border-2 border-dashed p-8 text-center space-y-2">
-              <span className="text-3xl block">🏁</span>
+              <span className="text-3xl block">ðŸ</span>
               <h3 className="font-bold text-slate-800 text-sm">Return Dropoff Inspection Pending</h3>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
                 Once vehicle is returned to the station, staff will record the final odometer reading, return video, and after-handover photos.
@@ -1396,6 +1345,7 @@ export function PortalHandoverPage() {
               return;
             }
             setVerifiedQrToken(res.verifiedToken || token);
+            setVerifiedQrPurpose(isReturnStage ? 'return' : 'pickup');
             setShowScanner(false);
             setHandshakeModal(booking);
             toast(`QR Token verified!`, 'ok');
@@ -1420,7 +1370,7 @@ export function PortalHandoverPage() {
                 <div className="flex items-center justify-between border-b pb-3">
                   <div>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-teal-800 bg-teal-100 px-2 py-0.5 rounded-full">
-                      {isReturnStage ? '🏁 Return Handover & Proforma Invoice' : '🚗 Pickup Verification & Handshake'}
+                      {isReturnStage ? 'ðŸ Return Handover & Proforma Invoice' : 'ðŸš— Pickup Verification & Handshake'}
                     </span>
                     <h3 className="font-extrabold text-slate-900 text-lg mt-1">
                       {isReturnStage ? 'Complete Trip & Payment Details Summary' : 'Vehicle Pickup Handshake Verification'}
@@ -1430,7 +1380,7 @@ export function PortalHandoverPage() {
                     onClick={() => setHandshakeModal(null)}
                     className="text-slate-400 hover:text-slate-700 text-xl font-bold"
                   >
-                    ✕
+                    âœ•
                   </button>
                 </div>
 
@@ -1438,25 +1388,25 @@ export function PortalHandoverPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                   <div className="rounded-xl bg-slate-50 p-4 border space-y-2">
                     <span className="font-bold text-slate-900 uppercase tracking-wider text-[11px] block">
-                      👤 Customer Information
+                      ðŸ‘¤ Customer Information
                     </span>
                     <div className="space-y-1 text-slate-700">
                       <div>Name: <strong>{customer?.name || (booking as any)?.customerName || 'Customer'}</strong></div>
                       <div>Phone: <strong className="font-mono">{customer?.phone || (booking as any)?.customerPhone || 'N/A'}</strong></div>
                       <div>Customer Ref: <strong className="font-mono">{customer?.customerNumber || ((booking as any)?.customerId ? `CU-${String((booking as any).customerId).slice(-6).toUpperCase()}` : `CU-${String(booking?._id || '').slice(-6).toUpperCase()}`)}</strong></div>
                       <div className="pt-1">
-                        <Badge tone="ok">✓ KYC Verified</Badge>
+                        <Badge tone={kycVerified ? 'ok' : 'warn'}>{kycVerified ? 'KYC verified' : 'KYC verification pending'}</Badge>
                       </div>
                     </div>
                   </div>
 
                   <div className="rounded-xl bg-slate-50 p-4 border space-y-2">
                     <span className="font-bold text-slate-900 uppercase tracking-wider text-[11px] block">
-                      🗺️ Trip & Booking Info
+                      ðŸ—ºï¸ Trip & Booking Info
                     </span>
                     <div className="space-y-1 text-slate-700">
                       <div>Booking #: <strong className="font-mono">#{booking.bookingNumber}</strong></div>
-                      <div>Route: <strong>{booking.trip.pickup ?? 'Pickup'} → {booking.trip.drop ?? 'Dropoff'}</strong></div>
+                      <div>Route: <strong>{booking.trip.pickup ?? 'Pickup'} â†’ {booking.trip.drop ?? 'Dropoff'}</strong></div>
                       <div>Mode: <strong>{booking.withDriver ? 'Chauffeured Ride' : 'Self-Drive Vehicle'}</strong></div>
                       <div>Scheduled: <strong>{fmtDateTime(booking.scheduledAt)}</strong></div>
                     </div>
@@ -1466,7 +1416,7 @@ export function PortalHandoverPage() {
                 {/* Complete Proforma Invoice & Payment Summary */}
                 <div className="rounded-xl border border-teal-200 bg-teal-50/50 p-4 space-y-3">
                   <span className="font-extrabold text-teal-900 uppercase tracking-wider text-[11px] block">
-                    💳 Proforma Invoice & Payment Breakdown
+                    ðŸ’³ Proforma Invoice & Payment Breakdown
                   </span>
                   <div className="grid grid-cols-3 gap-3 text-center text-xs">
                     <div className="bg-white p-3 rounded-lg border shadow-xs">
@@ -1498,7 +1448,7 @@ export function PortalHandoverPage() {
                     loading={saving}
                     className="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs py-2.5 px-5 shadow-md"
                   >
-                    {isReturnStage ? '✓ Complete Trip & Handshake' : '✓ Confirm Handshake & Start Ride'}
+                    {isReturnStage ? 'âœ“ Complete Trip & Handshake' : 'âœ“ Confirm Handshake & Start Ride'}
                   </Button>
                 </div>
               </>
@@ -1518,7 +1468,7 @@ export function PortalHandoverPage() {
                 onClick={() => setFileErrorModal(null)}
                 className="text-slate-400 hover:text-slate-700 text-lg font-bold"
               >
-                ✕
+                âœ•
               </button>
             </div>
 
@@ -1530,7 +1480,7 @@ export function PortalHandoverPage() {
               </p>
 
               <div className="rounded-xl bg-amber-50 p-3 border border-amber-200 text-amber-900 space-y-1">
-                <span className="font-bold text-[11px] block uppercase tracking-wider">💡 Maximum File Size Limit</span>
+                <span className="font-bold text-[11px] block uppercase tracking-wider">ðŸ’¡ Maximum File Size Limit</span>
                 <p className="text-[11px]">
                   Please select an image file under 10.0 MB or compress the photo before uploading for KYC verification.
                 </p>

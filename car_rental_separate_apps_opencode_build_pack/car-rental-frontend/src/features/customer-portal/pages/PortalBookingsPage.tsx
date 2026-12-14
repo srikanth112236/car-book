@@ -9,6 +9,7 @@ import { Icon } from '@/shared/components/ui/Icon';
 import { inr, fmtDateTime } from '@/lib/format';
 
 const ACTIVE_STATUSES = ['Driver Assigned', 'Driver Accepted', 'Driver Arrived', 'Ride Started', 'Ride In Progress', 'Confirmed', 'Pending'];
+const TERMINAL_CANCELLED = ['Cancelled', 'Lost', 'No Show', 'Refunded'];
 
 export function PortalBookingsPage() {
   const [filter, setFilter] = useState<'all' | 'active' | 'completed' | 'cancelled'>('all');
@@ -18,7 +19,7 @@ export function PortalBookingsPage() {
   const filteredBookings = bookings.filter((b) => {
     if (filter === 'active') return ACTIVE_STATUSES.includes(b.status);
     if (filter === 'completed') return b.status === 'Completed';
-    if (filter === 'cancelled') return b.status === 'Cancelled' || b.status === 'Lost';
+    if (filter === 'cancelled') return TERMINAL_CANCELLED.includes(b.status);
     return true;
   });
 
@@ -29,7 +30,7 @@ export function PortalBookingsPage() {
           <h1 className="text-xl font-extrabold text-ink tracking-tight sm:text-2xl">My Trips & Reservations</h1>
           <p className="text-xs text-ink-soft">Track active rides, check upcoming departure schedules, and view invoices.</p>
         </div>
-        <Link to="/customer/quote">
+        <Link to="/customer/book">
           <Button size="sm" className="font-bold shadow-xs">
             + Book New Trip
           </Button>

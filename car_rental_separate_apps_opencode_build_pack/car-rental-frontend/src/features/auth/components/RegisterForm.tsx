@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm, Controller } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -12,9 +12,11 @@ import { api, ApiError } from '@/lib/api-client';
 
 const registerSchema = z.object({
   fullName: nameSchema,
+  companyName: nameSchema,
   email: emailSchema,
   phone: phoneSchema,
   password: passwordSchema,
+  website: z.string().optional(),
   agreeTerms: z.boolean().refine((val) => val === true, {
     message: 'You must accept the terms and conditions',
   }),
@@ -36,14 +38,41 @@ export function RegisterForm() {
     resolver: zodResolver(registerSchema),
     defaultValues: {
       fullName: '',
+      companyName: '',
       email: '',
       phone: '+91 ',
       password: '',
+      website: '',
       agreeTerms: false,
     },
   });
 
   const [serverError, setServerError] = useState('');
+  const turnstileRef = useRef<HTMLDivElement | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const siteKey = (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined) || '';
+
+  useEffect(() => {
+    if (!siteKey || !turnstileRef.current) return;
+    const render = () => {
+      const turnstile = (window as any).turnstile;
+      if (!turnstile || !turnstileRef.current) return;
+      turnstile.render(turnstileRef.current, {
+        sitekey: siteKey,
+        callback: (token: string) => setTurnstileToken(token),
+        'expired-callback': () => setTurnstileToken(''),
+      });
+    };
+    if ((window as any).turnstile) {
+      render();
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    script.async = true;
+    script.onload = render;
+    document.head.appendChild(script);
+  }, [siteKey]);
 
   const onSubmit = async (data: RegisterFormValues) => {
     setIsSubmitting(true);
@@ -52,14 +81,20 @@ export function RegisterForm() {
     try {
       const cleanedPhone = data.phone.replace(/\s+/g, '');
 
-      await api.post('/auth/register', {
+      const result: any = await api.post('/auth/register', {
         name: data.fullName,
         email: data.email,
         password: data.password,
         phone: cleanedPhone,
-        companyName: data.fullName,
+        companyName: data.companyName,
+        website: data.website || undefined,
+        turnstileToken: turnstileToken || undefined,
       });
 
+      if (result?.data?.verificationRequired) {
+        setSuccessMsg('Account created. Verify your email before signing in.');
+        return;
+      }
       setSuccessMsg('Account registered successfully! Redirecting to login...');
       setTimeout(() => {
         navigate('/login?registered=true&email=' + encodeURIComponent(data.email));
@@ -98,6 +133,20 @@ export function RegisterForm() {
           error={errors.fullName?.message}
           success={touchedFields.fullName && !errors.fullName ? true : undefined}
           {...register('fullName')}
+        />
+      </div>
+
+      {/* Company / Workspace Name */}
+      <div>
+        <label htmlFor="companyName" className="field-label">
+          Company / Rental Business Name
+        </label>
+        <Input
+          id="companyName"
+          placeholder="e.g. Horizon City Rentals"
+          error={errors.companyName?.message}
+          success={touchedFields.companyName && !errors.companyName ? true : undefined}
+          {...register('companyName')}
         />
       </div>
 
@@ -146,7 +195,7 @@ export function RegisterForm() {
           id="reg-password"
           type="password"
           autoComplete="new-password"
-          placeholder="Minimum 6 characters"
+          placeholder="Minimum 8 characters"
           error={errors.password?.message}
           success={touchedFields.password && !errors.password ? true : undefined}
           {...register('password')}
@@ -167,10 +216,21 @@ export function RegisterForm() {
         />
       </div>
 
+      <input
+        {...register('website')}
+        type="text"
+        tabIndex={-1}
+        autoComplete="off"
+        aria-hidden="true"
+        style={{ position: 'absolute', left: '-9999px', width: 1, height: 1, opacity: 0 }}
+      />
+      {siteKey && <div ref={turnstileRef} className="flex justify-center py-1" />}
+
       {/* Submit Button */}
       <Button
         type="submit"
         loading={isSubmitting}
+        disabled={Boolean(siteKey && !turnstileToken)}
         className="w-full bg-amber-400 hover:bg-amber-500 text-slate-950 font-extrabold text-sm py-3 rounded-2xl shadow-md transition-all border-none"
       >
         Submit / Create Account →

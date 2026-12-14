@@ -10,6 +10,8 @@ import { Select } from '@/shared/components/ui/Select';
 import { Skeleton } from '@/shared/components/feedback/Skeleton';
 import { useToast } from '@/shared/components/feedback/Toast';
 import { fmtDateTime, inr } from '@/lib/format';
+import { useEntitlements } from '@/app/entitlements';
+import { UpgradeNotice } from '@/shared/components/feedback/UpgradeNotice';
 
 interface OptimizationProposal {
   bookingId: string;
@@ -54,6 +56,8 @@ export const AiOptimizerPage: React.FC = () => {
   const toast = useToast();
   const queryClient = useQueryClient();
   const { activeBranchId, activeBranchName, activeCity } = useBranchStore();
+  const { feature, entitlements } = useEntitlements();
+  const dispatchEnabled = feature('dispatchDriverDuty');
 
   // Filter States
   const [filterTab, setFilterTab] = useState<'all' | 'urgent' | 'today' | 'scheduled' | 'overdue'>('all');
@@ -497,14 +501,14 @@ export const AiOptimizerPage: React.FC = () => {
           <div className="flex items-center gap-3">
             <Button
               onClick={handleRunOptimizer}
-              disabled={refreshing || batchLoading}
+              disabled={refreshing || batchLoading || !dispatchEnabled}
               className="bg-white border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 text-xs"
             >
               {refreshing ? '⚡ Re-analyzing...' : '⚡ Re-Run AI Analysis'}
             </Button>
             <Button
               onClick={handleApplyBatchDispatch}
-              disabled={refreshing || batchLoading || filteredProposals.length === 0}
+              disabled={refreshing || batchLoading || filteredProposals.length === 0 || !dispatchEnabled}
               className="bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs shadow-md"
             >
               {batchLoading
@@ -514,6 +518,10 @@ export const AiOptimizerPage: React.FC = () => {
           </div>
         }
       />
+
+      {!dispatchEnabled && (
+        <UpgradeNotice feature="AI dispatch and driver-duty optimization" plan={entitlements?.plan?.name} />
+      )}
 
       {/* Top Metrics Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import type { ColumnDef } from '@tanstack/react-table';
 import { DataTable } from '@/shared/components/data/DataTable';
 import { StatusBadge } from '@/shared/components/ui/Badge';
@@ -26,6 +26,8 @@ export function CustomerTable({
   onDelete?: (customer: Customer) => void;
 }) {
   const [deleteTarget, setDeleteTarget] = useState<Customer | null>(null);
+  const { pathname } = useLocation();
+  const customerBase = pathname.startsWith('/sales') ? '/sales/customers' : '/admin/customers';
 
   const columns: ColumnDef<Customer>[] = useMemo(
     () => [
@@ -34,7 +36,7 @@ export function CustomerTable({
         accessorKey: 'customerNumber',
         cell: ({ row }) => (
           <div>
-            <Link to={`/admin/customers/${row.original._id}`} className="font-bold text-teal-700 hover:underline">
+            <Link to={`${customerBase}/${row.original._id}`} className="font-bold text-teal-700 hover:underline">
               {row.original.customerNumber}
             </Link>
             <p className="text-xs font-semibold text-slate-800">{row.original.name}</p>
@@ -66,7 +68,7 @@ export function CustomerTable({
         id: 'actions',
         cell: ({ row }) => (
           <div className="flex items-center gap-1.5 justify-end">
-            <Link to={`/admin/customers/${row.original._id}`}>
+            <Link to={`${customerBase}/${row.original._id}`}>
               <Button size="sm" variant="secondary">
                 View
               </Button>
@@ -125,3 +127,4 @@ export function CustomerTable({
     </div>
   );
 }
+

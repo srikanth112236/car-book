@@ -21,6 +21,7 @@ export function SuperadminTeamPage() {
   const [commissionValue, setCommissionValue] = useState('10');
   const [phone, setPhone] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [newCredentials, setNewCredentials] = useState<{ email: string; temporaryPassword: string } | null>(null);
 
   // Assign Tenant State
   const [selectedTenantId, setSelectedTenantId] = useState('');
@@ -49,7 +50,7 @@ export function SuperadminTeamPage() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await api('/superadmin/team', {
+      const response: any = await api('/superadmin/team', {
         method: 'POST',
         body: {
           name,
@@ -60,6 +61,12 @@ export function SuperadminTeamPage() {
           phone,
         },
       });
+      if (response?.credentials?.temporaryPassword) {
+        setNewCredentials({
+          email: response.credentials.email,
+          temporaryPassword: response.credentials.temporaryPassword,
+        });
+      }
       toast(`Team member '${name}' added successfully!`, 'ok');
       setShowAddModal(false);
       setName('');
@@ -70,6 +77,87 @@ export function SuperadminTeamPage() {
       toast(err?.message || 'Failed to add team member', 'danger');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleActivateMember = async (member: any) => {
+    try {
+      const response: any = await api(`/superadmin/team/${member._id}/activate`, { method: 'POST' });
+      if (response?.credentials?.temporaryPassword) {
+        setNewCredentials({
+          email: response.credentials.email,
+          temporaryPassword: response.credentials.temporaryPassword,
+        });
+      }
+      toast(`${member.name} activated`, 'ok');
+      fetchData();
+    } catch (err: any) {
+      toast(err?.message || 'Failed to activate team member', 'danger');
+    }
+  };
+
+  const handleKyc = async (member: any, status: 'verified' | 'rejected') => {
+    try {
+      await api(`/superadmin/team/${member._id}/compliance`, {
+        method: 'PATCH',
+        body: { kycStatus: status },
+      });
+      toast(`KYC ${status} for ${member.name}`, 'ok');
+      fetchData();
+    } catch (err: any) {
+      toast(err?.message || 'Failed to update KYC', 'danger');
+    }
+  };
+
+  const handleTier = async (member: any) => {
+    const tier = window.prompt('Partner tier: bronze, silver, gold or platinum', member.partnerTier || 'bronze');
+    if (!tier) return;
+    if (!['bronze', 'silver', 'gold', 'platinum'].includes(tier)) {
+      toast('Invalid partner tier', 'danger');
+      return;
+    }
+    try {
+      await api(`/superadmin/team/${member._id}/compliance`, {
+        method: 'PATCH',
+        body: { partnerTier: tier },
+      });
+      toast(`Partner tier set to ${tier}`, 'ok');
+      fetchData();
+    } catch (err: any) {
+      toast(err?.message || 'Failed to update partner tier', 'danger');
+    }
+  };
+
+  const handleClawback = async (member: any) => {
+    const amount = Number(window.prompt('Clawback amount (INR)', '0') || 0);
+    if (!amount || amount <= 0) return;
+    const reason = window.prompt('Clawback reason', 'Refund / cancelled subscription') || '';
+    try {
+      await api(`/superadmin/team/${member._id}/clawback`, {
+        method: 'POST',
+        body: { amount, reason },
+      });
+      toast('Clawback recorded', 'ok');
+      fetchData();
+    } catch (err: any) {
+      toast(err?.message || 'Failed to record clawback', 'danger');
+    }
+  };
+
+  const handleStatement = async (member: any) => {
+    try {
+      const statement = await api<any>(`/superadmin/team/${member._id}/statement`);
+      window.alert(
+        `${member.name} partner statement\n\n` +
+          `Tier: ${statement.partner?.tier}\n` +
+          `KYC: ${statement.partner?.kycStatus}\n` +
+          `Gross commission: ₹${Number(statement.totals?.grossCommissionINR || 0).toLocaleString('en-IN')}\n` +
+          `Clawback: ₹${Number(statement.totals?.clawbackINR || 0).toLocaleString('en-IN')}\n` +
+          `Net: ₹${Number(statement.totals?.netCommissionINR || 0).toLocaleString('en-IN')}\n` +
+          `Referrals: ${(statement.referrals || []).length}`,
+      );
+    } catch (err: any) {
+      toast(err?.message || 'Failed to load statement', 'danger');
     }
   };
 
@@ -110,6 +198,18 @@ export function SuperadminTeamPage() {
         }
       />
 
+      {newCredentials && (
+        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-start justify-between gap-4">
+          <div>
+            <div className="font-bold">Platform login created</div>
+            <div className="mt-1 font-mono">Email: {newCredentials.email}</div>
+            <div className="font-mono">Temporary password: {newCredentials.temporaryPassword}</div>
+            <div className="mt-1 text-emerald-700">Share this once. The user must change it after first login.</div>
+          </div>
+          <button className="font-bold text-emerald-700" onClick={() => setNewCredentials(null)}>Dismiss</button>
+        </div>
+      )}
+
       {/* Role Default Reference Card */}
       <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-sm flex items-center justify-between flex-wrap gap-4 text-xs">
         <div>
@@ -135,15 +235,16 @@ export function SuperadminTeamPage() {
                 <th className="py-3 px-4">Email Address</th>
                 <th className="py-3 px-4">System Role</th>
                 <th className="py-3 px-4">Phone Contact</th>
+                <th className="py-3 px-4">KYC / Tier</th>
                 <th className="py-3 px-4">Account Status</th>
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-medium">
               {loading ? (
-                <tr><td colSpan={6} className="p-8 text-center text-slate-400">Loading team roster...</td></tr>
+                <tr><td colSpan={7} className="p-8 text-center text-slate-400">Loading team roster...</td></tr>
               ) : team.length === 0 ? (
-                <tr><td colSpan={6} className="p-8 text-center text-slate-400">No team members registered yet.</td></tr>
+                <tr><td colSpan={7} className="p-8 text-center text-slate-400">No team members registered yet.</td></tr>
               ) : (
                 team.map((member) => (
                   <tr key={member._id} className="hover:bg-slate-50 transition-colors">
@@ -166,12 +267,72 @@ export function SuperadminTeamPage() {
                     </td>
                     <td className="py-3 px-4 font-mono text-slate-500">{member.phone || '—'}</td>
                     <td className="py-3 px-4">
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase">
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase border ${
+                        member.kycStatus === 'verified'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : member.kycStatus === 'rejected'
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                      }`}>
+                        KYC {member.kycStatus || 'pending'}
+                      </span>
+                      <div className="mt-1 text-[10px] text-slate-500 capitalize">
+                        {member.partnerTier || 'bronze'} · clawback ₹{Number(member.clawbackTotal || 0).toLocaleString('en-IN')}
+                      </div>
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase border ${member.status === 'inactive' ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>
                         {member.status || 'Active'}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-right space-x-2">
+                      {member.status === 'inactive' && (
+                        <button
+                          onClick={() => handleActivateMember(member)}
+                          className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold rounded-lg border border-emerald-200 transition"
+                        >
+                          Activate
+                        </button>
+                      )}
                       {member.role === 'SALES_PARTNER' && (
+                        <>
+                          {member.kycStatus !== 'verified' && (
+                            <button
+                              onClick={() => handleKyc(member, 'verified')}
+                              className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold rounded-lg border border-emerald-200"
+                            >
+                              Verify KYC
+                            </button>
+                          )}
+                          {member.kycStatus === 'pending' && (
+                            <button
+                              onClick={() => handleKyc(member, 'rejected')}
+                              className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-bold rounded-lg border border-rose-200"
+                            >
+                              Reject KYC
+                            </button>
+                          )}
+                          <button
+                            onClick={() => handleTier(member)}
+                            className="px-2.5 py-1 bg-slate-50 hover:bg-slate-100 text-slate-700 text-[11px] font-bold rounded-lg border border-slate-200"
+                          >
+                            Tier
+                          </button>
+                          <button
+                            onClick={() => handleClawback(member)}
+                            className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-bold rounded-lg border border-amber-200"
+                          >
+                            Clawback
+                          </button>
+                          <button
+                            onClick={() => handleStatement(member)}
+                            className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[11px] font-bold rounded-lg border border-indigo-200"
+                          >
+                            Statement
+                          </button>
+                        </>
+                      )}
+                      {(member.role === 'SALES_PARTNER' || member.role === 'SUPPORT_ENGINEER') && (
                         <button
                           onClick={() => {
                             setShowAssignModal(member);

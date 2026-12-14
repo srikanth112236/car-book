@@ -1,0 +1,164 @@
+/* WheelHouse app shell service worker.
+ * Caches the shell and same-origin static assets. Authenticated API traffic is
+ * never cached; private media stays network-only.
+ */
+const CACHE = 'wh-shell-v6';
+const SHELL = [
+  '/',
+  '/index.html',
+  '/offline.html',
+  '/favicon.svg',
+  '/manifest.webmanifest',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+];
+
+// The page asks us to activate a newly installed shell (message from main.tsx).
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'WH_SKIP_WAITING') void self.skipWaiting();
+});
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(CACHE)
+      .then(async (cache) => {
+        let assets = SHELL;
+        try {
+          const response = await fetch('/sw-assets.json', { cache: 'no-store' });
+          if (response.ok) {
+            const list = await response.json();
+            if (Array.isArray(list) && list.length) assets = list;
+          }
+        } catch {
+          /* fall back to the core shell */
+        }
+        await cache.addAll([...new Set([...SHELL, ...assets])]).catch(() => undefined);
+      })
+      .then(() => self.skipWaiting()),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/socket.io/') || url.pathname.startsWith('/uploads/')) {
+    return;
+  }
+
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (!response.ok) throw new Error(`Navigation failed: ${response.status}`);
+          const copy = response.clone();
+          void caches.open(CACHE).then((cache) => cache.put('/index.html', copy));
+          return response;
+        })
+        .catch(async () => {
+          return (
+            (await caches.match('/index.html')) ||
+            (await caches.match('/offline.html')) ||
+            new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } })
+          );
+        }),
+    );
+    return;
+  }
+
+  event.respondWith(
+    caches.match(request, { ignoreVary: true }).then((cached) => {
+      if (cached) return cached;
+      return fetch(request).then((response) => {
+        if (response.ok) {
+          const copy = response.clone();
+          void caches.open(CACHE).then((cache) => cache.put(request, copy));
+        }
+        return response;
+      });
+    }),
+  );
+});
+
+self.addEventListener('sync', (event) => {
+  if (event.tag !== 'wh-inspection-sync') return;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) client.postMessage({ type: 'WH_SYNC_INSPECTIONS' });
+    }),
+  );
+});
+
+self.addEventListener('periodicsync', (event) => {
+  if (event.tag !== 'wh-inspection-sync') return;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) client.postMessage({ type: 'WH_SYNC_INSPECTIONS' });
+    }),
+  );
+});
+
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch {
+    payload = { title: 'WheelHouse update', body: event.data ? event.data.text() : '' };
+  }
+  const title = payload.title || 'WheelHouse update';
+  const deepLink = new URL(payload.deepLink || '/', self.location.origin).href;
+  event.waitUntil(
+    (async () => {
+      const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of clients) {
+        client.postMessage({ type: 'WH_PUSH_RECEIVED', payload });
+      }
+      if (self.registration.sync) {
+        await self.registration.sync.register('wh-inspection-sync').catch(() => undefined);
+      }
+      await self.registration.showNotification(title, {
+        body: payload.body || 'Open WheelHouse for details.',
+        tag: payload.tag || 'wheelhouse',
+        icon: '/favicon.svg',
+        badge: '/favicon.svg',
+        data: { deepLink },
+      });
+    })(),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const deepLink = event.notification.data?.deepLink || new URL('/', self.location.origin).href;
+  event.waitUntil(
+    (async () => {
+      const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of clients) {
+        if ('focus' in client) {
+          client.postMessage({ type: 'WH_PUSH_OPEN', deepLink });
+          return client.focus();
+        }
+      }
+      return self.clients.openWindow(deepLink);
+    })(),
+  );
+});
+
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) client.postMessage({ type: 'WH_PUSH_RESUBSCRIBE' });
+    }),
+  );
+});

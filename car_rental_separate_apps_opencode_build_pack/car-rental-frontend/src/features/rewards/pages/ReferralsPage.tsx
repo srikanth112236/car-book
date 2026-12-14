@@ -23,9 +23,9 @@ import { useBranchStore } from '@/app/branch-store';
 
 export function ReferralsPage() {
   const can = useCan();
-  const { activeBranchName } = useBranchStore();
+  const { activeBranchId, activeBranchName } = useBranchStore();
   const [status, setStatus] = useState('');
-  const { data, isLoading, error, refetch } = useReferrals(status);
+  const { data, isLoading, error, refetch } = useReferrals(status, activeBranchId !== 'all' ? activeBranchId : undefined);
   const { mutate: advance, isPending } = useAdvanceReferral();
   const { mutate: saveConfig, isPending: saving } = useSaveReferralConfig();
   const [cfg, setCfg] = useState({ referrerPoints: '100', referredPoints: '50', minimumBooking: '0' });

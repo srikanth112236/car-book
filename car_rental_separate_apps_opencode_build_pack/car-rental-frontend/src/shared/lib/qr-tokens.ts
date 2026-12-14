@@ -32,7 +32,7 @@ export interface HandshakeResult {
  */
 export async function validateHandshakeCode(
   inputCode: string,
-  _isReturnStage?: boolean,
+  isReturnStage?: boolean,
   _bookingNumber?: string,
   _createdAt?: string,
   _isCompleted?: boolean,
@@ -41,10 +41,24 @@ export async function validateHandshakeCode(
   if (!code) {
     return { valid: false, error: 'Please enter a pass code or scan a QR code.' };
   }
+  const purpose: 'pickup' | 'return' = isReturnStage ? 'return' : 'pickup';
+
+  const customerRoute =
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/customer');
+  if (customerRoute) {
+    try {
+      const { data } = await api.post<any>('/portal/bookings/qr-verify', { qrPassCode: code, purpose });
+      const body = (data as any)?.data ?? data;
+      if (body?.valid) return { valid: true, verifiedToken: code };
+    } catch (err: any) {
+      return { valid: false, error: err?.message || 'Invalid or expired QR pass code.' };
+    }
+    return { valid: false, error: 'Invalid or expired QR pass code.' };
+  }
 
   // 1. Try booking QR pass verification first
   try {
-    const { data } = await api.post<any>('/bookings/qr-verify', { qrPassCode: code });
+    const { data } = await api.post<any>('/bookings/qr-verify', { qrPassCode: code, purpose });
     const body = (data as any)?.data ?? data;
     if (body?.valid) {
       return { valid: true, verifiedToken: code };
@@ -52,7 +66,7 @@ export async function validateHandshakeCode(
   } catch (err: any) {
     // 2. If not found under bookings, try CaaS subscription QR pass verification
     try {
-      const { data } = await api.post<any>('/subscriptions/qr-verify', { qrPassCode: code });
+      const { data } = await api.post<any>('/subscriptions/qr-verify', { qrPassCode: code, purpose });
       const body = (data as any)?.data ?? data;
       if (body?.valid) {
         return { valid: true, verifiedToken: code };

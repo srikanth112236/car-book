@@ -1,6 +1,7 @@
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useCan } from '@/app/permissions';
+import { useAuthStore } from '@/app/store';
 import { invoicesApi } from '@/features/finance/api/finance.api';
 import { settingsApi } from '@/features/settings/api/settings.api';
 import { InvoiceDocument } from '@/features/finance/components/InvoiceDocument';
@@ -8,75 +9,23 @@ import { PageHeader } from '@/shared/components/layout/PageHeader';
 import { Button } from '@/shared/components/ui/Button';
 import { Skeleton } from '@/shared/components/feedback/Skeleton';
 import { AccessDenied } from '@/shared/components/feedback/AccessDenied';
+import { ErrorState } from '@/shared/components/feedback/ErrorState';
 import { downloadElementAsPdf } from '@/lib/pdf-utils';
-import type { Invoice } from '@/features/finance/types';
-
-const FALLBACK_INVOICES: Record<string, Invoice> = {
-  'inv-hyd-101': {
-    _id: 'inv-hyd-101',
-    invoiceNumber: 'INV-HYD-2026-1001',
-    bookingId: 'b-hyd-101',
-    customerId: 'c-hyd-101',
-    total: 34999,
-    subtotal: 29660,
-    tax: 5339,
-    paid: 34999,
-    balance: 0,
-    status: 'Paid',
-    items: [
-      { description: 'Chauffeured Executive SUV Rental (3 Days)', quantity: 3, unitPrice: 8500, amount: 25500 },
-      { description: 'Fuel & Chauffeur Allowance', quantity: 1, unitPrice: 4160, amount: 4160 },
-      { description: 'GST (18%)', quantity: 1, unitPrice: 5339, amount: 5339 },
-    ],
-    issuedAt: new Date().toISOString(),
-  } as any,
-  'inv-hyd-102': {
-    _id: 'inv-hyd-102',
-    invoiceNumber: 'INV-HYD-2026-1002',
-    total: 18500,
-    subtotal: 15678,
-    tax: 2822,
-    paid: 18500,
-    balance: 0,
-    status: 'Paid',
-    items: [
-      { description: 'Airport Transfer Luxury Sedan Package', quantity: 1, unitPrice: 15678, amount: 15678 },
-      { description: 'GST (18%)', quantity: 1, unitPrice: 2822, amount: 2822 },
-    ],
-    issuedAt: new Date().toISOString(),
-  } as any,
-  'inv-blr-201': {
-    _id: 'inv-blr-201',
-    invoiceNumber: 'INV-BLR-2026-2001',
-    total: 42000,
-    subtotal: 35593,
-    tax: 6407,
-    paid: 42000,
-    balance: 0,
-    status: 'Paid',
-    items: [
-      { description: 'Monthly Premium Sedan Rental Subscription', quantity: 1, unitPrice: 35593, amount: 35593 },
-      { description: 'GST (18%)', quantity: 1, unitPrice: 6407, amount: 6407 },
-    ],
-    issuedAt: new Date().toISOString(),
-  } as any,
-};
 
 export function InvoiceDetailPage() {
   const { id } = useParams<{ id: string }>();
   const can = useCan();
-  const targetId = id || 'inv-hyd-101';
+  const userId = useAuthStore((s) => s.user?.companyName);
 
-  const { data: invoiceData, isLoading } = useQuery({
-    queryKey: ['invoice', targetId],
-    queryFn: async () => {
-      try {
-        return await invoicesApi.get(targetId);
-      } catch {
-        return FALLBACK_INVOICES[targetId] || FALLBACK_INVOICES['inv-hyd-101'];
-      }
-    },
-    enabled: can('invoices.view'),
+  const {
+    data: invoice,
+    isLoading,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ['invoice', id],
+    queryFn: () => invoicesApi.get(String(id)),
+    enabled: Boolean(id) && can('invoices.view'),
   });
 
   const { data: settings } = useQuery({
@@ -85,22 +34,33 @@ export function InvoiceDetailPage() {
       try {
         return await settingsApi.get();
       } catch {
-        return {
-          companyName: 'VedaSynk Fleet Operations',
-          address: 'Main Hub, Financial District, Hyderabad, Telangana - 500032',
-          contactEmail: 'billing@vedasynk.com',
-          contactPhone: '+91 98765 43210',
-          taxId: '36AAAAA0000A1Z5',
-        };
+        return null;
       }
     },
     enabled: can('settings.manage') || can('invoices.view'),
   });
 
   if (!can('invoices.view')) return <AccessDenied permission="invoices.view" />;
+  if (!id) return <ErrorState error={new Error('No invoice was selected.')} />;
   if (isLoading) return <Skeleton className="h-96 w-full" />;
+  if (error || !invoice) return <ErrorState error={error || new Error('We could not find this invoice.')} onRetry={() => void refetch()} />;
 
-  const invoice = invoiceData || FALLBACK_INVOICES[targetId] || FALLBACK_INVOICES['inv-hyd-101'];
+  // Company header comes from saved settings only. Never invent a GSTIN,
+  // address or contact — leave the field out when it has not been set.
+  const company = {
+    name: String(settings?.companyName ?? userId ?? 'Your business'),
+    logoUrl: typeof settings?.logoUrl === 'string' ? settings.logoUrl : undefined,
+    address: typeof settings?.address === 'string' ? settings.address : undefined,
+    contactEmail: typeof settings?.contactEmail === 'string' ? settings.contactEmail : undefined,
+    contactPhone: typeof settings?.contactPhone === 'string' ? settings.contactPhone : undefined,
+    taxId: typeof settings?.taxId === 'string' ? settings.taxId : undefined,
+    currency: 'INR',
+  };
+
+  const customerName =
+    (invoice as any).customerName ||
+    (invoice as any).customer?.name ||
+    'Customer';
 
   return (
     <div className="space-y-5">
@@ -110,31 +70,26 @@ export function InvoiceDetailPage() {
         actions={
           <div className="flex items-center gap-2 print:hidden">
             <Button
-              onClick={() => downloadElementAsPdf('tax-invoice-document-paper-container', `INV-${invoice.invoiceNumber}.pdf`, `Invoice ${invoice.invoiceNumber}`)}
-              className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs"
+              onClick={() =>
+                downloadElementAsPdf(
+                  'tax-invoice-document-paper-container',
+                  `${invoice.invoiceNumber}.pdf`,
+                  `Invoice ${invoice.invoiceNumber}`,
+                )
+              }
             >
-              📥 Download PDF
+              Download PDF
             </Button>
-            <Button
-              variant="secondary"
-              onClick={() => window.print()}
-              className="font-bold text-xs"
-            >
-              🖨️ Print Document
+            <Button variant="secondary" onClick={() => window.print()}>
+              Print
             </Button>
           </div>
         }
       />
       <InvoiceDocument
         invoice={invoice}
-        company={{
-          name: String(settings?.companyName ?? import.meta.env.VITE_APP_NAME ?? 'VedaSynk Ops'),
-          logoUrl: typeof settings?.logoUrl === 'string' ? settings.logoUrl : undefined,
-          address: typeof settings?.address === 'string' ? settings.address : 'Main Operating Hub, Hyderabad, TG - 500032',
-          contactEmail: typeof settings?.contactEmail === 'string' ? settings.contactEmail : 'billing@vedasynk.com',
-          contactPhone: typeof settings?.contactPhone === 'string' ? settings.contactPhone : '+91 98765 43210',
-          taxId: typeof settings?.taxId === 'string' ? settings.taxId : '36AAAAA0000A1Z5',
-        }}
+        company={company}
+        customerName={customerName}
         customerLink={invoice.customerId ? `/admin/customers/${invoice.customerId}` : undefined}
       />
     </div>

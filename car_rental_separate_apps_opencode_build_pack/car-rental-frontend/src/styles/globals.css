@@ -49,6 +49,43 @@
   .card {
     @apply rounded-2xl border border-line bg-surface shadow-card;
   }
+
+  /* ---- Phase 0 layout primitives ------------------------------------- */
+  /* One page shell: same width, padding and vertical rhythm everywhere. */
+  .page-container {
+    @apply mx-auto w-full space-y-6 p-4 sm:p-6;
+    max-width: var(--content-max);
+  }
+  /* Section heading block used above tables, forms and detail groups. */
+  .section-head {
+    @apply flex flex-wrap items-start justify-between gap-3;
+  }
+  .section-title {
+    @apply text-base font-bold text-ink;
+  }
+  .section-hint {
+    @apply mt-0.5 text-sm text-ink-soft;
+  }
+  /* A label/value row with a true baseline alignment. */
+  .data-row {
+    @apply flex flex-wrap items-baseline justify-between gap-2 border-b border-line/70 py-2.5 last:border-b-0;
+  }
+  .data-label {
+    @apply text-sm text-ink-mute;
+  }
+  .data-value {
+    @apply text-sm font-semibold text-ink;
+  }
+  /* Sticky footer for long forms and inspection steps. */
+  .sticky-action-bar {
+    @apply sticky bottom-0 z-20 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface px-4 py-3 sm:px-6;
+    min-height: var(--action-bar-h);
+  }
+  /* Overlay footer that never scrolls away from its actions. */
+  .overlay-footer {
+    @apply sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface px-4 py-3;
+    min-height: var(--action-bar-h);
+  }
 }
 
 /* Invoice / document printing: chrome-free paper output */
@@ -73,3 +110,51 @@
     color: inherit !important;
   }
 }
+
+/* Markdown preview inside the content admin editor */
+.content-markdown {
+  color: #334155;
+  font-size: 0.9rem;
+  line-height: 1.7;
+}
+.content-markdown > *:first-child { margin-top: 0; }
+.content-markdown h1,
+.content-markdown h2,
+.content-markdown h3,
+.content-markdown h4 {
+  margin: 1.6em 0 0.5em;
+  color: #0f172a;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.content-markdown h1 { font-size: 1.4rem; }
+.content-markdown h2 { font-size: 1.2rem; }
+.content-markdown h3 { font-size: 1.05rem; }
+.content-markdown p { margin: 0.8em 0; }
+.content-markdown ul,
+.content-markdown ol { margin: 0.8em 0; padding-left: 1.4em; }
+.content-markdown li { margin: 0.3em 0; }
+.content-markdown strong { color: #0f172a; }
+.content-markdown a { color: #0f766e; text-decoration: underline; }
+.content-markdown blockquote {
+  margin: 1.2em 0;
+  border-left: 3px solid #b7791f;
+  padding-left: 16px;
+  color: #1e293b;
+  font-weight: 600;
+}
+.content-markdown code {
+  border-radius: 4px;
+  background: #f1f5f9;
+  padding: 1px 4px;
+  font-size: 0.86em;
+}
+.content-markdown pre {
+  overflow-x: auto;
+  border-radius: 10px;
+  background: #0f172a;
+  color: #f8fafc;
+  padding: 14px;
+}
+.content-markdown img { max-width: 100%; border-radius: 10px; }
+.content-markdown hr { margin: 1.5em 0; border: none; border-top: 1px solid #e2e8f0; }

@@ -47,7 +47,8 @@ export function MediaRecorderRecorder({ label, onVideoCaptured, maxSeconds = 30,
       };
 
       recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: 'video/mp4' });
+        const mime = recorder.mimeType || 'video/webm';
+        const blob = new Blob(chunksRef.current, { type: mime });
         // Phase 5 harden: size cap on captured video.
         if (blob.size > MAX_VIDEO_BYTES) {
           setError('Recording exceeds 25 MB. Please record a shorter clip or upload a smaller file.');
@@ -122,6 +123,7 @@ export function MediaRecorderRecorder({ label, onVideoCaptured, maxSeconds = 30,
   };
 
   const handleClear = () => {
+    if (videoBlobUrl) URL.revokeObjectURL(videoBlobUrl);
     setVideoBlobUrl(null);
     if (onVideoCleared) onVideoCleared();
   };
@@ -133,30 +135,41 @@ export function MediaRecorderRecorder({ label, onVideoCaptured, maxSeconds = 30,
     };
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (videoBlobUrl) URL.revokeObjectURL(videoBlobUrl);
+    };
+  }, [videoBlobUrl]);
+
   return (
-    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-4">
+    <div className="rounded-xl border border-line bg-brand-50/40 p-4 space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
+          <span className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ink">
             {label}
             {displayVideoUrl && (
-              <span className="bg-emerald-100 text-emerald-800 text-[10px] px-2 py-0.5 rounded-full font-bold">
-                ✓ Recorded Video Saved & Ready
+              <span className="rounded-full border border-ok/30 bg-ok/10 px-2 py-0.5 text-[10px] font-semibold text-ok">
+                Saved and ready
               </span>
             )}
           </span>
-          <p className="text-[11px] text-slate-500">Record a live video (max {effectiveMax}s, ≤ 25 MB) of vehicle condition & customer</p>
-          <p className="text-[11px] text-slate-500">🎙️ Recording uses your camera and microphone — press Record to consent to audio/video capture.</p>
+          <p className="text-[11px] text-ink-soft">
+            Record a live video (max {effectiveMax}s, ≤ 25 MB) of the asset condition and customer.
+          </p>
+          <p className="text-[11px] text-ink-mute">
+            Recording uses your camera and microphone. Press record to consent to audio and video capture.
+          </p>
         </div>
         {recording && (
-          <span className="flex items-center gap-1.5 rounded-full bg-red-100 px-3 py-1 text-xs font-mono font-bold text-red-700 animate-pulse">
-            🔴 REC 00:{seconds < 10 ? `0${seconds}` : seconds}
+          <span className="flex items-center gap-1.5 rounded-full bg-danger/10 px-3 py-1 text-xs font-mono font-bold text-danger animate-pulse">
+            <span className="h-1.5 w-1.5 rounded-full bg-danger" aria-hidden="true" />
+            REC 00:{seconds < 10 ? `0${seconds}` : seconds}
           </span>
         )}
       </div>
 
-      {/* Camera Live Stream / Video Preview Container */}
-      <div className="relative aspect-video w-full rounded-xl bg-slate-900 overflow-hidden flex items-center justify-center border border-slate-700">
+      {/* Camera live stream / video preview */}
+      <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-line bg-ink/90 flex items-center justify-center">
         {displayVideoUrl ? (
           <video src={displayVideoUrl} controls className="h-full w-full object-contain" />
         ) : (
@@ -164,46 +177,50 @@ export function MediaRecorderRecorder({ label, onVideoCaptured, maxSeconds = 30,
         )}
 
         {!recording && !displayVideoUrl && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center bg-slate-900/80 text-white space-y-2">
-            <span className="text-3xl">📹</span>
-            <span className="text-xs font-semibold text-slate-300">Camera preview will appear when recording begins</span>
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-ink/80 p-4 text-center text-white">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full border border-white/25 text-[10px] font-bold">
+              REC
+            </span>
+            <span className="text-xs font-semibold text-white/75">
+              The camera preview appears when recording begins.
+            </span>
           </div>
         )}
       </div>
 
-      {error && <div className="rounded-lg bg-red-50 p-2.5 text-xs text-red-700 border border-red-200">{error}</div>}
+      {error && <div className="rounded-lg border border-danger/25 bg-danger/10 p-2.5 text-xs text-danger">{error}</div>}
 
-      {/* Video Recorder Action Buttons */}
+      {/* Recorder actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         {!recording ? (
           <div className="flex items-center gap-2">
             <Button
               type="button"
               onClick={startCamera}
-              className="bg-red-600 hover:bg-red-700 text-white font-bold text-xs"
+              className="bg-danger text-white hover:bg-danger/90 text-xs font-semibold"
             >
-              {displayVideoUrl ? '🔄 Record / Replace Video' : '🔴 Record Live Video'}
+              {displayVideoUrl ? 'Record or replace video' : 'Record live video'}
             </Button>
             {displayVideoUrl && (
               <Button
                 type="button"
                 variant="secondary"
                 onClick={handleClear}
-                className="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs"
+                className="text-xs font-semibold"
               >
-                🗑️ Remove Video
+                Remove video
               </Button>
             )}
           </div>
         ) : (
-          <Button type="button" onClick={stopCamera} className="bg-slate-900 text-white font-bold text-xs">
-            ⏹ Stop & Save Recording
+          <Button type="button" onClick={stopCamera} className="text-xs font-semibold">
+            Stop and save recording
           </Button>
         )}
 
-        <div className="text-xs text-slate-500">
-          <label className="cursor-pointer text-teal-700 hover:underline font-bold">
-            📁 Or Choose Video File
+        <div className="text-xs text-ink-soft">
+          <label className="cursor-pointer font-semibold text-brand-700 hover:underline">
+            Or choose a video file
             <input type="file" accept="video/*" onChange={handleFileUpload} className="hidden" />
           </label>
         </div>

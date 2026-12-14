@@ -13,9 +13,13 @@ interface ModalProps {
 
 export function Modal({ open, onClose, title, children, wide }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
       if (e.key === 'Tab' && panelRef.current) {
@@ -36,7 +40,11 @@ export function Modal({ open, onClose, title, children, wide }: ModalProps) {
     };
     window.addEventListener('keydown', onKey);
     panelRef.current?.querySelector<HTMLElement>('button, input, select, textarea')?.focus();
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
+      previousFocusRef.current?.focus?.();
+    };
   }, [open, onClose]);
 
   return (

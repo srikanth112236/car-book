@@ -5,6 +5,8 @@ import { DriverOverview } from '@/features/drivers/components/DriverOverview';
 import { DriverDocuments } from '@/features/drivers/components/DriverDocuments';
 import { DriverAssignments } from '@/features/drivers/components/DriverAssignments';
 import { DriverPerformance } from '@/features/drivers/components/DriverPerformance';
+import { DriverRosterRequests } from '@/features/drivers/components/DriverRosterRequests';
+import { DriverTimeline } from '@/features/drivers/components/DriverTimeline';
 import { PageHeader } from '@/shared/components/layout/PageHeader';
 import { Tabs } from '@/shared/components/ui/Tabs';
 import { Skeleton } from '@/shared/components/feedback/Skeleton';
@@ -30,7 +32,9 @@ export function DriverDetailPage() {
           { id: 'overview', label: 'Overview', content: <DriverOverview driver={driver} /> },
           { id: 'documents', label: 'Documents', content: <DriverDocuments driver={driver} /> },
           { id: 'assignments', label: 'Assignments', content: <DriverAssignments driver={driver} /> },
+          { id: 'roster', label: 'Roster', content: <DriverRosterRequests driver={driver} /> },
           { id: 'performance', label: 'Performance', content: <DriverPerformance driver={driver} /> },
+          { id: 'timeline', label: '360 Timeline', content: <DriverTimeline driver={driver} /> },
         ]}
       />
     </div>

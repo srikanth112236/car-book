@@ -1,5 +1,5 @@
-import { useState, useEffect, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useState, useMemo } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
 import { PageHeader } from '@/shared/components/layout/PageHeader';
 import { Card, CardTitle, CardDescription } from '@/shared/components/ui/Card';
@@ -13,13 +13,12 @@ import { useAuthStore } from '@/app/store';
 import { useCan } from '@/app/permissions';
 import { useBranchStore } from '@/app/branch-store';
 
-const STORAGE_KEY = 'wh-operational-expenses-v4';
-
 export interface ExpenseRecord {
   id: string;
   expenseRef: string;
   title: string;
-  category: 'vehicle_servicing' | 'fuel_tolls' | 'fastag' | 'insurance' | 'hub_rent' | 'marketing' | 'vendor';
+  category: 'vehicle_servicing' | 'fuel_tolls' | 'fastag' | 'insurance' | 'hub_rent' | 'marketing' | 'vendor' | 'tyres' | 'breakdown';
+  vehicleId?: string;
   vehiclePlate?: string;
   amount: number;
   paymentMode: 'card' | 'upi' | 'netbanking' | 'cash';
@@ -33,12 +32,34 @@ export interface ExpenseRecord {
   city?: string;
 }
 
+function toExpenseRecord(doc: any): ExpenseRecord {
+  return {
+    id: String(doc._id ?? doc.id),
+    expenseRef: doc.expenseRef ?? `EXP-${String(doc._id ?? '').slice(-6).toUpperCase()}`,
+    title: doc.title ?? 'Operational expense',
+    category: doc.category ?? 'vehicle_servicing',
+    vehicleId: doc.vehicleId,
+    vehiclePlate: doc.vehiclePlate,
+    amount: Number(doc.amount ?? 0),
+    paymentMode: doc.paymentMode ?? 'upi',
+    vendorName: doc.vendorName ?? '—',
+    invoiceRef: doc.invoiceRef ?? '—',
+    status: doc.status ?? 'Pending Audit',
+    date: doc.date ?? doc.createdAt ?? new Date().toISOString(),
+    notes: doc.notes,
+    loggedByStaff: doc.loggedByStaff,
+    branchId: doc.branchId,
+    city: doc.city,
+  };
+}
+
 export function OperationalExpensesPage() {
   const toast = useToast();
   const currentUser = useAuthStore((s) => s.user);
   const can = useCan();
-  const isAdmin = can('users.manage') || can('payments.refund') || currentUser?.email?.includes('admin');
+  const isAdmin = can('users.manage') || can('payments.manage');
   const { activeBranchId, activeBranchName, activeCity } = useBranchStore();
+  const queryClient = useQueryClient();
 
   // Fetch real vehicles from DB for vehicle association
   const { data: vehiclesData } = useQuery({
@@ -60,26 +81,28 @@ export function OperationalExpensesPage() {
     return Array.isArray(usersData) ? usersData : usersData?.data || usersData?.items || [];
   }, [usersData]);
 
-  const [expenses, setExpenses] = useState<ExpenseRecord[]>(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return JSON.parse(raw);
-    } catch {
-      /* fallback */
-    }
-    return [];
+  const { data: expensesData, isLoading: expensesLoading } = useQuery({
+    queryKey: ['admin', 'expenses', activeBranchId],
+    queryFn: () => api<any>(`/expenses?limit=300&branchId=${encodeURIComponent(activeBranchId || 'all')}`),
   });
+
+  const expenses = useMemo<ExpenseRecord[]>(() => {
+    const rows = Array.isArray(expensesData) ? expensesData : expensesData?.data || [];
+    return rows.map(toExpenseRecord);
+  }, [expensesData]);
 
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [viewModal, setViewModal] = useState<ExpenseRecord | null>(null);
   const [editModal, setEditModal] = useState<ExpenseRecord | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
+  const [saving, setSaving] = useState(false);
 
   // Form state for new expense
   const [newExp, setNewExp] = useState<Partial<ExpenseRecord>>({
     title: '',
     category: 'vehicle_servicing',
+    vehicleId: '',
     vehiclePlate: '',
     amount: 0,
     paymentMode: 'upi',
@@ -89,64 +112,120 @@ export function OperationalExpensesPage() {
     loggedByStaff: currentUser?.name || 'Logged-in Staff Member',
   });
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(expenses));
-    } catch {
-      /* ignore */
-    }
-  }, [expenses]);
+  const refreshExpenses = () => queryClient.invalidateQueries({ queryKey: ['admin', 'expenses'] });
 
-  const handleRecordExpense = () => {
+  const handleRecordExpense = async () => {
     if (!newExp.title || !newExp.amount || newExp.amount <= 0) {
       toast('Please enter a valid expense title and amount.', 'danger');
       return;
     }
 
-    const assignedStaff = isAdmin
-      ? newExp.loggedByStaff || currentUser?.name || 'Admin User'
-      : currentUser?.name || 'Logged-in Staff Member';
-
-    const record: ExpenseRecord = {
-      id: `exp-${Date.now()}`,
-      expenseRef: `EXP-2026-${Math.floor(100 + Math.random() * 900)}`,
-      title: newExp.title || 'Operational Expense',
-      category: (newExp.category as any) || 'vehicle_servicing',
-      vehiclePlate: newExp.vehiclePlate || undefined,
-      amount: Number(newExp.amount),
-      paymentMode: (newExp.paymentMode as any) || 'upi',
-      vendorName: newExp.vendorName || 'General Vendor',
-      invoiceRef: newExp.invoiceRef || `INV-${Date.now()}`,
-      status: isAdmin ? 'Approved' : 'Pending Audit',
-      date: new Date().toISOString(),
-      notes: newExp.notes,
-      loggedByStaff: assignedStaff,
-      branchId: activeBranchId !== 'all' ? activeBranchId : undefined,
-      city: activeCity !== 'All Cities' ? activeCity : undefined,
-    };
-
-    setExpenses((prev) => [record, ...prev]);
-    toast(`🎉 Operational expense "${record.title}" recorded for ${record.loggedByStaff}!`, 'ok');
-    setAddModalOpen(false);
-    setNewExp({ title: '', category: 'vehicle_servicing', vehiclePlate: '', amount: 0, paymentMode: 'upi', vendorName: '', invoiceRef: '', notes: '', loggedByStaff: currentUser?.name || '' });
+    setSaving(true);
+    try {
+      const created = await api<any>('/expenses', {
+        method: 'POST',
+        body: {
+          title: newExp.title,
+          category: newExp.category || 'vehicle_servicing',
+          amount: Number(newExp.amount),
+          paymentMode: newExp.paymentMode || 'upi',
+          vendorName: newExp.vendorName || undefined,
+          invoiceRef: newExp.invoiceRef || undefined,
+          vehicleId: newExp.vehicleId || undefined,
+          vehiclePlate: newExp.vehiclePlate || undefined,
+          notes: newExp.notes || undefined,
+          loggedByStaff: newExp.loggedByStaff || currentUser?.name || undefined,
+          branchId: activeBranchId !== 'all' ? activeBranchId : undefined,
+          city: activeCity !== 'All Cities' ? activeCity : undefined,
+        },
+      });
+      await refreshExpenses();
+      toast(`Operational expense ${created?.data?.expenseRef ?? ''} recorded.`, 'ok');
+      setAddModalOpen(false);
+      setNewExp({
+        title: '',
+        category: 'vehicle_servicing',
+        vehicleId: '',
+        vehiclePlate: '',
+        amount: 0,
+        paymentMode: 'upi',
+        vendorName: '',
+        invoiceRef: '',
+        notes: '',
+        loggedByStaff: currentUser?.name || '',
+      });
+    } catch (error: any) {
+      toast(error?.message || 'Could not record the expense.', 'danger');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleApproveExpense = (record: ExpenseRecord) => {
-    setExpenses((prev) => prev.map((e) => (e.id === record.id ? { ...e, status: 'Approved' } : e)));
-    toast(`✓ Expense ${record.expenseRef} approved successfully by Admin!`, 'ok');
+  const handleApproveExpense = async (record: ExpenseRecord) => {
+    try {
+      await api(`/expenses/${record.id}/approve`, { method: 'PATCH' });
+    } catch (error: any) {
+      // Self-approval control: the API requires an audited override reason when
+      // the approver logged the expense themselves. Ask once and retry.
+      if (!/reason for approving your own expense/i.test(error?.message || '')) {
+        toast(error?.message || 'Could not approve the expense.', 'danger');
+        return;
+      }
+      const overrideReason = window.prompt(
+        'You logged this expense. Enter a reason to approve it yourself (required):',
+        '',
+      );
+      if (!overrideReason || overrideReason.trim().length < 5) {
+        toast('An explicit reason is required to approve your own expense.', 'danger');
+        return;
+      }
+      try {
+        await api(`/expenses/${record.id}/approve`, {
+          method: 'PATCH',
+          body: { overrideReason: overrideReason.trim() },
+        });
+      } catch (retryError: any) {
+        toast(retryError?.message || 'Could not approve the expense.', 'danger');
+        return;
+      }
+    }
+    await refreshExpenses();
+    toast(`Expense ${record.expenseRef} approved.`, 'ok');
   };
 
-  const handleUpdateExpense = () => {
+  const handleUpdateExpense = async () => {
     if (!editModal) return;
-    setExpenses((prev) => prev.map((e) => (e.id === editModal.id ? editModal : e)));
-    toast(`✓ Operational expense ${editModal.expenseRef} updated!`, 'ok');
-    setEditModal(null);
+    setSaving(true);
+    try {
+      await api(`/expenses/${editModal.id}`, {
+        method: 'PATCH',
+        body: {
+          title: editModal.title,
+          amount: Number(editModal.amount),
+          vendorName: editModal.vendorName,
+          invoiceRef: editModal.invoiceRef,
+          notes: editModal.notes,
+          status: editModal.status,
+        },
+      });
+      await refreshExpenses();
+      toast(`Expense ${editModal.expenseRef} updated.`, 'ok');
+      setEditModal(null);
+    } catch (error: any) {
+      toast(error?.message || 'Could not update the expense.', 'danger');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleDeleteExpense = (record: ExpenseRecord) => {
-    if (confirm(`Are you sure you want to delete expense ${record.expenseRef}?`)) {
-      setExpenses((prev) => prev.filter((e) => e.id !== record.id));
-      toast(`🗑️ Expense ${record.expenseRef} deleted.`, 'ok');
+  const handleDeleteExpense = async (record: ExpenseRecord) => {
+    if (!confirm(`Are you sure you want to delete expense ${record.expenseRef}?`)) return;
+    try {
+      await api(`/expenses/${record.id}`, { method: 'DELETE' });
+      await refreshExpenses();
+      toast(`Expense ${record.expenseRef} deleted.`, 'ok');
+    } catch (error: any) {
+      toast(error?.message || 'Could not delete the expense.', 'danger');
     }
   };
 
@@ -179,6 +258,8 @@ export function OperationalExpensesPage() {
     return {
       servicing: filteredExpenses.filter((e) => e.category === 'vehicle_servicing').reduce((sum, e) => sum + e.amount, 0),
       fuel: filteredExpenses.filter((e) => e.category === 'fuel_tolls' || e.category === 'fastag').reduce((sum, e) => sum + e.amount, 0),
+      tyres: filteredExpenses.filter((e) => e.category === 'tyres').reduce((sum, e) => sum + e.amount, 0),
+      breakdown: filteredExpenses.filter((e) => e.category === 'breakdown').reduce((sum, e) => sum + e.amount, 0),
       rent: filteredExpenses.filter((e) => e.category === 'hub_rent').reduce((sum, e) => sum + e.amount, 0),
       insurance: filteredExpenses.filter((e) => e.category === 'insurance').reduce((sum, e) => sum + e.amount, 0),
     };
@@ -205,7 +286,9 @@ export function OperationalExpensesPage() {
         <Card className="p-4 bg-rose-50/60 border border-rose-200 text-ink space-y-1">
           <span className="text-[10px] uppercase font-bold text-rose-800">Total Operational Outflow</span>
           <div className="text-2xl font-black text-rose-700">{inr(totalOutflow)}</div>
-          <span className="text-[10px] text-slate-500 font-medium block">Logged Expenses: {expenses.length} Records</span>
+          <span className="text-[10px] text-slate-500 font-medium block">
+            {expensesLoading ? 'Loading ledger…' : `Logged Expenses: ${expenses.length} Records`}
+          </span>
         </Card>
 
         <Card className="p-4 bg-white border border-slate-200 space-y-1">
@@ -250,6 +333,8 @@ export function OperationalExpensesPage() {
             >
               <option value="all">All Expense Categories</option>
               <option value="vehicle_servicing">Vehicle Servicing</option>
+              <option value="tyres">Tyres</option>
+              <option value="breakdown">Breakdown / Towing</option>
               <option value="fastag">FASTag & Tolls</option>
               <option value="fuel_tolls">Fuel Charges</option>
               <option value="insurance">Commercial Insurance</option>
@@ -305,14 +390,16 @@ export function OperationalExpensesPage() {
                       >
                         👁️ View
                       </button>
-                      <button
-                        title="Edit Expense Details"
-                        onClick={() => setEditModal(e)}
-                        className="p-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 font-bold text-xs"
-                      >
-                        ✏️ Edit
-                      </button>
-                      {e.status !== 'Approved' && (
+                      {isAdmin && (
+                        <button
+                          title="Edit Expense Details"
+                          onClick={() => setEditModal(e)}
+                          className="p-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 font-bold text-xs"
+                        >
+                          ✏️ Edit
+                        </button>
+                      )}
+                      {isAdmin && e.status !== 'Approved' && (
                         <button
                           title="Approve Expense Claim"
                           onClick={() => handleApproveExpense(e)}
@@ -321,13 +408,15 @@ export function OperationalExpensesPage() {
                           ✅ Approve
                         </button>
                       )}
-                      <button
-                        title="Delete Expense Record"
-                        onClick={() => handleDeleteExpense(e)}
-                        className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs"
-                      >
-                        🗑️ Delete
-                      </button>
+                      {isAdmin && (
+                        <button
+                          title="Delete Expense Record"
+                          onClick={() => handleDeleteExpense(e)}
+                          className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs"
+                        >
+                          🗑️ Delete
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -407,6 +496,8 @@ export function OperationalExpensesPage() {
                     className="form-input w-full rounded-lg border border-slate-300 p-2 font-bold bg-white"
                   >
                     <option value="vehicle_servicing">Vehicle Servicing</option>
+                    <option value="tyres">Tyres</option>
+                    <option value="breakdown">Breakdown / Towing</option>
                     <option value="fastag">FASTag & Tolls</option>
                     <option value="fuel_tolls">Fuel Charges</option>
                     <option value="insurance">Commercial Insurance</option>
@@ -431,8 +522,14 @@ export function OperationalExpensesPage() {
               <div className="space-y-1">
                 <label className="font-bold text-slate-700">Associated Vehicle (Optional)</label>
                 <select
-                  value={newExp.vehiclePlate || ''}
-                  onChange={(e) => setNewExp({ ...newExp, vehiclePlate: e.target.value })}
+                  value={newExp.vehicleId || ''}
+                  onChange={(e) => {
+                    const vehicle = vehiclesList.find((v: any) => v._id === e.target.value);
+                    const plate = vehicle
+                      ? `${vehicle.registrationNumber || vehicle.plateNumber || ''} ${vehicle.make || ''} ${vehicle.model || ''}`.trim()
+                      : '';
+                    setNewExp({ ...newExp, vehicleId: e.target.value || undefined, vehiclePlate: plate || undefined });
+                  }}
                   className="form-input w-full rounded-lg border border-slate-300 p-2 font-semibold bg-white"
                 >
                   <option value="">General Overhead / Fleet-Wide Expense</option>
@@ -440,7 +537,7 @@ export function OperationalExpensesPage() {
                     const plate = v.registrationNumber || v.plateNumber || v.vin || `VEH-${v._id?.slice(-4)}`;
                     const label = `${plate} (${v.make || ''} ${v.model || ''})`.trim();
                     return (
-                      <option key={v._id || plate} value={label}>
+                      <option key={v._id || plate} value={v._id || plate}>
                         {label}
                       </option>
                     );
@@ -502,8 +599,8 @@ export function OperationalExpensesPage() {
               <Button variant="secondary" onClick={() => setAddModalOpen(false)} className="font-bold text-xs">
                 Cancel
               </Button>
-              <Button onClick={handleRecordExpense} className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs">
-                ✓ Record Expense Claim
+              <Button onClick={handleRecordExpense} disabled={saving} className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs">
+                {saving ? 'Saving…' : '✓ Record Expense Claim'}
               </Button>
             </div>
           </div>
@@ -618,8 +715,8 @@ export function OperationalExpensesPage() {
               <Button variant="secondary" onClick={() => setEditModal(null)} className="font-bold text-xs">
                 Cancel
               </Button>
-              <Button onClick={handleUpdateExpense} className="bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs">
-                Save Changes
+              <Button onClick={handleUpdateExpense} disabled={saving} className="bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs">
+                {saving ? 'Saving…' : 'Save Changes'}
               </Button>
             </div>
           </div>

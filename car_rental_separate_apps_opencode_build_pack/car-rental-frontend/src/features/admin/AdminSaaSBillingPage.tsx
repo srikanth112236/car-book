@@ -21,6 +21,8 @@ export function AdminSaaSBillingPage() {
   const [loading, setLoading] = useState(true);
   const [subData, setSubData] = useState<any>(null);
   const [plans, setPlans] = useState<any[]>([]);
+  const [invoices, setInvoices] = useState<any[]>([]);
+  const [entitlements, setEntitlements] = useState<any>(null);
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
   const [selectedPlanId, setSelectedPlanId] = useState<string>('');
   
@@ -38,12 +40,16 @@ export function AdminSaaSBillingPage() {
       const session = readPersistedSession();
       const token = session?.accessToken;
 
-      const [subRes, plansRes] = await Promise.all([
+      const [subRes, plansRes, invoicesRes, entitlementsRes] = await Promise.all([
         api<any>('/saas/my-subscription', { token }),
         api<any[]>('/saas/plans', { token }),
+        api<any[]>('/saas/invoices', { token }).catch(() => []),
+        api<any>('/saas/entitlements', { token }).catch(() => null),
       ]);
       setSubData(subRes);
       setPlans(plansRes);
+      setInvoices(invoicesRes || []);
+      setEntitlements(entitlementsRes);
 
       if (plansRes?.length > 0) {
         const currentId = subRes?.currentPlan?._id;
@@ -601,6 +607,61 @@ export function AdminSaaSBillingPage() {
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Persisted billing history */}
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-emerald-600" /> Billing History & GST Invoices
+          </h2>
+          <span className="text-xs text-slate-500">{invoices.length} invoice(s)</span>
+        </div>
+        {entitlements?.limits && (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[11px]">
+            {Object.entries(entitlements.limits).slice(0, 8).map(([key, value]: any) => (
+              <div key={key} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                <div className="text-slate-500 capitalize">{key.replace(/([A-Z])/g, ' $1')}</div>
+                <div className="font-bold text-slate-900">{Number(value) === 0 ? 'Unlimited' : value}</div>
+              </div>
+            ))}
+          </div>
+        )}
+        {invoices.length === 0 ? (
+          <p className="text-xs text-slate-500">No invoices yet. Your first paid plan invoice will appear here.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th className="py-2 pr-3">Invoice</th>
+                  <th className="py-2 pr-3">Plan</th>
+                  <th className="py-2 pr-3">Period</th>
+                  <th className="py-2 pr-3">Total</th>
+                  <th className="py-2 pr-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {invoices.slice(0, 10).map((invoice) => (
+                  <tr key={invoice._id || invoice.invoiceNumber}>
+                    <td className="py-2.5 pr-3 font-mono font-bold text-indigo-700">{invoice.invoiceNumber}</td>
+                    <td className="py-2.5 pr-3">{invoice.planName || '—'}</td>
+                    <td className="py-2.5 pr-3 text-slate-500">
+                      {invoice.periodStart ? new Date(invoice.periodStart).toLocaleDateString() : '—'}
+                      {invoice.periodEnd ? ` → ${new Date(invoice.periodEnd).toLocaleDateString()}` : ''}
+                    </td>
+                    <td className="py-2.5 pr-3 font-bold">₹{Number(invoice.total || 0).toLocaleString()}</td>
+                    <td className="py-2.5 pr-3">
+                      <span className={`px-2 py-0.5 rounded-full font-bold ${invoice.status === 'paid' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                        {invoice.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

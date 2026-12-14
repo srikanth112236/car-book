@@ -1825,15 +1825,38 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
               {/* TAB: HANDOVER */}
               {dossierTab === 'handover' && (
                 <div className="space-y-3">
-                  <div className="bg-slate-900 text-white p-4 rounded-xl font-mono space-y-2">
-                    <div className="text-[10px] text-teal-400 font-bold uppercase">Pickup Handover Record</div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <div>Odometer: <strong className="text-white">14,250 km</strong></div>
-                      <div>Fuel: <strong className="text-emerald-400">95% Full</strong></div>
-                      <div>Agent: <strong className="text-teal-300">Vikram Singh</strong></div>
-                    </div>
-                    <div className="text-[11px] text-slate-300 border-t border-slate-800 pt-2">
-                      Pass Code: <strong className="text-white">{selectedSubForDossier.qrPassCode}</strong>
+                  <div className="rounded-xl bg-slate-900 p-4 font-mono text-white">
+                    <div className="text-[10px] font-bold uppercase text-teal-400">Pickup handover record</div>
+                    {(selectedSubForDossier as any).handover || (selectedSubForDossier as any).pickupHandover ? (
+                      <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
+                        <div>
+                          Odometer:{' '}
+                          <strong className="text-white">
+                            {((selectedSubForDossier as any).handover?.odometerKm ?? (selectedSubForDossier as any).pickupHandover?.odometerKm) != null
+                              ? `${Number((selectedSubForDossier as any).handover?.odometerKm ?? (selectedSubForDossier as any).pickupHandover?.odometerKm).toLocaleString('en-IN')} km`
+                              : 'not recorded'}
+                          </strong>
+                        </div>
+                        <div>
+                          Fuel:{' '}
+                          <strong className="text-emerald-400">
+                            {((selectedSubForDossier as any).handover?.fuelPct ?? (selectedSubForDossier as any).pickupHandover?.fuelPct) != null
+                              ? `${(selectedSubForDossier as any).handover?.fuelPct ?? (selectedSubForDossier as any).pickupHandover?.fuelPct}%`
+                              : 'not recorded'}
+                          </strong>
+                        </div>
+                        <div>
+                          Handed over by:{' '}
+                          <strong className="text-teal-300">
+                            {(selectedSubForDossier as any).handover?.agentName ?? (selectedSubForDossier as any).pickupHandover?.agentName ?? '—'}
+                          </strong>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="mt-2 text-xs text-slate-300">No handover has been recorded for this subscription yet.</div>
+                    )}
+                    <div className="border-t border-slate-800 pt-2 text-[11px] text-slate-300">
+                      Pass code: <strong className="text-white">{selectedSubForDossier.qrPassCode}</strong>
                     </div>
                   </div>
                 </div>

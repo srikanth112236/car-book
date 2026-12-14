@@ -32,28 +32,10 @@ export function PaymentsPage() {
   const [recording, setRecording] = useState(false);
   const [refunding, setRefunding] = useState<Payment | null>(null);
   const [refundAmt, setRefundAmt] = useState('');
-  const { activeBranchId, activeBranchName, activeCity } = useBranchStore();
+  const { activeBranchName } = useBranchStore();
   const { data, isLoading, error, refetch } = usePayments(page, status);
   const { mutate: refund, isPending: refundBusy } = useRefundPayment();
-
-  const filteredPage = useMemo(() => {
-    if (!data) return data;
-    if (activeBranchId === 'all') return data;
-
-    const filtered = (data.data || []).filter((p: any) => {
-      return (
-        (p.branchId && p.branchId.toLowerCase() === activeBranchId.toLowerCase()) ||
-        (p.city && p.city.toLowerCase() === activeCity.toLowerCase()) ||
-        (p.location && p.location.toLowerCase().includes(activeCity.toLowerCase())) ||
-        !p.city
-      );
-    });
-
-    return {
-      ...data,
-      data: filtered,
-    };
-  }, [data, activeBranchId, activeCity]);
+  const filteredPage = data;
 
   const columns: ColumnDef<Payment>[] = [    {
       header: 'Payment',

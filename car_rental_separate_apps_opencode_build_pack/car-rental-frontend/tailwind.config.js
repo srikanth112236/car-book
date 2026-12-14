@@ -29,6 +29,27 @@ export default {
         lg: 'var(--radius-lg)',
         xl: 'var(--radius-xl)',
       },
+      maxWidth: {
+        content: 'var(--content-max)',
+        'content-wide': 'var(--content-wide)',
+        overlay: 'var(--overlay-md)',
+        'overlay-lg': 'var(--overlay-lg)',
+      },
+      height: {
+        control: 'var(--control-h)',
+        'control-lg': 'var(--control-h-lg)',
+        'action-bar': 'var(--action-bar-h)',
+      },
+      minHeight: {
+        row: 'var(--row-h)',
+        control: 'var(--control-h)',
+      },
+      fontSize: {
+        meta: ['0.6875rem', { lineHeight: '1rem', letterSpacing: '0.04em' }],
+        body: ['0.875rem', { lineHeight: '1.25rem' }],
+        title: ['1rem', { lineHeight: '1.5rem' }],
+        display: ['1.5rem', { lineHeight: '2rem', letterSpacing: '-0.01em' }],
+      },
       boxShadow: {
         card: 'var(--elevation-card)',
         pop: 'var(--elevation-pop)',

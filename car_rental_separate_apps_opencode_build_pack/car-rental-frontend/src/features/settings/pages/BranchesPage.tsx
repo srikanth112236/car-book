@@ -20,6 +20,7 @@ import { EmptyState } from '@/shared/components/feedback/EmptyState';
 import { AccessDenied } from '@/shared/components/feedback/AccessDenied';
 import type { Branch } from '@/features/settings/api/settings.api';
 import { useBranchStore } from '@/app/branch-store';
+import { BranchConfigDrawer } from '@/features/settings/components/BranchConfigDrawer';
 import { api } from '@/lib/api-client';
 import { readPersistedSession } from '@/app/store';
 
@@ -31,12 +32,23 @@ const schema = z.object({
   email: z.string().email('Enter a valid email').optional().or(z.literal('')),
   active: z.boolean().default(true),
   allowSettingsAccess: z.boolean().default(true),
+  timezone: z.string().optional(),
+  parentBranchId: z.string().optional(),
+  invoicePrefix: z.string().optional(),
 });
 
 export function BranchesPage() {
   const can = useCan();
   const navigate = useNavigate();
   const [editing, setEditing] = useState<Branch | 'new' | null>(null);
+  const [configBranch, setConfigBranch] = useState<Branch | null>(null);
+  const [transferFrom, setTransferFrom] = useState<any | null>(null);
+  const [transferTarget, setTransferTarget] = useState('');
+  const [transferEntities, setTransferEntities] = useState<string[]>(['bookings', 'customers', 'vehicles', 'drivers', 'invoices', 'payments', 'quotes', 'subscriptions']);
+  const [transferStaff, setTransferStaff] = useState(false);
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [transferRequests, setTransferRequests] = useState<any[]>([]);
+  const [transferDecisionBusy, setTransferDecisionBusy] = useState<string | null>(null);
   const { activeBranchName, activeBranchId, activeCity } = useBranchStore();
   const { data, isLoading, error, refetch } = useBranches();
   const { data: staffListRes } = useStaffList(1);
@@ -45,12 +57,24 @@ export function BranchesPage() {
   const staffMembers = staffListRes?.data ?? [];
   const canManage = can('settings.manage') || can('users.manage');
 
+  const loadTransferRequests = async () => {
+    const session = readPersistedSession();
+    if (!session?.accessToken) return;
+    try {
+      const rows = await api<any[]>('/branch-transfers?status=Pending', { token: session.accessToken });
+      setTransferRequests(Array.isArray(rows) ? rows : []);
+    } catch {
+      setTransferRequests([]);
+    }
+  };
+
   useEffect(() => {
     const session = readPersistedSession();
     if (session?.accessToken) {
       api<any>('/saas/my-subscription', { token: session.accessToken })
         .then(setSubData)
         .catch(() => {});
+      void loadTransferRequests();
     }
   }, []);
 
@@ -111,6 +135,74 @@ export function BranchesPage() {
       refetch();
     } catch (err: any) {
       alert(err?.message || 'Failed to delete branch');
+    }
+  };
+
+  const openTransfer = (branch: any) => {
+    setTransferFrom(branch);
+    setTransferTarget('');
+    setTransferStaff(false);
+    setTransferEntities(['bookings', 'customers', 'vehicles', 'drivers', 'invoices', 'payments', 'quotes', 'subscriptions']);
+  };
+
+  const handleTransfer = async () => {
+    if (!transferFrom || !transferTarget) return;
+    if (!confirm(`Submit a transfer request from "${transferFrom.name}" to the target branch? A tenant admin must approve it before any records move.`)) return;
+    setTransferBusy(true);
+    try {
+      const session = readPersistedSession();
+      const result: any = await api(`/branches/${transferFrom._id}/transfer`, {
+        method: 'POST',
+        token: session?.accessToken,
+        body: { targetBranchId: transferTarget, entities: transferEntities, moveStaff: transferStaff },
+      });
+      alert(result?.message || 'Transfer request submitted for approval.');
+      setTransferFrom(null);
+      await loadTransferRequests();
+    } catch (err: any) {
+      alert(err?.message || 'Branch transfer request failed');
+    } finally {
+      setTransferBusy(false);
+    }
+  };
+
+  const approveTransfer = async (request: any) => {
+    if (!confirm(`Approve ${request.requestNumber} and move the listed records? This executes the transfer.`)) return;
+    setTransferDecisionBusy(String(request._id));
+    try {
+      const session = readPersistedSession();
+      await api(`/branch-transfers/${request._id}/approve`, {
+        method: 'POST',
+        token: session?.accessToken,
+      });
+      alert('Branch transfer completed');
+      await loadTransferRequests();
+      refetch();
+      useBranchStore.getState().fetchBranches();
+    } catch (err: any) {
+      alert(err?.message || 'Could not approve transfer');
+    } finally {
+      setTransferDecisionBusy(null);
+    }
+  };
+
+  const rejectTransfer = async (request: any) => {
+    const reason = prompt(`Rejection reason for ${request.requestNumber}?`);
+    if (reason === null) return;
+    setTransferDecisionBusy(String(request._id));
+    try {
+      const session = readPersistedSession();
+      await api(`/branch-transfers/${request._id}/reject`, {
+        method: 'POST',
+        token: session?.accessToken,
+        body: { reason },
+      });
+      alert('Transfer request rejected');
+      await loadTransferRequests();
+    } catch (err: any) {
+      alert(err?.message || 'Could not reject transfer');
+    } finally {
+      setTransferDecisionBusy(null);
     }
   };
 
@@ -207,9 +299,17 @@ export function BranchesPage() {
 
                 {canManage && (
                   <div className="mt-3 border-t border-line pt-3 flex items-center justify-between">
-                    <Button variant="secondary" size="sm" onClick={() => setEditing(b)}>
-                      Edit
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Button variant="secondary" size="sm" onClick={() => setEditing(b)}>
+                        Edit
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={() => setConfigBranch(b)}>
+                        Config
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={() => openTransfer(b)}>
+                        Transfer
+                      </Button>
+                    </div>
                     {b.isDefault ? (
                       <span className="text-[11px] text-slate-400 font-semibold italic">🔒 Non-deletable default</span>
                     ) : (
@@ -224,12 +324,58 @@ export function BranchesPage() {
           })}
         </div>
       )}
+      {canManage && transferRequests.length > 0 && (
+        <Card>
+          <CardTitle>Pending branch transfers</CardTitle>
+          <div className="mt-3 space-y-2">
+            {transferRequests.map((request) => (
+              <div key={request._id} className="rounded-xl border border-amber-200 bg-amber-50/60 p-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-bold text-ink">{request.requestNumber}</div>
+                    <div className="text-xs text-ink-soft">
+                      {request.sourceBranch?.name ?? request.sourceBranchId} →{' '}
+                      {request.targetBranch?.name ?? request.targetBranchId}
+                    </div>
+                  </div>
+                  <Badge tone="warn">Pending approval</Badge>
+                </div>
+                <div className="mt-2 text-xs text-ink-soft">
+                  Records: {Object.entries(request.counts ?? {}).map(([key, count]) => `${key} ${count}`).join(' · ') || 'none'}
+                </div>
+                <div className="mt-1 text-xs text-ink-mute">
+                  Requested by {request.requestedByName || request.requestedBy} on{' '}
+                  {request.requestedAt ? new Date(request.requestedAt).toLocaleString() : '—'}
+                </div>
+                <div className="mt-2 flex gap-2">
+                  <Button
+                    size="sm"
+                    loading={transferDecisionBusy === String(request._id)}
+                    onClick={() => void approveTransfer(request)}
+                  >
+                    Approve &amp; execute
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={transferDecisionBusy === String(request._id)}
+                    onClick={() => void rejectTransfer(request)}
+                  >
+                    Reject
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
       {canManage && (
         <Drawer open={editing !== null} onClose={() => setEditing(null)} title={editing === 'new' ? 'New branch' : 'Edit branch'}>
           {editing && (
             <BranchForm
               branch={editing === 'new' ? undefined : editing}
               staffMembers={staffMembers}
+              branches={allBranchesList}
               onDone={() => {
                 setEditing(null);
                 useBranchStore.getState().fetchBranches();
@@ -239,6 +385,68 @@ export function BranchesPage() {
           )}
         </Drawer>
       )}
+
+      <Drawer open={Boolean(configBranch)} onClose={() => setConfigBranch(null)} title={`Branch configuration — ${configBranch?.name ?? ''}`}>
+        {configBranch && (
+          <BranchConfigDrawer
+            branch={configBranch}
+            branches={allBranchesList}
+            onClose={() => {
+              setConfigBranch(null);
+              refetch();
+            }}
+          />
+        )}
+      </Drawer>
+
+      <Drawer open={Boolean(transferFrom)} onClose={() => setTransferFrom(null)} title="Transfer branch records">
+        {transferFrom && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              Source: <strong>{transferFrom.name}</strong>. The target must be another active branch in this company.
+          This creates an approval request; no records move until an authorized approver executes it.
+            </div>
+            <div>
+              <label className="field-label">Target branch</label>
+              <select
+                value={transferTarget}
+                onChange={(e) => setTransferTarget(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value="">Select target branch</option>
+                {allBranchesList
+                  .filter((b: any) => String(b._id) !== String(transferFrom._id))
+                  .map((b: any) => <option key={b._id} value={b._id}>{b.name}</option>)}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <span className="field-label">Records to transfer</span>
+              {['bookings', 'customers', 'vehicles', 'drivers', 'invoices', 'payments', 'quotes', 'subscriptions'].map((entity) => (
+                <label key={entity} className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={transferEntities.includes(entity)}
+                    onChange={(e) => setTransferEntities((prev) =>
+                      e.target.checked ? [...prev, entity] : prev.filter((x) => x !== entity),
+                    )}
+                  />
+                  <span className="capitalize">{entity}</span>
+                </label>
+              ))}
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                <input type="checkbox" checked={transferStaff} onChange={(e) => setTransferStaff(e.target.checked)} />
+                Move staff branch assignment
+              </label>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setTransferFrom(null)}>Cancel</Button>
+              <Button onClick={handleTransfer} loading={transferBusy} disabled={!transferTarget || (!transferEntities.length && !transferStaff)}>
+                Submit for approval
+              </Button>
+            </div>
+          </div>
+        )}
+      </Drawer>
     </div>
   );
 }
@@ -246,10 +454,12 @@ export function BranchesPage() {
 function BranchForm({
   branch,
   staffMembers,
+  branches,
   onDone,
 }: {
   branch?: Branch;
   staffMembers: any[];
+  branches: any[];
   onDone: () => void;
 }) {
   const { mutate, isPending } = useSaveBranch(onDone);
@@ -265,6 +475,9 @@ function BranchForm({
       email: branch?.email ?? '',
       active: branch?.active ?? true,
       allowSettingsAccess: branch?.allowSettingsAccess ?? true,
+      timezone: (branch as any)?.timezone ?? 'Asia/Kolkata',
+      parentBranchId: (branch as any)?.parentBranchId ?? '',
+      invoicePrefix: (branch as any)?.invoicePrefix ?? '',
     },
   });
 
@@ -322,6 +535,25 @@ function BranchForm({
       <div>
         <label htmlFor="br-addr" className="field-label">Address</label>
         <Input id="br-addr" placeholder="Main operational hub address" {...register('address')} />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label htmlFor="br-timezone" className="field-label">Timezone (IANA)</label>
+          <Input id="br-timezone" placeholder="Asia/Kolkata" {...register('timezone')} />
+        </div>
+        <div>
+          <label htmlFor="br-invoice-prefix" className="field-label">Invoice prefix</label>
+          <Input id="br-invoice-prefix" placeholder="e.g. HSR-INV" {...register('invoicePrefix')} />
+        </div>
+      </div>
+      <div>
+        <label htmlFor="br-parent" className="field-label">Parent branch (optional)</label>
+        <select id="br-parent" className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" {...register('parentBranchId')}>
+          <option value="">No parent (top-level hub)</option>
+          {branches.filter((item: any) => String(item._id) !== String(branch?._id || '')).map((item: any) => (
+            <option key={item._id} value={item._id}>{item.name}</option>
+          ))}
+        </select>
       </div>
 
       {/* Settings Access Enabled Toggle */}

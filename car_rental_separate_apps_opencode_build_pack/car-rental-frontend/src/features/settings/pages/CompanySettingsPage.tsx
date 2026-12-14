@@ -94,10 +94,18 @@ function SettingsFormInner({
     contactPhone: str(data.contactPhone) || DEFAULT_SETTINGS.contactPhone,
     taxId: str(data.taxId) || DEFAULT_SETTINGS.taxId,
     taxRate: num(data.taxRate) || '18',
+    doorstepFee: data.doorstepFee !== undefined && data.doorstepFee !== null ? num(data.doorstepFee) : '499',
     currency: str(data.currency) || 'INR',
     timezone: str(data.timezone) || 'Asia/Kolkata',
+    turnaroundMinutes: num((data.bookingRules as Record<string, unknown> | undefined)?.turnaroundMinutes) || '0',
     googleReviewUrl: str((data.integrations as Record<string, unknown> | undefined)?.googleReviewUrl),
     smtpHost: str((data.integrations as Record<string, unknown> | undefined)?.smtpHost),
+    approvalSelfApproval: str((data.approvals as Record<string, unknown> | undefined)?.selfApproval) || 'owner',
+    handoverSlaHours: num((data.approvals as Record<string, unknown> | undefined)?.handoverSlaHours) || '12',
+    refundSlaHours: num((data.approvals as Record<string, unknown> | undefined)?.refundSlaHours) || '24',
+    creditNoteSlaHours: num((data.approvals as Record<string, unknown> | undefined)?.creditNoteSlaHours) || '24',
+    expenseSlaHours: num((data.approvals as Record<string, unknown> | undefined)?.expenseSlaHours) || '24',
+    damageSlaHours: num((data.approvals as Record<string, unknown> | undefined)?.damageSlaHours) || '24',
   });
 
   const initialScoring = (data.leadScoringRules as Partial<LeadScoringConfig> | undefined) || {};
@@ -127,6 +135,14 @@ function SettingsFormInner({
       const t = Number(form.taxRate);
       if (!Number.isFinite(t) || t < 0 || t > 28) return 'Tax rate must be between 0 and 28.';
     }
+    if (form.turnaroundMinutes) {
+      const t = Number(form.turnaroundMinutes);
+      if (!Number.isFinite(t) || t < 0 || t > 240) return 'Turnaround buffer must be between 0 and 240 minutes.';
+    }
+    if (form.doorstepFee) {
+      const fee = Number(form.doorstepFee);
+      if (!Number.isFinite(fee) || fee < 0 || fee > 5000) return 'Doorstep fee must be between 0 and 5,000.';
+    }
     if (form.googleReviewUrl) {
       try {
         const u = new URL(form.googleReviewUrl);
@@ -153,12 +169,26 @@ function SettingsFormInner({
       contactPhone: form.contactPhone || undefined,
       taxId: form.taxId || undefined,
       taxRate: form.taxRate ? Number(form.taxRate) : undefined,
+      doorstepFee: form.doorstepFee ? Number(form.doorstepFee) : 499,
       currency: form.currency || undefined,
       timezone: form.timezone || undefined,
+      bookingRules: {
+        ...((data.bookingRules as Record<string, unknown>) ?? {}),
+        turnaroundMinutes: form.turnaroundMinutes ? Number(form.turnaroundMinutes) : 0,
+      },
       integrations: {
         ...((data.integrations as Record<string, unknown>) ?? {}),
         googleReviewUrl: form.googleReviewUrl || undefined,
         smtpHost: form.smtpHost || undefined,
+      },
+      approvals: {
+        ...((data.approvals as Record<string, unknown>) ?? {}),
+        selfApproval: form.approvalSelfApproval || 'owner',
+        handoverSlaHours: Number(form.handoverSlaHours) || 12,
+        refundSlaHours: Number(form.refundSlaHours) || 24,
+        creditNoteSlaHours: Number(form.creditNoteSlaHours) || 24,
+        expenseSlaHours: Number(form.expenseSlaHours) || 24,
+        damageSlaHours: Number(form.damageSlaHours) || 24,
       },
       leadScoringRules: scoringRules,
     });
@@ -236,6 +266,64 @@ function SettingsFormFields({
               <Field id="st-cur" label="Currency" value={form.currency} onChange={set('currency')} />
               <Field id="st-tax" label="Default tax % (e.g. 18)" value={form.taxRate} onChange={set('taxRate')} />
               <Field id="st-tz" label="Timezone" value={form.timezone} onChange={set('timezone')} />
+              <Field
+                id="st-turnaround"
+                label="Vehicle turnaround buffer (minutes)"
+                value={form.turnaroundMinutes}
+                onChange={set('turnaroundMinutes')}
+              />
+              <Field
+                id="st-doorstep"
+                label="Doorstep delivery fee (₹)"
+                value={form.doorstepFee}
+                onChange={set('doorstepFee')}
+              />
+              <p className="text-xs text-ink-mute sm:col-span-2">
+                Applied between bookings for the same vehicle: 30 minutes means a car returning at 10:00 is blocked
+                until 10:30. Availability blocks always take precedence.
+              </p>
+            </div>
+          ),
+        },
+        {
+          id: 'approvals',
+          label: 'Approvals',
+          content: (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="st-approval-self" className="field-label">
+                    Owner self-approval
+                  </label>
+                  <select
+                    id="st-approval-self"
+                    value={form.approvalSelfApproval}
+                    onChange={(e) => set('approvalSelfApproval')(e.target.value)}
+                    className="h-10 w-full rounded-md border border-line bg-surface px-3 text-sm"
+                  >
+                    <option value="owner">Allowed with a written reason</option>
+                    <option value="never">Never allowed</option>
+                  </select>
+                  <p className="mt-1 text-[11px] text-ink-mute">
+                    Applies to handovers, customer documents and expenses. Refunds and credit notes always require a
+                    second person.
+                  </p>
+                </div>
+                <div className="rounded-lg border border-line bg-brand-50/40 p-3 text-xs text-ink-soft">
+                  Approval decisions are recorded against your user. Requiring a reason creates a permanent explanation
+                  in the audit history.
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <Field id="st-sla-handover" label="Handover / documents SLA (hours)" value={form.handoverSlaHours} onChange={set('handoverSlaHours')} />
+                <Field id="st-sla-refund" label="Refund SLA (hours)" value={form.refundSlaHours} onChange={set('refundSlaHours')} />
+                <Field id="st-sla-credit" label="Credit note SLA (hours)" value={form.creditNoteSlaHours} onChange={set('creditNoteSlaHours')} />
+                <Field id="st-sla-expense" label="Expense SLA (hours)" value={form.expenseSlaHours} onChange={set('expenseSlaHours')} />
+                <Field id="st-sla-damage" label="Damage claim SLA (hours)" value={form.damageSlaHours} onChange={set('damageSlaHours')} />
+              </div>
+              <p className="text-xs text-ink-mute">
+                Requests older than their SLA appear as overdue in the approvals inbox.
+              </p>
             </div>
           ),
         },

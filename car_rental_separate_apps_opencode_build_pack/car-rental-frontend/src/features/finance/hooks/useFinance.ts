@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
-import { discountsApi, invoicesApi, offersApi, paymentsApi } from '@/features/finance/api/finance.api';
+import { discountsApi, invoicesApi, offersApi, paymentsApi, refundsApi } from '@/features/finance/api/finance.api';
 import type { Discount } from '@/features/finance/types';
 import { useToast } from '@/shared/components/feedback/Toast';
 import { ApiError } from '@/lib/api-client';
+import { useBranchStore } from '@/app/branch-store';
 
 function errMsg(err: unknown, fallback: string) {
   return err instanceof ApiError ? err.message : fallback;
@@ -15,11 +16,18 @@ function invalidate(qc: ReturnType<typeof useQueryClient>) {
     qc.invalidateQueries({ queryKey: ['invoices'] }),
     qc.invalidateQueries({ queryKey: ['discounts'] }),
     qc.invalidateQueries({ queryKey: ['offers'] }),
+    qc.invalidateQueries({ queryKey: ['dashboard'] }),
+    qc.invalidateQueries({ queryKey: ['reports'] }),
+    qc.invalidateQueries({ queryKey: ['bookings'] }),
+    qc.invalidateQueries({ queryKey: ['booking'] }),
+    qc.invalidateQueries({ queryKey: ['refunds'] }),
   ]);
 }
 
 export function usePayments(page: number, status = '') {
-  return useQuery({ queryKey: ['payments', page, status], queryFn: () => paymentsApi.list(page, status) });
+  const { activeBranchId } = useBranchStore();
+  const branchQuery = activeBranchId && activeBranchId !== 'all' ? `&branchId=${activeBranchId}` : '';
+  return useQuery({ queryKey: ['payments', page, status, activeBranchId], queryFn: () => paymentsApi.list(page, status, branchQuery) });
 }
 
 export function useRecordPayment(onDone?: () => void) {
@@ -43,19 +51,30 @@ export function useRefundPayment() {
     mutationFn: ({ id, amount, reason, idempotencyKey }: { id: string; amount?: number; reason?: string; idempotencyKey?: string }) =>
       paymentsApi.refund(id, amount, reason, idempotencyKey),
     onSuccess: async () => {
-      toast('Refund processed', 'ok');
+      toast('Refund request submitted for approval', 'ok');
       await invalidate(qc);
     },
-    onError: (err: unknown) => toast(errMsg(err, 'Refund failed'), 'danger'),
+    onError: (err: unknown) => toast(errMsg(err, 'Refund request failed'), 'danger'),
+  });
+}
+
+export function useRefunds(paymentId?: string) {
+  return useQuery({
+    queryKey: ['refunds', paymentId ?? 'all'],
+    queryFn: () => refundsApi.list({ paymentId, limit: 50 }),
   });
 }
 
 export function useInvoices(page: number) {
-  return useQuery({ queryKey: ['invoices', page], queryFn: () => invoicesApi.list(page) });
+  const { activeBranchId } = useBranchStore();
+  const branchQuery = activeBranchId && activeBranchId !== 'all' ? `&branchId=${activeBranchId}` : '';
+  return useQuery({ queryKey: ['invoices', page, activeBranchId], queryFn: () => invoicesApi.list(page, branchQuery) });
 }
 
 export function useDiscounts() {
-  return useQuery({ queryKey: ['discounts'], queryFn: discountsApi.list });
+  const { activeBranchId } = useBranchStore();
+  const branchQuery = activeBranchId && activeBranchId !== 'all' ? `?branchId=${activeBranchId}` : '';
+  return useQuery({ queryKey: ['discounts', activeBranchId], queryFn: () => discountsApi.list(branchQuery) });
 }
 
 export function useSaveDiscount(onDone?: () => void) {
@@ -90,7 +109,9 @@ function apiPatchDiscount(id: string, active: boolean) {
 }
 
 export function useOffers() {
-  return useQuery({ queryKey: ['offers'], queryFn: offersApi.list });
+  const { activeBranchId } = useBranchStore();
+  const branchQuery = activeBranchId && activeBranchId !== 'all' ? `?branchId=${activeBranchId}` : '';
+  return useQuery({ queryKey: ['offers', activeBranchId], queryFn: () => offersApi.list(branchQuery) });
 }
 
 export function useSaveOffer(onDone?: () => void) {

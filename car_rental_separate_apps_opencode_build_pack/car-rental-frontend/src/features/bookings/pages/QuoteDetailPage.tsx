@@ -40,7 +40,8 @@ export function QuoteDetailPage() {
   const lead = quote.lead;
   const next = QUOTE_TRANSITIONS[quote.status] ?? [];
 
-  const publicPortalUrl = `${window.location.origin}/quotes/view/${quote._id}`;
+  const publicPortalUrl = ((quote as any).publicUrl as string | undefined) ||
+    `${window.location.origin}/quotes/view/${quote._id}${(quote as any).publicToken ? `?token=${encodeURIComponent((quote as any).publicToken)}` : ''}`;
 
   const handleCopyPortalLink = () => {
     navigator.clipboard.writeText(publicPortalUrl);

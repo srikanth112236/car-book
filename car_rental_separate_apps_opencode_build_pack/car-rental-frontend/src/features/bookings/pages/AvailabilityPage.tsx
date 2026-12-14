@@ -80,8 +80,6 @@ export function AvailabilityPage() {
     activeBranchId && activeBranchId !== 'all' ? activeBranchId : undefined,
   );
 
-  if (!can('bookings.view')) return <AccessDenied permission="bookings.view" />;
-
   // Compute max hours in the period for load bars
   const periodDays = Math.max(1, Math.ceil((range.to.getTime() - range.from.getTime()) / 86400000));
   const maxDriverHours = periodDays * 12; // assume 12 working hours/day
@@ -188,6 +186,8 @@ export function AvailabilityPage() {
     }
     return rows.sort((a, b) => a.t - b.t).map(({ t: _t, ...r }) => r);
   }, [tlItems, tlDay]);
+
+  if (!can('bookings.view')) return <AccessDenied permission="bookings.view" />;
 
   const switchTab = (t: Tab) => {
     setTab(t);

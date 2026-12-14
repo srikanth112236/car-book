@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '@/lib/api-client';
-import { readPersistedSession, clearAllSessions } from '@/app/store';
+import { readPersistedSession, clearAllSessions, useAuthStore } from '@/app/store';
 import { permissionsFromToken } from '@/app/permissions';
 
 interface TenantRecord {
@@ -22,6 +22,7 @@ interface TenantRecord {
   userCount?: number;
   // Phase 5 harden: plaintext temp passwords are never stored or listed.
   currentPlanName?: string;
+  currentPlanId?: string;
   lastPayment?: any;
   createdAt: string;
   customTrialBookingLimit?: number;
@@ -163,47 +164,16 @@ const TenantActionsMenu: React.FC<{
   );
 };
 
-export const SAAS_PLAN_OPTIONS = [
-  {
-    code: 'starter_single',
-    name: 'Starter Single-Location',
-    mode: 'single' as const,
-    limit: 1,
-    price: '₹2,099 / mo',
-    badge: '1 Branch (Single Hub)',
-    description: 'Restricted to 1 primary default location branch',
-  },
-  {
-    code: 'pro_multi',
-    name: 'Pro Multi-Location',
-    mode: 'multi' as const,
-    limit: 5,
-    price: '₹7,999 / mo',
-    badge: 'Up to 5 Branches',
-    description: 'Multi-location access up to 5 operating branches',
-  },
-  {
-    code: 'gold_multi',
-    name: 'Gold Multi-Location',
-    mode: 'multi' as const,
-    limit: 10,
-    price: '₹11,999 / mo',
-    badge: 'Up to 10 Branches',
-    description: 'Multi-location access up to 10 operating branches',
-  },
-  {
-    code: 'enterprise_unlimited',
-    name: 'Enterprise Unlimited',
-    mode: 'multi' as const,
-    limit: 999,
-    price: '₹14,999 / mo',
-    badge: 'Unlimited Branches (999)',
-    description: 'Unlimited location branches with custom enterprise setup',
-  },
-];
+/**
+ * Plan options are API-owned. This empty seed exists only so TypeScript has a
+ * stable type; it must never contain prices or plan codes that can drift from
+ * the database.
+ */
+export const SAAS_PLAN_OPTIONS: any[] = [];
 
 export const SuperadminTenantsPage: React.FC = () => {
   const [tenants, setTenants] = useState<TenantRecord[]>([]);
+  const [planOptions, setPlanOptions] = useState<typeof SAAS_PLAN_OPTIONS>([]);
   const [loading, setLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showLocationModal, setShowLocationModal] = useState<TenantRecord | null>(null);
@@ -255,6 +225,21 @@ export const SuperadminTenantsPage: React.FC = () => {
 
   useEffect(() => {
     fetchTenants();
+    const session = readPersistedSession();
+    void api<any[]>('/superadmin/saas-plans', { token: session?.accessToken })
+      .then((rows) => {
+        const mapped = (rows || []).map((plan) => ({
+          code: plan.code,
+          name: plan.name,
+          mode: plan.locationAccessMode === 'multi' ? ('multi' as const) : ('single' as const),
+          limit: Number(plan.maxLocations || 1),
+          price: `₹${Number(plan.priceMonthlyINR || 0).toLocaleString()} / mo`,
+          badge: plan.locationAccessMode === 'multi' ? `${plan.maxLocations} branches` : '1 branch',
+          description: plan.description || '',
+        }));
+        if (mapped.length) setPlanOptions(mapped);
+      })
+      .catch(() => undefined);
   }, []);
 
   // Phase 5 harden: temp password shown once — auto-clear after 60s (copy only, never stored).
@@ -281,31 +266,20 @@ export const SuperadminTenantsPage: React.FC = () => {
   };
 
   const handleImpersonateTenant = async (tenant: TenantRecord) => {
-    if (!confirm(`🔑 Start SuperAdmin Support Session impersonating Admin for '${tenant.name}' (${tenant.adminEmail})?\n\nThis security session will be logged under Security Audit Trail.`)) return;
-
+    const reason = window.prompt(`Reason for opening an audited tenant session for '${tenant.name}'`, 'Support ticket investigation');
+    if (!reason || reason.trim().length < 5) return;
+    const minutes = Number(window.prompt('Session length in minutes (5–60)', '10') || 10);
     try {
       const session = readPersistedSession();
       const res = await api<any>(`/superadmin/tenants/${tenant._id}/impersonate`, {
         method: 'POST',
         token: session?.accessToken,
+        body: { reason: reason.trim(), minutes },
       });
-
-      // L4: Wipe prior cache, stores, and draft storage completely before switching tenant context
       clearAllSessions();
-
-      const sessionObj = {
-        accessToken: res.accessToken,
-        refreshToken: res.refreshToken,
-      };
       const perms = permissionsFromToken(res.accessToken);
-
-      sessionStorage.setItem('wh-staff-session', JSON.stringify(sessionObj));
-      localStorage.setItem('wh-staff-session', JSON.stringify(sessionObj));
-      localStorage.setItem('wh-staff-user', JSON.stringify(res.user));
-      localStorage.setItem('wh-staff-perms', JSON.stringify(perms));
-      window.dispatchEvent(new Event('wh-session-refresh'));
-
-      alert(`🔑 Support Impersonation Session Active!\nNow operating as Admin for '${tenant.name}'.`);
+      useAuthStore.getState().setSession({ accessToken: res.accessToken }, res.user, perms);
+      alert(`🔑 Audited support session active for '${tenant.name}'.`);
       window.location.href = '/admin/dashboard';
     } catch (err: any) {
       alert(err?.message || 'Failed to start support impersonation session');
@@ -418,10 +392,13 @@ export const SuperadminTenantsPage: React.FC = () => {
     }
   };
 
+  const planOptionsForUi = planOptions;
+
   const resolvePlanForTenant = (t: TenantRecord) =>
-    SAAS_PLAN_OPTIONS.find((p) => p.mode === t.locationAccessMode && p.limit === t.locationLimit)
-    || SAAS_PLAN_OPTIONS.find((p) => p.limit === t.locationLimit)
-    || (t.locationAccessMode === 'single' ? SAAS_PLAN_OPTIONS[0] : SAAS_PLAN_OPTIONS[1]);
+    planOptionsForUi.find((p) => p.mode === t.locationAccessMode && p.limit === t.locationLimit)
+    || planOptionsForUi.find((p) => p.code === t.currentPlanId)
+    || planOptionsForUi.find((p) => p.limit === t.locationLimit)
+    || undefined;
 
   const openEditModal = (t: TenantRecord) => {
     setShowEditModal(t);
@@ -429,7 +406,7 @@ export const SuperadminTenantsPage: React.FC = () => {
     setEditAdminEmail(t.adminEmail);
     setEditAdminPhone(tenantMobileOf(t));
     const matchPlan = resolvePlanForTenant(t);
-    setEditPlanCode(matchPlan.code);
+    setEditPlanCode(matchPlan?.code || t.currentPlanId || '');
     setEditMode(t.locationAccessMode);
     setEditLimit(t.locationLimit);
   };
@@ -437,7 +414,7 @@ export const SuperadminTenantsPage: React.FC = () => {
   const openLocationModal = (t: TenantRecord) => {
     setShowLocationModal(t);
     const matchPlan = resolvePlanForTenant(t);
-    setEditPlanCode(matchPlan.code);
+    setEditPlanCode(matchPlan?.code || t.currentPlanId || '');
     setEditMode(t.locationAccessMode);
     setEditLimit(t.locationLimit);
   };
@@ -689,6 +666,13 @@ export const SuperadminTenantsPage: React.FC = () => {
                 <div className="border-t border-slate-100 pt-2.5 flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
+                    onClick={() => window.location.assign(`/superadmin/tenants/${t._id}/360`)}
+                    className="flex-1 py-1.5 px-2.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl font-bold text-xs hover:bg-indigo-100 transition text-center"
+                  >
+                    📊 360
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleImpersonateTenant(t)}
                     className="flex-1 py-1.5 px-2.5 bg-purple-50 text-purple-700 border border-purple-200 rounded-xl font-bold text-xs hover:bg-purple-100 transition text-center"
                   >
@@ -840,7 +824,7 @@ export const SuperadminTenantsPage: React.FC = () => {
                     onChange={(e) => {
                       const code = e.target.value;
                       setSelectedPlanCode(code);
-                      const plan = SAAS_PLAN_OPTIONS.find((p) => p.code === code);
+                      const plan = planOptionsForUi.find((p) => p.code === code);
                       if (plan) {
                         setLocationAccessMode(plan.mode);
                         setLocationLimit(plan.limit);
@@ -848,7 +832,7 @@ export const SuperadminTenantsPage: React.FC = () => {
                     }}
                     className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2 text-xs text-slate-900 font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                   >
-                    {SAAS_PLAN_OPTIONS.map((plan) => (
+                    {planOptionsForUi.map((plan) => (
                       <option key={plan.code} value={plan.code}>
                         {plan.name} — {plan.price} ({plan.badge})
                       </option>
@@ -898,7 +882,7 @@ export const SuperadminTenantsPage: React.FC = () => {
                 onChange={(e) => {
                   const code = e.target.value;
                   setEditPlanCode(code);
-                  const plan = SAAS_PLAN_OPTIONS.find((p) => p.code === code);
+                  const plan = planOptionsForUi.find((p) => p.code === code);
                   if (plan) {
                     setEditMode(plan.mode);
                     setEditLimit(plan.limit);
@@ -906,7 +890,7 @@ export const SuperadminTenantsPage: React.FC = () => {
                 }}
                 className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2 text-xs text-slate-900 font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none"
               >
-                {SAAS_PLAN_OPTIONS.map((plan) => (
+                {planOptionsForUi.map((plan) => (
                   <option key={plan.code} value={plan.code}>
                     {plan.name} — {plan.price} ({plan.badge})
                   </option>
@@ -987,7 +971,7 @@ export const SuperadminTenantsPage: React.FC = () => {
                   onChange={(e) => {
                     const code = e.target.value;
                     setEditPlanCode(code);
-                    const plan = SAAS_PLAN_OPTIONS.find((p) => p.code === code);
+                    const plan = planOptionsForUi.find((p) => p.code === code);
                     if (plan) {
                       setEditMode(plan.mode);
                       setEditLimit(plan.limit);
@@ -995,7 +979,7 @@ export const SuperadminTenantsPage: React.FC = () => {
                   }}
                   className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2 text-xs text-slate-900 font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                 >
-                  {SAAS_PLAN_OPTIONS.map((plan) => (
+                  {planOptionsForUi.map((plan) => (
                     <option key={plan.code} value={plan.code}>
                       {plan.name} — {plan.price} ({plan.badge})
                     </option>
