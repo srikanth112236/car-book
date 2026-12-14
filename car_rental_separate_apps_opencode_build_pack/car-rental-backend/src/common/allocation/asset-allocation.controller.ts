@@ -2,7 +2,9 @@ import { BadRequestException, Controller, Get, Post, Query } from '@nestjs/commo
 import { CurrentUser, AuthUser } from '../decorators/current-user.decorator';
 import { RequirePermissions } from '../decorators/auth.decorators';
 import { AssetAllocationService } from './asset-allocation.service';
+import { RequireFeature } from '../decorators/feature.decorator';
 
+@RequireFeature('crmBookings')
 @Controller('allocations')
 export class AssetAllocationController {
   constructor(private readonly allocations: AssetAllocationService) {}

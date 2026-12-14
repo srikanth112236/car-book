@@ -3,9 +3,11 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { FleetOpsService } from './fleet-ops.service';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 import { Public, RequirePermissions } from '../common/decorators/auth.decorators';
+import { RequireFeature } from '../common/decorators/feature.decorator';
 
 @ApiTags('fleet-ops')
 @ApiBearerAuth()
+@RequireFeature('assetClasses10')
 @Controller()
 export class FleetOpsController {
   constructor(private readonly ops: FleetOpsService) {}

@@ -8,6 +8,7 @@ import { RequireFeature } from '../common/decorators/feature.decorator';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 
 @ApiTags('ai')
+@RequireFeature('dispatchDriverDuty')
 @Controller()
 export class AiController {
   constructor(private ai: AiService) {}

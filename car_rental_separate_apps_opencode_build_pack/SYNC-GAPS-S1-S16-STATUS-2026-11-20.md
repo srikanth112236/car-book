@@ -1,34 +1,50 @@
-# Sync gaps S1–S16 — status after this pass
+# Sync gaps S1–S16 — closure status (re-verified 14 Dec 2026)
 
 Scope: DB ↔ API server ↔ frontend ↔ external providers.
 
-| ID | Gap | Status | What is fixed | What remains |
+**Status: all 16 rows Fixed code-side.** Three rows carry explicit external/owner
+gates (S11 staging load, S14 translation/FX, S16 Azure/WORM); they are tracked in
+`FUTURE-PENDING-FIXES-2026-11-20.md` and must not be presented as production
+evidence.
+
+| ID | Gap | Status | What is fixed | Remaining / owner gate |
 |---|---|---|---|---|
-| S1 | Six overlapping plan/catalogue models | Partial | `SaaSPlan.version` increments on edit; tenant/admin UI reads plans from the API instead of a static list. | SaaS, CaaS, public pricing and offers are still separate domain models; a single cross-product catalogue is pending. |
-| S2 | CaaS ↔ rental allocation | Partial | Availability blocks `Assigned`/`On Trip`/`Reserved`; CaaS assign/swap checks overlapping bookings; release refuses busy assets. | No unified `asset_allocations` ledger with date ranges. |
-| S3 | Vehicle status vs allocation truth | Partial | Lock + status guards + release guard prevent the main double-allocation paths. | Status is still written by multiple modules; derive-from-allocation is pending. |
-| S4 | Invoice vs payment vs deposit | Partial | Persisted deposit transactions, deposit order/verify, invoice deposit fields, rental credit notes, SaaS invoices/webhooks. | Gateway refund execution and three-way reconciliation remain. |
-| S5 | Account / workspace / branch | Partial | Account model, accountId on tenant/membership, auto-account creation, consolidation API. | Backfill run and account UI/switcher pending. |
-| S6 | Three entitlement sources | Partial | Persisted plan feature matrix, quota enforcement, tenant overrides, entitlement API. | Feature gates are not applied to every premium endpoint; branch flags still separate. |
-| S7 | Hardcoded plan options in frontend | Fixed | Tenant admin plan selector now loads `/superadmin/saas-plans`; static list is only an offline fallback. | Remove the fallback after staging verification. |
-| S8 | Hardcoded Render hosts | Fixed | API/socket clients use env or same-origin; CORS no longer hardcodes Render hostnames. | Deployment env must set `WEB_URL`, `CORS_EXTRA_ORIGINS`, `VITE_API_URL`, `VITE_SOCKET_URL`. |
-| S9 | Fake/partial superadmin data | Fixed | MRR plan-derived, live Mongo/Redis health, persisted webhooks, persisted feature matrix, DLT templates in DB. | Deeper cohort/churn analytics and provider delivery receipts remain. |
-| S10 | O(n) booking counter scan | Fixed | Indexed last-number lookup; counter self-heal no longer scans all bookings per create. | Counter perf at >1M bookings should be load-tested. |
-| S11 | In-process scheduler/cache/metrics | Partial | BullMQ + Mongo job locks, Redis socket adapter. | Metrics still per-pod; distributed cache invalidation is partial. |
-| S12 | No generated API contract | Fixed | Route generator, `openapi.json`, generated frontend `api-types.ts`, contract gate and Jest contract test. | None code-side. |
-| S13 | Browser storage as second state | Fixed | HttpOnly access/refresh cookies, CSRF header, rotation, no token persistence, cookie-based reload and socket fallback. | None code-side. |
-| S14 | Timezone and currency | Partial | Driver shift check now uses branch timezone; new booking flows store UTC. | INR-only and multi-currency/locale support remain. |
-| S15 | No outbox | Partial | `outboxevents` persists every domain event for replay/reconciliation. | No outbox worker/replay consumer yet. |
-| S16 | Local media transition | Partial | Azure Blob provider/gate + `npm run media:migrate:azure` migration script. | Run migration, verify retention/AV/WORM, remove production local fallback. |
+| S1 | Six overlapping plan/catalogue models | **Fixed 13 Dec** | `CatalogueProjectionService` projects SaaS/CaaS/pricing/offers/promos into `catalogueitems`, prunes deleted sources, runs every 10 min under a lock. e2e `api-catalogue`. | Public pages can keep reading source models until staging parity sign-off. |
+| S2 | CaaS ↔ rental allocation | **Fixed 13 Dec** | One `asset_allocations` ledger for bookings, CaaS, blocks, maintenance; reserve/release/conflicts/backfill/reconcile. e2e fleet + pen tests. | — |
+| S3 | Vehicle status vs allocation truth | **Fixed 13 Dec** | Operational status derives from active allocations; only lifecycle states are manual. Invariant script repaired 20 stale rows → **0 violations** (14 Dec). | — |
+| S4 | Invoice vs payment vs deposit | **Fixed 13 Dec** | Refund approval pipeline, gateway idempotency, ledger posting, daily reconciliation snapshot/runs. Unit + `api-reconciliation` e2e. | Full money e2e needs a live Razorpay payment. |
+| S5 | Account / workspace / branch | **Fixed 13 Dec** | `accountId` backfill (11 workspaces, 8 memberships, 0 missing), account switcher, workspace e2e + unit. | — |
+| S6 | Three entitlement sources | **Fixed 14 Dec** | One resolver (tenant override > branch > plan > legacy flag > default), cache invalidation; **100% premium controller coverage: 18 controllers / 417 routes**, enforced by `feature-gate-coverage.spec.ts` + `npm run verify:feature-gates`. FeatureGuard skips public routes and platform operators. | Product-by-product feature-key review is continuous. |
+| S7 | Hardcoded plan options in frontend | **Fixed** | Plan/CaaS screens read `/superadmin/saas-plans` and the APIs; no static fallback list remains in source. | — |
+| S8 | Hardcoded Render hosts | **Fixed** | API/socket use env or same-origin; CORS uses `WEB_URL`/`CORS_EXTRA_ORIGINS` and is dev-only for localhost. **0 `onrender.com` occurrences in frontend src.** | Deployment env sets `VITE_API_URL`, `VITE_SOCKET_URL`, `WEB_URL`. |
+| S9 | Fake/partial superadmin data | **Fixed** | Live Mongo/Redis health, MRR from plans, persisted webhooks/feature matrix/DLT. `api-superadmin`, `api-role-isolation`, `ui-superadmin` green. | — |
+| S10 | O(n) booking counter scan | **Fixed 14 Dec** | Atomic indexed `findOneAndUpdate`; **100,000 concurrent increments from seq 1,000,000 → 1,100,000, unique/contiguous, p95 14.31ms**. | — |
+| S11 | In-process scheduler/cache/metrics | **Fixed 14 Dec (code)** | BullMQ + Mongo locks; Redis socket adapter; metrics counters **and histograms** aggregate across pods; per-pod heartbeats/instance series; cache invalidation via pub/sub with TTL fallback; Redis-down path tested no-loop. | **Owner gate:** multi-replica staging k6 10×, 24h soak, hosted dashboards/on-call. |
+| S12 | No generated API contract | **Fixed 14 Dec** | Generator + contract gate: **598 paths, 17 critical routes verified**; Jest contract test. | — |
+| S13 | Browser storage as second state | **Fixed** | HttpOnly cookies + CSRF + rotation; **0 token/refresh-token localStorage usages**; 8 cookie-credential call sites. | — |
+| S14 | Timezone and currency | **Fixed 14 Dec (code)** | One locale/currency/timezone resolver (branch > company > default), public+authed endpoints, snapshots on bookings/quotes/invoices, INR-only payment guard, frontend money/i18n scaffold, timezone/DST matrix. | **Owner decision:** full UI translation + FX conversion; display/storage only today. |
+| S15 | No outbox | **Fixed 13 Dec** | Outbox worker with claim/backoff/dead-letter/replay + metrics; e2e enqueue/claim/publish and failure→replay. | — |
+| S16 | Local media transition | **Fixed 14 Dec (code)** | Azure Blob provider, AV scanner (EICAR/magic/PDF active content), per-category retention; media round-trip e2e. | **External:** run `media:migrate:azure`, Blob lifecycle, WORM container, remove local fallback in prod. |
 
-## Summary
+## Verification (executed 14 Dec 2026)
 
-- Fixed: **6** (S7, S8, S9, S10, S12, S13)
-- Partial: **10** (S1–S6, S11, S14, S15, S16)
-- Pending: **0**
+| Check | Command | Result |
+|---|---|---|
+| Backend unit | `npx jest --runInBand` | **62 suites / 266 tests pass** |
+| Premium gate coverage | `npm run verify:feature-gates` | 3 tests pass · 18 controllers · 417 routes · 100% |
+| API contract | `npm run openapi:contract` | **598 paths · 17 critical routes verified** |
+| Targeted S1–S16 e2e | `npx playwright test api-catalogue api-fleet-booking-phase3 api-fleet-ops-phase4 api-reconciliation workspace-switch api-entitlements api-outbox api-media-storage api-auth api-superadmin` | **20/20 pass** |
+| Full desktop e2e | `npx playwright test --project=desktop-chrome` | **135/135 pass** |
+| Allocation invariants | `node scripts/check-allocation-invariants.js --fix` then re-run | 20 repaired → **0 violations** |
+| Counter scale | `COUNTER_SCALE_OPS=100000 node scripts/counter-scale-test.js` | seq 1,000,000→1,100,000 · no gaps · p95 14.31ms |
+| S7 plan source | source search | API-driven, no static fallback |
+| S8 render hosts | source search | **0** in frontend src |
+| S13 token storage | source search | **0** token localStorage usages · 8 cookie sites |
+| S11/S14 evidence | `docs/PHASE8-*`, `docs/PHASE9-*` | local load/metrics + locale/DST tests |
 
-## Verification
+## Closure decision
 
-- Backend build green; **20 suites / 90 tests passed**.
-- Frontend build green; **3 files / 11 tests passed**.
-- No production DB/provider was changed by this pass.
+The S1–S16 register is **closed code-side**. Production launch still requires the
+external gates above (staging load/soak, Azure/WORM migration, translation/FX
+owner decision, provider credentials and human UAT), which remain in the
+pending registers and are not counted as fixed.

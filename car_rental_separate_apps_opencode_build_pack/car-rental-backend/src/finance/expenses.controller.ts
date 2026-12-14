@@ -4,9 +4,11 @@ import { ExpensesService } from './expenses.service';
 import { CreateExpenseDto, UpdateExpenseDto } from './dto/expense.dto';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/auth.decorators';
+import { RequireFeature } from '../common/decorators/feature.decorator';
 
 @ApiTags('expenses')
 @ApiBearerAuth()
+@RequireFeature('gstInvoices')
 @Controller('expenses')
 export class ExpensesController {
   constructor(private readonly expenses: ExpensesService) {}

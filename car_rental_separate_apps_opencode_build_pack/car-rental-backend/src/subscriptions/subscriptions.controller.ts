@@ -11,7 +11,9 @@ import {
 import { SubscriptionsService } from './subscriptions.service';
 import { RequirePermissions } from '../common/decorators/auth.decorators';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
+import { RequireFeature } from '../common/decorators/feature.decorator';
 
+@RequireFeature('customerPortal')
 @Controller('subscriptions')
 export class SubscriptionsController {
   constructor(private readonly subscriptionsService: SubscriptionsService) {}

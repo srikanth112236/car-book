@@ -134,17 +134,24 @@ async function runSeeder() {
     console.log(`  -> Activated tenant ${tenant.name} (${TARGET_COMPANY_ID})`);
   }
 
-  // Trial tenants have no paid plan yet: seed the legacy feature flag so the
-  // entitlement resolver has a source for multi-branch (matches DEFAULT_FLAGS
-  // in settings/schemas/feature-flag.schema.ts).
-  await db.collection('featureflags').updateOne(
-    { companyId: TARGET_COMPANY_ID, key: 'multiBranch' },
-    {
-      $set: { enabled: true, reason: 'seed default', updatedAt: new Date() },
-      $setOnInsert: { createdAt: new Date() },
-    },
-    { upsert: true }
-  );
+  // Trial tenants have no paid plan yet: seed every premium feature so the
+  // entitlement resolver has a source (same defaults as full plans).
+  const trialFlags = [
+    'crmBookings', 'assetClasses10', 'compliance', 'rateCardsAvailability',
+    'dispatchDriverDuty', 'customerPortal', 'onlinePayments', 'gstInvoices',
+    'eInvoiceEway', 'whatsappSms', 'apiWebhooks', 'multiBranch',
+    'customBranding', 'rewards', 'referrals',
+  ];
+  for (const key of trialFlags) {
+    await db.collection('featureflags').updateOne(
+      { companyId: TARGET_COMPANY_ID, key },
+      {
+        $set: { enabled: true, reason: 'seed default', updatedAt: new Date() },
+        $setOnInsert: { createdAt: new Date() },
+      },
+      { upsert: true }
+    );
+  }
 
   // -------------------------------------------------------------
   // 2. COMPANY SETTINGS

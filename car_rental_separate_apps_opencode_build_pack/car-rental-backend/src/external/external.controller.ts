@@ -3,9 +3,11 @@ import { ApiTags } from '@nestjs/swagger';
 import { ApiKeyGuard } from '../common/guards/api-key.guard';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 import { BookingsService } from '../bookings/bookings.service';
+import { RequireFeature } from '../common/decorators/feature.decorator';
 
 @ApiTags('external')
 @UseGuards(ApiKeyGuard)
+@RequireFeature('apiWebhooks')
 @Controller('external/v1')
 export class ExternalController {
   constructor(private readonly bookings: BookingsService) {}

@@ -7,8 +7,10 @@ import { CompleteFollowUpDto, CreateCustomerDto, CreateFollowUpDto, CreateLeadDt
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 import { Public, RequirePermissions } from '../common/decorators/auth.decorators';
 import { TurnstileService } from '../common/security/turnstile.service';
+import { RequireFeature } from '../common/decorators/feature.decorator';
 
 @ApiTags('crm')
+@RequireFeature('crmBookings')
 @Controller()
 export class CrmController {
   constructor(

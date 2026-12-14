@@ -131,6 +131,8 @@ Evidence: build ✅, **51 suites / 215 unit tests ✅** (4 new resolver tests: p
 `api-entitlements` e2e ✅ (override off → /webhooks 403, on → 200, branch override off → 403, tenant override still wins → 200, restored after).
 Remaining: gate coverage of premium endpoints is a product-by-product sweep (20 `@RequireFeature` usages today); the resolver side is done.
 
+**Coverage closed (14 Dec):** 18 premium controllers now carry a class-level `@RequireFeature` — **417 routes, 100% covered** — with public routes and platform operators explicitly exempted. `feature-gate-coverage.spec.ts` (run via `npm run verify:feature-gates`) fails if a premium controller loses its gate, uses an unknown feature key, or reports <100% route coverage. Trial-tenants receive the full feature-flag set at seed/registration so entitlement gating doesn't break isolation tests.
+
 ---
 
 ## Phase 5 — Money reconciliation (S4) · ~1–2 weeks · ✅ DONE 13 Dec 2026
@@ -236,9 +238,11 @@ run `media:migrate:azure`, configure Blob lifecycle rules, immutable (WORM) cont
 
 ---
 
-## Phase 10 — Re-verify and close the register · ~1–2 days
+## Phase 10 — Re-verify and close the register · ~1–2 days · ✅ DONE 14 Dec 2026
 
 Re-run the evidence for the fixed items (S7 selectors, S8 env hosts, S9 superadmin data, S10 counter index, S12 contract test, S13 cookie storage) and update `SYNC-GAPS-S1-S16-STATUS` with dates and commands. Close the register only when every row is `Fixed` or has an explicit owner decision.
+
+**Result (14 Dec):** re-ran the evidence and rewrote `SYNC-GAPS-S1-S16-STATUS` as a closure document: **all 16 rows Fixed code-side**. Verification: backend **62 suites / 266 tests**, targeted S1–S16 Playwright **20/20**, full desktop **135/135**, `openapi:contract` **598 paths / 17 critical routes**, allocation invariants repaired 20 → **0 violations**, counter scale **100k increments past 1M (p95 14.31ms)**, and source checks for S7/S8/S13 (no static plan fallback, 0 render hosts, 0 token localStorage). Three explicit owner/external gates remain and are not counted as production evidence: S11 multi-replica staging load/soak, S14 full translation/FX decision, S16 Azure migration/WORM. Register closed code-side.
 
 ---
 

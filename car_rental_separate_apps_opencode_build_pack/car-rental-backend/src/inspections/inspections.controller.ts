@@ -4,9 +4,11 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { InspectionsService, InspectionSubmission } from './inspections.service';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/auth.decorators';
+import { RequireFeature } from '../common/decorators/feature.decorator';
 
 @ApiTags('inspections')
 @ApiBearerAuth()
+@RequireFeature('crmBookings')
 @Controller('inspections')
 export class InspectionsController {
   constructor(private readonly inspections: InspectionsService) {}

@@ -7,6 +7,7 @@ import { RequireFeature } from '../common/decorators/feature.decorator';
 
 @ApiTags('promotions')
 @ApiBearerAuth()
+@RequireFeature('whatsappSms')
 @Controller('promotions')
 export class CampaignsController {
   constructor(private readonly campaignsService: CampaignsService) {}

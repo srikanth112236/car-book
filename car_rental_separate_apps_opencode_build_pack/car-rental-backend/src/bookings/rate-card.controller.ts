@@ -4,9 +4,11 @@ import { RateCardService } from './rate-card.service';
 import { BookingTemplateService } from './booking-templates.service';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/auth.decorators';
+import { RequireFeature } from '../common/decorators/feature.decorator';
 
 @ApiTags('rate-cards')
 @ApiBearerAuth()
+@RequireFeature('rateCardsAvailability')
 @Controller()
 export class RateCardController {
   constructor(

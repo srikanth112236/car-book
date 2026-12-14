@@ -10,6 +10,7 @@ import { FleetComplianceService } from './fleet-compliance.service';
 
 @ApiTags('fleet')
 @ApiBearerAuth()
+@RequireFeature('assetClasses10')
 @Controller()
 export class FleetController {
   constructor(

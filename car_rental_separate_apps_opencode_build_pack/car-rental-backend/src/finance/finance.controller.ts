@@ -10,6 +10,7 @@ import { RequireFeature } from '../common/decorators/feature.decorator';
 
 @ApiTags('finance')
 @ApiBearerAuth()
+@RequireFeature('gstInvoices')
 @Controller()
 export class FinanceController {
   constructor(

@@ -5,9 +5,11 @@ import { Model } from 'mongoose';
 import { MetaConnection, MetaConnectionDocument } from './schemas/meta-connection.schema';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/auth.decorators';
+import { RequireFeature } from '../common/decorators/feature.decorator';
 
 @ApiTags('meta')
 @ApiBearerAuth()
+@RequireFeature('whatsappSms')
 @Controller('meta-connections')
 export class MetaConnectionsController {
   constructor(

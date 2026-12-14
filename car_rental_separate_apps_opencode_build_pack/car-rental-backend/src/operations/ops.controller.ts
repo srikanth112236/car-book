@@ -3,9 +3,11 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/auth.decorators';
 import { OpsCommandService } from './ops-command.service';
+import { RequireFeature } from '../common/decorators/feature.decorator';
 
 @ApiTags('operations')
 @ApiBearerAuth()
+@RequireFeature('dispatchDriverDuty')
 @Controller('ops')
 export class OpsController {
   constructor(private readonly ops: OpsCommandService) {}

@@ -8,6 +8,7 @@ import { RequireFeature } from '../common/decorators/feature.decorator';
 @ApiTags('reports')
 @ApiBearerAuth()
 @RequirePermissions('reports.view')
+@RequireFeature('crmBookings')
 @Controller('reports')
 export class ReportsController {
   constructor(private reports: ReportsService) {}

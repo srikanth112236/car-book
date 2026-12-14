@@ -7,9 +7,11 @@ import { RecurringBookingService } from './recurring-booking.service';
 import { CreateBookingDto, CreatePackageDto, CreateQuoteDto, TransitionBookingDto } from './dto/booking.dto';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions, Public } from '../common/decorators/auth.decorators';
+import { RequireFeature } from '../common/decorators/feature.decorator';
 
 @ApiTags('bookings')
 @ApiBearerAuth()
+@RequireFeature('crmBookings')
 @Controller()
 export class BookingsController {
   constructor(

@@ -68,7 +68,8 @@
     "openapi:generate": "node scripts/generate-openapi.js",
     "openapi:client": "npm run openapi:generate && openapi-typescript openapi.json -o ../car-rental-frontend/src/generated/api-types.ts",
     "openapi:contract": "npm run openapi:generate && node scripts/openapi-contract.js",
-    "push:keys": "web-push generate-vapid-keys"
+    "push:keys": "web-push generate-vapid-keys",
+    "verify:feature-gates": "jest --runInBand feature-gate-coverage"
   },
   "dependencies": {
     "@azure/storage-blob": "^12.34.0",

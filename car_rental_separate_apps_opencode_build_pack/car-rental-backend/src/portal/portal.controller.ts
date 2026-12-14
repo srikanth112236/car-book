@@ -21,8 +21,10 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
 import { PortalService } from './portal.service';
 import { Public } from '../common/decorators/auth.decorators';
+import { RequireFeature } from '../common/decorators/feature.decorator';
 
 @ApiTags('portal')
+@RequireFeature('customerPortal')
 @Controller(['public', 'portal'])
 export class PortalController {
   constructor(
