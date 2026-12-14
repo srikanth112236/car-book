@@ -8,6 +8,7 @@ import { SaasPlanAdminController } from './saas-plan-admin.controller';
 
 import { Tenant, TenantSchema } from '../tenants/schemas/tenant.schema';
 import { Branch, BranchSchema } from '../settings/schemas/branch.schema';
+import { CompanySettings, CompanySettingsSchema } from '../settings/schemas/company-settings.schema';
 import { Vehicle, VehicleSchema } from '../fleet/schemas/vehicle.schema';
 import { SaasSubscriptionPayment, SaasSubscriptionPaymentSchema } from './schemas/saas-subscription-payment.schema';
 import { SaasSubscription, SaasSubscriptionSchema } from './schemas/saas-subscription.schema';
@@ -45,6 +46,7 @@ import { PlatformSettings, PlatformSettingsSchema } from '../superadmin/schemas/
       { name: SaasPromoRedemption.name, schema: SaasPromoRedemptionSchema },
       { name: Tenant.name, schema: TenantSchema },
       { name: Branch.name, schema: BranchSchema },
+      { name: CompanySettings.name, schema: CompanySettingsSchema },
       { name: Vehicle.name, schema: VehicleSchema },
       { name: Customer.name, schema: CustomerSchema },
       { name: Lead.name, schema: LeadSchema },

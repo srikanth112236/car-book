@@ -255,6 +255,31 @@ export class FleetComplianceService implements OnModuleInit {
     return doc;
   }
 
+  async seedDefaultTemplates(user: AuthUser) {
+    const classes: any[] = await this.registry.list(user.companyId);
+    let created = 0;
+    for (const def of classes) {
+      const existing = await this.templates.findOne({
+        companyId: user.companyId,
+        assetClass: def.code,
+        $or: [{ branchId: { $exists: false } }, { branchId: null }],
+      });
+      if (existing) continue;
+      await this.templates.create({
+        companyId: user.companyId,
+        assetClass: def.code,
+        requiredDocs: def.requiredCompliance || [],
+        alertDays: 30,
+        blockDispatch: true,
+        active: true,
+        createdBy: user.sub,
+        updatedBy: user.sub,
+      });
+      created += 1;
+    }
+    return { success: true, created };
+  }
+
   async listDocuments(user: AuthUser, q: any = {}) {
     const filter: any = { companyId: user.companyId };
     if (q.assetType) filter.assetType = q.assetType === 'driver' ? 'driver' : 'vehicle';

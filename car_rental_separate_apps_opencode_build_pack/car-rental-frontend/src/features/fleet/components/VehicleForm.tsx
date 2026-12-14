@@ -46,7 +46,6 @@ const schema = z.object({
 
 type FormValues = z.infer<typeof schema>;
 
-const CATEGORIES = ['Hatchback', 'Sedan', 'SUV', 'Luxury', 'Tempo', 'Bus'];
 const ASSET_CLASSES = [
   { value: 'car', label: 'Car / SUV / Sedan' },
   { value: 'bike', label: 'Bike / Scooter' },
@@ -122,16 +121,19 @@ export function VehicleForm({ vehicle, onDone }: VehicleFormProps) {
     ...((vehicle as any)?.attrs ?? {}),
   }));
   const [classDefs, setClassDefs] = useState<any[]>([]);
+  const [categories, setCategories] = useState<any[]>([]);
   const [projectSites, setProjectSites] = useState<any[]>([]);
 
   useEffect(() => {
     let cancelled = false;
     void Promise.all([
       api<any[]>('/asset-classes').catch(() => []),
+      api<any[]>('/vehicle-categories').catch(() => []),
       api<any[]>('/project-sites').catch(() => []),
-    ]).then(([classes, sites]) => {
+    ]).then(([classes, cats, sites]) => {
       if (!cancelled) {
         setClassDefs(classes ?? []);
+        setCategories(cats ?? []);
         setProjectSites(sites ?? []);
       }
     });
@@ -141,6 +143,16 @@ export function VehicleForm({ vehicle, onDone }: VehicleFormProps) {
   }, []);
 
   const selectedClass = classDefs.find((c) => c.code === assetClass);
+  const classOptions = classDefs.length
+    ? classDefs.map((c) => ({ value: c.code, label: c.label }))
+    : ASSET_CLASSES;
+  if (assetClass && !classOptions.some((option) => option.value === assetClass)) {
+    const fallback = ASSET_CLASSES.find((option) => option.value === assetClass);
+    if (fallback) classOptions.push(fallback);
+  }
+  const categoryOptions = categories
+    .filter((cat) => !cat.assetClass || cat.assetClass === assetClass)
+    .map((cat) => ({ value: cat._id, label: cat.name }));
 
   useEffect(() => {
     if (selectedClass?.meterType) {
@@ -239,7 +251,7 @@ export function VehicleForm({ vehicle, onDone }: VehicleFormProps) {
                 id="vh-class"
                 value={field.value ?? 'car'}
                 onChange={field.onChange}
-                options={ASSET_CLASSES}
+                options={classOptions}
               />
             )}
           />
@@ -321,7 +333,7 @@ export function VehicleForm({ vehicle, onDone }: VehicleFormProps) {
                 placeholder="Select category"
                 value={field.value ?? ''}
                 onChange={field.onChange}
-                options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+                options={categoryOptions}
               />
             )}
           />

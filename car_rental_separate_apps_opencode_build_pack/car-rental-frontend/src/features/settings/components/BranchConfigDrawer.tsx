@@ -33,6 +33,7 @@ export function BranchConfigDrawer({
   onClose: () => void;
 }) {
   const toast = useToast();
+  const [assetClasses, setAssetClasses] = useState<string[][]>(ASSET_CLASSES);
   const [data, setData] = useState<BranchConfigResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -58,6 +59,16 @@ export function BranchConfigDrawer({
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    void api<any[]>('/asset-classes')
+      .then((rows) => {
+        if (Array.isArray(rows) && rows.length) {
+          setAssetClasses(rows.map((row) => [String(row.code), String(row.label)]));
+        }
+      })
+      .catch(() => null);
+  }, []);
 
   useEffect(() => {
     void load();
@@ -254,7 +265,7 @@ export function BranchConfigDrawer({
                 </p>
                 <ConfigField label="Allowed asset classes" source={sourceLabel('allowedAssetClasses')} override={isOverride('allowedAssetClasses')} onInherit={() => inherit('allowedAssetClasses')}>
                   <div className="flex flex-wrap gap-2">
-                    {ASSET_CLASSES.map(([value, label]) => {
+                    {assetClasses.map(([value, label]) => {
                       const current: string[] = Array.isArray(val('allowedAssetClasses', [])) ? val('allowedAssetClasses', []) : [];
                       const checked = current.includes(value);
                       return (
@@ -327,7 +338,7 @@ export function BranchConfigDrawer({
                 </div>
                 <ConfigField label="Default rate cards by class" source={sourceLabel('defaultRateCardIds')} override={isOverride('defaultRateCardIds')} onInherit={() => inherit('defaultRateCardIds')}>
                   <div className="space-y-2">
-                    {ASSET_CLASSES.map(([cls, label]) => {
+                    {assetClasses.map(([cls, label]) => {
                       const current = (val('defaultRateCardIds', {}) ?? {}) as Record<string, string>;
                       const cards = rateCards.filter((c) => c.assetClass === cls && c.active !== false);
                       return (

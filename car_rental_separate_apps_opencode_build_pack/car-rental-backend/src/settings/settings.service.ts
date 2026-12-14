@@ -90,9 +90,17 @@ export class SettingsService {  constructor(
       'cancellationPolicy', 'rewardRules', 'referralRules',
       'paymentSettings', 'notificationSettings', 'approvals', 'integrations',
       'leadScoringRules', 'gstin', 'stateCode', 'gstEnabled',
+      'enabledAssetClasses',
     ];
     const safe: Record<string, any> = {};
     for (const k of allowed) if (patch[k] !== undefined) safe[k] = patch[k];
+    if (safe.enabledAssetClasses !== undefined) {
+      const known = ['car', 'bike', 'threeWheeler', 'tempo', 'bus', 'truck', 'trailer', 'jcb', 'crane', 'equipment'];
+      const list = Array.isArray(safe.enabledAssetClasses) ? safe.enabledAssetClasses : [];
+      safe.enabledAssetClasses = Array.from(
+        new Set(list.map((code: any) => String(code)).filter((code: string) => known.includes(code))),
+      );
+    }
     // Phase 5 harden: currency enum, taxRate 0-28, URL validation.
     if (safe.currency !== undefined && !['INR', 'USD'].includes(safe.currency)) {
       throw new ForbiddenException(`Currency '${safe.currency}' not allowed (INR/USD only)`);

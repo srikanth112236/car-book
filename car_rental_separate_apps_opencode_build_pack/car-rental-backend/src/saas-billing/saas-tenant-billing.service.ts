@@ -16,6 +16,7 @@ import { SaasPromoRedemption, SaasPromoRedemptionDocument } from './schemas/saas
 import { RazorpayService } from '../payments/razorpay.service';
 import { CounterService } from '../common/utils/counter.service';
 import { Branch, BranchDocument } from '../settings/schemas/branch.schema';
+import { CompanySettings, CompanySettingsDocument } from '../settings/schemas/company-settings.schema';
 import { Vehicle, VehicleDocument } from '../fleet/schemas/vehicle.schema';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { invalidateTenantCache } from '../common/security/tenant-cache';
@@ -45,6 +46,7 @@ export class SaasTenantBillingService {
     @InjectModel(SaasDunningAttempt.name) private dunningAttempts: Model<SaasDunningAttemptDocument>,
     @InjectModel(SaasPromoRedemption.name) private promoRedemptions: Model<SaasPromoRedemptionDocument>,
     @InjectModel(Branch.name) private branchModel: Model<BranchDocument>,
+    @InjectModel(CompanySettings.name) private companySettingsModel: Model<CompanySettingsDocument>,
     @InjectModel(Vehicle.name) private vehicleModel: Model<VehicleDocument>,
     @InjectModel(Customer.name) private customerModel: Model<CustomerDocument>,
     @InjectModel(Lead.name) private leadModel: Model<LeadDocument>,
@@ -98,6 +100,18 @@ export class SaasTenantBillingService {
       tenant.onboardingCompleted = true;
       tenant.onboardingStep = 20;
       await tenant.save();
+    }
+
+    if (Array.isArray(dto?.enabledAssetClasses)) {
+      const known = ['car', 'bike', 'threeWheeler', 'tempo', 'bus', 'truck', 'trailer', 'jcb', 'crane', 'equipment'];
+      const enabled = Array.from(
+        new Set(dto.enabledAssetClasses.map((code: any) => String(code)).filter((code: string) => known.includes(code))),
+      );
+      await this.companySettingsModel.findOneAndUpdate(
+        { companyId: u.companyId },
+        { $set: { enabledAssetClasses: enabled } },
+        { upsert: true, new: true },
+      );
     }
 
     // Create primary default location branch for company if missing

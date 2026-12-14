@@ -14,6 +14,7 @@ import { useToast } from '@/shared/components/feedback/Toast';
 const CLASS_OPTIONS = [
   ['car', 'Cars'],
   ['bike', 'Bikes'],
+  ['threeWheeler', 'Autos'],
   ['tempo', 'Tempo'],
   ['bus', 'Buses'],
   ['truck', 'Trucks'],
@@ -138,6 +139,17 @@ export function ComplianceCenterPage() {
       await load();
     } catch (err: any) {
       toast(err?.message || 'Failed to save template', 'danger');
+    } finally { setBusy(false); }
+  };
+
+  const seedComplianceTemplates = async () => {
+    setBusy(true);
+    try {
+      const result = await api<any>('/compliance/templates/seed-defaults', { method: 'POST' });
+      toast(`Added ${result.created} starter rule(s) for your vehicle classes`, 'ok');
+      await load();
+    } catch (err: any) {
+      toast(err?.message || 'Failed to add starter rules', 'danger');
     } finally { setBusy(false); }
   };
 
@@ -415,6 +427,7 @@ export function ComplianceCenterPage() {
               <input type="checkbox" checked={templateForm.blockDispatch} onChange={(e) => setTemplateForm({ ...templateForm, blockDispatch: e.target.checked })} />
               Stop the vehicle going out while a paper is missing or expired
             </label>
+            <Button size="sm" variant="secondary" loading={busy} onClick={() => void seedComplianceTemplates()}>Add starter rules</Button>
             <Button size="sm" loading={busy} onClick={() => void saveTemplate()}>Save rule</Button>
           </div>
           <ul className="mt-4 space-y-2 text-sm">

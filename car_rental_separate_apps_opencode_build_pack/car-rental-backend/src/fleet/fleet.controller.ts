@@ -69,6 +69,12 @@ export class FleetController {
   }
 
   @RequirePermissions('vehicles.manage')
+  @Post('compliance/templates/seed-defaults')
+  seedComplianceTemplates(@CurrentUser() u: AuthUser) {
+    return this.compliance.seedDefaultTemplates(u);
+  }
+
+  @RequirePermissions('vehicles.manage')
   @Post('compliance/templates')
   upsertComplianceTemplate(@CurrentUser() u: AuthUser, @Body() dto: any) {
     return this.compliance.upsertTemplate(u, dto);

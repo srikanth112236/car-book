@@ -301,6 +301,7 @@ export class FleetService {
   async createVehicle(user: AuthUser, dto: CreateVehicleDto) {
     await this.quotas.assertCanAdd(user.companyId, 'vehicle');
     const assetClass = dto.assetClass || 'car';
+    await this.assetClasses.assertEnabled(user.companyId, assetClass);
     // Validate class-specific attributes before writing. Car fields remain
     // optional for backward compatibility; non-car classes enforce their schema.
     const attrs: any = { ...(dto.attrs ?? {}) };
@@ -354,6 +355,7 @@ export class FleetService {
     assertResourceBranch(user, v.branchId);
     if (dto.branchId) assertBranchAccess(user, dto.branchId);
     const nextClass = dto.assetClass || v.assetClass || 'car';
+    if (dto.assetClass) await this.assetClasses.assertEnabled(user.companyId, nextClass);
     const nextAttrs = { ...(v.attrs ?? {}), ...(dto.attrs ?? {}) };
     await this.assetClasses.validateAsset(user.companyId, nextClass, nextAttrs);
     if (nextAttrs?.siteRequired && !(dto.projectSiteId ?? v.projectSiteId)) {

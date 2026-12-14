@@ -10,6 +10,19 @@ interface OnboardingWizardModalProps {
   onClose: () => void;
 }
 
+const ONBOARDING_ASSET_CLASSES = [
+  ['car', 'Cars / SUVs'],
+  ['bike', 'Bikes / Scooters'],
+  ['threeWheeler', 'Autos'],
+  ['tempo', 'Tempo / Traveller'],
+  ['bus', 'Buses / Coaches'],
+  ['truck', 'Trucks'],
+  ['trailer', 'Trailers'],
+  ['jcb', 'JCB / Excavators'],
+  ['crane', 'Cranes'],
+  ['equipment', 'Other equipment'],
+] as const;
+
 export function OnboardingWizardModal({ isOpen, onClose }: OnboardingWizardModalProps) {
   const trialConfig = useTrialConfig();
   const [step, setStep] = useState(1);
@@ -22,6 +35,7 @@ export function OnboardingWizardModal({ isOpen, onClose }: OnboardingWizardModal
   const [branchCity, setBranchCity] = useState('Hyderabad');
   const [branchAddress, setBranchAddress] = useState('Hitec City Phase II Main Rd');
   const [branchPhone, setBranchPhone] = useState('+91 98765 43210');
+  const [enabledAssetClasses, setEnabledAssetClasses] = useState<string[]>(['car']);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const user = useAuthStore((s) => s.user);
@@ -58,6 +72,10 @@ export function OnboardingWizardModal({ isOpen, onClose }: OnboardingWizardModal
 
   const handleFinalizeOnboarding = async () => {
     try {
+      if (enabledAssetClasses.length === 0) {
+        setErrorMsg('Select at least one vehicle class.');
+        return;
+      }
       setLoading(true);
       setErrorMsg(null);
 
@@ -72,6 +90,7 @@ export function OnboardingWizardModal({ isOpen, onClose }: OnboardingWizardModal
             address: branchAddress,
             phone: branchPhone,
           },
+          enabledAssetClasses,
         },
       });
 
@@ -345,6 +364,41 @@ export function OnboardingWizardModal({ isOpen, onClose }: OnboardingWizardModal
                     Service interval alerts, repair cost tracking, tire replacement schedules, and vehicle expense records.
                   </p>
                 </div>
+              </div>
+
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3.5 space-y-2">
+                <div>
+                  <div className="text-xs font-extrabold text-indigo-900">Which vehicles do you run?</div>
+                  <p className="text-[10.5px] text-indigo-700">
+                    Only the selected classes will appear in fleet, booking, compliance and inspection screens. You can change this later in Company Settings.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {ONBOARDING_ASSET_CLASSES.map(([code, label]) => {
+                    const checked = enabledAssetClasses.includes(code);
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() =>
+                          setEnabledAssetClasses((current) =>
+                            checked ? current.filter((item) => item !== code) : [...current, code],
+                          )
+                        }
+                        className={
+                          checked
+                            ? 'rounded-full bg-indigo-600 px-3 py-1 text-[11px] font-bold text-white'
+                            : 'rounded-full border border-indigo-200 bg-white px-3 py-1 text-[11px] font-semibold text-indigo-700'
+                        }
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {enabledAssetClasses.length === 0 && (
+                  <p className="text-[10.5px] font-semibold text-rose-600">Select at least one vehicle class.</p>
+                )}
               </div>
 
               <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-900 flex items-center gap-2 font-medium">

@@ -29,6 +29,8 @@ export class CompanySettings {
   @Prop({ type: Object, default: {} }) approvals?: Record<string, any>;
   @Prop({ type: Object, default: {} }) integrations?: Record<string, any>;
   @Prop({ type: Object, default: {} }) leadScoringRules?: Record<string, any>;
+  /** Empty = every asset class is allowed. */
+  @Prop({ type: [String], default: [] }) enabledAssetClasses?: string[];
 }
 
 export const CompanySettingsSchema = SchemaFactory.createForClass(CompanySettings);

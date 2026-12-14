@@ -1029,6 +1029,16 @@ export class InspectionsService {
         { key: 'helmetCount', label: 'Helmets handed over', required: true, type: 'number' },
         { key: 'exteriorOk', label: 'Exterior condition checked', required: true, type: 'boolean' },
       ],
+      threeWheeler: [
+        { key: 'odometerKm', label: 'Odometer reading', required: true, type: 'number' },
+        { key: 'permitOk', label: 'Permit present', required: true, type: 'boolean' },
+        { key: 'exteriorOk', label: 'Exterior condition checked', required: true, type: 'boolean' },
+      ],
+      tempo: [
+        { key: 'odometerKm', label: 'Odometer reading', required: true, type: 'number' },
+        { key: 'seatBelts', label: 'Seat belts checked', required: true, type: 'boolean' },
+        { key: 'firstAid', label: 'First-aid kit present', required: true, type: 'boolean' },
+      ],
       bus: [
         { key: 'odometerKm', label: 'Odometer reading', required: true, type: 'number' },
         { key: 'emergencyExit', label: 'Emergency exit checked', required: true, type: 'boolean' },
@@ -1040,6 +1050,11 @@ export class InspectionsService {
         { key: 'loadSecured', label: 'Load secured', required: true, type: 'boolean' },
         { key: 'documentsOk', label: 'Documents checked', required: true, type: 'boolean' },
       ],
+      trailer: [
+        { key: 'odometerKm', label: 'Odometer reading', required: true, type: 'number' },
+        { key: 'couplingOk', label: 'Coupling checked', required: true, type: 'boolean' },
+        { key: 'loadSecured', label: 'Load secured', required: true, type: 'boolean' },
+      ],
       jcb: [
         { key: 'odometerKm', label: 'Hour meter / odometer', required: true, type: 'number' },
         { key: 'siteVerified', label: 'Site verified', required: true, type: 'boolean' },
@@ -1049,6 +1064,11 @@ export class InspectionsService {
         { key: 'siteVerified', label: 'Site verified', required: true, type: 'boolean' },
         { key: 'liftPlan', label: 'Lift plan available', required: true, type: 'boolean' },
         { key: 'outriggers', label: 'Outriggers checked', required: true, type: 'boolean' },
+      ],
+      equipment: [
+        { key: 'meterReading', label: 'Meter / hour reading', required: true, type: 'number' },
+        { key: 'operatorPresent', label: 'Certified operator present', required: true, type: 'boolean' },
+        { key: 'safetyGuard', label: 'Safety guards checked', required: true, type: 'boolean' },
       ],
     };
     let created = 0;

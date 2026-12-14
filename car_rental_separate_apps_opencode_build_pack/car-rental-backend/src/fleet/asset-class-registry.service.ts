@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { AssetClassRegistry, AssetClassRegistryDocument } from './schemas/asset-class-registry.schema';
+import { CompanySettings, CompanySettingsDocument } from '../settings/schemas/company-settings.schema';
 
 type JsonSchema = Record<string, any>;
 
@@ -241,6 +242,8 @@ export class AssetClassRegistryService {
   constructor(
     @InjectModel(AssetClassRegistry.name)
     private readonly model: Model<AssetClassRegistryDocument>,
+    @InjectModel(CompanySettings.name)
+    private readonly settings: Model<CompanySettingsDocument>,
   ) {}
 
   async ensureDefaults(): Promise<void> {
@@ -251,7 +254,7 @@ export class AssetClassRegistryService {
     }).catch(() => null);
   }
 
-  async list(companyId?: string): Promise<any[]> {
+  async list(companyId?: string, opts: { all?: boolean } = {}): Promise<any[]> {
     await this.ensureDefaults();
     const rows = await this.model
       .find({
@@ -266,11 +269,35 @@ export class AssetClassRegistryService {
     for (const row of rows as any[]) {
       if (row.companyId) byCode.set(row.code, { ...byCode.get(row.code), ...row });
     }
-    return [...byCode.values()].sort((a, b) => a.label.localeCompare(b.label));
+    const result = [...byCode.values()].sort((a, b) => a.label.localeCompare(b.label));
+    if (opts.all || !companyId) return result;
+    const settings: any = await this.settings
+      .findOne({ companyId })
+      .select('enabledAssetClasses')
+      .lean();
+    const enabled = settings?.enabledAssetClasses;
+    if (Array.isArray(enabled) && enabled.length > 0) {
+      return result.filter((row) => enabled.includes(row.code));
+    }
+    return result;
+  }
+
+  async assertEnabled(companyId: string | undefined, code: string): Promise<void> {
+    if (!companyId) return;
+    const settings: any = await this.settings
+      .findOne({ companyId })
+      .select('enabledAssetClasses')
+      .lean();
+    const enabled = settings?.enabledAssetClasses;
+    if (Array.isArray(enabled) && enabled.length > 0 && !enabled.includes(code)) {
+      throw new BadRequestException(
+        `Asset class '${code}' is not enabled for this business. Enable it in Company Settings first.`,
+      );
+    }
   }
 
   async get(companyId: string | undefined, code: string): Promise<any> {
-    const list = await this.list(companyId);
+    const list = await this.list(companyId, { all: true });
     const found = list.find((c) => c.code === code);
     if (!found) throw new NotFoundException(`Unknown asset class '${code}'`);
     return found;

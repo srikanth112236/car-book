@@ -73,6 +73,81 @@ export function CompanySettingsPage() {
       <Card className="p-6">
         <SettingsFormInner data={settingsData} save={(patch) => save(patch)} saving={isPending} />
       </Card>
+      <Card className="p-6">
+        <FleetProfileCard
+          settings={settingsData as any}
+          save={(patch) => save(patch as any)}
+          saving={isPending}
+        />
+      </Card>
+    </div>
+  );
+}
+
+const FLEET_CLASSES = [
+  ['car', 'Cars / SUVs'],
+  ['bike', 'Bikes / Scooters'],
+  ['threeWheeler', 'Autos'],
+  ['tempo', 'Tempo / Traveller'],
+  ['bus', 'Buses / Coaches'],
+  ['truck', 'Trucks'],
+  ['trailer', 'Trailers'],
+  ['jcb', 'JCB / Excavators'],
+  ['crane', 'Cranes'],
+  ['equipment', 'Other equipment'],
+] as const;
+
+function FleetProfileCard({
+  settings,
+  save,
+  saving,
+}: {
+  settings: { enabledAssetClasses?: string[] };
+  save: (patch: Record<string, unknown>) => void;
+  saving: boolean;
+}) {
+  const [selected, setSelected] = useState<string[]>(() => settings.enabledAssetClasses ?? []);
+  const toggle = (code: string) => {
+    setSelected((current) =>
+      current.includes(code) ? current.filter((item) => item !== code) : [...current, code],
+    );
+  };
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-base font-bold text-ink">Fleet profile</h2>
+        <p className="mt-1 text-sm text-ink-soft">
+          Choose the vehicle classes this business runs. Empty means all classes; selecting classes hides the rest from
+          fleet, booking, compliance and inspection screens.
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {FLEET_CLASSES.map(([code, label]) => {
+          const active = selected.includes(code);
+          return (
+            <button
+              key={code}
+              type="button"
+              onClick={() => toggle(code)}
+              className={
+                active
+                  ? 'rounded-full bg-brand-600 px-3 py-1.5 text-xs font-bold text-white'
+                  : 'rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink-soft'
+              }
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-ink-mute">
+          {selected.length ? `${selected.length} class(es) enabled` : 'No restriction — every class is visible'}
+        </p>
+        <Button loading={saving} onClick={() => save({ enabledAssetClasses: selected })}>
+          Save fleet profile
+        </Button>
+      </div>
     </div>
   );
 }
