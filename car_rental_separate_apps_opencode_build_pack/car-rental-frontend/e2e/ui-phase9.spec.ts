@@ -18,7 +18,7 @@ test.describe('Phase 9 — approvals, audit and offline queue UI', () => {
     await staffGoto(page, 'tenant', '/admin/approvals');
     await expect(page.getByRole('heading', { name: 'Approvals inbox' })).toBeVisible();
     await expect(page.getByRole('button', { name: /Waiting \(\d+\)/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Overdue' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Overdue', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /Damage claim/ })).toBeVisible();
   });
 
