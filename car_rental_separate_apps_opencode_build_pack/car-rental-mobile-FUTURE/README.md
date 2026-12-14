@@ -1,2 +1,4 @@
-# Future Mobile repository
-Do not implement now. React Native will consume the same backend API.
+# Mobile
+
+Implemented as an Expo / React Native app in `../car-rental-mobile` (same backend API).
+This placeholder folder is kept only for history.
