@@ -7,6 +7,7 @@ import { Vehicle, VehicleDocument } from './schemas/vehicle.schema';
 import { Driver, DriverDocument } from './schemas/driver.schema';
 import { DriverAllowance, DriverAllowanceDocument } from './schemas/driver-allowance.schema';
 import { DriverPayroll, DriverPayrollDocument } from './schemas/driver-payroll.schema';
+import { PayrollPayoutGateway } from './payroll-payout.provider';
 import { CustomerReview, CustomerReviewDocument } from '../portal/schemas/customer-review.schema';
 import { BookingMessage, BookingMessageDocument } from '../portal/schemas/booking-message.schema';
 import { CompanySettings, CompanySettingsDocument } from '../settings/schemas/company-settings.schema';
@@ -87,6 +88,7 @@ export class FleetService {
     private readonly allocations: AssetAllocationService,
     private readonly state: BookingStateService,
     private readonly inspections: InspectionsService,
+    private readonly payrollPayout: PayrollPayoutGateway,
     @InjectConnection() private readonly conn: Connection,
   ) {}
 
@@ -2411,6 +2413,61 @@ export class FleetService {
       generated += 1;
     }
     return { success: true, month: range.month, generated, skipped };
+  }
+
+  async payoutDriverPayroll(user: AuthUser, id: string) {
+    const row: any = await this.payrolls.findOne({ _id: id, companyId: user.companyId });
+    if (!row) throw new NotFoundException('Driver payroll not found');
+    if (row.branchId) assertBranchAccess(user, row.branchId);
+    if (row.payoutStatus === 'paid' || row.status === 'paid') {
+      return { success: true, alreadyPaid: true, payroll: row };
+    }
+    if (!['approved'].includes(String(row.status))) {
+      throw new BadRequestException('Approve the payroll before sending a payout');
+    }
+    if (Number(row.netPay) <= 0) {
+      throw new BadRequestException('Payroll has no payable amount');
+    }
+    row.payoutStatus = 'processing';
+    row.payoutInitiatedAt = new Date();
+    row.payoutError = undefined;
+    await row.save();
+    try {
+      const result = await this.payrollPayout.initiate({
+        companyId: user.companyId,
+        payrollId: String(row._id),
+        driverId: String(row.driverId),
+        amount: Number(row.netPay),
+        month: row.month,
+        reference: row.reference,
+      });
+      row.payoutProvider = result.provider;
+      row.payoutReference = result.reference;
+      row.payoutStatus = result.status;
+      if (result.status === 'paid') {
+        row.payoutCompletedAt = new Date();
+        row.status = 'paid';
+        row.paidAt = new Date();
+        row.paidBy = user.sub;
+        row.reference = result.reference;
+      }
+      await row.save();
+      await this.auditLog.write({
+        companyId: user.companyId,
+        branchId: row.branchId,
+        actorId: user.sub,
+        action: 'driver.payroll.payout_initiated',
+        entity: 'driverPayroll',
+        entityId: String(row._id),
+        after: { status: row.payoutStatus, provider: result.provider, reference: result.reference },
+      });
+      return { success: true, payroll: row, payout: result };
+    } catch (err: any) {
+      row.payoutStatus = 'failed';
+      row.payoutError = String(err?.message || err).slice(0, 500);
+      await row.save();
+      throw err;
+    }
   }
 
   async updateDriverPayroll(user: AuthUser, id: string, dto: any = {}) {

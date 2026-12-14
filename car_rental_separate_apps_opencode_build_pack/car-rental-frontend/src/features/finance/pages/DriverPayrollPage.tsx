@@ -31,6 +31,10 @@ type PayrollRow = {
   reference?: string | null;
   notes?: string | null;
   paidAt?: string | null;
+  payoutStatus?: string | null;
+  payoutReference?: string | null;
+  payoutProvider?: string | null;
+  payoutError?: string | null;
   driver?: { name?: string; phone?: string; email?: string } | null;
 };
 
@@ -106,6 +110,20 @@ function AdminPayrollView() {
       void queryClient.invalidateQueries({ queryKey: ['admin', 'driver-payroll'] });
     },
     onError: (err: any) => toast(err?.message || 'Could not update payroll', 'danger'),
+  });
+
+  const payout = useMutation({
+    mutationFn: (id: string) => api(`/drivers/payroll/${id}/payout`, { method: 'POST' }),
+    onSuccess: (result: any) => {
+      toast(
+        result?.alreadyPaid
+          ? 'This payroll is already paid.'
+          : `Payout sent via ${result?.payout?.provider || 'provider'} (${result?.payout?.status || 'paid'}).`,
+        'ok',
+      );
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'driver-payroll'] });
+    },
+    onError: (err: any) => toast(err?.message || 'Could not send payout', 'danger'),
   });
 
   const rows = data?.data || [];
@@ -238,6 +256,15 @@ function AdminPayrollView() {
                             onClick={() => update.mutate({ id: row._id!, body: { status: 'approved' } })}
                           >
                             Approve
+                          </Button>
+                        )}
+                        {row._id && row.status === 'approved' && row.payoutStatus !== 'paid' && (
+                          <Button
+                            size="sm"
+                            loading={payout.isPending}
+                            onClick={() => payout.mutate(row._id!)}
+                          >
+                            Send payout
                           </Button>
                         )}
                         {row._id && row.status !== 'paid' && (

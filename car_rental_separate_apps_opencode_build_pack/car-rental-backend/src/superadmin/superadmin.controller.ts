@@ -339,6 +339,21 @@ export class SuperadminController {
     return this.superadminService.submitTicketCsatForUser(u, id, body);
   }
 
+  @Get('cost-governance')
+  costGovernance() {
+    return this.superadminService.costGovernance();
+  }
+
+  @Patch('tenants/:id/cost-governance')
+  updateTenantCostGovernance(@Param('id') id: string, @Body() body: any) {
+    return this.superadminService.updateTenantCostGovernance(id, body);
+  }
+
+  @Get('tenants/:id/cost-usage')
+  tenantCostUsage(@Param('id') id: string) {
+    return this.superadminService.getTenantCostUsage(id);
+  }
+
   @Get('enterprise-contracts')
   getEnterpriseContracts() {
     return this.superadminService.getEnterpriseContracts();

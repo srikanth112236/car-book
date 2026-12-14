@@ -41,6 +41,13 @@ export class DriverPayroll {
   @Prop() generatedBy?: string;
   @Prop() approvedBy?: string;
   @Prop() paidBy?: string;
+  @Prop({ default: 'not_started', enum: ['not_started', 'processing', 'paid', 'failed'] })
+  payoutStatus?: string;
+  @Prop() payoutProvider?: string;
+  @Prop() payoutReference?: string;
+  @Prop() payoutInitiatedAt?: Date;
+  @Prop() payoutCompletedAt?: Date;
+  @Prop() payoutError?: string;
 }
 
 export const DriverPayrollSchema = SchemaFactory.createForClass(DriverPayroll);

@@ -84,13 +84,13 @@ frontend **13 files / 45 tests**, desktop Playwright **139/139**.
 
 | ID | Item | Current state | Missing | Est. |
 |---|---|---|---|---|
-| M11 | Tenant cost governance | — | Cost tags per tenant/branch, metering, budgets, anomaly alerts, admin card | 3–5 d |
-| — | Accounting export | — | Tally/Zoho/ERP ledger export, mapping, reconciliation report | 4–6 d |
-| — | Payroll disbursement | Payroll ledger, allowance claims, approval, `paid` reference | Bank/payout provider execution, payslip accounting, reconciliation (provider-gated) | 3–5 d |
+| M11 | Tenant cost governance | **Fixed 14 Dec** | Cost tags, cost centre, monthly budget, alert threshold, live usage metering, daily snapshots, anomaly/quota alerts and platform cost page | — |
+| - | Accounting export | **Fixed 14 Dec** | Provider-ready Tally/Zoho/generic journal rows and CSV from invoices, payments and expenses, with preview UI | — |
+| - | Payroll disbursement | **Seam fixed 14 Dec** | Provider-neutral payout gateway (local dev / generic-http prod), idempotent payout status/reference, send-payout UI | Live bank/payroll provider credentials and settlement reconciliation remain provider-gated |
 | - | Insurance claims completion | **Fixed 14 Dec** | Surveyor/settlement fields, settled amount, dedicated `insurancesettlements` recovery ledger (idempotent by claim) and a settle action | — |
 | - | Review moderation UI | **Fixed 14 Dec** | Admin queue with publish/reject, staff response, driver-dispute resolution; only published reviews reach drivers | — |
-| — | Full UI translation + FX | Locale resolver, money formatting, i18n scaffold, INR-only payments | Page/string translation, FX conversion policy. **Owner decision required** | 2–3 w |
-| — | Mobile app parity | Expo app: login, trips list, profile only | Booking, payment, KYC/handover, chat, notifications, offline; store release (EAS account) | 4–6 w |
+| - | Full UI translation + FX | Locale resolver, money formatting, i18n scaffold, INR-only payments | **Owner decision pending** — see `docs/PHASE-F-DECISIONS.md`; no FX conversion implemented | decision |
+| - | Mobile app parity | Expo app: login, trips list, profile only | **Owner-scoped** — see `docs/PHASE-F-DECISIONS.md`; full parity is a separate 4–6 week track, not a hardening slice | 4-6 w |
 | M9 | Release discipline | `release:check` script | Tag, protected main, CI deploy evidence, rollback drill | 1 d + ops |
 
 ---

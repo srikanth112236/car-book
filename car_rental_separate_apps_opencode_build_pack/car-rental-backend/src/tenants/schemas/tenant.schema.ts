@@ -93,6 +93,12 @@ export class Tenant {
 
   @Prop({ uppercase: true, trim: true })
   referralPromoCode?: string;
+
+  // Cost governance (M11)
+  @Prop({ type: [String], default: [] }) costTags?: string[];
+  @Prop() costCenter?: string;
+  @Prop({ default: 0, min: 0 }) budgetMonthlyINR?: number;
+  @Prop({ default: 80, min: 1, max: 100 }) budgetAlertPercent?: number;
 }
 
 export const TenantSchema = SchemaFactory.createForClass(Tenant);

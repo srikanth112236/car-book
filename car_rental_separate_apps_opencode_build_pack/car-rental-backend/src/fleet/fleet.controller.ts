@@ -520,6 +520,12 @@ export class FleetController {
   }
 
   @RequirePermissions('driver.payroll')
+  @Post('drivers/payroll/:id/payout')
+  payoutDriverPayroll(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.fleet.payoutDriverPayroll(u, id);
+  }
+
+  @RequirePermissions('driver.payroll')
   @Patch('drivers/payroll/:id')
   updateDriverPayroll(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: any) {
     return this.fleet.updateDriverPayroll(u, id, body || {});

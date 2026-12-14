@@ -343,6 +343,8 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
         return this.runPrivacyRetention();
       case 'maintenance-preventive':
         return this.generatePreventiveWorkOrders();
+      case 'tenant-usage-snapshot':
+        return this.snapshotTenantUsage();
       case 'audit-verify':
         return this.verifyAuditChains();
       case 'approval-reminders':
@@ -414,6 +416,13 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
         }
       }
     }).catch((e) => this.logger.warn(`Preventive maintenance sweep failed: ${e?.message ?? e}`));
+  }
+
+  private async snapshotTenantUsage() {
+    await this.locked('platform.tenant_usage_snapshot', 23 * 3600_000, async () => {
+      const result = await this.superadmin.snapshotTenantUsage();
+      if (result.snapshots) this.logger.log(`Tenant usage snapshots written: ${result.snapshots}`);
+    }).catch((e) => this.logger.warn(`Tenant usage snapshot failed: ${e?.message ?? e}`));
   }
 
   private async snapshotRevenue() {    try {

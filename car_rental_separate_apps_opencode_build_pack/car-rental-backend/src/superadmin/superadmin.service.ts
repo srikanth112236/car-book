@@ -8,6 +8,10 @@ import { RedisService } from '../redis/redis.service';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import { Tenant, TenantDocument } from '../tenants/schemas/tenant.schema';
+import {
+  TenantUsageSnapshot,
+  TenantUsageSnapshotDocument,
+} from '../tenants/schemas/tenant-usage-snapshot.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { EmailCredentialsService } from '../notifications/email-credentials.service';
 import { Role, RoleDocument } from '../roles/schemas/role.schema';
@@ -92,6 +96,8 @@ export function computeSlaCredit(input: {
 export class SuperadminService implements OnModuleInit {
   constructor(
     @InjectModel(Tenant.name) private tenants: Model<TenantDocument>,
+    @InjectModel(TenantUsageSnapshot.name)
+    private usageSnapshots: Model<TenantUsageSnapshotDocument>,
     @InjectModel(User.name) private users: Model<UserDocument>,
     @InjectModel(Role.name) private roles: Model<RoleDocument>,
     @InjectModel(SaaSPlan.name) private plans: Model<SaaSPlanDocument>,
@@ -2667,6 +2673,157 @@ export class SuperadminService implements OnModuleInit {
   /**
    * Enterprise Contract SLA Manager
    */
+  async costGovernance() {
+    const tenants: any[] = await this.tenants.find().sort({ createdAt: -1 }).lean();
+    const monthStart = new Date();
+    monthStart.setUTCDate(1);
+    monthStart.setUTCHours(0, 0, 0, 0);
+    const rows: any[] = [];
+    for (const tenant of tenants) {
+      const [bookings, customers, vehicles, staff, storageAgg, snapshots] = await Promise.all([
+        this.bookings.countDocuments({ companyId: tenant.companyId, createdAt: { $gte: monthStart } }),
+        this.customerModel.countDocuments({ companyId: tenant.companyId }),
+        this.vehicles.countDocuments({ companyId: tenant.companyId }),
+        this.users.countDocuments({ companyId: tenant.companyId }),
+        this.uploads.aggregate([
+          { $match: { companyId: tenant.companyId } },
+          { $group: { _id: null, bytes: { $sum: '$size' } } },
+        ]),
+        this.usageSnapshots.find({ companyId: tenant.companyId }).sort({ day: -1 }).limit(7).lean(),
+      ]);
+      let plan: any = null;
+      if (tenant.currentPlanId) {
+        plan = await this.plans.findById(tenant.currentPlanId).lean().catch(() => null);
+        if (!plan) plan = await this.plans.findOne({ code: tenant.currentPlanId }).lean();
+      }
+      const estimatedCostINR = Number(plan?.priceMonthlyINR ?? 0);
+      const budgetINR = Number(tenant.budgetMonthlyINR ?? 0);
+      const storageBytes = Number(storageAgg?.[0]?.bytes ?? 0);
+      const alerts: string[] = [];
+      if (budgetINR > 0 && estimatedCostINR >= budgetINR) alerts.push('over_budget');
+      else if (
+        budgetINR > 0 &&
+        estimatedCostINR >= budgetINR * (Number(tenant.budgetAlertPercent ?? 80) / 100)
+      ) {
+        alerts.push('budget_near');
+      }
+      if (plan?.maxBookingsPerMonth && bookings >= Number(plan.maxBookingsPerMonth) * 0.8) alerts.push('booking_quota_near');
+      if (plan?.storageMb && storageBytes >= Number(plan.storageMb) * 1024 * 1024 * 0.8) {
+        alerts.push('storage_quota_near');
+      }
+      const priorAvg =
+        snapshots.length > 1
+          ? snapshots.slice(1).reduce((sum: number, row: any) => sum + Number(row.bookings || 0), 0) /
+            (snapshots.length - 1)
+          : 0;
+      if (priorAvg > 0 && bookings > priorAvg * 2 && bookings >= 20) alerts.push('usage_spike');
+      rows.push({
+        tenantId: String(tenant._id),
+        companyId: tenant.companyId,
+        name: tenant.name,
+        status: tenant.status,
+        plan: plan?.name || null,
+        costTags: tenant.costTags || [],
+        costCenter: tenant.costCenter || null,
+        budgetMonthlyINR: budgetINR,
+        budgetAlertPercent: Number(tenant.budgetAlertPercent ?? 80),
+        bookings,
+        customers,
+        vehicles,
+        staff,
+        storageBytes,
+        estimatedCostINR,
+        alerts,
+        lastSnapshotDay: snapshots[0]?.day || null,
+      });
+    }
+    return {
+      generatedAt: new Date(),
+      totals: {
+        tenants: rows.length,
+        estimatedCostINR: rows.reduce((sum, row) => sum + row.estimatedCostINR, 0),
+        budgetINR: rows.reduce((sum, row) => sum + row.budgetMonthlyINR, 0),
+        alerts: rows.reduce((sum, row) => sum + row.alerts.length, 0),
+      },
+      tenants: rows,
+    };
+  }
+
+  async updateTenantCostGovernance(id: string, body: any) {
+    const tenant: any = await this.resolveTenant(id).catch(() => null);
+    if (!tenant) throw new NotFoundException('Tenant not found');
+    if (body?.costTags !== undefined) {
+      tenant.costTags = Array.isArray(body.costTags)
+        ? body.costTags.map((tag: any) => String(tag).trim().slice(0, 40)).filter(Boolean).slice(0, 20)
+        : [];
+    }
+    if (body?.costCenter !== undefined) tenant.costCenter = body.costCenter ? String(body.costCenter).slice(0, 80) : undefined;
+    if (body?.budgetMonthlyINR !== undefined) {
+      tenant.budgetMonthlyINR = Math.max(0, Number(body.budgetMonthlyINR) || 0);
+    }
+    if (body?.budgetAlertPercent !== undefined) {
+      tenant.budgetAlertPercent = Math.min(100, Math.max(1, Number(body.budgetAlertPercent) || 80));
+    }
+    await tenant.save();
+    return { success: true, tenantId: String(tenant._id), companyId: tenant.companyId };
+  }
+
+  async getTenantCostUsage(id: string) {
+    const tenant: any = await this.resolveTenant(id).catch(() => null);
+    if (!tenant) throw new NotFoundException('Tenant not found');
+    const history = await this.usageSnapshots
+      .find({ companyId: tenant.companyId })
+      .sort({ day: -1 })
+      .limit(90)
+      .lean();
+    return { companyId: tenant.companyId, history };
+  }
+
+  async snapshotTenantUsage() {
+    const tenants: any[] = await this.tenants.find().lean();
+    const day = new Date().toISOString().slice(0, 10);
+    const monthStart = new Date();
+    monthStart.setUTCDate(1);
+    monthStart.setUTCHours(0, 0, 0, 0);
+    let snapshots = 0;
+    for (const tenant of tenants) {
+      const [bookings, customers, vehicles, staff, storageAgg] = await Promise.all([
+        this.bookings.countDocuments({ companyId: tenant.companyId, createdAt: { $gte: monthStart } }),
+        this.customerModel.countDocuments({ companyId: tenant.companyId }),
+        this.vehicles.countDocuments({ companyId: tenant.companyId }),
+        this.users.countDocuments({ companyId: tenant.companyId }),
+        this.uploads.aggregate([
+          { $match: { companyId: tenant.companyId } },
+          { $group: { _id: null, bytes: { $sum: '$size' } } },
+        ]),
+      ]);
+      let plan: any = null;
+      if (tenant.currentPlanId) {
+        plan = await this.plans.findById(tenant.currentPlanId).lean().catch(() => null);
+        if (!plan) plan = await this.plans.findOne({ code: tenant.currentPlanId }).lean();
+      }
+      await this.usageSnapshots.updateOne(
+        { companyId: tenant.companyId, day },
+        {
+          $set: {
+            bookings,
+            customers,
+            vehicles,
+            staff,
+            storageBytes: Number(storageAgg?.[0]?.bytes ?? 0),
+            estimatedCostINR: Number(plan?.priceMonthlyINR ?? 0),
+            budgetINR: Number(tenant.budgetMonthlyINR ?? 0),
+            costTags: tenant.costTags || [],
+            alerts: [],
+          },
+        },
+        { upsert: true },
+      );
+      snapshots += 1;
+    }
+    return { success: true, day, snapshots };
+  }
+
   async getEnterpriseContracts() {
     // No synthetic seeding: an empty contract ledger is the truthful state.
     return this.contractModel.find().sort({ createdAt: -1 }).lean();

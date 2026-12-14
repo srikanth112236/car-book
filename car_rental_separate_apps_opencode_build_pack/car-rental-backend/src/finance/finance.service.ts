@@ -34,6 +34,7 @@ import { RazorpayService } from '../payments/razorpay.service';
 import { QuotaService } from '../common/utils/quota.service';
 import { BookingStateService } from '../bookings/booking-state.service';
 import { CatalogueProjectionService } from '../catalogue/catalogue-projection.service';
+import { Expense, ExpenseDocument } from './schemas/expense.schema';
 
 @Injectable()
 export class FinanceService {
@@ -45,6 +46,7 @@ export class FinanceService {
     @InjectModel(FinanceAudit.name) private audits: Model<FinanceAuditDocument>,
     @InjectModel(CreditNote.name) private creditNotes: Model<CreditNoteDocument>,
     @InjectModel(DepositTransaction.name) private deposits: Model<DepositTransactionDocument>,
+    @InjectModel(Expense.name) private expenses: Model<ExpenseDocument>,
     @InjectModel(RefundRequest.name) private refundRequests: Model<RefundRequestDocument>,
     @InjectModel(Booking.name) private bookings: Model<BookingDocument>,
     @InjectModel(Referral.name) private referrals: Model<ReferralDocument>,
@@ -1701,6 +1703,102 @@ export class FinanceService {
     if (!o) throw new NotFoundException('Offer not found');
     await this.refreshCatalogue(companyId);
     return o;
+  }
+
+  // ---- Accounting export ----
+  async accountingExport(user: AuthUser, q: any = {}) {
+    const to = q.to ? new Date(q.to) : new Date();
+    const from = q.from ? new Date(q.from) : new Date(to.getTime() - 30 * 86_400_000);
+    if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime())) {
+      throw new BadRequestException('from and to must be valid dates');
+    }
+    const [invoices, payments, expenses] = await Promise.all([
+      this.invoices
+        .find({ companyId: user.companyId, issuedAt: { $gte: from, $lte: to } })
+        .sort({ issuedAt: 1 })
+        .lean(),
+      this.payments
+        .find({
+          companyId: user.companyId,
+          $or: [
+            { paidAt: { $gte: from, $lte: to } },
+            { createdAt: { $gte: from, $lte: to } },
+          ],
+        })
+        .sort({ paidAt: 1, createdAt: 1 })
+        .lean(),
+      this.expenses
+        .find({ companyId: user.companyId, date: { $gte: from, $lte: to } })
+        .sort({ date: 1 })
+        .lean(),
+    ]);
+    const rows: any[] = [];
+    for (const invoice of invoices as any[]) {
+      rows.push({
+        date: invoice.issuedAt || invoice.createdAt,
+        type: 'invoice',
+        reference: invoice.invoiceNumber,
+        party: invoice.customerId || '',
+        description: `Invoice ${invoice.invoiceNumber}`,
+        debitAccount: 'Accounts Receivable',
+        creditAccount: 'Service Revenue',
+        amount: Number(invoice.subtotal || 0),
+        tax: Number(invoice.tax || 0),
+        total: Number(invoice.total || 0),
+      });
+    }
+    for (const payment of payments as any[]) {
+      const amount = Number(payment.amount || 0) - Number(payment.refundedAmount || 0);
+      if (amount <= 0) continue;
+      rows.push({
+        date: payment.paidAt || payment.createdAt,
+        type: 'payment',
+        reference: payment.paymentNumber,
+        party: payment.customerId || '',
+        description: `Payment ${payment.paymentNumber} (${payment.method || 'payment'})`,
+        debitAccount: 'Bank',
+        creditAccount: 'Accounts Receivable',
+        amount: round2(amount),
+        tax: 0,
+        total: round2(amount),
+      });
+    }
+    for (const expense of expenses as any[]) {
+      rows.push({
+        date: expense.date || expense.createdAt,
+        type: 'expense',
+        reference: expense.expenseRef,
+        party: expense.vendorName || '',
+        description: `${expense.title} (${expense.category})`,
+        debitAccount: `Expense: ${expense.category}`,
+        creditAccount: 'Bank',
+        amount: Number(expense.amount || 0),
+        tax: 0,
+        total: Number(expense.amount || 0),
+      });
+    }
+    rows.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    const header = ['date', 'type', 'reference', 'party', 'description', 'debitAccount', 'creditAccount', 'amount', 'tax', 'total'];
+    const escape = (value: any) => {
+      const text = value == null ? '' : String(value);
+      return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    };
+    const csv = [
+      header.join(','),
+      ...rows.map((row) =>
+        header.map((key) => escape(key === 'date' ? new Date(row.date).toISOString().slice(0, 10) : row[key])).join(','),
+      ),
+    ].join('\n');
+    return {
+      success: true,
+      from: from.toISOString(),
+      to: to.toISOString(),
+      provider: String(q.provider || 'generic'),
+      count: rows.length,
+      rows,
+      csv,
+      filename: `accounting-${String(q.provider || 'generic')}-${from.toISOString().slice(0, 10)}-${to.toISOString().slice(0, 10)}.csv`,
+    };
   }
 
   // finance audit acted-by guard helper

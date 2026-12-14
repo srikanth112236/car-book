@@ -198,6 +198,12 @@ export class FinanceController {
     return this.finance.listDeposits(u, id);
   }
 
+  @RequirePermissions('reports.export')
+  @Get('accounting-export')
+  accountingExport(@CurrentUser() u: AuthUser, @Query() q: any) {
+    return this.finance.accountingExport(u, q || {});
+  }
+
   @RequirePermissions('invoices.view')
   @Get('invoices')
   listInvoices(@CurrentUser() u: AuthUser, @Query() q: any) {

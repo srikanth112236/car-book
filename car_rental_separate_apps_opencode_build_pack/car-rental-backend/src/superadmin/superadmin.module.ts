@@ -6,6 +6,7 @@ import { PartnerApplicationController } from './partner-application.controller';
 import { PlatformOffersController } from './platform-offers.controller';
 import { SuperadminService } from './superadmin.service';
 import { Tenant, TenantSchema } from '../tenants/schemas/tenant.schema';
+import { TenantUsageSnapshot, TenantUsageSnapshotSchema } from '../tenants/schemas/tenant-usage-snapshot.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { Role, RoleSchema } from '../roles/schemas/role.schema';
 import { NotificationsModule } from '../notifications/notifications.module';
@@ -48,6 +49,7 @@ import { RevenueSnapshot, RevenueSnapshotSchema } from './schemas/revenue-snapsh
     JwtModule.register({}),
     MongooseModule.forFeature([
       { name: Tenant.name, schema: TenantSchema },
+      { name: TenantUsageSnapshot.name, schema: TenantUsageSnapshotSchema },
       { name: User.name, schema: UserSchema },
       { name: Role.name, schema: RoleSchema },
       { name: SaaSPlan.name, schema: SaaSPlanSchema },

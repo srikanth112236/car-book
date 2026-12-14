@@ -138,6 +138,7 @@ const PortalContractsPage = lazy(() => import('@/features/customer-portal/pages/
 const AdminFinancePage = lazy(() => import('@/features/finance/pages/AdminFinancePage').then((m) => ({ default: m.AdminFinancePage })));
 const RevenueCollectionsPage = lazy(() => import('@/features/finance/pages/RevenueCollectionsPage').then((m) => ({ default: m.RevenueCollectionsPage })));
 const DriverPayrollPage = lazy(() => import('@/features/finance/pages/DriverPayrollPage').then((m) => ({ default: m.DriverPayrollPage })));
+const AccountingExportPage = lazy(() => import('@/features/finance/pages/AccountingExportPage').then((m) => ({ default: m.AccountingExportPage })));
 const OperationalExpensesPage = lazy(() => import('@/features/finance/pages/OperationalExpensesPage').then((m) => ({ default: m.OperationalExpensesPage })));
 const PaymentRemindersPage = lazy(() => import('@/features/finance/pages/PaymentRemindersPage').then((m) => ({ default: m.PaymentRemindersPage })));
 import { NotFoundPage } from '@/app/pages/NotFoundPage';
@@ -166,6 +167,11 @@ const SuperadminTenantsPage = lazy(() =>
 const SuperadminPlansPage = lazy(() =>
   import(/* webpackChunkName: "superadmin-pages" */ '@/features/superadmin/SuperadminPlansPage').then((m) => ({
     default: m.SuperadminPlansPage,
+  })),
+);
+const SuperadminCostGovernancePage = lazy(() =>
+  import(/* webpackChunkName: "superadmin-pages" */ '@/features/superadmin/SuperadminCostGovernancePage').then((m) => ({
+    default: m.SuperadminCostGovernancePage,
   })),
 );
 const SuperadminSubscriptionRosterPage = lazy(() =>
@@ -369,6 +375,7 @@ export const router = createBrowserRouter(
       { path: 'dashboard', element: <SuperadminDashboardPage />, handle: { crumb: 'SuperAdmin Dashboard' } },
       { path: 'tenants', element: <SuperadminTenantsPage />, handle: { crumb: 'Registered Admins' } },
       { path: 'plans', element: <SuperadminPlansPage />, handle: { crumb: 'SaaS Plans & Offers' } },
+      { path: 'cost-governance', element: <SuperadminCostGovernancePage />, handle: { crumb: 'Cost governance' } },
       { path: 'subscriptions-roster', element: <SuperadminSubscriptionRosterPage />, handle: { crumb: 'Subscription Roster' } },
       { path: 'payouts-settlements', element: <SuperadminPayoutsSettlementsPage />, handle: { crumb: 'Payouts & Vendor Settlements' } },
       { path: 'broadcast-offers', element: <SuperadminBroadcastOffersPage />, handle: { crumb: 'Broadcast Offers & Alerts' } },
@@ -876,6 +883,15 @@ export const router = createBrowserRouter(
           </RequirePermission>
         ),
         handle: { crumb: 'Driver & Staff Payroll' },
+      },
+      {
+        path: 'accounting-export',
+        element: (
+          <RequirePermission permission="reports.export">
+            <AccountingExportPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Accounting export' },
       },
       {
         path: 'finance/expenses',

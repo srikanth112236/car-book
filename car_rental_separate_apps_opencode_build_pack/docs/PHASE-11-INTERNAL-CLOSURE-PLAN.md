@@ -200,6 +200,10 @@ old version retained as historical.
 
 ## Phase F — P2 hardening and release
 
+**Status: code-side DONE 14 Dec 2026; owner-gated items remain.**
+Evidence: `docs/PHASE-11F-HARDENING-2026-12-14.md`.
+Decisions: `docs/PHASE-F-DECISIONS.md`.
+
 - M11 cost tags/metering/budgets/anomaly alerts + admin card.
 - Accounting export (Tally/Zoho/ERP CSV/JSON mapping + reconciliation report).
 - Payroll payout seam (provider adapter + idempotent payout status) — live bank

@@ -30,6 +30,7 @@ export const MAINTENANCE_JOBS: MaintenanceJob[] = [
   { name: 'contract-renewals', every: 24 * 3600_000, description: 'Record enterprise contract renewal reminders and expire ended contracts' },
   { name: 'privacy-retention', every: 24 * 3600_000, description: 'Record daily privacy retention dry-run reports' },
   { name: 'maintenance-preventive', every: 24 * 3600_000, description: 'Generate preventive maintenance work orders for due plans' },
+  { name: 'tenant-usage-snapshot', every: 24 * 3600_000, description: 'Snapshot tenant usage and cost governance metrics' },
   { name: 'audit-verify', every: 24 * 3600_000, description: 'Verify every tenant audit hash chain' },
   { name: 'approval-reminders', every: 3600_000, description: 'Overdue approval reminders and escalation' },
   { name: 'approval-digest', every: 24 * 3600_000, description: 'Daily approvals digest' },
