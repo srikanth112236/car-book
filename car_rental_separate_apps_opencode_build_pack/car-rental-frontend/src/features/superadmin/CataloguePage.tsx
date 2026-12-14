@@ -11,16 +11,17 @@ export function CataloguePage() {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [includeInactive, setIncludeInactive] = useState(false);
 
   const load = async () => {
     setLoading(true);
     try {
-      setItems((await api<any[]>('/catalogue')) ?? []);
+      setItems((await api<any[]>(`/catalogue${includeInactive ? '?active=all' : ''}`)) ?? []);
     } catch (err: any) {
       toast(err?.message || 'Failed to load catalogue', 'danger');
     } finally { setLoading(false); }
   };
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); }, [includeInactive]);
 
   const rebuild = async () => {
     setBusy(true);
@@ -38,7 +39,19 @@ export function CataloguePage() {
       <PageHeader
         title="Unified Catalogue"
         description="Projection across SaaS plans, CaaS plans, public pricing, public CaaS, offers and promos."
-        actions={<Button loading={busy} onClick={() => void rebuild()}>Rebuild projection</Button>}
+        actions={
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-2 text-xs font-semibold text-ink-mute">
+              <input
+                type="checkbox"
+                checked={includeInactive}
+                onChange={(e) => setIncludeInactive(e.target.checked)}
+              />
+              Include inactive
+            </label>
+            <Button loading={busy} onClick={() => void rebuild()}>Rebuild projection</Button>
+          </div>
+        }
       />
       <Card>
         <CardTitle>Items ({items.length})</CardTitle>

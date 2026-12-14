@@ -15,8 +15,10 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { useAuthStore, readPersistedSession } from '@/app/store';
+import { useTrialConfig } from './useTrialConfig';
 
 export function AdminSaaSBillingPage() {
+  const trialConfig = useTrialConfig();
   const { user } = useAuthStore();
   const [loading, setLoading] = useState(true);
   const [subData, setSubData] = useState<any>(null);
@@ -163,7 +165,7 @@ export function AdminSaaSBillingPage() {
   const handleActivateTrialFee = async () => {
     try {
       setCheckoutLoading(true);
-      setStatusMsg('Initiating ₹11 Trial Activation Order...');
+      setStatusMsg(`Initiating ₹${trialConfig.trialFeeAmountINR} Trial Activation Order...`);
       const session = readPersistedSession();
       const token = session?.accessToken;
 
@@ -181,8 +183,8 @@ export function AdminSaaSBillingPage() {
         key: orderRes.keyId,
         orderId: orderRes.orderId,
         amount: orderRes.amountINR,
-        name: '7-Day Free Trial Activation',
-        description: 'Standard ₹11 Security Token Fee for 7-Day Restriction-Free Access',
+        name: `${trialConfig.trialDurationDays}-Day Free Trial Activation`,
+        description: `Standard ₹${trialConfig.trialFeeAmountINR} Security Token Fee for ${trialConfig.trialDurationDays}-Day Restriction-Free Access`,
         prefillEmail: user?.email,
         prefillName: user?.name,
       });
@@ -200,7 +202,7 @@ export function AdminSaaSBillingPage() {
         },
       });
 
-      alert(verifyRes.message || '🎉 7-Day Restriction-Free Free Trial Activated!');
+      alert(verifyRes.message || `🎉 ${trialConfig.trialDurationDays}-Day Restriction-Free Free Trial Activated!`);
       await fetchSubscriptionData();
     } catch (err: any) {
       alert(err?.message || 'Trial activation payment failed');
@@ -230,19 +232,19 @@ export function AdminSaaSBillingPage() {
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-8">
-      {/* ₹11 Trial Fee Activation Hero Banner */}
+      {/* Trial fee activation hero banner */}
       {isPendingTrial && (
         <div className="bg-gradient-to-r from-amber-600 via-orange-600 to-purple-700 text-white rounded-2xl p-6 shadow-xl flex flex-col md:flex-row items-center justify-between gap-5 border border-amber-400/30 animate-fadeIn">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <span className="bg-amber-400 text-slate-950 text-xs font-black uppercase px-2.5 py-0.5 rounded-full">
-                7-Day Free Trial Available
+                {trialConfig.trialDurationDays}-Day Free Trial Available
               </span>
               <span className="text-xs text-amber-200 font-semibold">Security Verification Token</span>
             </div>
-            <h2 className="text-xl font-extrabold text-white">Activate Your 7-Day Restriction-Free Free Trial for ₹11</h2>
+            <h2 className="text-xl font-extrabold text-white">Activate Your {trialConfig.trialDurationDays}-Day Restriction-Free Free Trial for ₹{trialConfig.trialFeeAmountINR}</h2>
             <p className="text-xs text-orange-100 max-w-2xl">
-              Pay the standard ₹11 Razorpay security token verification fee to unlock full multi-city operations, unlimited fleet management, and CaaS chauffeur duty rosters for 7 full days.
+              Pay the standard ₹{trialConfig.trialFeeAmountINR} Razorpay security token verification fee to unlock full multi-city operations, unlimited fleet management, and CaaS chauffeur duty rosters for {trialConfig.trialDurationDays} full days.
             </p>
           </div>
           <button
@@ -251,7 +253,7 @@ export function AdminSaaSBillingPage() {
             className="shrink-0 bg-white text-orange-700 hover:bg-orange-50 font-black px-6 py-3.5 rounded-xl text-sm transition shadow-2xl flex items-center gap-2.5 disabled:opacity-50 hover:scale-105 active:scale-95"
           >
             <CreditCard className="w-5 h-5 text-orange-600" />
-            {checkoutLoading ? 'Opening Razorpay...' : 'Pay ₹11 & Activate Trial Now →'}
+            {checkoutLoading ? 'Opening Razorpay...' : `Pay ₹${trialConfig.trialFeeAmountINR} & Activate Trial Now →`}
           </button>
         </div>
       )}
@@ -278,12 +280,12 @@ export function AdminSaaSBillingPage() {
           )}
           {isTrialActive && (
             <span className="px-3 py-1 bg-amber-100 text-amber-800 font-bold text-xs rounded-full flex items-center gap-1.5 shadow-sm">
-              <Sparkles className="w-4 h-4 text-amber-600 animate-pulse" /> 7-DAY FREE TRIAL ACTIVE
+              <Sparkles className="w-4 h-4 text-amber-600 animate-pulse" /> {trialConfig.trialDurationDays}-DAY FREE TRIAL ACTIVE
             </span>
           )}
           {isPendingTrial && (
             <span className="px-3 py-1 bg-red-100 text-red-800 font-bold text-xs rounded-full flex items-center gap-1.5 shadow-sm">
-              <AlertCircle className="w-4 h-4 text-red-600" /> TRIAL FEE PENDING (₹11)
+              <AlertCircle className="w-4 h-4 text-red-600" /> TRIAL FEE PENDING (₹{trialConfig.trialFeeAmountINR})
             </span>
           )}
         </div>
@@ -311,7 +313,7 @@ export function AdminSaaSBillingPage() {
                 : isTrialActive
                 ? tenant?.trialExpiresAt
                   ? `${Math.max(0, Math.ceil((new Date(tenant.trialExpiresAt).getTime() - Date.now()) / (1000 * 3600 * 24)))} Trial Days`
-                  : '7 Days Trial'
+                  : `${trialConfig.trialDurationDays} Days Trial`
                 : 'Pending Activation'}
             </div>
             <p className="text-xs text-slate-500 mt-1">
@@ -319,7 +321,7 @@ export function AdminSaaSBillingPage() {
                 ? `Expires on: ${new Date(tenant.subscriptionExpiresAt).toLocaleDateString()}`
                 : tenant?.trialExpiresAt
                 ? `Trial Expires: ${new Date(tenant.trialExpiresAt).toLocaleDateString()}`
-                : 'Complete ₹11 token payment to start trial.'}
+                : `Complete ₹${trialConfig.trialFeeAmountINR} token payment to start trial.`}
             </p>
           </div>
 
@@ -473,7 +475,7 @@ export function AdminSaaSBillingPage() {
                   </span>
                 ) : (
                   <span className="absolute -top-3 left-4 bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full shadow-sm">
-                    7-Day Free Trial Included
+                    {trialConfig.trialDurationDays}-Day Free Trial Included
                   </span>
                 )}
 

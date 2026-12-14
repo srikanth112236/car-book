@@ -10,7 +10,8 @@ export class CatalogueController {
   @RequirePermissions('bookings.view')
   @Get()
   list(@CurrentUser() u: AuthUser, @Query() q: any) {
-    return this.catalogue.list({ ...q, companyId: q.companyId || u.companyId });
+    const active = q.active === 'all' && u.isPlatformSuperAdmin ? 'all' : q.active;
+    return this.catalogue.list({ ...q, active, companyId: q.companyId || u.companyId });
   }
 
   @RequirePermissions('settings.manage')

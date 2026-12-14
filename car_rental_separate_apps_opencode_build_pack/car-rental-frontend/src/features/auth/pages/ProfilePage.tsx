@@ -48,54 +48,40 @@ export function ProfilePage() {
     isDriverDefault ? 'DRIVER' : isAdminDefault ? 'ADMIN' : 'CUSTOMER'
   );
 
-  const phoneKey = user?.phone || user?.email || 'default';
-  const storageKey = `wh-profile-${phoneKey}`;
+  // Driver state — real values only; never invent licence or identity data.
+  const [profileData, setProfileData] = useState<DriverProfileState>(() => ({
+    name: user?.name || '',
+    phone: (user as any)?.phone || '',
+    email: user?.email || '',
+    licenseNumber: '',
+    licenseType: '',
+    licenseExpiry: '',
+    aadhaarNumber: '',
+    emergencyContactName: '',
+    emergencyContactPhone: '',
+    address: '',
+    battaRate: '',
+    payoutUpi: '',
+    licenseDocUrl: '',
+    aadhaarDocUrl: '',
+    pccDocUrl: '',
+    badgeDocUrl: '',
+  }));
 
-  // Driver state with permanent persistence
-  const [profileData, setProfileData] = useState<DriverProfileState>(() => {
-    const fallback: DriverProfileState = {
-      name: user?.name || 'Vijay Krishna',
-      phone: (user as any)?.phone || '+91 98480 50008',
-      email: user?.email || 'vijay.driver@tenant.local',
-      licenseNumber: (user as any)?.licenseNumber || 'DL-0920220089018',
-      licenseType: (user as any)?.licenseType || 'Commercial Heavy & Light (LMV/HMV)',
-      licenseExpiry: (user as any)?.licenseExpiry || '2028-08-31',
-      aadhaarNumber: (user as any)?.aadhaarNumber || '5829-4910-8921',
-      emergencyContactName: (user as any)?.emergencyContactName || 'Family / Spouse',
-      emergencyContactPhone: (user as any)?.emergencyContactPhone || '+91 98480 99999',
-      address: (user as any)?.address || 'House No. 17/B, Madhapur, Hyderabad',
-      battaRate: (user as any)?.battaRate || '₹300 / day (₹500 Night)',
-      payoutUpi: (user as any)?.payoutUpi || 'vijay.driver@okhdfcbank',
-      licenseDocUrl: (user as any)?.licenseDocUrl || '',
-      aadhaarDocUrl: (user as any)?.aadhaarDocUrl || '',
-      pccDocUrl: (user as any)?.pccDocUrl || '',
-      badgeDocUrl: (user as any)?.badgeDocUrl || '',
-    };
-    try {
-      const rawDriver = localStorage.getItem('wh-driver-profile');
-      if (rawDriver) {
-        const parsed = JSON.parse(rawDriver);
-        return { ...fallback, ...parsed };
-      }
-      const rawStored = localStorage.getItem(`wh-profile-${user?.phone || user?.email || 'default'}`);
-      if (rawStored) {
-        const parsed = JSON.parse(rawStored);
-        if (parsed.driverData) return { ...fallback, ...parsed.driverData };
-      }
-    } catch {
-      /* ignore */
-    }
-    return fallback;
+  // Admin state — server/user values, no invented names or phone numbers.
+  const [adminData, setAdminData] = useState({
+    name: user?.name || '',
+    phone: (user as any)?.phone || '',
+    email: user?.email || '',
+    designation: (user as any)?.designation || '',
+    department: (user as any)?.department || '',
+    activeHub: activeBranchName || '',
   });
 
-  // Admin state
-  const [adminData, setAdminData] = useState({
-    name: user?.name || 'Tenant Admin / Staff Leader',
-    phone: (user as any)?.phone || '+91 98765 43210',
-    email: user?.email || 'admin@company.com',
-    designation: (user as any)?.designation || 'Fleet Operations Manager & Hub Director',
-    department: (user as any)?.department || 'Operations (EMP-1092)',
-    activeHub: activeBranchName || 'Hyderabad Main Hub',
+  const [notifPrefs, setNotifPrefs] = useState({
+    inAppNotify: (user as any)?.notificationPreferences?.inAppNotify !== false,
+    emailNotify: (user as any)?.notificationPreferences?.emailNotify !== false,
+    dailyDigest: (user as any)?.notificationPreferences?.dailyDigest !== false,
   });
 
   const [saving, setSaving] = useState(false);
@@ -135,24 +121,22 @@ export function ProfilePage() {
                 name: driverRecord.name || prev.name,
                 phone: driverRecord.phone || prev.phone,
                 email: driverRecord.email || prev.email,
-                licenseNumber: driverRecord.licenseNumber || prev.licenseNumber,
-                licenseType: driverRecord.licenseType || prev.licenseType,
+                licenseNumber: driverRecord.licenseNumber || '',
+                licenseType: driverRecord.licenseType || '',
                 licenseExpiry: driverRecord.licenseExpiry
                   ? String(driverRecord.licenseExpiry).split('T')[0]
-                  : prev.licenseExpiry,
-                aadhaarNumber: driverRecord.aadhaarNumber || prev.aadhaarNumber,
-                address: driverRecord.address || prev.address,
-                licenseDocUrl: driverRecord.licenseDocUrl || prev.licenseDocUrl,
-                aadhaarDocUrl: driverRecord.aadhaarDocUrl || prev.aadhaarDocUrl,
-                pccDocUrl: driverRecord.pccDocUrl || prev.pccDocUrl,
-                badgeDocUrl: driverRecord.badgeDocUrl || prev.badgeDocUrl,
+                  : '',
+                aadhaarNumber: driverRecord.aadhaarNumber || '',
+                emergencyContactName: driverRecord.emergencyContactName || prev.emergencyContactName,
+                emergencyContactPhone: driverRecord.emergencyContactPhone || prev.emergencyContactPhone,
+                address: driverRecord.address || '',
+                battaRate: driverRecord.battaRate || prev.battaRate,
+                payoutUpi: driverRecord.payoutUpi || prev.payoutUpi,
+                licenseDocUrl: driverRecord.licenseDocUrl || '',
+                aadhaarDocUrl: driverRecord.aadhaarDocUrl || '',
+                pccDocUrl: driverRecord.pccDocUrl || '',
+                badgeDocUrl: driverRecord.badgeDocUrl || '',
               };
-              try {
-                localStorage.setItem('wh-driver-profile', JSON.stringify(updated));
-                localStorage.setItem(storageKey, JSON.stringify({ driverData: updated }));
-              } catch {
-                /* ignore */
-              }
               return updated;
             });
           }
@@ -161,31 +145,23 @@ export function ProfilePage() {
           /* offline or not a registered driver */
         });
     }
-  }, [activeRole, storageKey]);
+  }, [activeRole]);
 
-  // Persist individual document upload immediately to local cache and server
+  // Persist an individual document to the server first; only reflect it
+  // locally after the API accepts it.
   const persistDriverDoc = async (
     docKey: 'licenseDocUrl' | 'aadhaarDocUrl' | 'pccDocUrl' | 'badgeDocUrl',
     url: string,
   ) => {
-    const updated = { ...profileData, [docKey]: url };
-    setProfileData(updated);
-    try {
-      localStorage.setItem('wh-driver-profile', JSON.stringify(updated));
-      const raw = localStorage.getItem(storageKey);
-      const existing = raw ? JSON.parse(raw) : {};
-      localStorage.setItem(storageKey, JSON.stringify({ ...existing, driverData: updated }));
-    } catch {
-      /* ignore */
-    }
-
     try {
       await api('/drivers/me', {
         method: 'PATCH',
         body: { [docKey]: url },
       });
-    } catch (err) {
-      console.warn('Backend sync saved to local cache:', err);
+      setProfileData((prev) => ({ ...prev, [docKey]: url }));
+      toast('Document saved', 'ok');
+    } catch (err: any) {
+      toast(err?.message || 'Could not save the document', 'danger');
     }
   };
 
@@ -193,42 +169,45 @@ export function ProfilePage() {
     e?.preventDefault?.();
     setSaving(true);
     try {
-      localStorage.setItem('wh-driver-profile', JSON.stringify(profileData));
-      const raw = localStorage.getItem(storageKey);
-      const existing = raw ? JSON.parse(raw) : {};
-      localStorage.setItem(storageKey, JSON.stringify({ ...existing, driverData: profileData }));
-    } catch {
-      /* ignore */
-    }
-
-    try {
       await api('/drivers/me', {
         method: 'PATCH',
         body: profileData,
       });
-    } catch (err) {
-      console.warn('Backend driver profile update fallback to local cache:', err);
+      toast('Driver profile saved', 'ok');
+    } catch (err: any) {
+      toast(err?.message || 'Could not save the driver profile', 'danger');
+    } finally {
+      setSaving(false);
     }
-
-    setSaving(false);
-    toast('🎉 Driver Dossier & Official Verification Docs saved permanently!', 'ok');
   };
 
-  const handleSaveAdmin = (e: React.FormEvent) => {
+  const handleSaveAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    setTimeout(() => {
+    try {
+      const updated = await api<any>('/users/me', {
+        method: 'PATCH',
+        body: {
+          name: adminData.name,
+          phone: adminData.phone,
+          designation: adminData.designation,
+          department: adminData.department,
+          notificationPreferences: notifPrefs,
+        },
+      });
+      setAdminData((prev) => ({
+        ...prev,
+        name: updated?.name ?? prev.name,
+        phone: updated?.phone ?? prev.phone,
+        designation: updated?.designation ?? prev.designation,
+        department: updated?.department ?? prev.department,
+      }));
+      toast('Staff profile and notification preferences saved', 'ok');
+    } catch (err: any) {
+      toast(err?.message || 'Could not save your profile', 'danger');
+    } finally {
       setSaving(false);
-      try {
-        const raw = localStorage.getItem(storageKey);
-        const existing = raw ? JSON.parse(raw) : {};
-        localStorage.setItem(storageKey, JSON.stringify({ ...existing, adminData }));
-        localStorage.setItem('wh-admin-profile', JSON.stringify(adminData));
-      } catch {
-        /* ignore */
-      }
-      toast('🎉 Staff Profile & Hub details updated successfully!', 'ok');
-    }, 400);
+    }
   };
 
   useEffect(() => {
@@ -452,10 +431,8 @@ export function ProfilePage() {
 
                   <div>
                     <label className="field-label font-semibold text-slate-700">Aadhaar Card No.</label>
-                    <Input
-                      value={profileData.aadhaarNumber}
-                      onChange={(e) => setProfileData({ ...profileData, aadhaarNumber: e.target.value })}
-                    />
+                    <Input value={profileData.aadhaarNumber ? '•••• •••• ' + profileData.aadhaarNumber.slice(-4) : ''} disabled />
+                    <p className="mt-1 text-[10px] text-slate-500">Aadhaar is captured through the KYC document upload and masked here for privacy.</p>
                   </div>
                   <div>
                     <label className="field-label font-semibold text-slate-700">Emergency Contact Person</label>
@@ -694,23 +671,19 @@ export function ProfilePage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="field-label font-bold text-slate-800">Daily Batta Rate</label>
-                  <Input
-                    value={profileData.battaRate}
-                    onChange={(e) => setProfileData({ ...profileData, battaRate: e.target.value })}
-                  />
+                  <Input value={profileData.battaRate} disabled />
+                  <p className="mt-1 text-[10px] text-slate-500">Set by operations/payroll.</p>
                 </div>
                 <div>
                   <label className="field-label font-bold text-slate-800">Payout UPI ID / VPA</label>
-                  <Input
-                    value={profileData.payoutUpi}
-                    onChange={(e) => setProfileData({ ...profileData, payoutUpi: e.target.value })}
-                  />
+                  <Input value={profileData.payoutUpi} disabled />
+                  <p className="mt-1 text-[10px] text-slate-500">Managed by payroll after verification.</p>
                 </div>
               </div>
 
               <div className="flex justify-end pt-2">
                 <Button onClick={(e) => handleSaveDriver(e as any)} loading={saving} className="bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs">
-                  Save Batta Payout Preferences →
+                  Save Driver Profile →
                 </Button>
               </div>
             </Card>
@@ -892,33 +865,51 @@ export function ProfilePage() {
                 <CardTitle className="text-base font-extrabold text-slate-900 flex items-center gap-2">
                   <span>🔔</span> Hub Operations Notification Preferences
                 </CardTitle>
-                <CardDescription>Configure instant dispatch alerts and daily operational summaries</CardDescription>
+                <CardDescription>Controls approval and operational alerts sent to your account</CardDescription>
               </div>
 
               <div className="space-y-3 text-xs">
                 <label className="flex items-center gap-3 cursor-pointer select-none">
                   <input
                     type="checkbox"
-                    defaultChecked
+                    checked={notifPrefs.inAppNotify}
+                    onChange={(e) => setNotifPrefs({ ...notifPrefs, inAppNotify: e.target.checked })}
                     className="rounded text-teal-600 focus:ring-teal-500 h-4 w-4"
                   />
                   <div>
-                    <span className="font-bold text-slate-900 block">WhatsApp Instant Dispatch & Booking Alerts</span>
-                    <span className="text-slate-500">Receive real-time alerts when new bookings or handover inspections complete</span>
+                    <span className="font-bold text-slate-900 block">In-app approval & operations alerts</span>
+                    <span className="text-slate-500">Approval reminders, escalations and booking events inside the app</span>
                   </div>
                 </label>
 
                 <label className="flex items-center gap-3 cursor-pointer select-none">
                   <input
                     type="checkbox"
-                    defaultChecked
+                    checked={notifPrefs.emailNotify}
+                    onChange={(e) => setNotifPrefs({ ...notifPrefs, emailNotify: e.target.checked })}
                     className="rounded text-teal-600 focus:ring-teal-500 h-4 w-4"
                   />
                   <div>
-                    <span className="font-bold text-slate-900 block">Daily Revenue & Batta Ledger Email Digest</span>
-                    <span className="text-slate-500">Daily midnight email summary of collections, expenses, and driver batta</span>
+                    <span className="font-bold text-slate-900 block">Email alerts</span>
+                    <span className="text-slate-500">Approval reminders and operational escalations by email</span>
                   </div>
                 </label>
+
+                <label className="flex items-center gap-3 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={notifPrefs.dailyDigest}
+                    onChange={(e) => setNotifPrefs({ ...notifPrefs, dailyDigest: e.target.checked })}
+                    className="rounded text-teal-600 focus:ring-teal-500 h-4 w-4"
+                  />
+                  <div>
+                    <span className="font-bold text-slate-900 block">Daily approvals digest</span>
+                    <span className="text-slate-500">One summary email per day of pending and overdue approvals</span>
+                  </div>
+                </label>
+                <p className="text-[11px] text-slate-500">
+                  Security, billing and account notices are always sent. These preferences apply to operational alerts.
+                </p>
               </div>
 
               <div className="flex justify-end pt-2">

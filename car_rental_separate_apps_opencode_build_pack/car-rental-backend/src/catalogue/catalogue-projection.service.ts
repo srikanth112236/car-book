@@ -171,7 +171,8 @@ export class CatalogueProjectionService implements OnModuleInit {
     const filter: any = {};
     if (q.kind) filter.kind = String(q.kind);
     if (q.companyId) filter.$or = [{ companyId: String(q.companyId) }, { companyId: { $exists: false } }, { companyId: null }];
-    if (q.active !== 'false') filter.active = true;
+    // `all` is reserved for platform admins (controller strips it for tenants).
+    if (q.active !== 'false' && q.active !== 'all') filter.active = true;
     return this.items.find(filter).sort({ kind: 1, priceINR: 1 }).limit(500).lean();
   }
 }

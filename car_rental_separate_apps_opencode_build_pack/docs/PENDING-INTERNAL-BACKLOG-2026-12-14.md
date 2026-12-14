@@ -54,6 +54,15 @@ truth.
 | I6 | **No release tag / rollback evidence** (M9) | git | “Fixed” cannot be tied to a reproducible build | After the next full green run: tag `v0.1.0-pilot`, record deploy/rollback command and commit SHA | 0.5 d |
 | I7 | Admin catalogue read hides inactive projections | `CatalogueProjectionService.list()` defaults `active=true` | SuperAdmin Catalogue UI cannot inspect inactive/expired rows | Allow `active=all` for platform admins only | 0.25 d |
 
+### Status — 14 Dec 2026
+
+I1–I7 are **fixed** in Phase A (`docs/PHASE-11A-TRUTH-RELEASE-2026-12-14.md`):
+server-side self profile, awaited catalogue refresh on plan/CaaS/offer writes,
+persisted user notification preferences honoured by delivery, config-driven
+trial copy, consolidated docs, pilot tag and rollback record, and the platform
+`active=all` catalogue view. Evidence: backend **64 suites / 278 tests**,
+frontend **13 files / 45 tests**, desktop Playwright **139/139**.
+
 ---
 
 ## 3. P1 — product completeness (internal, no provider needed)

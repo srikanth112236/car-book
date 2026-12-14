@@ -13,6 +13,9 @@ export class User {
   @Prop({ required: true }) phone: string;
   @Prop({ required: true, select: false }) passwordHash: string;
   @Prop() avatar?: string;
+  @Prop() designation?: string;
+  @Prop() department?: string;
+  @Prop({ type: Object, default: {} }) notificationPreferences?: Record<string, any>;
   @Prop({ default: 'active', enum: ['active', 'inactive', 'suspended'] })
   status: string;
   @Prop({ type: [String], default: [] }) roleIds: string[];

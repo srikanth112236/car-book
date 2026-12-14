@@ -33,6 +33,7 @@ import { round2 } from '../common/utils/money.util';
 import { RazorpayService } from '../payments/razorpay.service';
 import { QuotaService } from '../common/utils/quota.service';
 import { BookingStateService } from '../bookings/booking-state.service';
+import { CatalogueProjectionService } from '../catalogue/catalogue-projection.service';
 
 @Injectable()
 export class FinanceService {
@@ -58,6 +59,7 @@ export class FinanceService {
     private quotas: QuotaService,
     private state: BookingStateService,
     private localeResolver: LocaleResolverService,
+    private readonly catalogue: CatalogueProjectionService,
   ) {}
 
   private audit(companyId: string, action: string, entityId?: string, entityType?: string, detail?: any, actor?: string) {
@@ -1661,14 +1663,23 @@ export class FinanceService {
   }
 
   // ---- Offers ----
-  createOffer(companyId: string, dto: CreateOfferDto) {
-    return this.offers.create({
+  private async refreshCatalogue(companyId: string) {
+    // Public offers read the projection. Rebuild after the write so an
+    // admin edit is visible immediately; a failure must not fail the write
+    // (the 10-minute scheduler is the safety net).
+    await this.catalogue.rebuild(companyId).catch(() => null);
+  }
+
+  async createOffer(companyId: string, dto: CreateOfferDto) {
+    const offer = await this.offers.create({
       companyId,
       ...dto,
       validFrom: dto.validFrom ? new Date(dto.validFrom) : undefined,
       validTo: dto.validTo ? new Date(dto.validTo) : undefined,
       status: 'active',
     });
+    await this.refreshCatalogue(companyId);
+    return offer;
   }
 
   listOffers(companyId: string, activeOnly = true) {
@@ -1688,6 +1699,7 @@ export class FinanceService {
     if (!['active', 'inactive', 'expired'].includes(status)) throw new BadRequestException('Invalid status');
     const o = await this.offers.findOneAndUpdate({ _id: id, companyId }, { $set: { status } }, { new: true });
     if (!o) throw new NotFoundException('Offer not found');
+    await this.refreshCatalogue(companyId);
     return o;
   }
 

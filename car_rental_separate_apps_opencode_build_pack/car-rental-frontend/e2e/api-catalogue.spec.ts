@@ -3,8 +3,9 @@ import { COMPANY_ID, apiDelete, apiGet, apiPatch, apiPost, loginAs, uniqueToken 
 
 /**
  * S1: the unified catalogue projection stays in sync with its source models.
- * Create -> rebuild -> projected; update -> rebuild -> new price;
- * delete -> rebuild -> pruned (no stale row).
+ * Create -> projected; update -> new price; delete -> pruned (no stale row),
+ * without calling the rebuild endpoint: an admin write refreshes the
+ * projection itself.
  */
 test.describe.configure({ timeout: 180_000 });
 
@@ -25,9 +26,6 @@ test.describe('Unified catalogue projection', () => {
     expect(created.status).toBe(201);
     const id = String(created.body.data._id);
 
-    const rebuild = await apiPost(request, tenant.token, '/catalogue/rebuild', {});
-    expect(rebuild.status).toBeLessThan(400);
-
     const list = await apiGet(request, tenant.token, '/catalogue?kind=public_pricing');
     const row = list.body.find((item: any) => item.sourceId === id);
     expect(row, 'created pricing plan is projected').toBeTruthy();
@@ -42,15 +40,12 @@ test.describe('Unified catalogue projection', () => {
     ).toBe(true);
 
     await apiPatch(request, tenant.token, `/content/pricing/${id}`, { price: 4322 });
-    await apiPost(request, tenant.token, '/catalogue/rebuild', {});
     const afterUpdate = await apiGet(request, tenant.token, '/catalogue?kind=public_pricing');
     expect(Number(afterUpdate.body.find((item: any) => item.sourceId === id)?.priceINR)).toBe(4322);
     const publicAfterUpdate = await apiGet(request, undefined, `/public/content/pricing?companyId=${COMPANY_ID}`);
     expect(Number(publicAfterUpdate.body.data.find((plan: any) => String(plan._id) === id)?.price)).toBe(4322);
 
     await apiDelete(request, tenant.token, `/content/pricing/${id}`);
-    const pruned = await apiPost(request, tenant.token, '/catalogue/rebuild', {});
-    expect(pruned.status).toBeLessThan(400);
     const afterDelete = await apiGet(request, tenant.token, '/catalogue?kind=public_pricing');
     expect(afterDelete.body.some((item: any) => item.sourceId === id), 'deleted source is pruned').toBe(false);
     const publicAfterDelete = await apiGet(request, undefined, `/public/content/pricing?companyId=${COMPANY_ID}`);
@@ -81,7 +76,6 @@ test.describe('Unified catalogue projection', () => {
     });
     expect(created.status, JSON.stringify(created.body).slice(0, 300)).toBe(201);
     const id = String(created.body.data?._id ?? created.body._id);
-    await apiPost(request, tenant.token, '/catalogue/rebuild', {});
 
     const pub = await apiGet(request, undefined, `/public/content/caas-plans?companyId=${COMPANY_ID}`);
     const plan = pub.body.data.find((row: any) => String(row._id) === id);
@@ -92,12 +86,10 @@ test.describe('Unified catalogue projection', () => {
     expect(Number(plan.deposit)).toBe(10000);
 
     await apiPatch(request, tenant.token, `/content/caas-plans/${id}`, { monthlyPrice: 25999 });
-    await apiPost(request, tenant.token, '/catalogue/rebuild', {});
     const updated = await apiGet(request, undefined, `/public/content/caas-plans?companyId=${COMPANY_ID}`);
     expect(Number(updated.body.data.find((row: any) => String(row._id) === id)?.monthlyPrice)).toBe(25999);
 
     await apiDelete(request, tenant.token, `/content/caas-plans/${id}`);
-    await apiPost(request, tenant.token, '/catalogue/rebuild', {});
     const afterDelete = await apiGet(request, undefined, `/public/content/caas-plans?companyId=${COMPANY_ID}`);
     expect(afterDelete.body.data.some((row: any) => String(row._id) === id)).toBe(false);
   });
@@ -115,7 +107,6 @@ test.describe('Unified catalogue projection', () => {
     });
     expect(created.status, JSON.stringify(created.body).slice(0, 300)).toBe(201);
     const id = String(created.body._id ?? created.body.data?._id);
-    await apiPost(request, tenant.token, '/catalogue/rebuild', {});
 
     const pub = await apiGet(request, undefined, `/public/offers?companyId=${COMPANY_ID}`);
     const offer = (pub.body?.data ?? pub.body ?? []).find((row: any) => String(row._id) === id);
@@ -124,7 +115,6 @@ test.describe('Unified catalogue projection', () => {
     expect(offer.discount).toMatchObject({ percent: 15 });
 
     await apiPatch(request, tenant.token, `/offers/${id}`, { status: 'inactive' });
-    await apiPost(request, tenant.token, '/catalogue/rebuild', {});
     const after = await apiGet(request, undefined, `/public/offers?companyId=${COMPANY_ID}`);
     expect((after.body?.data ?? after.body ?? []).some((row: any) => String(row._id) === id)).toBe(false);
   });

@@ -233,14 +233,15 @@ export class ContentService {
     const companyId = this.companyFor(user);
     const slug = await this.uniquePlanSlug(companyId, dto.slug || dto.name);
     const created = await this.plans.create({ ...dto, companyId, slug });
-    this.refreshCatalogue(companyId);
+    await this.refreshCatalogue(companyId);
     return created;
   }
 
-  private refreshCatalogue(companyId: string) {
+  private async refreshCatalogue(companyId: string) {
     // Keep the public projection fresh after an admin edit; failures must not
-    // block the write (the scheduler rebuild is the safety net).
-    void this.catalogue.rebuild(companyId).catch(() => null);
+    // block the write (the scheduler rebuild is the safety net). Awaiting the
+    // rebuild makes read-after-write deterministic for the public endpoints.
+    await this.catalogue.rebuild(companyId).catch(() => null);
   }
 
   async updatePlan(user: AuthUser, id: string, dto: UpdatePricingPlanDto) {
@@ -252,7 +253,7 @@ export class ContentService {
     const updated = await this.plans
       .findOneAndUpdate({ _id: id, companyId }, { $set: update }, { new: true })
       .lean();
-    this.refreshCatalogue(companyId);
+    await this.refreshCatalogue(companyId);
     return updated;
   }
 
@@ -260,7 +261,7 @@ export class ContentService {
     const companyId = this.companyFor(user);
     const result = await this.plans.deleteOne({ _id: id, companyId });
     if (!result.deletedCount) throw new NotFoundException('Pricing plan not found');
-    this.refreshCatalogue(companyId);
+    await this.refreshCatalogue(companyId);
     return { deleted: true };
   }
 
@@ -296,7 +297,7 @@ export class ContentService {
     const companyId = this.companyFor(user);
     const slug = await this.uniqueCaasSlug(companyId, dto.slug || dto.name);
     const created = await this.caasPlans.create({ ...dto, companyId, slug });
-    this.refreshCatalogue(companyId);
+    await this.refreshCatalogue(companyId);
     return created;
   }
 
@@ -309,7 +310,7 @@ export class ContentService {
     const updated = await this.caasPlans
       .findOneAndUpdate({ _id: id, companyId }, { $set: update }, { new: true })
       .lean();
-    this.refreshCatalogue(companyId);
+    await this.refreshCatalogue(companyId);
     return updated;
   }
 
@@ -317,7 +318,7 @@ export class ContentService {
     const companyId = this.companyFor(user);
     const result = await this.caasPlans.deleteOne({ _id: id, companyId });
     if (!result.deletedCount) throw new NotFoundException('CaaS plan not found');
-    this.refreshCatalogue(companyId);
+    await this.refreshCatalogue(companyId);
     return { deleted: true };
   }
 

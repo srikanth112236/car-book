@@ -1,4 +1,4 @@
-import { IsArray, IsBoolean, IsEmail, IsIn, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsArray, IsBoolean, IsEmail, IsIn, IsObject, IsOptional, IsString, MinLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class CreateUserDto {
@@ -20,4 +20,18 @@ export class UpdateUserDto {
   @IsOptional() @IsArray() roleIds?: string[];
   @IsOptional() @IsArray() branchIds?: string[];
   @IsOptional() @IsBoolean() allBranches?: boolean;
+}
+
+/**
+ * Self-service profile fields only. Role, branch, company, status and
+ * platform identity are intentionally absent so this route can never be used
+ * for privilege escalation.
+ */
+export class UpdateSelfDto {
+  @IsOptional() @IsString() @MinLength(1) name?: string;
+  @IsOptional() @IsString() phone?: string;
+  @IsOptional() @IsString() avatar?: string;
+  @IsOptional() @IsString() designation?: string;
+  @IsOptional() @IsString() department?: string;
+  @IsOptional() @IsObject() notificationPreferences?: Record<string, any>;
 }

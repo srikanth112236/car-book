@@ -184,6 +184,27 @@ export class NotificationsService implements OnModuleInit {
     return true;
   }
 
+  private async userAllowsChannel(
+    companyId: string,
+    userId: string,
+    channel: string,
+    event: string,
+  ): Promise<boolean> {
+    if (channel === 'in-app' || !isValidObjectId(userId)) return true;
+    const user: any = await this.users
+      .findOne({ _id: userId, companyId })
+      .select('notificationPreferences')
+      .lean();
+    if (!user) return true;
+    const prefs = user.notificationPreferences || {};
+    if (channel === 'email' && prefs.emailNotify === false) return false;
+    if (channel === 'sms' && prefs.smsNotify === false) return false;
+    if (channel === 'whatsapp' && prefs.whatsappNotify === false) return false;
+    if (channel === 'push' && prefs.pushNotify === false) return false;
+    if (event === 'approval.digest' && prefs.dailyDigest === false) return false;
+    return true;
+  }
+
   async notify(companyId: string, input: NotifyInput) {
     // Phase 5 harden: whitelist event templates + channels, throttle manual sends.
     const ALLOWED_EVENTS = new Set([
@@ -223,6 +244,12 @@ export class NotificationsService implements OnModuleInit {
     if (
       input.customerId &&
       !(await this.customerAllowsChannel(companyId, String(input.customerId), channel, input.event))
+    ) {
+      return null;
+    }
+    if (
+      input.userId &&
+      !(await this.userAllowsChannel(companyId, String(input.userId), channel, input.event))
     ) {
       return null;
     }

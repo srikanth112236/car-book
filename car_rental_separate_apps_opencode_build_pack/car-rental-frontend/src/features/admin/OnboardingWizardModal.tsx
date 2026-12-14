@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Icon } from '@/shared/components/ui/Icon';
 import { api } from '@/lib/api-client';
 import { useAuthStore } from '@/app/store';
+import { useTrialConfig } from './useTrialConfig';
 
 interface OnboardingWizardModalProps {
   isOpen: boolean;
@@ -10,6 +11,7 @@ interface OnboardingWizardModalProps {
 }
 
 export function OnboardingWizardModal({ isOpen, onClose }: OnboardingWizardModalProps) {
+  const trialConfig = useTrialConfig();
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
@@ -96,7 +98,7 @@ export function OnboardingWizardModal({ isOpen, onClose }: OnboardingWizardModal
               <div>
                 <h2 className="text-base font-black tracking-tight text-slate-900">First-Time Operational & Hub Onboarding Setup</h2>
                 <p className="text-[11px] text-slate-500 font-medium">
-                  Step {step} of 5 • {step === 1 ? 'Primary Location Setup' : step === 2 ? 'Lead & Booking Workflow' : step === 3 ? 'Fleet & Inspection' : step === 4 ? 'Chauffeur & Finance' : '7-Day Free Trial Activation'}
+                  Step {step} of 5 • {step === 1 ? 'Primary Location Setup' : step === 2 ? 'Lead & Booking Workflow' : step === 3 ? 'Fleet & Inspection' : step === 4 ? 'Chauffeur & Finance' : `${trialConfig.trialDurationDays}-Day Free Trial Activation`}
                 </p>
               </div>
             </div>
@@ -413,7 +415,7 @@ export function OnboardingWizardModal({ isOpen, onClose }: OnboardingWizardModal
               <div className="flex items-start gap-2.5 border-b border-slate-100 pb-2.5">
                 <span className="text-2xl">🎁</span>
                 <div>
-                  <h3 className="text-sm font-extrabold text-slate-900">Step 5: Activate Your 7-Day Restriction-Free Free Trial</h3>
+                  <h3 className="text-sm font-extrabold text-slate-900">Step 5: Activate Your {trialConfig.trialDurationDays}-Day Restriction-Free Free Trial</h3>
                   <p className="text-[11px] text-slate-500">Finalize company setup and launch your fully unlocked operational workspace.</p>
                 </div>
               </div>
@@ -472,7 +474,7 @@ export function OnboardingWizardModal({ isOpen, onClose }: OnboardingWizardModal
               <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl text-center space-y-0.5">
                 <div className="text-xs font-black text-emerald-900 uppercase tracking-wider">🎉 Setup Finalized & Ready for Launch</div>
                 <div className="text-[10.5px] text-emerald-800">
-                  Click below to save your setup in MongoDB and launch your 7-Day Restriction-Free Free Trial workspace.
+                  Click below to save your setup in MongoDB and launch your {trialConfig.trialDurationDays}-Day Restriction-Free Free Trial workspace.
                 </div>
               </div>
             </div>
@@ -503,7 +505,7 @@ export function OnboardingWizardModal({ isOpen, onClose }: OnboardingWizardModal
               ? 'Saving Setup...'
               : step < 5
               ? 'Next Step →'
-              : '🚀 Save Setup & Start 7-Day Free Trial →'}
+              : `🚀 Save Setup & Start ${trialConfig.trialDurationDays}-Day Free Trial →`}
           </button>
         </div>
       </div>

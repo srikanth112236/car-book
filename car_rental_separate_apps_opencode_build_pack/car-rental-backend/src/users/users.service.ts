@@ -6,7 +6,7 @@ import * as crypto from 'crypto';
 import { User, UserDocument } from './schemas/user.schema';
 import { Role, RoleDocument } from '../roles/schemas/role.schema';
 import { QuotaService } from '../common/utils/quota.service';
-import { CreateUserDto, UpdateUserDto } from './dto/user.dto';
+import { CreateUserDto, UpdateSelfDto, UpdateUserDto } from './dto/user.dto';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { assertSameCompany, canAccessAnyBranch } from '../common/utils/scope.util';
 import { generateDefaultPassword } from '../common/utils/password.util';
@@ -261,6 +261,57 @@ export class UsersService {
     if (!u) throw new NotFoundException('User not found');
     this.assertUserBranch(me, u);
     return u;
+  }
+
+  async updateSelf(me: AuthUser, dto: UpdateSelfDto) {
+    const safe: any = {};
+    if (dto.name !== undefined) {
+      const name = String(dto.name).trim();
+      if (!name) throw new BadRequestException('Name is required');
+      safe.name = name.slice(0, 120);
+    }
+    if (dto.phone !== undefined) {
+      const phone = String(dto.phone).trim();
+      if (!phone) throw new BadRequestException('Phone is required');
+      safe.phone = phone.slice(0, 32);
+    }
+    if (dto.avatar !== undefined) {
+      const avatar = String(dto.avatar || '').trim();
+      if (avatar && !/^(https?:\/\/|data:image\/)/i.test(avatar)) {
+        throw new BadRequestException('Avatar must be an http(s) URL or an image data URL');
+      }
+      safe.avatar = avatar.slice(0, 2_000_000);
+    }
+    if (dto.designation !== undefined) safe.designation = String(dto.designation || '').slice(0, 120);
+    if (dto.department !== undefined) safe.department = String(dto.department || '').slice(0, 120);
+    if (dto.notificationPreferences !== undefined) {
+      const allowed = [
+        'inAppNotify',
+        'emailNotify',
+        'smsNotify',
+        'whatsappNotify',
+        'pushNotify',
+        'marketingNotify',
+        'dailyDigest',
+      ];
+      const current: any = await this.model.findById(me.sub).select('notificationPreferences').lean();
+      const prefs = { ...((current as any)?.notificationPreferences || {}) };
+      for (const key of allowed) {
+        if (typeof dto.notificationPreferences?.[key] === 'boolean') {
+          prefs[key] = dto.notificationPreferences[key];
+        }
+      }
+      safe.notificationPreferences = prefs;
+    }
+    if (Object.keys(safe).length === 0) {
+      throw new BadRequestException('No profile fields to update');
+    }
+    const updated = await this.model
+      .findByIdAndUpdate(me.sub, { $set: safe }, { new: true })
+      .select('-passwordHash')
+      .lean();
+    if (!updated) throw new NotFoundException('User not found');
+    return updated;
   }
 
   async update(me: AuthUser, id: string, dto: UpdateUserDto) {

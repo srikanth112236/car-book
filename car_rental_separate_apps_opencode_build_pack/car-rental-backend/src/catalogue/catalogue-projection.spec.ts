@@ -63,8 +63,7 @@ describe('CatalogueProjectionService (S1 unified catalogue)', () => {
     expect(prune.$or).toEqual([{ companyId: 'comp1' }, { companyId: { $exists: false } }, { companyId: null }]);
   });
 
-  it('projects tenant offers into the public catalogue', async () => {
-    const { svc, items } = service({
+  it('projects tenant offers into the public catalogue', async () => {    const { svc, items } = service({
       tenantOffers: [
         {
           _id: 'of1',
@@ -87,5 +86,18 @@ describe('CatalogueProjectionService (S1 unified catalogue)', () => {
       active: true,
     });
     expect(upsert[1].$set.metadata).toMatchObject({ discount: { percent: 20 }, eligibility: { minDays: 2 } });
+  });
+
+  it('list defaults to active rows and allows active=all only when the caller asks for it', async () => {
+    const find = jest.fn((_filter: any) => ({
+      sort: () => ({ limit: () => ({ lean: async () => [] }) }),
+    }));
+    const { svc } = service({ items: { find } });
+    svc.list({ companyId: 'comp1' });
+    expect(find.mock.calls[0][0].active).toBe(true);
+    svc.list({ companyId: 'comp1', active: 'all' });
+    expect(find.mock.calls[1][0].active).toBeUndefined();
+    svc.list({ companyId: 'comp1', active: 'false' });
+    expect(find.mock.calls[2][0].active).toBeUndefined();
   });
 });

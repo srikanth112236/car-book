@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { UsersService } from './users.service';
-import { CreateUserDto, UpdateUserDto } from './dto/user.dto';
+import { CreateUserDto, UpdateSelfDto, UpdateUserDto } from './dto/user.dto';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/auth.decorators';
 import { toPaged } from '../common/utils/scope.util';
@@ -51,6 +51,11 @@ export class UsersController {
   @Get(':id')
   get(@CurrentUser() u: AuthUser, @Param('id') id: string) {
     return this.users.get(u, id);
+  }
+
+  @Patch('me')
+  updateSelf(@CurrentUser() u: AuthUser, @Body() dto: UpdateSelfDto) {
+    return this.users.updateSelf(u, dto);
   }
 
   @Patch('me/active-branch')
