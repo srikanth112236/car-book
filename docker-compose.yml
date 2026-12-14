@@ -35,8 +35,9 @@ services:
       - PORT=4000
       - MONGODB_URI=mongodb://mongodb:27017/car-rental
       - REDIS_URL=redis://redis:6379
-      - JWT_ACCESS_SECRET=supersecret-production-access-key-min32chars
-      - JWT_REFRESH_SECRET=supersecret-production-refresh-key-min32chars
+      - JWT_ACCESS_SECRET=${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
+      - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
+      - MEDIA_SIGNING_SECRET=${MEDIA_SIGNING_SECRET:?MEDIA_SIGNING_SECRET is required}
       - WEB_URL=http://localhost:80
     depends_on:
       - mongodb

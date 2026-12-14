@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "namePrefix": { "value": "wheelhouse" },
+    "environment": { "value": "prod" },
+    "webOrigin": { "value": "https://app.example.com" },
+    "containerImage": { "value": "myacr.azurecr.io/car-rental-api:2026.11.20" },
+    "mongoConnectionString": { "value": "REPLACE_WITH_ATLAS_OR_COSMOS_CONNECTION_STRING" },
+    "jwtAccessSecret": { "value": "REPLACE_WITH_32_BYTE_RANDOM_SECRET" },
+    "jwtRefreshSecret": { "value": "REPLACE_WITH_32_BYTE_RANDOM_SECRET" },
+    "fieldEncryptionKey": { "value": "REPLACE_WITH_32_BYTE_BASE64_OR_HEX_KEY" },
+    "mediaSigningSecret": { "value": "REPLACE_WITH_32_BYTE_RANDOM_SECRET" },
+    "publicBookingSecret": { "value": "REPLACE_WITH_32_BYTE_RANDOM_SECRET" },
+    "razorpayKeyId": { "value": "rzp_live_REPLACE" },
+    "razorpayKeySecret": { "value": "REPLACE" },
+    "razorpayWebhookSecret": { "value": "REPLACE" },
+    "platformGstin": { "value": "27AAACV1234F1Z9" },
+    "platformStateCode": { "value": "27" },
+    "minReplicas": { "value": 2 },
+    "maxReplicas": { "value": 20 }
+  }
+}

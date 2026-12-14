@@ -1,5 +1,6 @@
 # Dependencies
 node_modules/
+infra/azure/main.parameters.json
 .pnpm-store/
 package-lock.json.bak
 

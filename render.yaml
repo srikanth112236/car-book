@@ -8,14 +8,56 @@ services:
     buildCommand: npm install && npm run build
     startCommand: npm run start:prod
     healthCheckPath: /api/v1/health
+    disk:
+      name: uploads
+      mountPath: /var/data
+      sizeGB: 5
     envVars:
       - key: NODE_ENV
         value: production
       - key: PORT
         value: 4000
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
       - key: MONGODB_URI
-        value: mongodb+srv://mallikarjunasrikanth112236_db_user:3yxaUR9cfvWofTs9@cluster0.r3oif5k.mongodb.net/car-rental?retryWrites=true&w=majority&appName=Cluster0
+        sync: false
       - key: REDIS_URL
+        sync: false
+      - key: THROTTLE_DEFAULT_LIMIT
+        value: 5000
+      - key: AUTH_REQUIRE_EMAIL_VERIFICATION
+        value: "true"
+      - key: AUTH_REQUIRE_PLAN_PAYMENT
+        value: "false"
+      - key: MEDIA_SIGNING_SECRET
+        generateValue: true
+      - key: QUOTE_SIGNING_SECRET
+        generateValue: true
+      - key: TURNSTILE_SECRET_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: SENDGRID_API_KEY
+        sync: false
+      - key: EMAIL_WEBHOOK_URL
+        sync: false
+      - key: EMAIL_WEBHOOK_TOKEN
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_FROM_NUMBER
+        sync: false
+      - key: SMS_WEBHOOK_URL
+        sync: false
+      - key: WHATSAPP_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: PUSH_KEY
         sync: false
       - key: JWT_ACCESS_SECRET
         generateValue: true
@@ -27,6 +69,15 @@ services:
         value: 30d
       - key: WEB_URL
         value: https://car-rental-frontend-fsc3.onrender.com
+      # Public website lead form. Generate a long random value and set the same
+      # value as VITE_PUBLIC_API_KEY on the frontend service.
+      - key: PUBLIC_LEAD_API_KEY
+        sync: false
+      # Optional: seed a Platform SuperAdmin on first boot. Leave unset to skip.
+      - key: SEED_SUPERADMIN_EMAIL
+        sync: false
+      - key: SEED_SUPERADMIN_PASSWORD
+        sync: false
 
   # React / Vite Static Frontend
   - type: static
@@ -43,3 +94,11 @@ services:
         value: https://car-rental-backend-2fat.onrender.com/api/v1
       - key: VITE_API_URL
         value: https://car-rental-backend-2fat.onrender.com/api/v1
+      - key: VITE_SOCKET_URL
+        value: https://car-rental-backend-2fat.onrender.com
+      - key: VITE_PUBLIC_API_KEY
+        sync: false
+      - key: VITE_LEAD_COMPANY_ID
+        sync: false
+      - key: VITE_TURNSTILE_SITE_KEY
+        sync: false
