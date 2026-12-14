@@ -113,8 +113,11 @@ rollback recorded.
 
 ## Phase B — M12 customer success
 
-- `CustomerHealthService`: score from recency, completed trips, spend, payment
-  behaviour, support load and review rating; nightly snapshot per customer.
+**Status: DONE 14 Dec 2026.** Evidence:
+`docs/PHASE-11B-CUSTOMER-SUCCESS-2026-12-14.md`.
+
+- `CustomerSuccessService`: score from recency, completed trips, spend, payment
+  behaviour, support load and review rating; one daily snapshot per customer.
 - `churnReason` capture on cancellation/expiry with an enum + free text.
 - At-risk / win-back audience resolver; campaign trigger reuses
   `CampaignsService` and honours notification preferences.
@@ -123,10 +126,10 @@ rollback recorded.
 
 Tests:
 - Unit: score bands, missing-data defaults, churn reason validation, audience
-  dedupe.
-- E2E: at-risk customer appears once; preview audience; dispatch respects
-  opt-out.
-- Scheduler test: snapshot job is idempotent per day.
+  dedupe, snapshot upsert.
+- E2E: at-risk customer appears once; churn → win-back audience; invalid reason
+  rejected; UI renders the queue.
+- Scheduler: daily `customer-health` job uses the same idempotent upsert.
 
 ---
 

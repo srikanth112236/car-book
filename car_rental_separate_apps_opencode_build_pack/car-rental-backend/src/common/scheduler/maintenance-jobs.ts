@@ -26,6 +26,7 @@ export const MAINTENANCE_JOBS: MaintenanceJob[] = [
   { name: 'asset-reconcile', every: 10 * 60_000, description: 'Release/reconcile booking assets and statuses' },
   { name: 'pilot-reconcile', every: 24 * 3600_000, description: 'Daily pilot bookings/assets/slots reconciliation' },
   { name: 'revenue-snapshot', every: 24 * 3600_000, description: 'Upsert the platform revenue snapshot' },
+  { name: 'customer-health', every: 24 * 3600_000, description: 'Recompute customer health scores and daily snapshots' },
   { name: 'audit-verify', every: 24 * 3600_000, description: 'Verify every tenant audit hash chain' },
   { name: 'approval-reminders', every: 3600_000, description: 'Overdue approval reminders and escalation' },
   { name: 'approval-digest', every: 24 * 3600_000, description: 'Daily approvals digest' },

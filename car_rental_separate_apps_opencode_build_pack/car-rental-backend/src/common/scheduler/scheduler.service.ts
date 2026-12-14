@@ -18,6 +18,7 @@ import { ApprovalsService } from '../approvals/approvals.service';
 import { MAINTENANCE_JOBS } from './maintenance-jobs';
 import { PilotReconciliationService } from '../../pilot/pilot-reconciliation.service';
 import { CatalogueProjectionService } from '../../catalogue/catalogue-projection.service';
+import { CustomerSuccessService } from '../../crm/customer-success.service';
 
 /**
  * Lightweight in-process scheduler.
@@ -53,6 +54,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly approvals: ApprovalsService,
     private readonly pilot: PilotReconciliationService,
     private readonly catalogue: CatalogueProjectionService,
+    private readonly customerSuccess: CustomerSuccessService,
     @Optional() @InjectConnection() private readonly conn?: Connection,
   ) {}
 
@@ -329,6 +331,8 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
         return this.reconcilePilot();
       case 'revenue-snapshot':
         return this.snapshotRevenue();
+      case 'customer-health':
+        return this.recomputeCustomerHealth();
       case 'audit-verify':
         return this.verifyAuditChains();
       case 'approval-reminders':
@@ -351,8 +355,21 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     }
   }
 
-  private async snapshotRevenue() {
-    try {
+  private async recomputeCustomerHealth() {
+    if (!this.conn) return;
+    await this.locked('customers.health_recompute', 23 * 3600_000, async () => {
+      for (const companyId of await this.companyIds()) {
+        const result = await this.customerSuccess.recomputeCompany(companyId);
+        if (result.customers) {
+          this.logger.log(
+            `Customer health recomputed for ${companyId}: ${result.customers} customers (${result.atRisk} at-risk, ${result.churned} churned)`,
+          );
+        }
+      }
+    }).catch((e) => this.logger.warn(`Customer health recompute failed: ${e?.message ?? e}`));
+  }
+
+  private async snapshotRevenue() {    try {
       await this.locked('platform.revenue_snapshot', 23 * 3600_000, async () => {
         await this.superadmin.generateRevenueSnapshot(undefined, 'scheduler');
         this.logger.log('Revenue snapshot upserted');

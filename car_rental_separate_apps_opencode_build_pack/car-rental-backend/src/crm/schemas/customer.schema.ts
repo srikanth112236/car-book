@@ -27,6 +27,18 @@ export class Customer {
   @Prop({ type: Object }) emergencyContact?: Record<string, any>;
   @Prop({ type: Object }) savedKyc?: Record<string, any>;
   @Prop({ type: [Object], default: [] }) savedPaymentMethods?: Array<Record<string, any>>;
+  // Customer success (M12). Server-derived health, explicit churn capture.
+  @Prop() lastBookingAt?: Date;
+  @Prop() lastCompletedAt?: Date;
+  @Prop({ default: 0 }) lifetimeValue?: number;
+  @Prop({ default: 0 }) healthScore?: number;
+  @Prop({ default: 'unknown', enum: ['healthy', 'watch', 'at-risk', 'churned', 'unknown'] })
+  healthBand?: string;
+  @Prop() healthUpdatedAt?: Date;
+  @Prop({ enum: ['price', 'service', 'availability', 'competitor', 'no_need', 'payment_issue', 'other'] })
+  churnReason?: string;
+  @Prop() churnNote?: string;
+  @Prop() churnedAt?: Date;
   @Prop({ default: true }) dpdpConsentGiven?: boolean;
   @Prop({ default: () => new Date() }) dpdpConsentAt?: Date;
 }

@@ -89,6 +89,33 @@ export function PendingActionsWidget({ followupsDue, loading }: { followupsDue: 
   );
 }
 
+export function CustomerHealthWidget({ loading }: { loading: boolean }) {
+  const can = useCan();
+  const { data } = useQuery({
+    queryKey: ['dashboard', 'customer-health'],
+    queryFn: () =>
+      api<{ total: number; healthy: number; watch: number; atRisk: number; churned: number }>(
+        '/customers/success/summary',
+      ),
+    staleTime: 60_000,
+  });
+  if (loading) return <Skeleton className="h-32 w-full" />;
+  return (
+    <Card>
+      <CardTitle>Customer health</CardTitle>
+      <p className="mt-2 text-3xl font-bold text-red-600">{data?.atRisk ?? 0}</p>
+      <p className="text-sm text-ink-soft">
+        at risk · {data?.watch ?? 0} watch · {data?.churned ?? 0} churned
+      </p>
+      {can('customers.view') && (
+        <Link to="/admin/customers/success" className="mt-2 inline-block text-sm font-semibold text-brand-700 hover:underline">
+          Open success queue →
+        </Link>
+      )}
+    </Card>
+  );
+}
+
 export function DashboardActions() {
   const can = useCan();
   return (

@@ -796,7 +796,7 @@ export class PortalService {
     const bookings: any[] = await this.bookings
       .find(bookingFilter)
       .sort({ scheduledAt: -1 })
-      .limit(20)
+      .limit(50)
       .select('bookingNumber bookingType status trip scheduledAt estimatedHours packageId branchId vehicleId driverId pricingSnapshot paymentSummary withDriver createdAt kycDocuments pickupHandover returnHandover qrPassToken qrPickupToken qrReturnToken qrPickupVerifiedAt qrReturnVerifiedAt digitalContract depositAmount depositStatus depositHeldAt depositReleasedAt cancellation delivery damageWaiver')
       .lean();
 

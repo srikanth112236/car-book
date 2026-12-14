@@ -3,6 +3,8 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
 import { CrmService } from './crm.service';
+import { CustomerSuccessService } from './customer-success.service';
+import { ChurnReasonDto, LifecycleCampaignDto } from './dto/customer-success.dto';
 import { CompleteFollowUpDto, CreateCustomerDto, CreateFollowUpDto, CreateLeadDto, PublicLeadDto, RescheduleFollowUpDto, UpdateLeadDto } from './dto/crm.dto';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 import { Public, RequirePermissions } from '../common/decorators/auth.decorators';
@@ -15,6 +17,7 @@ import { RequireFeature } from '../common/decorators/feature.decorator';
 export class CrmController {
   constructor(
     private crm: CrmService,
+    private readonly success: CustomerSuccessService,
     private config: ConfigService,
     private readonly turnstile: TurnstileService,
   ) {}
@@ -97,6 +100,64 @@ export class CrmController {
   @Get('customers')
   listCustomers(@CurrentUser() u: AuthUser, @Query() q: any) {
     return this.crm.listCustomers(u, q);
+  }
+
+  @ApiBearerAuth()
+  @RequirePermissions('customers.view')
+  @Get('customers/success/summary')
+  successSummary(@CurrentUser() u: AuthUser) {
+    return this.success.summary(u.companyId);
+  }
+
+  @ApiBearerAuth()
+  @RequirePermissions('customers.view')
+  @Get('customers/success/audience')
+  successAudience(@CurrentUser() u: AuthUser, @Query('segment') segment: any) {
+    return this.success.audience(u, segment || 'at-risk');
+  }
+
+  @ApiBearerAuth()
+  @RequirePermissions('customers.view')
+  @Get('customers/success')
+  successList(@CurrentUser() u: AuthUser, @Query() q: any) {
+    return this.success.list(u, q);
+  }
+
+  @ApiBearerAuth()
+  @RequirePermissions('customers.edit')
+  @Post('customers/success/recompute')
+  successRecompute(@CurrentUser() u: AuthUser, @Query('customerId') customerId?: string) {
+    return customerId
+      ? this.success.recomputeCustomer(u.companyId, customerId)
+      : this.success.recomputeCompany(u.companyId);
+  }
+
+  @ApiBearerAuth()
+  @RequirePermissions('offers.manage')
+  @Post('customers/success/campaign')
+  successCampaign(@CurrentUser() u: AuthUser, @Body() dto: LifecycleCampaignDto) {
+    return this.success.dispatchCampaign(u, dto);
+  }
+
+  @ApiBearerAuth()
+  @RequirePermissions('customers.view')
+  @Get('customers/:id/success')
+  customerHealth(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.success.getHealth(u.companyId, id);
+  }
+
+  @ApiBearerAuth()
+  @RequirePermissions('customers.edit')
+  @Post('customers/:id/churn')
+  setChurn(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() dto: ChurnReasonDto) {
+    return this.success.setChurnReason(u, id, dto);
+  }
+
+  @ApiBearerAuth()
+  @RequirePermissions('customers.edit')
+  @Delete('customers/:id/churn')
+  clearChurn(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.success.clearChurn(u, id);
   }
 
   @ApiBearerAuth()

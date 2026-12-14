@@ -69,7 +69,7 @@ frontend **13 files / 45 tests**, desktop Playwright **139/139**.
 
 | ID | Item | Current state (verified) | What is missing | Est. |
 |---|---|---|---|---|
-| M12 | Customer success: health, churn, lifecycle | Dashboard has trial conversion/churn counts only | Health-score service (usage, revenue, recency, support, payment), churn reason capture, at-risk/win-back audience + campaign trigger, admin queue UI, snapshot collection, tests | 3–4 d |
+| M12 | Customer success: health, churn, lifecycle | **Fixed 14 Dec** | Health score + daily snapshots, churn reason capture, at-risk/win-back audience, lifecycle campaign dispatch, admin queue, dashboard card | — |
 | M14 | Contract lifecycle | Enterprise contract schema has `renewalReminderDays` / `slaCreditINR`; renew/terminate/history exist | Renewal reminder job + timeline, linked invoices, automated SLA-credit calculation from downtime, reminder UI | 2–3 d |
 | M8 | DPDP operations (admin side) | Customer export/erasure/rectification request API and portal list exist | Admin DSAR queue with SLA/owner/DPO, retention job with dry-run + legal hold, erasure execution audit, tests | 3–5 d |
 | B12/C6 | Inspection templates | Class templates, required-item enforcement, list/seed UI exist | Full template editor (items, required, class binding), version publish/supersede flow | 2–3 d |

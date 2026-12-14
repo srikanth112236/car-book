@@ -8,6 +8,7 @@ import { KpiGrid, money } from '@/features/dashboard/components/KpiGrid';
 import { BookingTrendChart, RevenueChart } from '@/features/dashboard/components/DashboardCharts';
 import {
   DashboardActions,
+  CustomerHealthWidget,
   FleetUtilizationWidget,
   LeadConversionWidget,
   PendingActionsWidget,
@@ -479,6 +480,7 @@ export function DashboardPage() {
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <LeadConversionWidget rate={data?.conversionRate ?? 0} loading={isLoading} />
+        <CustomerHealthWidget loading={isLoading} />
         <FleetUtilizationWidget total={data?.vehiclesTotal ?? 0} available={data?.vehiclesAvailable ?? 0} loading={isLoading} />
         <UpcomingBookingsWidget count={data?.upcomingCount ?? 0} loading={isLoading} />
         <PendingActionsWidget followupsDue={data?.followupsDue ?? 0} loading={isLoading} />
