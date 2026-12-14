@@ -171,6 +171,7 @@ export const ADMIN_NAV: NavItem[] = [
       { label: 'Branches', to: '/admin/branches', icon: 'dot', permission: 'settings.manage', feature: 'multiBranch' },
       { label: 'Feature flags', to: '/admin/feature-flags', icon: 'dot', permission: 'settings.manage' },
       { label: 'Connected app updates', to: '/admin/outbox', icon: 'dot', permission: 'settings.manage' },
+      { label: 'Privacy & data requests', to: '/admin/privacy', icon: 'dot', permission: 'settings.manage' },
       { label: 'Team and access', to: '/admin/team', icon: 'dot', permission: 'users.view' },
       { label: 'Roles', to: '/admin/roles', icon: 'dot', permission: 'roles.view' },
     ],

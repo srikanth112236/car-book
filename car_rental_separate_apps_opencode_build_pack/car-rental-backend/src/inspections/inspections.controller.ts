@@ -85,6 +85,12 @@ export class InspectionsController {
   }
 
   @RequirePermissions('inspection.manage')
+  @Post('templates/:id/publish')
+  publishTemplate(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.inspections.publishTemplate(u, id);
+  }
+
+  @RequirePermissions('inspection.manage')
   @Post(':id/damage-claim')
   damageClaim(
     @CurrentUser() u: AuthUser,

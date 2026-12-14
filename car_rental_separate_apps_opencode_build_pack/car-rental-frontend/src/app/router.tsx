@@ -76,6 +76,7 @@ const FeatureFlagsPage = lazy(() => import('@/features/settings/pages/FeatureFla
 const ApprovalsPage = lazy(() => import('@/features/settings/pages/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })));
 const AccountConsolePage = lazy(() => import('@/features/settings/pages/AccountConsolePage').then((m) => ({ default: m.AccountConsolePage })));
 const OutboxPage = lazy(() => import('@/features/settings/pages/OutboxPage').then((m) => ({ default: m.OutboxPage })));
+const PrivacyRequestsPage = lazy(() => import('@/features/settings/pages/PrivacyRequestsPage').then((m) => ({ default: m.PrivacyRequestsPage })));
 const TenantControlCenterPage = lazy(() => import('@/features/settings/pages/TenantControlCenterPage').then((m) => ({ default: m.TenantControlCenterPage })));
 const TenantEntitlementsPage = lazy(() => import('@/features/settings/pages/TenantEntitlementsPage').then((m) => ({ default: m.TenantEntitlementsPage })));
 const TenantIntegrationsPage = lazy(() => import('@/features/settings/pages/TenantIntegrationsPage').then((m) => ({ default: m.TenantIntegrationsPage })));
@@ -1089,6 +1090,15 @@ export const router = createBrowserRouter(
           </RequirePermission>
         ),
         handle: { crumb: 'Account & billing' },
+      },
+      {
+        path: 'privacy',
+        element: (
+          <RequirePermission permission="settings.manage">
+            <PrivacyRequestsPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Privacy and data requests' },
       },
       {
         path: 'outbox',

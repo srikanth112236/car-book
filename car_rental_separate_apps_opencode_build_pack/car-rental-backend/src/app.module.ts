@@ -58,6 +58,7 @@ import { ContentModule } from './content/content.module';
 import { ExternalModule } from './external/external.module';
 import { AccountsModule } from './accounts/accounts.module';
 import { PilotUatModule } from './pilot-uat/pilot-uat.module';
+import { PrivacyModule } from './privacy/privacy.module';
 import { PilotModule } from './pilot/pilot.module';
 import { OpsModule } from './operations/ops.module';
 import { UsersService } from './users/users.service';
@@ -148,6 +149,7 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
     ExternalModule,
     AccountsModule,
     PilotUatModule,
+    PrivacyModule,
     PilotModule,
     OpsModule,
   ],

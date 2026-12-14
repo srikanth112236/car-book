@@ -19,6 +19,7 @@ import { MAINTENANCE_JOBS } from './maintenance-jobs';
 import { PilotReconciliationService } from '../../pilot/pilot-reconciliation.service';
 import { CatalogueProjectionService } from '../../catalogue/catalogue-projection.service';
 import { CustomerSuccessService } from '../../crm/customer-success.service';
+import { PrivacyService } from '../../privacy/privacy.service';
 
 /**
  * Lightweight in-process scheduler.
@@ -55,6 +56,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly pilot: PilotReconciliationService,
     private readonly catalogue: CatalogueProjectionService,
     private readonly customerSuccess: CustomerSuccessService,
+    private readonly privacy: PrivacyService,
     @Optional() @InjectConnection() private readonly conn?: Connection,
   ) {}
 
@@ -335,6 +337,8 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
         return this.recomputeCustomerHealth();
       case 'contract-renewals':
         return this.remindContractRenewals();
+      case 'privacy-retention':
+        return this.runPrivacyRetention();
       case 'audit-verify':
         return this.verifyAuditChains();
       case 'approval-reminders':
@@ -380,6 +384,19 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
         );
       }
     }).catch((e) => this.logger.warn(`Contract renewal sweep failed: ${e?.message ?? e}`));
+  }
+
+  private async runPrivacyRetention() {
+    await this.locked('platform.privacy_retention', 23 * 3600_000, async () => {
+      for (const companyId of await this.companyIds()) {
+        const result = await this.privacy.runRetentionForCompany(companyId);
+        if (result.preview?.total) {
+          this.logger.log(
+            `Privacy retention dry-run for ${companyId}: ${result.preview.total} item(s), ${result.preview.legalHoldSkipped} legal-hold skipped`,
+          );
+        }
+      }
+    }).catch((e) => this.logger.warn(`Privacy retention sweep failed: ${e?.message ?? e}`));
   }
 
   private async snapshotRevenue() {    try {

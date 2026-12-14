@@ -71,9 +71,9 @@ frontend **13 files / 45 tests**, desktop Playwright **139/139**.
 |---|---|---|---|---|
 | M12 | Customer success: health, churn, lifecycle | **Fixed 14 Dec** | Health score + daily snapshots, churn reason capture, at-risk/win-back audience, lifecycle campaign dispatch, admin queue, dashboard card | — |
 | M14 | Contract lifecycle | **Fixed 14 Dec** | Renewal reminder sweep + dedupe, contract timeline, linked invoices, SLA-credit preview/issue via credit notes, timeline UI | Outbound reminder email remains provider-gated |
-| M8 | DPDP operations (admin side) | Customer export/erasure/rectification request API and portal list exist | Admin DSAR queue with SLA/owner/DPO, retention job with dry-run + legal hold, erasure execution audit, tests | 3–5 d |
-| B12/C6 | Inspection templates | Class templates, required-item enforcement, list/seed UI exist | Full template editor (items, required, class binding), version publish/supersede flow | 2–3 d |
-| C4 | Renewal tasks | Scheduled generation/escalation + owner/due fields exist | Owner assignment form and escalation view in Compliance Center | 0.5–1 d |
+| M8 | DPDP operations (admin side) | **Fixed 14 Dec** | Admin DSAR queue with SLA/owner/DPO, legal hold, erasure execution + audit, retention dry-run reports with legal-hold exclusion | Automated destructive retention deletion still needs owner sign-off |
+| B12/C6 | Inspection templates | **Fixed 14 Dec** | Full edit, required-item flags, class binding, version publish/supersede flow and historical versions | — |
+| C4 | Renewal tasks | **Fixed 14 Dec** | Owner assignment, status and due-date editing from the Compliance Center queue | — |
 | — | Preventive maintenance scheduler | `generateDueWorkOrders` API exists, dedupe exists | Daily scheduled job that calls it per company (currently manual) | 1 d |
 | — | API-key rotation / grace period | Scoped keys, usage telemetry, revoke-and-recreate | Rotate endpoint + grace window (old+new valid until cutover) + UI | 1 d |
 | B11 | Multi-leg / relay bookings | Single-leg tracking, multi-stop **route plan** (not legs) | Leg/relay model, transitions, per-leg tracking token, dispatch UI. **Product decision required first** | 5–8 d |

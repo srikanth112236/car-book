@@ -81,6 +81,7 @@ export function ComplianceCenterPage() {
     assetClass: 'car',
     items: '[{"key":"odometerKm","label":"Odometer","required":true,"type":"number"}]',
   });
+  const [editingInspectionId, setEditingInspectionId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [templateForm, setTemplateForm] = useState({ assetClass: 'car', requiredDocs: 'rc,insurance,puc', alertDays: '30', blockDispatch: true });
   const [ruleForm, setRuleForm] = useState({ assetClass: 'car', licencePatterns: 'LMV', requiredCertifications: '', requireBadge: false });
@@ -161,6 +162,21 @@ export function ComplianceCenterPage() {
     }
   };
 
+  const assignTaskOwner = async (task: any) => {
+    const owner = window.prompt('Owner email for this renewal', task.owner || '');
+    if (owner === null) return;
+    try {
+      await api(`/compliance/renewal-tasks/${task._id}`, {
+        method: 'PATCH',
+        body: { owner: owner.trim() },
+      });
+      toast('Renewal owner assigned', 'ok');
+      await loadTasks();
+    } catch (err: any) {
+      toast(err?.message || 'Failed to assign owner', 'danger');
+    }
+  };
+
   const saveRule = async () => {
     setBusy(true);
     try {
@@ -231,21 +247,55 @@ export function ComplianceCenterPage() {
     }
     setBusy(true);
     try {
-      await api('/inspections/templates', {
-        method: 'POST',
-        body: {
-          name: inspectionForm.name,
-          assetClass: inspectionForm.assetClass,
-          version: 'v1',
-          items,
-          active: true,
-        },
-      });
-      toast('Inspection template created', 'ok');
+      if (editingInspectionId) {
+        await api(`/inspections/templates/${editingInspectionId}`, {
+          method: 'PATCH',
+          body: {
+            name: inspectionForm.name,
+            assetClass: inspectionForm.assetClass,
+            items,
+            active: true,
+          },
+        });
+        toast('Inspection template updated', 'ok');
+      } else {
+        await api('/inspections/templates', {
+          method: 'POST',
+          body: {
+            name: inspectionForm.name,
+            assetClass: inspectionForm.assetClass,
+            version: 'v1',
+            items,
+            active: true,
+          },
+        });
+        toast('Inspection template created', 'ok');
+      }
       setInspectionForm({ ...inspectionForm, name: '' });
+      setEditingInspectionId(null);
       await load();
     } catch (err: any) {
-      toast(err?.message || 'Failed to create inspection template', 'danger');
+      toast(err?.message || 'Failed to save inspection template', 'danger');
+    } finally { setBusy(false); }
+  };
+
+  const editInspectionTemplate = (template: any) => {
+    setEditingInspectionId(String(template._id));
+    setInspectionForm({
+      name: template.name || '',
+      assetClass: template.assetClass || 'car',
+      items: JSON.stringify(template.items || [], null, 2),
+    });
+  };
+
+  const publishInspectionTemplate = async (template: any) => {
+    setBusy(true);
+    try {
+      const next = await api<any>(`/inspections/templates/${template._id}/publish`, { method: 'POST' });
+      toast(`Published ${next.version}`, 'ok');
+      await load();
+    } catch (err: any) {
+      toast(err?.message || 'Failed to publish template version', 'danger');
     } finally { setBusy(false); }
   };
 
@@ -404,7 +454,7 @@ export function ComplianceCenterPage() {
         <div className="mt-3 overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-line text-[10px] uppercase tracking-wide text-ink-mute">
-              <tr><th className="py-2 pr-3">Vehicle</th><th className="py-2 pr-3">Paper</th><th className="py-2 pr-3">Due</th><th className="py-2 pr-3">Status</th><th className="py-2">Action</th></tr>
+              <tr><th className="py-2 pr-3">Vehicle</th><th className="py-2 pr-3">Paper</th><th className="py-2 pr-3">Due</th><th className="py-2 pr-3">Owner</th><th className="py-2 pr-3">Status</th><th className="py-2">Action</th></tr>
             </thead>
             <tbody className="divide-y divide-line">
               {tasks.map((t) => (
@@ -412,13 +462,19 @@ export function ComplianceCenterPage() {
                   <td className="py-2 pr-3 font-semibold text-ink">{t.assetLabel || 'Vehicle'}</td>
                   <td className="py-2 pr-3 text-ink-soft">{docWords(t.docType)}</td>
                   <td className="py-2 pr-3 text-xs text-ink-soft">{t.dueAt ? new Date(t.dueAt).toLocaleDateString() : '—'}</td>
+                  <td className="py-2 pr-3 text-xs text-ink-soft">
+                    {t.owner ? <span className="font-semibold">{t.owner}</span> : <span className="text-slate-400">Unassigned</span>}
+                  </td>
                   <td className="py-2 pr-3">
                     <Badge tone={t.status === 'escalated' ? 'danger' : t.status === 'done' ? 'ok' : 'warn'}>
                       {TASK_STATUS[t.status] ?? 'To do'}
                     </Badge>
                   </td>
                   <td className="py-2">
-                    {t.status !== 'done' && <Button size="sm" variant="secondary" onClick={() => void updateTask(t, 'done')}>Mark done</Button>}
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" variant="secondary" onClick={() => void assignTaskOwner(t)}>Assign owner</Button>
+                      {t.status !== 'done' && <Button size="sm" variant="secondary" onClick={() => void updateTask(t, 'done')}>Mark done</Button>}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -440,16 +496,27 @@ export function ComplianceCenterPage() {
             onChange={(v) => setInspectionForm({ ...inspectionForm, assetClass: v })}
             options={ownedClassOptions}
           />
-          <Button size="sm" loading={busy} onClick={() => void saveInspectionTemplate()}>Add checklist</Button>
+          <Button size="sm" loading={busy} onClick={() => void saveInspectionTemplate()}>{editingInspectionId ? 'Save changes' : 'Add checklist'}</Button>
         </div>
         <p className="mt-2 text-xs text-ink-mute">Each line in the box is one check. Staff tick them during a handover.</p>
         <Textarea className="mt-2" rows={4} value={inspectionForm.items} onChange={(e) => setInspectionForm({ ...inspectionForm, items: e.target.value })} />
         <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
           {inspectionTemplates.map((template) => (
             <li key={template._id} className="rounded-lg border border-line p-2">
-              <div className="font-semibold text-ink">{template.name}</div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-semibold text-ink">{template.name}</div>
+                <Badge tone={template.active ? 'ok' : 'neutral'}>{template.version || 'v1'}{template.active ? '' : ' · old'}</Badge>
+              </div>
               <div className="text-xs text-ink-mute">
                 {classWords(template.assetClass)} · {template.items?.filter((i: any) => i.required).length || 0} required check(s)
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button size="sm" variant="secondary" onClick={() => editInspectionTemplate(template)}>Edit</Button>
+                {template.active && (
+                  <Button size="sm" variant="secondary" loading={busy} onClick={() => void publishInspectionTemplate(template)}>
+                    Publish new version
+                  </Button>
+                )}
               </div>
             </li>
           ))}

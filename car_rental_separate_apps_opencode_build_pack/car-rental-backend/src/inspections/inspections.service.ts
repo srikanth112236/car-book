@@ -1099,6 +1099,27 @@ export class InspectionsService {
     return template;
   }
 
+  async publishTemplate(user: AuthUser, id: string) {
+    const current: any = await this.templates.findOne({ _id: id, companyId: user.companyId });
+    if (!current) throw new NotFoundException('Inspection template not found');
+    const match = /^v(\d+)$/i.exec(String(current.version || 'v1'));
+    const nextVersion = `v${(match ? Number(match[1]) : 1) + 1}`;
+    await this.templates.updateMany(
+      { companyId: user.companyId, name: current.name, active: true },
+      { $set: { active: false } },
+    );
+    return this.templates.create({
+      companyId: user.companyId,
+      name: current.name,
+      vehicleCategoryId: current.vehicleCategoryId,
+      assetClass: current.assetClass,
+      rentalType: current.rentalType,
+      version: nextVersion,
+      items: current.items || [],
+      active: true,
+    });
+  }
+
   async listForBooking(user: AuthUser, bookingId: string) {
     const booking = await this.bookingFor(user, bookingId);
     return this.inspections

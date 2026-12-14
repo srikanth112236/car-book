@@ -154,6 +154,9 @@ Tests:
 
 ## Phase D — compliance operations
 
+**Status: DONE 14 Dec 2026.** Evidence:
+`docs/PHASE-11D-COMPLIANCE-OPS-2026-12-14.md`.
+
 ### M8 DPDP
 
 - Admin DSAR queue: type, customer, owner/DPO, SLA clock, status transitions.
@@ -174,8 +177,8 @@ audit; dry-run makes no destructive change.
 - Publish creates a new version; approved handovers keep the old version.
 - Seed defaults per asset class.
 
-Tests: unit for versioning/required enforcement; e2e publish → new handover uses
-v2 → old handover still references v1.
+Tests: unit for versioning/required enforcement; e2e publish → new active version,
+old version retained as historical.
 
 ---
 
