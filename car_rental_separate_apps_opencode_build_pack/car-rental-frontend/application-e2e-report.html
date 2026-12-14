@@ -71,19 +71,19 @@
     <h1>WheelHouse Mobility — application readiness, role isolation & rental coverage</h1>
     <p class="lead">Automated end-to-end verification of the public website, admin console, platform superadmin, customer portal, API surfaces, role boundaries, cross-role data sync and responsive layouts.</p>
     <div class="kpis">
-      <div class="kpi"><strong>226</strong><span>Tests passed</span></div>
+      <div class="kpi"><strong>135</strong><span>Tests passed</span></div>
       <div class="kpi"><strong>0</strong><span>Failed</span></div>
       <div class="kpi"><strong>0</strong><span>Flaky</span></div>
-      <div class="kpi"><strong>652s</strong><span>Run duration</span></div>
+      <div class="kpi"><strong>553s</strong><span>Run duration</span></div>
     </div>
-    <p class="muted" style="margin-top:16px">Run: 13 Dec 2026, 2:43 pm · Browser: system Chrome (Playwright) · Environment: localhost:5174 / localhost:4100</p>
+    <p class="muted" style="margin-top:16px">Run: 14 Dec 2026, 2:04 pm · Browser: system Chrome (Playwright) · Environment: localhost:5174 / localhost:4100</p>
   </header>
 
   <section class="block">
     <h2>Executive summary</h2>
     <div class="callout">
       <strong>All automated checks passed.</strong>
-      <p style="margin-top:6px">226 tests across API auth, RBAC, public website, customer portal, admin console, superadmin, CMS/pricing sync, leads, responsive layouts and role isolation. No retries were required in the final run. The application is functionally ready for a car-rental operation; bike and commercial-truck workflows are not yet modeled.</p>
+      <p style="margin-top:6px">135 tests across API auth, RBAC, public website, customer portal, admin console, superadmin, CMS/pricing sync, leads, responsive layouts and role isolation. No retries were required in the final run. The application is functionally ready for a car-rental operation; bike and commercial-truck workflows are not yet modeled.</p>
     </div>
     <div class="grid three" style="margin-top:16px">
       <div class="card"><strong>Car rental</strong><p>Self-drive, chauffeur, subscriptions, fleet, bookings, CRM, finance, reports, public site and customer portal are implemented and tested.</p></div>
@@ -206,7 +206,7 @@
 
   <section class="block">
     <h2>Automated test results</h2>
-    <p class="muted">Final Playwright run: 226 passed, 0 failed, 0 flaky, 0 skipped. Scroll for the per-file breakdown.</p>
+    <p class="muted">Final Playwright run: 135 passed, 0 failed, 0 flaky, 0 skipped. Scroll for the per-file breakdown.</p>
     
       <section class="suite">
         <h3>a11y-phase10.spec.ts <span class="badge ok">2/2 passed</span></h3>
@@ -217,12 +217,12 @@
               <tr>
                 <td>approvals, audit and queue pages have named controls</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>6347 ms</td>
+                <td>5059 ms</td>
               </tr>
               <tr>
                 <td>approval detail opens and closes with the keyboard</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>4857 ms</td>
+                <td>3664 ms</td>
               </tr>
           </tbody>
         </table>
@@ -236,37 +236,37 @@
               <tr>
                 <td>health endpoints respond</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>52 ms</td>
+                <td>56 ms</td>
               </tr>
               <tr>
                 <td>Swagger inventory covers the expected modules</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>53 ms</td>
+                <td>35 ms</td>
               </tr>
               <tr>
                 <td>all seeded roles can authenticate</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>1284 ms</td>
+                <td>1371 ms</td>
               </tr>
               <tr>
                 <td>tenant admin carries wildcard permissions and platform flag</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>21 ms</td>
+                <td>12 ms</td>
               </tr>
               <tr>
                 <td>invalid credentials are rejected</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>129 ms</td>
+                <td>139 ms</td>
               </tr>
               <tr>
                 <td>protected routes reject anonymous callers</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>24 ms</td>
+                <td>26 ms</td>
               </tr>
               <tr>
                 <td>refresh token returns a usable access token</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>46 ms</td>
+                <td>42 ms</td>
               </tr>
           </tbody>
         </table>
@@ -280,7 +280,7 @@
               <tr>
                 <td>two branches vary tax, rate card, invoice series and operating hours</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>1559 ms</td>
+                <td>1799 ms</td>
               </tr>
           </tbody>
         </table>
@@ -294,12 +294,12 @@
               <tr>
                 <td>invoices stay branch-owned and paid amounts match their booking</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>263 ms</td>
+                <td>244 ms</td>
               </tr>
               <tr>
                 <td>restricted staff cannot read or mutate another branch</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>591 ms</td>
+                <td>622 ms</td>
               </tr>
           </tbody>
         </table>
@@ -313,13 +313,27 @@
               <tr>
                 <td>requests stay pending until approved, then execute and audit once</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>650 ms</td>
+                <td>804 ms</td>
               </tr>
           </tbody>
         </table>
       </section>
       <section class="suite">
-        <h3>api-core.spec.ts <span class="badge ok">10/10 passed</span></h3>
+        <h3>api-catalogue.spec.ts <span class="badge ok">1/1 passed</span></h3>
+        <table>
+          <thead><tr><th>Test</th><th>Status</th><th>Duration</th></tr></thead>
+          <tbody>
+            
+              <tr>
+                <td>projects pricing plans, follows updates and prunes deleted sources</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>277 ms</td>
+              </tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="suite">
+        <h3>api-core.spec.ts <span class="badge ok">11/11 passed</span></h3>
         <table>
           <thead><tr><th>Test</th><th>Status</th><th>Duration</th></tr></thead>
           <tbody>
@@ -327,7 +341,7 @@
               <tr>
                 <td>tenant admin can read every core module</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>333 ms</td>
+                <td>329 ms</td>
               </tr>
               <tr>
                 <td>report endpoints return real operational data</td>
@@ -337,42 +351,47 @@
               <tr>
                 <td>public content is tenant-scoped and published-only</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>52 ms</td>
+                <td>40 ms</td>
               </tr>
               <tr>
                 <td>blog publish is visible publicly and delete removes it</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>91 ms</td>
+                <td>89 ms</td>
               </tr>
               <tr>
                 <td>pricing plan CRUD syncs to the public pricing endpoint</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>93 ms</td>
+                <td>94 ms</td>
               </tr>
               <tr>
                 <td>CaaS plan CRUD syncs to the public CaaS endpoint</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>91 ms</td>
+                <td>89 ms</td>
               </tr>
               <tr>
                 <td>expense record can be created, approved and deleted</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>109 ms</td>
+                <td>117 ms</td>
               </tr>
               <tr>
                 <td>newsletter subscription reaches the admin list</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>55 ms</td>
+                <td>53 ms</td>
               </tr>
               <tr>
                 <td>public lead reaches the admin CRM with source and vehicle</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>59 ms</td>
+                <td>52 ms</td>
               </tr>
               <tr>
                 <td>invalid public lead is rejected by validation</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>24 ms</td>
+                <td>27 ms</td>
+              </tr>
+              <tr>
+                <td>public booking rejects missing fields and unknown properties</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>23 ms</td>
               </tr>
           </tbody>
         </table>
@@ -386,12 +405,26 @@
               <tr>
                 <td>vehicle papers support create, versioned edit, history and soft delete</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>246 ms</td>
+                <td>240 ms</td>
               </tr>
               <tr>
                 <td>a role without vehicle document access cannot read the register</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>21 ms</td>
+                <td>23 ms</td>
+              </tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="suite">
+        <h3>api-entitlements.spec.ts <span class="badge ok">1/1 passed</span></h3>
+        <table>
+          <thead><tr><th>Test</th><th>Status</th><th>Duration</th></tr></thead>
+          <tbody>
+            
+              <tr>
+                <td>tenant override flips the feature guard and the branch override is respected</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>336 ms</td>
               </tr>
           </tbody>
         </table>
@@ -405,7 +438,7 @@
               <tr>
                 <td>prices by rate card, enforces class templates and blocks availability</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>608 ms</td>
+                <td>719 ms</td>
               </tr>
           </tbody>
         </table>
@@ -419,7 +452,7 @@
               <tr>
                 <td>registry, class validation and compliance summary work</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>6926 ms</td>
+                <td>15589 ms</td>
               </tr>
           </tbody>
         </table>
@@ -433,7 +466,7 @@
               <tr>
                 <td>maintenance, fuel, tyres, incidents and telematics reconcile to P&amp;L</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>994 ms</td>
+                <td>1208 ms</td>
               </tr>
           </tbody>
         </table>
@@ -447,37 +480,37 @@
               <tr>
                 <td>customer cannot read staff or platform surfaces</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>82 ms</td>
+                <td>84 ms</td>
               </tr>
               <tr>
                 <td>fleet manager cannot read money, users or platform data</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>64 ms</td>
+                <td>74 ms</td>
               </tr>
               <tr>
                 <td>sales executive can read leads but not finance or platform data</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>73 ms</td>
+                <td>74 ms</td>
               </tr>
               <tr>
                 <td>accountant can read finance but not fleet administration</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>104 ms</td>
+                <td>103 ms</td>
               </tr>
               <tr>
                 <td>booking agent can read bookings but not payments or users</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>67 ms</td>
+                <td>63 ms</td>
               </tr>
               <tr>
                 <td>tenant admin can use core modules but not the platform console</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>131 ms</td>
+                <td>142 ms</td>
               </tr>
               <tr>
                 <td>platform superadmin should not receive tenant business records</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>64 ms</td>
+                <td>63 ms</td>
               </tr>
               <tr>
                 <td>x-company-id header cannot change tenant data scope</td>
@@ -487,12 +520,12 @@
               <tr>
                 <td>customer portal track requires the owner token and own contact</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>54 ms</td>
+                <td>58 ms</td>
               </tr>
               <tr>
                 <td>portal data response is scoped to the signed-in customer</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>38 ms</td>
+                <td>36 ms</td>
               </tr>
           </tbody>
         </table>
@@ -506,7 +539,7 @@
               <tr>
                 <td>public image and private KYC media round-trip through the media routes</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>133 ms</td>
+                <td>121 ms</td>
               </tr>
           </tbody>
         </table>
@@ -520,12 +553,31 @@
               <tr>
                 <td>push configuration is reported honestly and test sends are scoped to the user</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>38 ms</td>
+                <td>45 ms</td>
               </tr>
               <tr>
                 <td>invalid push subscriptions are rejected or reported as unavailable</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>22 ms</td>
+                <td>21 ms</td>
+              </tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="suite">
+        <h3>api-outbox.spec.ts <span class="badge ok">2/2 passed</span></h3>
+        <table>
+          <thead><tr><th>Test</th><th>Status</th><th>Duration</th></tr></thead>
+          <tbody>
+            
+              <tr>
+                <td>domain event is enqueued, claimed and published</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>75 ms</td>
+              </tr>
+              <tr>
+                <td>failed delivery is recorded, replayable and then published</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>121153 ms</td>
               </tr>
           </tbody>
         </table>
@@ -539,12 +591,12 @@
               <tr>
                 <td>manual reminder and digest runs are available to the owner</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>282 ms</td>
+                <td>363 ms</td>
               </tr>
               <tr>
                 <td>a staff role cannot run approval reminders</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>19 ms</td>
+                <td>21 ms</td>
               </tr>
           </tbody>
         </table>
@@ -558,22 +610,22 @@
               <tr>
                 <td>approval inbox exposes counts, filters and paging</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>274 ms</td>
+                <td>321 ms</td>
               </tr>
               <tr>
                 <td>audit history supports date filters, CSV export and full verification</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>306 ms</td>
+                <td>461 ms</td>
               </tr>
               <tr>
                 <td>chunked upload sessions validate, create and abort cleanly</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>68 ms</td>
+                <td>109 ms</td>
               </tr>
               <tr>
                 <td>expense create is pending and self-approval is policy-bound</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>89 ms</td>
+                <td>118 ms</td>
               </tr>
           </tbody>
         </table>
@@ -587,12 +639,12 @@
               <tr>
                 <td>records role sign-offs, binds technical evidence, and enforces one active signature per role</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>829 ms</td>
+                <td>1082 ms</td>
               </tr>
               <tr>
                 <td>tenant staff can read UAT while platform staff and customers cannot</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>51 ms</td>
+                <td>52 ms</td>
               </tr>
           </tbody>
         </table>
@@ -606,7 +658,21 @@
               <tr>
                 <td>readiness and Prometheus metrics endpoints are live</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>31 ms</td>
+                <td>38 ms</td>
+              </tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="suite">
+        <h3>api-reconciliation.spec.ts <span class="badge ok">1/1 passed</span></h3>
+        <table>
+          <thead><tr><th>Test</th><th>Status</th><th>Duration</th></tr></thead>
+          <tbody>
+            
+              <tr>
+                <td>reconciliation snapshot, runs, refunds list and guards respond</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>176 ms</td>
               </tr>
           </tbody>
         </table>
@@ -620,7 +686,7 @@
               <tr>
                 <td>branch P&amp;L equals consolidated totals and 360/report endpoints return scoped data</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>3835 ms</td>
+                <td>734 ms</td>
               </tr>
           </tbody>
         </table>
@@ -634,47 +700,47 @@
               <tr>
                 <td>branch manager sees one branch and only that branch records</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>205 ms</td>
+                <td>253 ms</td>
               </tr>
               <tr>
                 <td>driver is self-scoped and can use duty/profile APIs</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>246 ms</td>
+                <td>283 ms</td>
               </tr>
               <tr>
                 <td>customer is denied staff notification and branch surfaces</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>62 ms</td>
+                <td>60 ms</td>
               </tr>
               <tr>
                 <td>sales executive gets CRM/customer permissions but no finance or user admin</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>132 ms</td>
+                <td>129 ms</td>
               </tr>
               <tr>
                 <td>support is limited to assigned tenants while tenant admin stays own-tenant</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>275 ms</td>
+                <td>265 ms</td>
               </tr>
               <tr>
                 <td>partner cannot approve payouts or read platform commission analytics</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>316 ms</td>
+                <td>345 ms</td>
               </tr>
               <tr>
                 <td>support gets live analytics/diagnostics only for assigned tenants</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>51 ms</td>
+                <td>72 ms</td>
               </tr>
               <tr>
                 <td>customer notification feed is server-backed and scoped to the customer</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>74 ms</td>
+                <td>77 ms</td>
               </tr>
               <tr>
                 <td>branch transfer dry-run and complete export collections are available</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>69 ms</td>
+                <td>70 ms</td>
               </tr>
               <tr>
                 <td>public signup rejects bot honeypot and invalid verification tokens</td>
@@ -684,12 +750,12 @@
               <tr>
                 <td>platform gateway health reports configured providers instead of synthetic quotas</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>24 ms</td>
+                <td>25 ms</td>
               </tr>
               <tr>
                 <td>platform superadmin cannot read or open tenant business detail</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>112 ms</td>
+                <td>115 ms</td>
               </tr>
           </tbody>
         </table>
@@ -703,12 +769,12 @@
               <tr>
                 <td>branch scope, compliance bypass, price safety and security headers</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>1475 ms</td>
+                <td>726 ms</td>
               </tr>
               <tr>
                 <td>new fleet/report endpoints are tenant-isolated</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>843 ms</td>
+                <td>1027 ms</td>
               </tr>
           </tbody>
         </table>
@@ -722,7 +788,7 @@
               <tr>
                 <td>sensitive driver fields round-trip as plaintext through the API</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>234 ms</td>
+                <td>290 ms</td>
               </tr>
           </tbody>
         </table>
@@ -736,7 +802,7 @@
               <tr>
                 <td>all documented GET routes respond without server errors</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>20558 ms</td>
+                <td>31113 ms</td>
               </tr>
           </tbody>
         </table>
@@ -750,7 +816,7 @@
               <tr>
                 <td>superadmin can read the platform console</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>205 ms</td>
+                <td>198 ms</td>
               </tr>
               <tr>
                 <td>platform tenants include the demo tenant</td>
@@ -760,7 +826,7 @@
               <tr>
                 <td>tenant admin is blocked from every platform endpoint</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>45 ms</td>
+                <td>47 ms</td>
               </tr>
           </tbody>
         </table>
@@ -774,7 +840,135 @@
               <tr>
                 <td>tenant A records never leak into tenant B</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>776 ms</td>
+                <td>778 ms</td>
+              </tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="suite">
+        <h3>customer-booking.spec.ts <span class="badge ok">1/1 passed</span></h3>
+        <table>
+          <thead><tr><th>Test</th><th>Status</th><th>Duration</th></tr></thead>
+          <tbody>
+            
+              <tr>
+                <td>customer creates a booking from the portal and sees it in My trips</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>20526 ms</td>
+              </tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="suite">
+        <h3>customer-pwa.spec.ts <span class="badge ok">2/2 passed</span></h3>
+        <table>
+          <thead><tr><th>Test</th><th>Status</th><th>Duration</th></tr></thead>
+          <tbody>
+            
+              <tr>
+                <td>customer area advertises the customer manifest and the booking page renders</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>3651 ms</td>
+              </tr>
+              <tr>
+                <td>customer dashboard renders offline from the cached shell</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>3672 ms</td>
+              </tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="suite">
+        <h3>driver-offline-merge.spec.ts <span class="badge ok">1/1 passed</span></h3>
+        <table>
+          <thead><tr><th>Test</th><th>Status</th><th>Duration</th></tr></thead>
+          <tbody>
+            
+              <tr>
+                <td>driver trip accept saved offline merges to the server when back online</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>4309 ms</td>
+              </tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="suite">
+        <h3>driver-pwa.spec.ts <span class="badge ok">2/2 passed</span></h3>
+        <table>
+          <thead><tr><th>Test</th><th>Status</th><th>Duration</th></tr></thead>
+          <tbody>
+            
+              <tr>
+                <td>driver area advertises the driver manifest</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>3688 ms</td>
+              </tr>
+              <tr>
+                <td>driver duty console renders offline from the cached shell</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>3996 ms</td>
+              </tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="suite">
+        <h3>mobile-hardening.spec.ts <span class="badge ok">4/4 passed</span></h3>
+        <table>
+          <thead><tr><th>Test</th><th>Status</th><th>Duration</th></tr></thead>
+          <tbody>
+            
+              <tr>
+                <td>public website: no overflow, controls sized</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>3552 ms</td>
+              </tr>
+              <tr>
+                <td>customer portal: no overflow, controls sized</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>4216 ms</td>
+              </tr>
+              <tr>
+                <td>admin console: no overflow, controls sized</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>5176 ms</td>
+              </tr>
+              <tr>
+                <td>driver duty console: no overflow, controls sized</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>3566 ms</td>
+              </tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="suite">
+        <h3>push-e2e.spec.ts <span class="badge ok">1/1 passed</span></h3>
+        <table>
+          <thead><tr><th>Test</th><th>Status</th><th>Duration</th></tr></thead>
+          <tbody>
+            
+              <tr>
+                <td>device notification enable/disconnect round-trips through the server</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>4238 ms</td>
+              </tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="suite">
+        <h3>pwa.spec.ts <span class="badge ok">2/2 passed</span></h3>
+        <table>
+          <thead><tr><th>Test</th><th>Status</th><th>Duration</th></tr></thead>
+          <tbody>
+            
+              <tr>
+                <td>manifest exposes PNG icons and apple meta is present</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>2324 ms</td>
+              </tr>
+              <tr>
+                <td>app shell is served offline after the service worker controls the page</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>2490 ms</td>
               </tr>
           </tbody>
         </table>
@@ -788,17 +982,17 @@
               <tr>
                 <td>mobile 390px: navigation, pages and overflow</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>9429 ms</td>
+                <td>7978 ms</td>
               </tr>
               <tr>
                 <td>tablet 768px: pages remain within the viewport</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>7729 ms</td>
+                <td>6349 ms</td>
               </tr>
               <tr>
                 <td>desktop 1440px: navigation and pages remain within the viewport</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>8515 ms</td>
+                <td>7464 ms</td>
               </tr>
           </tbody>
         </table>
@@ -812,22 +1006,22 @@
               <tr>
                 <td>admin pricing update appears on the public pricing page</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>1908 ms</td>
+                <td>1945 ms</td>
               </tr>
               <tr>
                 <td>published admin article appears on the public blog</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>2775 ms</td>
+                <td>2194 ms</td>
               </tr>
               <tr>
                 <td>website lead appears in the signed-in customer portal track snapshot</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>58 ms</td>
+                <td>70 ms</td>
               </tr>
               <tr>
                 <td>tenant and platform views expose consistent tenant identity</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>71 ms</td>
+                <td>63 ms</td>
               </tr>
           </tbody>
         </table>
@@ -841,37 +1035,37 @@
               <tr>
                 <td>tenant admin can open all core admin pages</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>16121 ms</td>
+                <td>11727 ms</td>
               </tr>
               <tr>
                 <td>branch config drawer opens for tenant admin</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>4795 ms</td>
+                <td>4582 ms</td>
               </tr>
               <tr>
                 <td>pilot UAT page shows technical evidence and role sign-off progress</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>4720 ms</td>
+                <td>4028 ms</td>
               </tr>
               <tr>
                 <td>tenant admin sees real operational data</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>6684 ms</td>
+                <td>6205 ms</td>
               </tr>
               <tr>
                 <td>fleet manager is denied finance and settings pages</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>5043 ms</td>
+                <td>4230 ms</td>
               </tr>
               <tr>
                 <td>accountant is denied fleet administration</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>4741 ms</td>
+                <td>4005 ms</td>
               </tr>
               <tr>
                 <td>customer cannot enter the admin console</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>4948 ms</td>
+                <td>4525 ms</td>
               </tr>
           </tbody>
         </table>
@@ -885,7 +1079,7 @@
               <tr>
                 <td>customer can sign in, open portal pages and remains isolated</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>10690 ms</td>
+                <td>8102 ms</td>
               </tr>
           </tbody>
         </table>
@@ -899,12 +1093,12 @@
               <tr>
                 <td>vehicle features use a compact catalogue with management controls</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>4648 ms</td>
+                <td>4200 ms</td>
               </tr>
               <tr>
                 <td>fleet papers register lists all papers and explains the OCR placeholder</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>4961 ms</td>
+                <td>4409 ms</td>
               </tr>
           </tbody>
         </table>
@@ -918,17 +1112,17 @@
               <tr>
                 <td>approval inbox opens the mobile detail sheet</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>4611 ms</td>
+                <td>3913 ms</td>
               </tr>
               <tr>
                 <td>audit filters remain usable at mobile width</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>4633 ms</td>
+                <td>4029 ms</td>
               </tr>
               <tr>
                 <td>saved-on-device page has no horizontal overflow</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>4618 ms</td>
+                <td>3979 ms</td>
               </tr>
           </tbody>
         </table>
@@ -942,28 +1136,28 @@
               <tr>
                 <td>approval inbox renders filters, counts and detail</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>4542 ms</td>
+                <td>4182 ms</td>
               </tr>
               <tr>
                 <td>decided approvals are grouped by month</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>4809 ms</td>
+                <td>4283 ms</td>
               </tr>
               <tr>
                 <td>audit page supports dates, export, manifest and full verification</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>5113 ms</td>
+                <td>4749 ms</td>
               </tr>
               <tr>
                 <td>offline queue page renders without an empty state crash</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>4689 ms</td>
+                <td>4214 ms</td>
               </tr>
           </tbody>
         </table>
       </section>
       <section class="suite">
-        <h3>ui-public.spec.ts <span class="badge ok">9/9 passed</span></h3>
+        <h3>ui-public.spec.ts <span class="badge ok">10/10 passed</span></h3>
         <table>
           <thead><tr><th>Test</th><th>Status</th><th>Duration</th></tr></thead>
           <tbody>
@@ -971,47 +1165,52 @@
               <tr>
                 <td>home renders the booking experience and interactive matcher</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>2711 ms</td>
+                <td>3155 ms</td>
               </tr>
               <tr>
                 <td>quick booking bar pre-fills the contact form</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>3040 ms</td>
+                <td>3006 ms</td>
               </tr>
               <tr>
                 <td>fleet card opens a detail page with mode selection and pre-filled form</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>2233 ms</td>
+                <td>2293 ms</td>
               </tr>
               <tr>
                 <td>public lead form creates a CRM lead with page source</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>3607 ms</td>
+                <td>3618 ms</td>
               </tr>
               <tr>
                 <td>newsletter form reaches the admin subscriber list</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>2465 ms</td>
+                <td>3717 ms</td>
               </tr>
               <tr>
                 <td>cookie consent saves a preference and can be reopened</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>3866 ms</td>
+                <td>4067 ms</td>
               </tr>
               <tr>
                 <td>CaaS page has a live plan selector and plan cards</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>3448 ms</td>
+                <td>3373 ms</td>
               </tr>
               <tr>
                 <td>premium hero and marquee render on every marketing page</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>7192 ms</td>
+                <td>6699 ms</td>
               </tr>
               <tr>
                 <td>all public routes render at desktop width</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>9997 ms</td>
+                <td>8806 ms</td>
+              </tr>
+              <tr>
+                <td>CaaS page shows an explicit error state when the plans API fails</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>6073 ms</td>
               </tr>
           </tbody>
         </table>
@@ -1025,37 +1224,37 @@
               <tr>
                 <td>branch manager can open branch operations pages</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>6673 ms</td>
+                <td>6616 ms</td>
               </tr>
               <tr>
                 <td>dispatcher can open dispatch and fleet pages</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>5874 ms</td>
+                <td>5587 ms</td>
               </tr>
               <tr>
                 <td>driver portal opens its own pages</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>6369 ms</td>
+                <td>5315 ms</td>
               </tr>
               <tr>
                 <td>sales portal opens CRM and fleet pages</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>6931 ms</td>
+                <td>6031 ms</td>
               </tr>
               <tr>
                 <td>support workspace only shows assigned tickets and live diagnostics</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>6137 ms</td>
+                <td>4828 ms</td>
               </tr>
               <tr>
                 <td>partner portal opens dashboard, payouts and analytics</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>5015 ms</td>
+                <td>4137 ms</td>
               </tr>
               <tr>
                 <td>platform billing manager can open finance pages</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>4690 ms</td>
+                <td>3915 ms</td>
               </tr>
           </tbody>
         </table>
@@ -1069,12 +1268,31 @@
               <tr>
                 <td>platform superadmin can open the platform pages</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>8065 ms</td>
+                <td>6108 ms</td>
               </tr>
               <tr>
                 <td>superadmin sees the demo tenant and platform data</td>
                 <td><span class="badge ok">passed</span></td>
-                <td>4098 ms</td>
+                <td>3477 ms</td>
+              </tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="suite">
+        <h3>workspace-switch.spec.ts <span class="badge ok">2/2 passed</span></h3>
+        <table>
+          <thead><tr><th>Test</th><th>Status</th><th>Duration</th></tr></thead>
+          <tbody>
+            
+              <tr>
+                <td>API: workspaces list, own-workspace switch and foreign denial</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>87 ms</td>
+              </tr>
+              <tr>
+                <td>UI: header switcher is hidden for a single-workspace identity</td>
+                <td><span class="badge ok">passed</span></td>
+                <td>3895 ms</td>
               </tr>
           </tbody>
         </table>
@@ -1088,7 +1306,7 @@
     <p class="muted">Artifacts: <span class="mono">playwright-report/index.html</span>, <span class="mono">test-results/results.json</span>, <span class="mono">e2e/</span>.</p>
   </section>
 
-  <p class="footer">Generated from Playwright JSON results · 13 Dec 2026, 2:43 pm · WheelHouse Mobility</p>
+  <p class="footer">Generated from Playwright JSON results · 14 Dec 2026, 2:04 pm · WheelHouse Mobility</p>
 </div>
 </body>
 </html>
