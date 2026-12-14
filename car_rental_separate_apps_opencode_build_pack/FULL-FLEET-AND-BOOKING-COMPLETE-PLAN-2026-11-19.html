@@ -1,0 +1,917 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Complete Build Plan — Full Fleet, Bookings, Multi-Branch (19 Nov 2026)</title>
+<style>
+  :root{
+    --bg:#f5f7fb;--panel:#fff;--ink:#0f172a;--muted:#5b6779;--line:#e2e8f2;
+    --navy:#0b1220;--brand:#2563eb;--teal:#0ea5a4;--green:#047857;--amber:#b45309;--red:#b91c1c;--violet:#6d28d9;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --shadow:0 10px 30px rgba(15,23,42,.07);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.62 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+  a{color:var(--brand);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:1200px;margin:0 auto;padding:0 20px}
+
+  header.hero{background:
+    radial-gradient(900px 420px at 12% 0%,rgba(37,99,235,.38),transparent 62%),
+    radial-gradient(760px 400px at 92% 8%,rgba(14,165,164,.3),transparent 62%),
+    linear-gradient(140deg,#0b1220 0%,#111d36 58%,#0b1220 100%);
+    color:#eaf1ff;padding:52px 0 40px;border-bottom:1px solid #1d2c49}
+  .kicker{display:inline-flex;align-items:center;gap:8px;font-size:11.5px;letter-spacing:.15em;text-transform:uppercase;color:#a7b9d8;border:1px solid #2b3f63;background:rgba(255,255,255,.04);padding:6px 12px;border-radius:999px}
+  .hero h1{font-size:38px;line-height:1.1;margin:16px 0 10px;letter-spacing:-.025em}
+  .hero p{font-size:16.5px;color:#c6d4ea;max-width:950px;margin:0 0 16px}
+  .meta{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:12.5px;color:#a9bcda}
+  .meta strong{color:#eef4ff}
+  .pills{display:flex;flex-wrap:wrap;gap:9px;margin-top:20px}
+  .pill{display:inline-flex;align-items:center;gap:7px;border-radius:999px;padding:7px 13px;font-size:12.5px;font-weight:750;border:1px solid transparent}
+  .pill.ok{background:rgba(4,120,87,.18);border-color:rgba(52,211,153,.42);color:#a7f3d0}
+  .pill.warn{background:rgba(180,83,9,.2);border-color:rgba(251,191,36,.42);color:#fde68a}
+  .pill.info{background:rgba(37,99,235,.2);border-color:rgba(147,197,253,.4);color:#dbeafe}
+
+  nav.top{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.95);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  nav.top .inner{max-width:1200px;margin:0 auto;padding:9px 20px;display:flex;gap:12px;align-items:center;overflow:auto}
+  nav.top a{white-space:nowrap;font-size:12px;font-weight:700;color:#334155;padding:6px 9px;border-radius:8px}
+  nav.top a:hover{background:#eef3fa;color:#0f172a;text-decoration:none}
+
+  main{padding:30px 0 80px}
+  section{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:26px;margin:0 0 20px;box-shadow:var(--shadow)}
+  section>h2{margin:0 0 5px;font-size:23px;letter-spacing:-.015em}
+  section>h2 .n{display:inline-flex;width:30px;height:30px;border-radius:9px;background:#e8efff;color:#1d4ed8;align-items:center;justify-content:center;font-size:13.5px;margin-right:10px;vertical-align:2px}
+  section>p.sub{color:var(--muted);margin:0 0 20px;font-size:14px}
+  h3{font-size:17px;margin:24px 0 9px;letter-spacing:-.01em}
+  h4{font-size:14px;margin:16px 0 7px;text-transform:uppercase;letter-spacing:.06em;color:#475569}
+  p{margin:0 0 11px}
+  ul,ol{margin:0 0 13px;padding-left:21px}
+  li{margin:4px 0}
+  small{color:var(--muted)}
+  code{font-family:var(--mono);font-size:12.3px;background:#eef2f9;border:1px solid #dce5f2;border-radius:5px;padding:1px 5px;color:#1e293b;overflow-wrap:anywhere}
+  pre{font-family:var(--mono);font-size:12.2px;background:#0b1220;color:#dbe6f7;border-radius:12px;padding:16px 18px;overflow:auto;line-height:1.55;border:1px solid #1b2a45}
+  pre .c{color:#8aa4c8} pre .k{color:#93c5fd} pre .s{color:#86efac}
+
+  .grid{display:grid;gap:14px}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(290px,1fr))}
+  .g3{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+  .card{border:1px solid var(--line);border-radius:14px;padding:16px;background:linear-gradient(180deg,#fff,#f9fbff)}
+  .card h3{margin:0;font-size:15px}
+  .card p{margin:7px 0 0;font-size:13.2px;color:#3f4c60}
+  .kpi .l{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);font-weight:800}
+  .kpi .v{font-size:24px;font-weight:850;margin-top:4px;letter-spacing:-.02em}
+
+  .tbl-wrap{overflow:auto;border:1px solid var(--line);border-radius:11px;margin:8px 0 16px}
+  table{border-collapse:collapse;width:100%;font-size:12.7px;background:#fff}
+  th,td{padding:9px 11px;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
+  th{background:#f2f6fd;font-size:10.8px;text-transform:uppercase;letter-spacing:.055em;color:#475569;position:sticky;top:0;z-index:1}
+  tr:last-child td{border-bottom:none}
+  tbody tr:hover{background:#f8faff}
+  .center{text-align:center}
+  .ok{color:var(--green);font-weight:850}
+  .part{color:var(--amber);font-weight:850}
+  .no{color:var(--red);font-weight:850}
+  .sev{display:inline-block;font-size:10px;font-weight:850;letter-spacing:.05em;padding:2px 7px;border-radius:999px;color:#fff}
+  .sev.p0{background:var(--red)} .sev.p1{background:#c2410c} .sev.p2{background:#a16207}
+  .tag{display:inline-block;font-size:10.5px;font-weight:750;padding:2px 8px;border-radius:999px;background:#eef2f9;border:1px solid #dbe3ef;color:#334155}
+  .tag.done{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}
+  .tag.part{background:#fffbeb;border-color:#fde68a;color:#92400e}
+  .tag.plan{background:#eff6ff;border-color:#bfdbfe;color:#1e40af}
+
+  .callout{border-radius:11px;padding:13px 15px;border:1px solid;margin:12px 0;font-size:13.4px}
+  .callout.info{background:#eff6ff;border-color:#bfdbfe;color:#1e3a8a}
+  .callout.warn{background:#fffbeb;border-color:#fde68a;color:#78350f}
+  .callout.danger{background:#fef2f2;border-color:#fecaca;color:#7f1d1d}
+  .callout.ok{background:#ecfdf5;border-color:#a7f3d0;color:#064e3b}
+
+  .matrix td:first-child{font-weight:650}
+  .phase{border-left:3px solid #dbe6f7;margin-left:6px;padding-left:19px}
+  .phase .dot{position:relative;margin:0 0 16px}
+  .phase .dot:before{content:"";position:absolute;left:-26px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--brand);border:3px solid #dbeafe}
+  .phase h4{margin:0 0 4px;color:var(--ink);font-size:14.5px;text-transform:none;letter-spacing:0}
+  .when{font-size:11.5px;color:var(--muted);font-weight:800;text-transform:uppercase;letter-spacing:.07em}
+
+  .toc{display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:9px}
+  .toc a{display:block;border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:#fbfdff;font-size:12.5px;font-weight:650;color:#243449}
+  .toc a:hover{background:#eef4ff;text-decoration:none}
+
+  footer{border-top:1px solid var(--line);padding:20px 0 40px;color:var(--muted);font-size:12.3px}
+  .small{font-size:12.2px;color:var(--muted)}
+  @media print{
+    nav.top{display:none}
+    body{background:#fff;font-size:11px}
+    section{box-shadow:none;break-inside:avoid;border-color:#cbd5e1}
+    header.hero{background:#0b1220!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    th{position:static}
+    .tbl-wrap{overflow:visible}
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <span class="kicker">Complete Build Plan · Audit §7 + §8 · 19 November 2026</span>
+    <h1>Full Fleet + Booking Management<br/>Multi-Tenant · Multi-Business · Multi-Branch</h1>
+    <p>
+      One plan for every asset class — cars, bikes, 3W, tempos, buses, trucks, trailers, JCBs, cranes and
+      equipment — with per-branch variation, complete booking workflows, compliance, maintenance, pricing,
+      reporting and hard tenant/branch isolation.
+    </p>
+    <div class="meta">
+      <span>Repository: <strong>car-booking</strong> (backend + frontend)</span>
+      <span>Baseline: <strong>remediation pass applied</strong> (security, GST, quote tokens, memberships, work orders)</span>
+      <span>Target: <strong>16 weeks</strong> with a 4–5 person team</span>
+      <span>MVP core: <strong>9–10 weeks</strong></span>
+    </div>
+    <div class="pills">
+      <span class="pill ok">✓ Plan covers every §7 and §8 item</span>
+      <span class="pill info">◐ Mixed fleet + per-branch variation</span>
+      <span class="pill warn">Phase-gated: no phase “done” without tests</span>
+    </div>
+  </div>
+</header>
+
+<nav class="top">
+  <div class="inner">
+    <a href="#truth">Reality check</a>
+    <a href="#arch">Architecture</a>
+    <a href="#branch">Branch variation</a>
+    <a href="#fleet">Fleet matrix</a>
+    <a href="#classes">Class specs</a>
+    <a href="#booking">Bookings</a>
+    <a href="#defects">Defects → fixes</a>
+    <a href="#data">Data model</a>
+    <a href="#api">Backend/API</a>
+    <a href="#ui">Frontend/UI</a>
+    <a href="#security">Security</a>
+    <a href="#migration">Migration</a>
+    <a href="#roadmap">Roadmap</a>
+    <a href="#days">First 10 days</a>
+    <a href="#accept">Acceptance</a>
+    <a href="#execute">How I execute</a>
+  </div>
+</nav>
+
+<main class="wrap">
+
+<!-- ============================================================ -->
+<section id="truth">
+  <h2><span class="n">1</span>Reality check: what exists, what is fixed, what remains</h2>
+  <p class="sub">This plan is honest about the baseline. It builds on the remediation already applied; it does not pretend the fleet system is finished.</p>
+
+  <div class="grid g3">
+    <div class="card kpi"><div class="l">Car rental core</div><div class="v">70–80%</div><p>Lead → quote → booking → dispatch → invoice works. Production gaps remain in deposits, manifests, e-invoice and class workflows.</p></div>
+    <div class="card kpi"><div class="l">Multi-tenant</div><div class="v">7 / 10</div><p>Company/branch fences, memberships and switching exist. Branch-level configuration variation is the next layer.</p></div>
+    <div class="card kpi"><div class="l">Multi-asset fleet</div><div class="v">2–3 / 10</div><p>Foundation fields exist. Class-specific forms, compliance, pricing, booking and operations are mostly missing.</p></div>
+  </div>
+
+  <h3>Already in the codebase (after remediation)</h3>
+  <ul>
+    <li><strong>Tenancy:</strong> <code>companyId</code> on operational collections, JWT + tenant lifecycle guards, central branch fences.</li>
+    <li><strong>Multi-business:</strong> Account → Workspace membership, login workspace picker, <code>switch-workspace</code>, header switcher.</li>
+    <li><strong>Branches:</strong> branch model with GSTIN, state code, timezone, invoice prefix; branch selector and branch store.</li>
+    <li><strong>Fleet foundation:</strong> <code>assetClass</code>, <code>ownership</code>, <code>meterType</code>, <code>engineHours</code>, <code>attrs</code>, <code>compliance</code>, <code>depositAmount</code>, <code>financials</code>, <code>telematics</code>.</li>
+    <li><strong>Catalogue:</strong> server-persisted vehicle categories and features (localStorage removed).</li>
+    <li><strong>Pricing:</strong> rate units hour/day/month/km/ton/lift, minimum units and mobilisation in the quote engine.</li>
+    <li><strong>Compliance:</strong> structured object + scheduled expiry sweep for vehicles and drivers.</li>
+    <li><strong>Maintenance:</strong> work orders with downtime status transitions; Vehicle “Work Orders” tab.</li>
+    <li><strong>Booking fixes:</strong> server-derived GST, signed quote links, real odometer requirements, corrected QR verification, cancellation refund policy, deposit ledger, Razorpay booking order/verify APIs.</li>
+    <li><strong>Hardening:</strong> quotas, MFA, CSP/security headers, tenant-bound media, audit interceptor, CI, backup script.</li>
+  </ul>
+
+  <div class="callout warn">
+    <strong>What this plan still has to build:</strong> branch configuration inheritance/override, asset-class registry with dynamic forms,
+    class-specific compliance templates and dispatch blocks, operator qualification matrix, complete per-class booking templates,
+    availability windows/buffers/site allocation, maintenance plans/parts, fuel/tyres/telematics, asset P&amp;L, branch/consolidated reporting,
+    and the UI for all of it.
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="arch">
+  <h2><span class="n">2</span>Target architecture</h2>
+  <p class="sub">The hierarchy that makes “one client, many businesses, many branches, different fleets” work without leakage.</p>
+
+<pre>Account (paying client)
+  └── Workspace (business / tenant / companyId)
+        └── Branch (depot / city / yard)
+              ├── Assets (car, bike, bus, truck, JCB, crane…)
+              ├── Operators / Drivers
+              ├── Rate Card + Booking Template
+              ├── Compliance Profile
+              ├── Work Orders / Fuel / Tyres
+              └── Bookings / Contracts / Invoices</pre>
+
+  <div class="grid g2">
+    <div class="card">
+      <h3>Isolation boundary</h3>
+      <p><strong>Workspace = hard tenant boundary.</strong> Every operational row carries <code>companyId</code>. A user is a member of one or more workspaces with separate roles/branches. Switching workspace issues new tokens.</p>
+    </div>
+    <div class="card">
+      <h3>Branch boundary</h3>
+      <p><strong>Branch = operational boundary.</strong> Every operational row also carries <code>branchId</code>; restricted staff see only assigned branches. Branch managers cannot read another branch’s bookings, assets, expenses or documents.</p>
+    </div>
+    <div class="card">
+      <h3>Configuration boundary</h3>
+      <p>Branches inherit workspace defaults and can override rates, tax, hours, deposits, compliance, invoice series and feature flags. The effective value is resolved by one service, not scattered across screens.</p>
+    </div>
+    <div class="card">
+      <h3>Consolidation</h3>
+      <p>Owners with <code>allBranches</code> get “All branches” views and consolidated P&amp;L. Branch managers get a single-branch view. Consolidated reads never bypass branch fences for restricted users.</p>
+    </div>
+  </div>
+
+  <h3>Configuration resolution</h3>
+<pre>Platform default
+  → Workspace default
+    → Branch override
+      → Asset-class default
+        → Asset-specific override
+
+<span class="c">// One resolver, used by every service</span>
+config.resolve({ companyId, branchId, assetClass, assetId?, section: 'operations' })</pre>
+  <p>Cache key <code>companyId:branchId:assetClass</code>; invalidate on save. No service reads raw company settings for branch-scoped behaviour.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="branch">
+  <h2><span class="n">3</span>Per-branch variation model</h2>
+  <p class="sub">The exact feature you asked for: one tenant, multiple branches, each branch free to run a different fleet and different rules.</p>
+
+<pre><span class="k">BranchConfig</span> {
+  companyId, branchId,
+  identity: { legalName, gstin, stateCode, address, logoUrl, invoicePrefix },
+  operations: {
+    timezone, openTime, closeTime, weeklyOff,
+    bookingBufferMinutes, turnaroundMinutes, maxAdvanceDays, minRentalHours,
+    allowSelfDrive, allowChauffeur, allowOutstation, allowInterstate
+  },
+  assetClasses: ['car','bike','bus','truck','jcb','crane'],
+  classDefaults: {
+    car: { rateCardId, depositAmount, minUnits, complianceTemplateId, operatorRequired:false },
+    bus: { rateCardId, depositAmount, minUnits, complianceTemplateId, operatorRequired:true, manifestRequired:true },
+    jcb: { rateCardId, depositAmount, minUnits, complianceTemplateId, operatorRequired:true, siteRequired:true }
+  },
+  finance: {
+    taxInclusive, defaultTaxRate, invoiceSeries, paymentTermsDays,
+    creditLimit, depositPolicy, cancellationPolicy, lateFeePolicy
+  },
+  compliance: {
+    requiredDocs: {
+      car: ['rc','insurance','puc'],
+      bus: ['rc','insurance','puc','fitness','permit_contract','speed_governor'],
+      truck: ['rc','insurance','puc','fitness','permit_national'],
+      jcb: ['insurance','operator_cert','site_safety']
+    },
+    alertDays: 30,
+    blockDispatchOnExpiry: true
+  },
+  dispatch: { autoAssign, requireOperatorQualification, maxTripsPerDriverPerDay, maxDutyHours },
+  features: { telematics:true, fuelLogs:true, tyreManagement:true, manifests:true }
+}</pre>
+
+  <h3>Example: same workspace, three different branches</h3>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Config</th><th>Hyderabad</th><th>Bengaluru</th><th>Pune</th></tr></thead>
+      <tbody>
+        <tr><td>Asset classes</td><td>Car, Bike</td><td>Bus, Tempo</td><td>JCB, Crane</td></tr>
+        <tr><td>Pricing</td><td>Day + km</td><td>Per day, min 250 km</td><td>Hourly, min 4 h + mobilisation</td></tr>
+        <tr><td>Deposit</td><td>₹5,000</td><td>₹10,000</td><td>₹25,000</td></tr>
+        <tr><td>Compliance</td><td>RC, insurance, PUC</td><td>+ fitness, contract permit, governor</td><td>+ operator cert, site safety</td></tr>
+        <tr><td>Tax state</td><td>36 (TS)</td><td>29 (KA)</td><td>27 (MH)</td></tr>
+        <tr><td>Invoice series</td><td>HYD-INV</td><td>BLR-INV</td><td>PUN-INV</td></tr>
+        <tr><td>Hours</td><td>24×7</td><td>06:00–23:00</td><td>07:00–19:00</td></tr>
+        <tr><td>Booking template</td><td>Self-drive / chauffeur</td><td>Route + manifest</td><td>Site + hourly</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>UI behaviour</h3>
+  <ul>
+    <li>Persistent branch selector; “All branches” only for owners/global staff.</li>
+    <li>Branch Settings tabs: Identity &amp; Tax, Operations, Asset Classes, Rate Cards, Compliance, Finance, Team, Feature Flags.</li>
+    <li>Every setting shows <strong>Inherited from workspace</strong> or <strong>Overridden at this branch</strong>.</li>
+    <li>“Copy configuration from another branch” with a diff preview before save.</li>
+    <li>Branch manager sees only their branch; owner sees all and can compare.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="fleet">
+  <h2><span class="n">4</span>Asset-class coverage — current vs target</h2>
+  <p class="sub">The matrix from the audit, extended with the target state after this plan. Target is full support for every class.</p>
+
+  <h3>Current</h3>
+  <div class="tbl-wrap">
+    <table class="matrix">
+      <thead><tr><th>Capability</th><th class="center">Car</th><th class="center">Bike</th><th class="center">3W</th><th class="center">Tempo</th><th class="center">Bus</th><th class="center">Truck</th><th class="center">Trailer</th><th class="center">JCB</th><th class="center">Crane</th><th class="center">Other</th></tr></thead>
+      <tbody>
+        <tr><td>Registry &amp; specs</td><td class="center ok">●</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Compliance documents</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Driver/operator qualification</td><td class="center ok">●</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Booking model</td><td class="center ok">●</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Pricing per unit</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Availability &amp; conflicts</td><td class="center ok">●</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Dispatch / allocation</td><td class="center ok">●</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Maintenance / workshop</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Fuel / energy</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Telematics / GPS</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Asset P&amp;L</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Customer catalogue</td><td class="center ok">●</td><td class="center no">○</td><td class="center no">○</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Reports by class</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Target after this plan</h3>
+  <div class="callout ok">
+    Every capability becomes <strong>●</strong> for every class through one shared engine: registry + dynamic schema, booking templates,
+    rate cards, availability blocks, compliance templates, operator qualification, work orders, fuel/tyres, telematics adapter and class reports.
+    Class-specific differences live in data/configuration, not separate codebases.
+  </div>
+
+  <h3>What each class will get</h3>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Class</th><th>Required attributes</th><th>Compliance</th><th>Operator</th><th>Booking / pricing units</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Car / SUV</strong></td><td>seats, fuel, transmission, AC, luggage, chassis/engine no., ownership, vendor, deposit, fuel policy</td><td>RC, insurance, PUC</td><td>Optional chauffeur</td><td>Hour/day + km slab; self-drive KYC</td></tr>
+        <tr><td><strong>Bike / Scooter</strong></td><td>engine cc, helmet count, side bags, top box, MCWG licence, deposit, km cap</td><td>RC, insurance, PUC</td><td>Self-drive only</td><td>Hour/day + km cap; damage waiver</td></tr>
+        <tr><td><strong>Auto / 3W</strong></td><td>passenger vs goods, seating, permit type, CNG, meter/fare</td><td>RC, insurance, permit</td><td>Badge required</td><td>Short-hop / day; driver duty</td></tr>
+        <tr><td><strong>Tempo / Traveller</strong></td><td>9–17 seats, AC/non-AC, luggage, contract-carriage permit</td><td>RC, insurance, PUC, permit</td><td>HMV + badge</td><td>Per day + min km; multiple stops; batta; night halt</td></tr>
+        <tr><td><strong>Bus / Coach</strong></td><td>seat layout, stage/contract permit, fitness, speed governor, AIS-140 GPS, conductor, route</td><td>+ fitness, permit, governor, GPS</td><td>HMV + bus badge + conductor</td><td>Per day + min km; manifest; monthly contract</td></tr>
+        <tr><td><strong>Truck / Lorry</strong></td><td>tonnage, body, axles, national permit, goods tax, consignor/consignee, load type</td><td>RC, insurance, PUC, fitness, permit</td><td>HMV</td><td>Per trip / ton / km; e-way bill; halting</td></tr>
+        <tr><td><strong>Trailer / Container</strong></td><td>capacity, axle count, coupling, tractor mapping, container no.</td><td>Insurance, fitness, road tax</td><td>Tractor driver</td><td>Per trip; detention/demurrage; port/ICD</td></tr>
+        <tr><td><strong>JCB / Excavator</strong></td><td>engine-hour meter, bucket/attachments, tonnage, site, operator cert</td><td>Insurance, operator cert, site safety</td><td>Certified operator</td><td>Hourly + minimum hours + mobilisation; diesel at site</td></tr>
+        <tr><td><strong>Crane</strong></td><td>lifting capacity, boom length, load chart, radius, road-move permit, rigger cert</td><td>Insurance, permit, operator + rigger cert</td><td>Certified crew</td><td>Per lift / hour + crew + mobilisation</td></tr>
+        <tr><td><strong>Other equipment</strong></td><td>registry schema per type (roller, paver, mixer, boom lift, ambulance, tractor, tanker)</td><td>Type-specific</td><td>Certified operator where required</td><td>Hour/day; project allocation</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="classes">
+  <h2><span class="n">5</span>Asset-class registry — no hard-coded forms</h2>
+  <p class="sub">Add or change an asset class without rewriting the UI or backend validation.</p>
+
+<pre><span class="k">AssetClassRegistry</span> {
+  code: 'bus',
+  label: 'Bus / Coach',
+  attrSchema: { <span class="c">/* JSON Schema: seats, layout, ac, permitType, gps… */</span> },
+  requiredCompliance: ['rc','insurance','puc','fitness','permit_contract','speed_governor'],
+  operatorQualification: ['HMV','Bus Badge'],
+  bookingTemplate: 'bus_route',
+  defaultRateUnits: ['day','km'],
+  meterType: 'km',
+  active: true
+}</pre>
+
+  <ul>
+    <li>Backend validates <code>attrs</code> with AJV against the class schema.</li>
+    <li>Frontend renders the asset form from the same schema (text, number, select, multi-select, date, file).</li>
+    <li>Required compliance and operator qualifications are enforced at dispatch.</li>
+    <li>Adding a new type is one registry row + schema, not a new page.</li>
+  </ul>
+
+  <h3>Asset document (target)</h3>
+<pre><span class="k">Asset</span> {
+  companyId, branchId,
+  assetClass, assetType, regNo, chassisNo, engineNo,
+  ownership: 'owned'|'leased'|'vendor', vendorId,
+  meter: { type: 'km'|'hours', current, lastReadingAt },
+  attrs: { <span class="c">/* validated per class */</span> },
+  compliance: {
+    rc?:        { number, expiry, fileRef, verifiedAt },
+    insurance?: { provider, policyNo, validFrom, validTo, idv, fileRef },
+    puc?:       { number, validTo, fileRef },
+    fitness?:   { number, validTo, fileRef },
+    permits?:   [{ type, number, validFrom, validTo, states[], fileRef }],
+    roadTax?:   { paidTo, fileRef },
+    gpsDevice?: { imei, provider, validTo }
+  },
+  documents: [{ type, number, issuer, issuedAt, expiresAt, fileRef, verifiedAt }],
+  status, rateCardId, depositAmount, projectSiteId?, telematicsId?,
+  financials: { purchasePrice, purchaseDate, emi, lease, residualValue, depreciationRate }
+}</pre>
+</section>
+
+<!-- ============================================================ -->
+<section id="booking">
+  <h2><span class="n">6</span>Booking management — complete flow target</h2>
+  <p class="sub">The booking engine is the strongest part of the product; this plan closes the remaining production gaps per asset class.</p>
+
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Stage</th><th>Current</th><th>Target / exact addition</th></tr></thead>
+      <tbody>
+        <tr><td>Lead capture</td><td><span class="tag done">DONE</span></td><td>Add WhatsApp/OTP capture; Meta webhook becomes a real lead source with signature verification and tenant mapping.</td></tr>
+        <tr><td>Lead → customer</td><td><span class="tag done">DONE</span></td><td>Portal invite link already generated; add resend/expiry UI and staff “copy invite” action.</td></tr>
+        <tr><td>Quote</td><td><span class="tag done">DONE</span></td><td>Signed token + server GST already added; add multi-stop/route line items and class-specific charges.</td></tr>
+        <tr><td>Booking creation</td><td><span class="tag part">PARTIAL</span></td><td>Template validation per class; deposit/pre-auth UI; multi-stop; passenger manifest; site/project fields.</td></tr>
+        <tr><td>Availability</td><td><span class="tag part">PARTIAL</span></td><td>Maintenance windows, turnaround buffers, operator shifts, site deployment, timezone-aware calendar, slot locks.</td></tr>
+        <tr><td>Assignment</td><td><span class="tag part">PARTIAL</span></td><td>Operator qualification check against asset class + branch; expiry checks; fatigue/duty limits.</td></tr>
+        <tr><td>Trip lifecycle</td><td><span class="tag done">DONE</span></td><td>Add multi-leg/relay, live tracking link, and class-specific state extensions where needed.</td></tr>
+        <tr><td>Handover / inspection</td><td><span class="tag part">PARTIAL</span></td><td>Real odometer/QR already fixed; add class-specific checklists, PDF archive, media retention, damage claim workflow.</td></tr>
+        <tr><td>Contract / e-sign</td><td><span class="tag part">PARTIAL</span></td><td>OTP/Aadhaar e-sign option, signed PDF archive, versioned terms per branch/class.</td></tr>
+        <tr><td>Payments</td><td><span class="tag part">PARTIAL</span></td><td>Booking Razorpay order/verify backend added; add UI checkout, webhook reconciliation, deposit pre-auth.</td></tr>
+        <tr><td>Invoice / GST</td><td><span class="tag part">PARTIAL</span></td><td>Server GST + place of supply already added; add credit notes, e-invoice IRN, e-way bill, GSTR export.</td></tr>
+        <tr><td>Cancellation / refund</td><td><span class="tag done">DONE</span></td><td>Policy computation added; add approval workflow and gateway refund execution.</td></tr>
+        <tr><td>Rewards / referrals</td><td><span class="tag done">DONE</span></td><td>Make rules asset-class and branch aware.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Per-class booking templates (target)</h3>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Class</th><th>Required booking inputs</th><th>Pricing model</th><th>Dispatch resource</th></tr></thead>
+      <tbody>
+        <tr><td>Car self-drive</td><td>dates, pickup/drop, km, fuel policy, KYC, deposit</td><td>day/hour + km slab + deposit</td><td>asset</td></tr>
+        <tr><td>Car chauffeur</td><td>package hours/km, pickup/drop, driver batta, night halt</td><td>package + extra km/hour + batta</td><td>asset + driver</td></tr>
+        <tr><td>Bike</td><td>dates, helmet count, km cap, MCWG licence, deposit</td><td>hour/day + km cap + waiver</td><td>asset</td></tr>
+        <tr><td>Auto / 3W</td><td>passenger/goods, stops, permit</td><td>short-hop / day</td><td>asset + driver</td></tr>
+        <tr><td>Tempo</td><td>seats, multiple stops, luggage, night halt</td><td>day + min km + batta</td><td>asset + driver</td></tr>
+        <tr><td>Bus</td><td>route, stops, passengers, manifest, conductor, permit</td><td>day + min km / monthly contract</td><td>asset + driver + conductor</td></tr>
+        <tr><td>Truck</td><td>consignor/consignee, load, tonnage, drops, e-way bill</td><td>trip / ton / km + halting</td><td>asset + driver</td></tr>
+        <tr><td>Trailer</td><td>tractor unit, container no., port/ICD, detention</td><td>trip + detention/demurrage</td><td>tractor + trailer</td></tr>
+        <tr><td>JCB</td><td>site, hours/days, minimum hours, mobilisation, operator, diesel</td><td>hour + min hours + mobilisation</td><td>asset + operator</td></tr>
+        <tr><td>Crane</td><td>site, lift plan, capacity, crew, permit, mobilisation</td><td>lift/hour + crew + mobilisation</td><td>asset + operator + rigger</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="defects">
+  <h2><span class="n">7</span>Booking defects from the audit — exact fixes and status</h2>
+  <p class="sub">Each defect is mapped to the code change, the target behaviour and the acceptance test.</p>
+
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Defect</th><th>Status</th><th>Exact fix</th><th>Acceptance</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Tax rate client-controlled</strong><br/><code>booking.dto.ts</code></td>
+          <td><span class="tag done">FIXED</span></td>
+          <td>Rate derived from company/branch settings; client <code>taxRate</code> ignored; default 18%, cap 28%.</td>
+          <td>Client sends 0% or 28%; invoice still uses branch GST.</td>
+        </tr>
+        <tr>
+          <td><strong>Odometer/fuel fabricated</strong><br/><code>bookings.service.ts</code></td>
+          <td><span class="tag done">FIXED</span></td>
+          <td>Require a real reading; fall back to vehicle <code>currentKm</code>; never 15000/100%.</td>
+          <td>Handover without reading fails or uses the vehicle meter.</td>
+        </tr>
+        <tr>
+          <td><strong>QR pass broken</strong><br/>populate on string refs; wrong field names</td>
+          <td><span class="tag done">FIXED</span></td>
+          <td>Explicit tenant-scoped lookups; use <code>currentKm</code>; driver ownership check fixed.</td>
+          <td>Driver scans pass; sees correct vehicle/customer; another driver is denied.</td>
+        </tr>
+        <tr>
+          <td><strong>Public quote unprotected</strong></td>
+          <td><span class="tag done">FIXED</span></td>
+          <td>HMAC token bound to quote + tenant + expiry; validity and status enforced; PII minimised; throttled.</td>
+          <td>No token → 404; expired → 404; another tenant’s token → 404.</td>
+        </tr>
+        <tr>
+          <td><strong>No security deposit</strong></td>
+          <td><span class="tag part">PARTIAL</span></td>
+          <td>Backend deposit amount/status + hold/release/forfeit added. Remaining: UI + Razorpay pre-auth + deposit invoice line.</td>
+          <td>Hold → release/forfeit with audit; balance and invoice reflect it.</td>
+        </tr>
+        <tr>
+          <td><strong>Hardcoded CaaS fallbacks</strong><br/><code>subscriptions.service.ts</code></td>
+          <td><span class="tag done">FIXED</span></td>
+          <td>Removed fabricated odometer/deposit defaults; missing values stay null and require real input.</td>
+          <td>Handover without reading does not invent 14250/15800.</td>
+        </tr>
+        <tr>
+          <td><strong>Availability duration-only</strong></td>
+          <td><span class="tag plan">PLANNED</span></td>
+          <td>Availability engine with maintenance windows, turnaround buffers, operator shifts, site deployment, timezone, slot locks.</td>
+          <td>Two overlapping bookings blocked; buffer respected; maintenance blocks dispatch.</td>
+        </tr>
+        <tr>
+          <td><strong>Cancellation policy not executed</strong></td>
+          <td><span class="tag done">FIXED</span></td>
+          <td>Compute refund % from free window/late %, store policy snapshot + <code>refundDue</code>.</td>
+          <td>Cancel 48 h before → full; 2 h before → late %; amount recorded.</td>
+        </tr>
+        <tr>
+          <td><strong>No multi-stop / manifest / site</strong></td>
+          <td><span class="tag plan">PLANNED</span></td>
+          <td>Booking template + <code>stops[]</code>, <code>manifest[]</code>, <code>projectSiteId</code>; validation per class.</td>
+          <td>Bus manifest count equals passenger count; truck accepts 3 drops; JCB requires site.</td>
+        </tr>
+        <tr>
+          <td><strong>No online payment UI</strong></td>
+          <td><span class="tag plan">PLANNED</span></td>
+          <td>Booking checkout using new order/verify APIs; webhook reconciliation; idempotency; receipt.</td>
+          <td>Pay → booking paid; replay blocked; webhook and UI agree.</td>
+        </tr>
+        <tr>
+          <td><strong>No e-invoice / e-way bill / credit notes</strong></td>
+          <td><span class="tag plan">PLANNED</span></td>
+          <td>IRN/e-way integration adapter; credit note model; GSTR export; place of supply already stored.</td>
+          <td>Invoice gets IRN; credit note reverses; GSTR JSON matches ledger.</td>
+        </tr>
+        <tr>
+          <td><strong>No driver qualification check</strong></td>
+          <td><span class="tag plan">PLANNED</span></td>
+          <td>Qualification matrix per class/branch; assignment blocked when licence/badge/medical missing or expired.</td>
+          <td>HMV driver on bus allowed; LMV-only driver blocked; expired badge blocked.</td>
+        </tr>
+        <tr>
+          <td><strong>No handover PDF / OTP e-sign</strong></td>
+          <td><span class="tag plan">PLANNED</span></td>
+          <td>Server-side PDF archive; OTP/Aadhaar e-sign provider; immutable version per branch/class.</td>
+          <td>Signed contract downloadable; OTP required; audit hash stored.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="data">
+  <h2><span class="n">8</span>Data model — the complete schema set</h2>
+  <p class="sub">Additive collections, all tenant + branch scoped.</p>
+
+  <div class="grid g2">
+    <div class="card">
+      <h3>Core</h3>
+      <p><code>branchconfigs</code>, <code>assetclassregistry</code>, <code>assets</code>, <code>operators</code>, <code>projectsites</code>.</p>
+    </div>
+    <div class="card">
+      <h3>Commercial</h3>
+      <p><code>ratecards</code>, <code>bookingtemplates</code>, <code>bookings</code>, <code>contracts</code>, <code>invoices</code>, <code>creditnotes</code>.</p>
+    </div>
+    <div class="card">
+      <h3>Compliance</h3>
+      <p><code>compliancetemplates</code>, <code>compliancedocuments</code>, <code>renewaltasks</code>.</p>
+    </div>
+    <div class="card">
+      <h3>Operations</h3>
+      <p><code>maintenanceplans</code>, <code>workorders</code>, <code>parts</code>, <code>stockmovements</code>, <code>fuellogs</code>, <code>tyres</code>, <code>telematicsdevices</code>, <code>breakdowns</code>.</p>
+    </div>
+  </div>
+
+  <h3>Key indexes</h3>
+<pre>assets:            { companyId, branchId, status }
+assets:            { companyId, branchId, assetClass }
+assets:            { companyId, regNo } unique
+ratecards:         { companyId, branchId, assetClass, name } unique
+bookings:          { companyId, branchId, scheduledAt, status }
+availability:      { companyId, branchId, assetId, startAt } unique (slot lock)
+compliancedocs:    { companyId, branchId, expiresAt }
+workorders:        { companyId, branchId, vehicleId, status }
+fuellogs:          { companyId, branchId, assetId, filledAt }</pre>
+
+  <div class="callout info">
+    <strong>Why one <code>assets</code> collection?</strong> Central search, shared compliance jobs, cross-class utilisation and a single
+    file/photo pipeline. Class differences live in validated <code>attrs</code>, not separate tables.
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="api">
+  <h2><span class="n">9</span>Backend build plan</h2>
+  <p class="sub">Modules, endpoints, permissions and background jobs.</p>
+
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Module</th><th>Endpoints (examples)</th><th>Permission</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td>branches</td><td><code>GET/PATCH /branches/:id/config</code>, <code>POST /branches/:id/copy-config</code></td><td><code>settings.manage</code></td><td>Inherit/override merge, validation, cache invalidation</td></tr>
+        <tr><td>asset classes</td><td><code>GET /asset-classes</code>, <code>PATCH /asset-classes/:code</code></td><td><code>vehicles.view/manage</code></td><td>JSON schema registry</td></tr>
+        <tr><td>assets</td><td><code>GET/POST/PATCH /assets</code>, <code>POST /assets/:id/transfer</code></td><td><code>vehicles.view/manage</code></td><td>AJV validation, meter, compliance, site</td></tr>
+        <tr><td>rate cards</td><td><code>GET/POST/PATCH /rate-cards</code>, <code>POST /rate-cards/quote</code></td><td><code>quotes.view/create</code></td><td>Server price only</td></tr>
+        <tr><td>booking templates</td><td><code>GET /booking-templates</code>, <code>PATCH /booking-templates/:code</code></td><td><code>settings.manage</code></td><td>Fields, manifest, state machine</td></tr>
+        <tr><td>availability</td><td><code>GET /availability</code>, <code>POST /availability/check</code></td><td><code>bookings.view</code></td><td>Buffers, maintenance, shifts, site</td></tr>
+        <tr><td>bookings</td><td><code>POST /bookings</code>, <code>PATCH /bookings/:id/assign</code></td><td><code>bookings.create/edit</code></td><td>Template + qualification + slot lock</td></tr>
+        <tr><td>compliance</td><td><code>GET/POST /compliance/documents</code>, <code>GET /compliance/expiring</code></td><td><code>kyc.view/manage</code></td><td>Expiry job, dispatch block</td></tr>
+        <tr><td>maintenance</td><td><code>GET/POST /maintenance/plans</code>, <code>GET/POST /work-orders</code></td><td><code>vehicles.manage</code></td><td>Due by km/hours, downtime block</td></tr>
+        <tr><td>fuel / tyres</td><td><code>GET/POST /fuel-logs</code>, <code>GET/POST /tyres</code></td><td><code>vehicles.manage</code></td><td>Efficiency, rotation, retread</td></tr>
+        <tr><td>operators</td><td><code>GET/POST /operators</code>, <code>GET /operators/eligible</code></td><td><code>drivers.view/manage</code></td><td>Qualification + shift + expiry</td></tr>
+        <tr><td>reports</td><td><code>GET /reports/branch-pnl</code>, <code>/asset-class-utilisation</code>, <code>/compliance-expiry</code></td><td><code>reports.view</code></td><td>Branch + consolidated</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Background jobs</h3>
+  <ul>
+    <li>Compliance expiry sweep (daily): vehicles, drivers, operators, permits, insurance, PUC, fitness.</li>
+    <li>Preventive maintenance due (daily): by km/hours, auto-create work orders.</li>
+    <li>Availability cache warm-up (optional) and stale lock cleanup.</li>
+    <li>Invoice/e-way retry queue.</li>
+    <li>Backup and retention jobs.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="ui">
+  <h2><span class="n">10</span>Frontend / UI build plan</h2>
+  <p class="sub">Exactly which screens will exist and how branch variation is shown.</p>
+
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Route</th><th>Screen</th><th>Key components</th></tr></thead>
+      <tbody>
+        <tr><td><code>/admin/fleet/assets</code></td><td>Asset list</td><td>Branch filter, class filter, compliance status, meter, utilisation</td></tr>
+        <tr><td><code>/admin/fleet/assets/new</code></td><td>Dynamic asset form</td><td>Class selector, schema-rendered fields, compliance upload, rate card/deposit</td></tr>
+        <tr><td><code>/admin/fleet/assets/:id</code></td><td>Asset 360</td><td>Overview, specs, compliance, documents, work orders, fuel, tyres, P&amp;L, history</td></tr>
+        <tr><td><code>/admin/fleet/classes</code></td><td>Asset class registry</td><td>Class cards, required docs, operator qualification, default units</td></tr>
+        <tr><td><code>/admin/fleet/rate-cards</code></td><td>Rate cards</td><td>Rules builder (unit, slabs, min, batta, mobilisation), branch/class scope</td></tr>
+        <tr><td><code>/admin/fleet/compliance</code></td><td>Compliance centre</td><td>Expiring soon, expired, by branch/class, verify/renew, dispatch blocks</td></tr>
+        <tr><td><code>/admin/fleet/maintenance</code></td><td>Maintenance</td><td>Plans, due list, work orders, parts, vendors, downtime</td></tr>
+        <tr><td><code>/admin/fleet/fuel</code></td><td>Fuel &amp; tyres</td><td>Fill logs, efficiency, tyre positions/rotation/retread</td></tr>
+        <tr><td><code>/admin/fleet/operators</code></td><td>Operators</td><td>Qualification matrix, shifts, expiries, duty limits</td></tr>
+        <tr><td><code>/admin/fleet/sites</code></td><td>Project sites</td><td>JCB/crane deployment, site contact, mobilisation</td></tr>
+        <tr><td><code>/admin/settings/branches/:id</code></td><td>Branch settings</td><td>Identity/tax, operations, classes, rates, compliance, finance, team, flags</td></tr>
+        <tr><td><code>/admin/bookings/new</code></td><td>Template booking wizard</td><td>Template steps, manifest, stops, site, deposit, checkout</td></tr>
+        <tr><td><code>/admin/reports/branch-pnl</code></td><td>Branch P&amp;L</td><td>Revenue, cost, utilisation, comparison, export</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>UI rules</h3>
+  <ul>
+    <li>Branch context is visible on every operational screen and sent with every query.</li>
+    <li>“Inherited” vs “Overridden” chips on branch settings.</li>
+    <li>Dynamic forms render from the class schema — no class-specific page forks.</li>
+    <li>Compliance expiry and qualification blocks are shown before submit, not after a server error.</li>
+    <li>Owners get branch comparison; branch managers never see the selector for another branch.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="security">
+  <h2><span class="n">11</span>Security and isolation</h2>
+
+  <div class="grid g2">
+    <div>
+      <h3>Hard rules</h3>
+      <ul>
+        <li>Every operational query requires <code>companyId</code> + <code>branchId</code>.</li>
+        <li>No raw <code>findById</code> on tenant data; scoped repository/guard only.</li>
+        <li>Branch-restricted users: fail-closed fences on read, write, export, report and file access.</li>
+        <li>Workspace switching issues new tokens; roles/branches never carry across.</li>
+        <li>Cross-branch transfers are explicit, approved and audited.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Data protection</h3>
+      <ul>
+        <li>Field-level encryption for Aadhaar/PAN/bank; masked by default.</li>
+        <li>Tenant-bound signed media; no public KYC/contract URLs.</li>
+        <li>Audit every mutation, transfer, export and impersonation.</li>
+        <li>Rate limits per session/tenant; idempotent payments/bookings.</li>
+        <li>MFA, CSP/HSTS, secrets manager, backups and DR drills.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>Isolation test matrix</h3>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Probe</th><th>Expected</th></tr></thead>
+      <tbody>
+        <tr><td>Tenant A branch A1 reads A2 asset</td><td>403/404</td></tr>
+        <tr><td>Tenant A branch A1 lists bookings with header spoof A2</td><td>Only A1 rows</td></tr>
+        <tr><td>Tenant B reads Tenant A file link</td><td>401/403</td></tr>
+        <tr><td>Branch manager requests consolidated P&amp;L</td><td>403</td></tr>
+        <tr><td>Owner “All branches” P&amp;L</td><td>200, sums equal branch totals</td></tr>
+        <tr><td>Switch workspace with a stale role</td><td>New token, old role ignored</td></tr>
+        <tr><td>Expired permit dispatch</td><td>Blocked with reason</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="migration">
+  <h2><span class="n">12</span>Data migration &amp; rollout</h2>
+
+  <ol>
+    <li><strong>Additive schema:</strong> new collections/fields only; no destructive rename.</li>
+    <li><strong>Backfill:</strong> existing vehicles → <code>assetClass='car'</code>; categories mapped to class; branch config from company settings; compliance from <code>documents[]</code>; rate cards from packages; driver qualifications from licence type.</li>
+    <li><strong>Index build:</strong> controlled script, off-peak, with validation.</li>
+    <li><strong>Data quality report:</strong> missing branchId, invalid class, missing compliance, duplicate registration.</li>
+    <li><strong>Feature flags:</strong> <code>fleet.branchConfig</code>, <code>fleet.classRegistry</code>, <code>fleet.rateCards</code>, <code>fleet.compliance</code>, <code>fleet.telematics</code>.</li>
+    <li><strong>Shadow period:</strong> new config read alongside old behaviour; compare outputs.</li>
+    <li><strong>Cutover per tenant:</strong> pilot workspace → cohort → all.</li>
+    <li><strong>Rollback:</strong> flags off; additive fields harmless; database backup before cutover.</li>
+  </ol>
+</section>
+
+<!-- ============================================================ -->
+<section id="roadmap">
+  <h2><span class="n">13</span>Phased roadmap (16 weeks)</h2>
+  <p class="sub">Assumes 2 backend + 2 frontend + 1 QA + part-time DevOps/design. Scale linearly for a smaller team.</p>
+
+  <div class="phase">
+    <div class="dot"><div class="when">Phase 0 · Week 1</div><h4>Design freeze &amp; fixtures</h4>
+      <ul>
+        <li>Freeze BranchConfig, AssetClassRegistry, RateCard, BookingTemplate and compliance template schemas.</li>
+        <li>Create seed fixtures: 1 workspace, 3 branches, 6 asset classes, different rates/tax/compliance.</li>
+        <li>Define acceptance tests and migration map.</li>
+      </ul>
+      <p class="small"><strong>Gate:</strong> schema review signed; fixtures load; test plan approved.</p>
+    </div>
+  </div>
+
+  <div class="phase">
+    <div class="dot"><div class="when">Phase 1 · Weeks 2–3</div><h4>Branch variation backbone</h4>
+      <ul>
+        <li><code>branchconfigs</code> + resolver + cache invalidation.</li>
+        <li>Branch Settings UI: Identity/Tax, Operations, Classes, Compliance, Finance.</li>
+        <li>Branch-specific invoice prefix, GST state, rate-card selection, operating hours.</li>
+        <li>Branch transfer service for assets/drivers (approved + audited).</li>
+      </ul>
+      <p class="small"><strong>Gate:</strong> two branches with different tax/rates/series/hours pass tests; branch manager isolation green.</p>
+    </div>
+  </div>
+
+  <div class="phase">
+    <div class="dot"><div class="when">Phase 2 · Weeks 4–6</div><h4>Asset class registry + compliance</h4>
+      <ul>
+        <li>Registry + AJV validation + dynamic asset form.</li>
+        <li>Class-specific compliance templates, document centre, expiry sweep, dispatch block.</li>
+        <li>Operator qualification matrix and eligibility API.</li>
+        <li>Seed car/bike/bus/truck/JCB/crane assets.</li>
+      </ul>
+      <p class="small"><strong>Gate:</strong> each class can be created/validated; expired permit blocks dispatch; qualification blocks assignment.</p>
+    </div>
+  </div>
+
+  <div class="phase">
+    <div class="dot"><div class="when">Phase 3 · Weeks 7–9</div><h4>Pricing, booking templates, availability</h4>
+      <ul>
+        <li>Rate cards + server quote engine per class.</li>
+        <li>Booking templates, manifests, stops, project site, deposit, checkout.</li>
+        <li>Availability engine with buffers, maintenance, shifts, slot locks.</li>
+        <li>Per-class booking wizard and dispatch board.</li>
+      </ul>
+      <p class="small"><strong>Gate:</strong> car, bus, truck, JCB and crane book end-to-end with correct price and no double booking.</p>
+    </div>
+  </div>
+
+  <div class="phase">
+    <div class="dot"><div class="when">Phase 4 · Weeks 10–12</div><h4>Fleet operations</h4>
+      <ul>
+        <li>Preventive plans, work orders, parts/vendors, downtime.</li>
+        <li>Fuel logs/efficiency, tyres, breakdown tickets, telematics adapter.</li>
+        <li>Asset P&amp;L with depreciation/EMI/lease.</li>
+      </ul>
+      <p class="small"><strong>Gate:</strong> downtime blocks availability; fuel/maintenance costs reconcile to P&amp;L.</p>
+    </div>
+  </div>
+
+  <div class="phase">
+    <div class="dot"><div class="when">Phase 5 · Weeks 13–14</div><h4>Reports, dashboards, consolidated views</h4>
+      <ul>
+        <li>Branch dashboard, consolidated owner dashboard, asset/operator 360.</li>
+        <li>Class utilisation, compliance expiry, fuel efficiency, maintenance cost, branch P&amp;L, GST summary.</li>
+        <li>Exports with tenant/branch scope and PII masking.</li>
+      </ul>
+      <p class="small"><strong>Gate:</strong> branch totals equal consolidated; exports match UI.</p>
+    </div>
+  </div>
+
+  <div class="phase">
+    <div class="dot"><div class="when">Phase 6 · Weeks 15–16</div><h4>Hardening, migration rehearsal, UAT</h4>
+      <ul>
+        <li>Security (IDOR/branch/price/compliance), load tests, index review.</li>
+        <li>Migration rehearsal + rollback drill; backup/restore.</li>
+        <li>Admin/branch runbooks, training, pilot rollout.</li>
+      </ul>
+      <p class="small"><strong>Gate:</strong> all acceptance criteria green; sign-off.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="days">
+  <h2><span class="n">14</span>Exact first 10 working days</h2>
+  <p class="sub">This is the execution sequence I will follow immediately after approval.</p>
+
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Day</th><th>Deliverable</th><th>Files / modules</th><th>Test</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>BranchConfig schema + resolver skeleton</td><td><code>src/branches/schemas/branch-config.schema.ts</code>, <code>config-resolver.service.ts</code></td><td>Resolver precedence unit tests</td></tr>
+        <tr><td>2</td><td>Branch config API + backfill</td><td><code>branches.controller.ts</code>, migration script</td><td>Two branches, different values</td></tr>
+        <tr><td>3</td><td>Branch Settings UI (Identity/Tax + Operations)</td><td><code>features/branches/settings/*</code></td><td>Inherit/override + save/load</td></tr>
+        <tr><td>4</td><td>Asset class registry + seed</td><td><code>src/fleet/asset-classes/*</code></td><td>Schema validation per class</td></tr>
+        <tr><td>5</td><td>Dynamic asset form</td><td><code>features/fleet/components/DynamicAssetForm.tsx</code></td><td>Car/bus/JCB forms render + validate</td></tr>
+        <tr><td>6</td><td>Compliance documents API</td><td><code>src/compliance/*</code></td><td>Required docs, expiry, dispatch block</td></tr>
+        <tr><td>7</td><td>Compliance centre UI + expiry job</td><td><code>features/fleet/compliance/*</code></td><td>Expired asset blocked</td></tr>
+        <tr><td>8</td><td>Rate card schema + quote engine</td><td><code>src/pricing/*</code></td><td>Hour/day/km/ton/lift tests</td></tr>
+        <tr><td>9</td><td>Booking template + availability design</td><td><code>src/bookings/templates/*</code>, availability service</td><td>Conflict + buffer tests</td></tr>
+        <tr><td>10</td><td>Integration pass + demo seed</td><td>3 branches / 6 classes / class bookings</td><td>Tenant + branch isolation E2E</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="accept">
+  <h2><span class="n">15</span>Acceptance criteria (definition of 100%)</h2>
+
+  <div class="grid g2">
+    <div class="card">
+      <h3>Multi-branch</h3>
+      <ul>
+        <li>Create one workspace with 3 branches.</li>
+        <li>Each branch has different asset classes, rates, tax state, invoice series, hours and compliance.</li>
+        <li>Owner sees consolidated P&amp;L; branch manager sees only their branch.</li>
+        <li>Copy config from another branch + override only what differs.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Mixed fleet</h3>
+      <ul>
+        <li>Create car, bike, bus, truck, JCB and crane with class-valid attributes.</li>
+        <li>Each has class-specific compliance and operator qualification.</li>
+        <li>Expired document blocks dispatch; unqualified operator blocked.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Bookings</h3>
+      <ul>
+        <li>Car self-drive, bus route/manifest, truck e-way, JCB hourly, crane lift all book end-to-end.</li>
+        <li>Server price matches rate card; client tampering ignored.</li>
+        <li>No double booking; buffers, maintenance and shifts respected.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Operations</h3>
+      <ul>
+        <li>Work order downtime blocks availability.</li>
+        <li>Fuel/maintenance/tyre costs roll into asset P&amp;L.</li>
+        <li>Compliance and maintenance reports match source data.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Security</h3>
+      <ul>
+        <li>Two tenants × two branches isolation suite green.</li>
+        <li>No cross-branch reads, writes, files, exports or reports.</li>
+        <li>Price, tax and compliance cannot be bypassed by client input.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Quality</h3>
+      <ul>
+        <li><code>nest build</code>, Jest, <code>tsc</code>, Vitest and Playwright all green.</li>
+        <li>Migration script idempotent; rollback tested.</li>
+        <li>Runbooks, seed data and acceptance scripts delivered.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="execute">
+  <h2><span class="n">16</span>How I will handle and execute it</h2>
+
+  <ol>
+    <li><strong>Worktree + branch per phase.</strong> No direct changes on the main branch during a phase.</li>
+    <li><strong>Additive schema first.</strong> New collections/fields with defaults; existing car flows keep working.</li>
+    <li><strong>Feature flags.</strong> Each module can be turned off per workspace during rollout.</li>
+    <li><strong>Backend + tests before UI.</strong> No page is wired until its API and validation are proven.</li>
+    <li><strong>Seed fixtures.</strong> Three demo branches with different classes/rates/tax/compliance for UAT.</li>
+    <li><strong>Gate checks after every phase:</strong> build, type-check, unit, integration, tenant/branch isolation E2E, security probes.</li>
+    <li><strong>Migration rehearsal.</strong> Restore a copy, run backfill/index scripts, verify counts and reports, then rollback.</li>
+    <li><strong>Pilot rollout.</strong> One workspace → one branch cohort → all.</li>
+    <li><strong>No “done” claim without evidence.</strong> Every phase report includes commands run, pass counts and screenshots/API evidence.</li>
+  </ol>
+
+  <div class="callout danger">
+    <strong>Honest commitment:</strong> a 16-week system cannot be truthfully declared “100% implemented” in one message.
+    What I can guarantee is that every phase is implemented, integrated, tested and secured before it is marked complete,
+    and that the existing car-rental flows never regress.
+  </div>
+
+  <h3>Related documents</h3>
+  <ul>
+    <li><a href="APPLICATION-COMPLETE-AUDIT-2026-11-19.html">Complete readiness audit (19 Nov 2026)</a></li>
+    <li><a href="REMEDIATION-IMPLEMENTATION-STATUS-2026-11-19.html">Remediation implementation status</a></li>
+  </ul>
+</section>
+
+</main>
+
+<footer class="wrap">
+  <p><strong>Complete Build Plan — Full Fleet, Bookings, Multi-Branch</strong> · 19 November 2026 · Based on the codebase and the audit §7/§8 evidence.</p>
+  <p class="small">Security-sensitive document. Re-validate before sharing externally. Implementation starts with Phase 0/1 on approval.</p>
+</footer>
+
+</body>
+</html>

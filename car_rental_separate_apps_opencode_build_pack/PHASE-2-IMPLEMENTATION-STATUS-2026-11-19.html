@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Phase 2 Implemented — Asset Registry, Compliance, Operator Qualification</title>
+<style>
+  :root{--ink:#0f172a;--muted:#5b6779;--line:#e3e8f0;--bg:#f6f7fb;--brand:#2563eb;--green:#047857;--amber:#b45309;--red:#b91c1c}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.62 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+  .wrap{max-width:1100px;margin:0 auto;padding:26px 20px 70px}
+  header{background:linear-gradient(140deg,#0b1220,#142543);color:#e8eefc;border-radius:18px;padding:30px 28px;margin-bottom:18px}
+  header h1{margin:6px 0 8px;font-size:30px;letter-spacing:-.02em}
+  header p{margin:0;color:#c3d1e8;max-width:850px}
+  .pill{display:inline-block;padding:5px 11px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+  .pill.ok{background:rgba(4,120,87,.2);color:#a7f3d0;border:1px solid rgba(52,211,153,.4)}
+  .pill.warn{background:rgba(180,83,9,.2);color:#fde68a;border:1px solid rgba(251,191,36,.4)}
+  section{background:#fff;border:1px solid var(--line);border-radius:16px;padding:24px;margin:0 0 18px;box-shadow:0 8px 24px rgba(15,23,42,.05)}
+  h2{font-size:21px;margin:0 0 4px}
+  h3{font-size:15.5px;margin:18px 0 8px}
+  p.sub{color:var(--muted);margin:0 0 14px;font-size:14px}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{padding:9px 11px;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
+  th{background:#f3f6fc;font-size:10.8px;letter-spacing:.06em;text-transform:uppercase;color:#475569}
+  code{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#eef2f9;border:1px solid #dde5f2;border-radius:4px;padding:1px 4px}
+  .tbl-wrap{overflow:auto;border:1px solid var(--line);border-radius:10px}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px;margin:10px 0}
+  .kpi{border:1px solid var(--line);border-radius:12px;padding:14px;background:#fbfdff}
+  .kpi .l{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:800}
+  .kpi .v{font-size:23px;font-weight:800;margin-top:4px}
+  .callout{border-radius:10px;padding:12px 14px;border:1px solid;margin:12px 0;font-size:13.4px}
+  .callout.info{background:#eff6ff;border-color:#bfdbfe;color:#1e3a8a}
+  .callout.warn{background:#fffbeb;border-color:#fde68a;color:#78350f}
+  .callout.ok{background:#ecfdf5;border-color:#a7f3d0;color:#064e3b}
+  ul{margin:6px 0 10px;padding-left:20px}li{margin:3px 0}
+  footer{color:var(--muted);font-size:12.5px;padding-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <span class="pill ok">Phase 2 implemented &amp; tested</span>
+    <h1>Phase 2 — Asset Class Registry, Compliance &amp; Operator Qualification</h1>
+    <p>Metadata-driven asset classes, dynamic forms, structured compliance, dispatch blocks, operator qualification and class seeding — built on the existing branch/asset foundation.</p>
+  </header>
+
+  <div class="kpis">
+    <div class="kpi"><div class="l">Backend build</div><div class="v">PASS</div></div>
+    <div class="kpi"><div class="l">Unit tests</div><div class="v">45</div></div>
+    <div class="kpi"><div class="l">E2E (targeted)</div><div class="v">13 pass</div></div>
+    <div class="kpi"><div class="l">Asset classes</div><div class="v">10</div></div>
+    <div class="kpi"><div class="l">Demo assets</div><div class="v">7</div></div>
+  </div>
+
+  <section>
+    <h2>1. Backend delivered</h2>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Area</th><th>What was built</th><th>Files</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>Asset class registry</td>
+            <td>10 classes (car, bike, 3W, tempo, bus, truck, trailer, JCB, crane, equipment) with JSON-schema attributes, required compliance, operator qualification, default rate units and meter type. Seeded automatically.</td>
+            <td><code>src/fleet/schemas/asset-class-registry.schema.ts</code><br/><code>src/fleet/asset-class-registry.service.ts</code></td>
+          </tr>
+          <tr>
+            <td>Dynamic validation</td>
+            <td>Lightweight JSON-schema validator (types, required, enums, min/max, maxLength, array item enums) used on vehicle create/update. Invalid class attributes return a precise 400.</td>
+            <td><code>asset-class-registry.service.ts</code> (<code>validateSchema</code>)</td>
+          </tr>
+          <tr>
+            <td>Compliance engine</td>
+            <td>Required documents per class, missing/expired/expiring evaluation, 30-day horizon, dispatch block, car rollout safety flag <code>FLEET_ENFORCE_COMPLIANCE</code>.</td>
+            <td><code>src/fleet/fleet-compliance.service.ts</code></td>
+          </tr>
+          <tr>
+            <td>Operator qualification</td>
+            <td>Class-aware checks: MCWG for bikes, HMV/transport for tempo/bus/truck/trailer, bus badge, JCB/crane certifications, licence/medical/police expiry, asset-class qualification list.</td>
+            <td><code>fleet-compliance.service.ts</code></td>
+          </tr>
+          <tr>
+            <td>Booking integration</td>
+            <td>Compliance and qualification are checked in availability, booking creation and assignment. Expired/missing documents block dispatch; force-assignment cannot bypass safety.</td>
+            <td><code>src/bookings/bookings.service.ts</code><br/><code>src/bookings/bookings.module.ts</code></td>
+          </tr>
+          <tr>
+            <td>API endpoints</td>
+            <td><code>GET /asset-classes</code>, <code>GET /asset-classes/:code</code>, <code>GET /compliance/summary</code>, <code>GET /compliance/expiring</code>, <code>POST /vehicles/:id/compliance</code>, <code>GET /drivers/eligible?assetClass=…</code>, <code>GET /vehicles?assetClass=…</code>.</td>
+            <td><code>src/fleet/fleet.controller.ts</code><br/><code>src/fleet/fleet.service.ts</code></td>
+          </tr>
+          <tr>
+            <td>Demo seed</td>
+            <td>One asset per class with class-specific attributes and valid compliance: car, bike, tempo, bus, truck, JCB, crane.</td>
+            <td><code>scripts/seed-fleet-classes.js</code><br/><code>npm run seed:fleet-classes</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. Frontend delivered</h2>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Surface</th><th>What was built</th><th>Files</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>Dynamic asset form</td>
+            <td>Class-specific fields are rendered from the backend registry schema: numbers, enums, booleans, arrays and text, with min/max hints. Values are stored in <code>attrs</code>; the server validates the same schema.</td>
+            <td><code>src/features/fleet/components/DynamicAssetFields.tsx</code><br/><code>src/features/fleet/components/VehicleForm.tsx</code></td>
+          </tr>
+          <tr>
+            <td>Asset compliance tab</td>
+            <td>Per-vehicle compliance panel: required documents, valid/expiring/expired/missing badges, expiry dates, file attachment, add/renew document form.</td>
+            <td><code>src/features/fleet/components/AssetCompliancePanel.tsx</code><br/><code>src/features/fleet/pages/VehicleDetailPage.tsx</code></td>
+          </tr>
+          <tr>
+            <td>Driver qualification UI</td>
+            <td>Multi-select “Qualified asset classes” chips in the driver form (car/bike/3W/tempo/bus/truck/trailer/JCB/crane/equipment), saved to <code>assetClasses[]</code>.</td>
+            <td><code>src/features/drivers/components/DriverForm.tsx</code></td>
+          </tr>
+          <tr>
+            <td>Vehicle listing</td>
+            <td>Class filter is supported by the API; asset records expose <code>assetClass</code>, <code>attrs</code>, <code>compliance</code>.</td>
+            <td><code>src/fleet/fleet.service.ts</code>, fleet types</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>3. Verification</h2>
+    <ul>
+      <li><strong>Backend build:</strong> <code>nest build</code> — pass.</li>
+      <li><strong>Unit tests:</strong> 9 suites / <strong>45 tests</strong> — pass. New suites cover schema validation and compliance/qualification.</li>
+      <li><strong>Frontend type-check:</strong> <code>tsc --noEmit</code> — pass.</li>
+      <li><strong>E2E:</strong> <code>api-fleet-classes</code>, <code>api-core</code>, <code>api-branch-isolation</code> — <strong>13/13 pass</strong>. Registry returns 10 classes, invalid bus attrs rejected, valid bus created and class-filtered, missing compliance marked blocked, insurance upsert accepted, cleanup works.</li>
+      <li><strong>Live smoke:</strong> compliance summary for the demo tenant: 27 assets, 0 blocked, 0 expiring, 27 compliant (cars remain non-blocking until backfill).</li>
+    </ul>
+    <div class="callout info">
+      <strong>No regression:</strong> existing car bookings continue to work. Car compliance enforcement is opt-in via <code>FLEET_ENFORCE_COMPLIANCE=true</code>; non-car classes are enforced immediately.
+    </div>
+  </section>
+
+  <section>
+    <h2>4. What Phase 2 does not include (next phases)</h2>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Item</th><th>Phase</th></tr></thead>
+        <tbody>
+          <tr><td>BranchConfig inheritance/override + branch settings UI</td><td><strong>CLOSED in Phase 1</strong> — branch tax, invoice series, operating hours, default rate cards, class allow-list, compliance overrides and parent inheritance are live.</td></tr>
+          <tr><td>Rate cards, class booking templates, manifests, site booking, availability buffers</td><td>Phase 3</td></tr>
+          <tr><td>Preventive maintenance plans, parts, fuel logs, tyres, telematics, asset P&amp;L</td><td>Phase 4</td></tr>
+          <tr><td>Branch/consolidated dashboards and reports</td><td>Phase 5</td></tr>
+          <tr><td>Class-specific public catalogue pages</td><td>Phase 3/5</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer>
+    Phase 2 implementation record · 19 Nov 2026 · Backend + frontend + seed + tests.
+  </footer>
+</div>
+</body>
+</html>

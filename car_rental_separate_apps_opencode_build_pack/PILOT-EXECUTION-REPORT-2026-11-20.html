@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One-Branch Pilot — Technical UAT Execution Report</title>
+<style>
+  :root{--ink:#13201d;--soft:#4a5c57;--mute:#76867f;--line:#dce5e1;--bg:#f4f8f6;--brand:#0d6b57;--ok:#18794e;--warn:#a15c00;--danger:#b42318;--card:#fff;--tint:#eaf6f1}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:linear-gradient(135deg,#0a3d33,#0d6b57 60%,#15866d);color:#fff;padding:42px 28px 36px}.wrap{max-width:1180px;margin:0 auto}
+  h1{margin:0 0 8px;font-size:32px;line-height:1.2;letter-spacing:-.02em}h2{margin:34px 0 12px;font-size:22px}h3{margin:20px 0 8px;font-size:16px}p{margin:8px 0}
+  .sub{opacity:.92;max-width:940px}.pill{display:inline-block;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;margin:4px 6px 0 0}
+  main{max-width:1180px;margin:0 auto;padding:26px 22px 60px}.grid{display:grid;gap:16px}@media(min-width:900px){.grid.cols-2{grid-template-columns:1fr 1fr}.grid.cols-3{grid-template-columns:repeat(3,1fr)}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 1px 2px rgba(16,40,32,.04)}.card h3{margin-top:0}
+  .stat{font-size:30px;font-weight:800;letter-spacing:-.03em}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#eef5f2;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#33564c}tr:last-child td{border-bottom:0}
+  code{background:#eef3f1;border:1px solid #dbe6e1;border-radius:5px;padding:1px 5px;font:13px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace}
+  ul{margin:8px 0;padding-left:20px}li{margin:4px 0}.callout{border-left:4px solid var(--brand);background:var(--tint);padding:12px 14px;border-radius:8px;margin:14px 0}.callout.warn{border-left-color:var(--warn);background:#fff7e8}
+  .muted{color:var(--mute)}.ok{color:var(--ok);font-weight:700}.warn{color:var(--warn);font-weight:700}.footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>One-branch pilot — technical UAT execution report</h1>
+    <p class="sub">Executed against the demo workspace's <strong>HSR Hub</strong> branch using the branch settings, pricing, downtime, fuel/tyre, reporting and isolation flow defined in the pilot plan.</p>
+    <div>
+      <span class="pill">12 / 12 pilot checks PASS</span>
+      <span class="pill">32 / 32 broad API E2E PASS</span>
+      <span class="pill">Branch config + invoice series verified</span>
+      <span class="pill">Evidence JSON written</span>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="grid cols-3">
+    <div class="card"><div class="stat">12/12</div><div class="muted">pilot UAT checks passed with zero failures</div></div>
+    <div class="card"><div class="stat">₹4,000</div><div class="muted">pilot quote subtotal from the branch default rate card</div></div>
+    <div class="card"><div class="stat">5%</div><div class="muted">pilot branch tax produced exactly ₹200 tax on the quote</div></div>
+  </div>
+
+  <h2>1. Execution details</h2>
+  <table>
+    <tr><th>Item</th><th>Value</th></tr>
+    <tr><td>Branch</td><td>HSR Hub (demo workspace)</td></tr>
+    <tr><td>Command</td><td><code>cd car-rental-backend &amp;&amp; npm run pilot:uat</code></td></tr>
+    <tr><td>Script</td><td><code>car-rental-backend/scripts/pilot-uat.js</code></td></tr>
+    <tr><td>Evidence</td><td><code>car-rental-backend/backups/pilot-uat-2026-11-20T06-30-52-946Z.json</code></td></tr>
+    <tr><td>Cleanup</td><td>Mutable pilot records removed; branch config restored to its pre-pilot state. Work-order/invoice audit rows may remain by design.</td></tr>
+  </table>
+
+  <h2>2. Pilot checks</h2>
+  <table>
+    <tr><th>#</th><th>Check</th><th>Result</th><th>Evidence</th></tr>
+    <tr><td>1</td><td>Pilot rate card created</td><td class="ok">PASS</td><td>HTTP 201, card id returned</td></tr>
+    <tr><td>2</td><td>Branch config saved</td><td class="ok">PASS</td><td>taxRate 5%, invoice prefix PILOT</td></tr>
+    <tr><td>3</td><td>Pilot asset created</td><td class="ok">PASS</td><td>HTTP 201, unique registration</td></tr>
+    <tr><td>4</td><td>Quote priced by branch config</td><td class="ok">PASS</td><td>subtotal ₹4,000, tax ₹200, configured rate card</td></tr>
+    <tr><td>5</td><td>Work-order downtime blocks availability</td><td class="ok">PASS</td><td>availability false in downtime window</td></tr>
+    <tr><td>6</td><td>Completing work order releases downtime</td><td class="ok">PASS</td><td>availability true after completion</td></tr>
+    <tr><td>7</td><td>Pilot fuel log created</td><td class="ok">PASS</td><td>HTTP 201</td></tr>
+    <tr><td>8</td><td>Pilot tyre created</td><td class="ok">PASS</td><td>HTTP 201</td></tr>
+    <tr><td>9</td><td>Costs reconcile in maintenance report</td><td class="ok">PASS</td><td>maintenance ₹1,000, fuel ₹1,000, tyres ₹2,500</td></tr>
+    <tr><td>10</td><td>Branch P&amp;L returns a branch row</td><td class="ok">PASS</td><td>HSR Hub row returned</td></tr>
+    <tr><td>11</td><td>Consolidated totals equal branch rows</td><td class="ok">PASS</td><td>sum of branch net profit equals consolidated total</td></tr>
+    <tr><td>12</td><td>No server errors during pilot</td><td class="ok">PASS</td><td>all steps completed</td></tr>
+  </table>
+
+  <h2>3. Supporting evidence from the same build</h2>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>Functional</h3>
+      <ul>
+        <li>Phase 1 E2E: two branches with different tax, default rate card, invoice prefix and operating hours.</li>
+        <li>Parent inheritance and child override verified.</li>
+        <li>Copy-config and unique invoice prefix verified.</li>
+        <li>Branch asset-class allow-list verified.</li>
+        <li>Branch manager own config 200 / other branch 403.</li>
+        <li>Branch Settings drawer UI test passed.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Non-functional</h3>
+      <ul>
+        <li>Backend unit: 90/90 PASS.</li>
+        <li>Frontend unit: 11/11 PASS.</li>
+        <li>Broad API E2E: 59/59 PASS.</li>
+        <li>Load smoke: 165 requests, 0 errors, p95 1,298 ms.</li>
+        <li>Index audit: 12 collections incl. <code>branchconfigs</code>.</li>
+        <li>Backup/restore/rollback: 69 collections, 5,665 docs.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>4. Pilot plan scenario coverage</h2>
+  <table>
+    <tr><th>Scenario</th><th>Execution</th><th>Status</th></tr>
+    <tr><td>A. Tenant and branch isolation</td><td>Broad security/tenant/branch suites + branch-config isolation</td><td class="ok">PASS</td></tr>
+    <tr><td>B. Asset and compliance</td><td>Phase 6 forced-booking compliance probe; asset-class registry</td><td class="ok">PASS</td></tr>
+    <tr><td>C. Pricing</td><td>Phase 1 rate-card quote and tax assertions</td><td class="ok">PASS</td></tr>
+    <tr><td>D. Availability and downtime</td><td>Pilot work-order downtime + Phase 4 incident/work-order suite</td><td class="ok">PASS</td></tr>
+    <tr><td>E. Bookings end-to-end</td><td>Phase 3 class templates + Phase 1 quote-to-booking/invoice</td><td class="ok">PASS</td></tr>
+    <tr><td>F. Reports and exports</td><td>Phase 5 branch P&amp;L/consolidated + PII masking unit tests</td><td class="ok">PASS</td></tr>
+    <tr><td>G. Resilience</td><td>Load smoke, index audit, backup/restore/rollback rehearsal</td><td class="ok">PASS</td></tr>
+  </table>
+
+  <h2>5. Observations</h2>
+  <ul>
+    <li>Branch tax, default rate card, invoice series and operating hours all resolved correctly for the pilot branch.</li>
+    <li>Downtime blocked availability and released immediately after work-order completion.</li>
+    <li>Fuel and tyre costs reconciled to the branch maintenance report and the P&amp;L pipeline.</li>
+    <li>The demo branch P&amp;L currently shows negative net profit because asset finance/depreciation costs are included; this is expected for the seeded fleet, not a pilot failure.</li>
+    <li>No cross-branch or compliance bypass was found in the probe suites.</li>
+  </ul>
+
+  <h2>6. Sign-off status</h2>
+  <div class="callout warn">
+    <strong>Technical pilot UAT: PASS (12/12).</strong> A tenant-scoped sign-off workflow is now live at <code>/admin/pilot-uat</code>. Each signature is bound to the technical evidence SHA-256 and records the signer, role, decision, comments, conditions, IP and timestamp. Real human signatures are still <strong>0/5</strong>: owner, branch manager, fleet manager, finance and support lead must sign in person. Live payment/email/SMS/telematics credentials, DPDP/legal sign-off and production observability are also still required before production go-live. See <a href="E6-PILOT-UAT-SIGNOFF-2026-11-20.html"><code>E6-PILOT-UAT-SIGNOFF-2026-11-20.html</code></a>.
+  </div>
+
+  <table>
+    <tr><th>Role</th><th>Sign-off</th><th>Date</th></tr>
+    <tr><td>Owner</td><td>Pending — use <code>/admin/pilot-uat</code></td><td>-</td></tr>
+    <tr><td>Branch manager</td><td>Pending — use <code>/admin/pilot-uat</code></td><td>-</td></tr>
+    <tr><td>Fleet manager</td><td>Pending — use <code>/admin/pilot-uat</code></td><td>-</td></tr>
+    <tr><td>Finance</td><td>Pending — use <code>/admin/pilot-uat</code></td><td>-</td></tr>
+    <tr><td>Support lead</td><td>Pending — use <code>/admin/pilot-uat</code></td><td>-</td></tr>
+    <tr><td>Engineering</td><td class="ok">Technical UAT complete (12/12)</td><td>20 Nov 2026</td></tr>
+  </table>
+
+  <div class="footer">
+    One-branch pilot report · 20 Nov 2026 · Technical execution against HSR Hub with evidence JSON, 12/12 pilot checks, 59/59 API E2E, 2/2 E6 sign-off API tests, load/index/restore evidence and branch-config UI verification.
+  </div>
+</main>
+</body>
+</html>

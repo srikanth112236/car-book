@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase 3 — Rate Cards, Class Booking Templates, Availability & Project Sites</title>
+<style>
+  :root{
+    --ink:#13201d;--soft:#4a5c57;--mute:#76867f;--line:#dce5e1;--bg:#f4f8f6;
+    --brand:#0d6b57;--brand2:#0a4d3f;--ok:#18794e;--warn:#a15c00;--danger:#b42318;
+    --card:#ffffff;--tint:#eaf6f1;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:linear-gradient(135deg,#0a3d33,#0d6b57 60%,#15866d);color:#fff;padding:42px 28px 36px}
+  .wrap{max-width:1180px;margin:0 auto}
+  h1{margin:0 0 8px;font-size:32px;line-height:1.2;letter-spacing:-.02em}
+  h2{margin:34px 0 12px;font-size:22px;letter-spacing:-.01em}
+  h3{margin:20px 0 8px;font-size:16px}
+  p{margin:8px 0}
+  .sub{opacity:.9;max-width:900px}
+  .pill{display:inline-block;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;margin:4px 6px 0 0}
+  main{max-width:1180px;margin:0 auto;padding:26px 22px 60px}
+  .grid{display:grid;gap:16px}
+  @media(min-width:900px){.grid.cols-2{grid-template-columns:1fr 1fr}.grid.cols-3{grid-template-columns:repeat(3,1fr)}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 1px 2px rgba(16,40,32,.04)}
+  .card h3{margin-top:0}
+  .stat{font-size:30px;font-weight:800;letter-spacing:-.03em}
+  .ok{color:var(--ok);font-weight:700}
+  .warn{color:var(--warn);font-weight:700}
+  .danger{color:var(--danger);font-weight:700}
+  .badge{display:inline-block;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:800;letter-spacing:.02em}
+  .b-ok{background:#e6f5ec;color:#12633f}
+  .b-warn{background:#fff3dd;color:#8a4e00}
+  .b-info{background:#e8f2ff;color:#1b4f9c}
+  .b-danger{background:#ffe9e7;color:#9f1c12}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:#eef5f2;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#33564c}
+  tr:last-child td{border-bottom:0}
+  code{background:#eef3f1;border:1px solid #dbe6e1;border-radius:5px;padding:1px 5px;font:13px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace}
+  ul{margin:8px 0;padding-left:20px}
+  li{margin:4px 0}
+  .callout{border-left:4px solid var(--brand);background:var(--tint);padding:12px 14px;border-radius:8px;margin:14px 0}
+  .callout.warn{border-left-color:var(--warn);background:#fff7e8}
+  .callout.danger{border-left-color:var(--danger);background:#fff0ee}
+  .muted{color:var(--mute)}
+  .footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+  .toc a{color:var(--brand);text-decoration:none;font-weight:600}
+  .toc a:hover{text-decoration:underline}
+  .check{color:var(--ok);font-weight:900}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Phase 3 delivered — Rate cards, class booking templates, availability windows &amp; project sites</h1>
+    <p class="sub">Phase 3 of the fleet + booking build. This phase turns the Phase&nbsp;2 asset-class registry into a working multi-class booking engine: per-class pricing, mandatory dispatch details, availability blocks/buffers, driver shifts and site deployment.</p>
+    <div>
+      <span class="pill">Build verified 20 Nov 2026</span>
+      <span class="pill">Backend build PASS</span>
+      <span class="pill">55 / 55 unit tests PASS</span>
+      <span class="pill">Frontend tsc PASS</span>
+      <span class="pill">Frontend production build PASS</span>
+      <span class="pill">14 / 14 targeted API E2E PASS</span>
+      <span class="pill">Admin UI route test PASS</span>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="grid cols-3">
+    <div class="card"><div class="stat">320+</div><div class="muted">rate-card rule combinations supported across 7 seeded classes (hour, day, week, month, km, ton, lift, trip)</div></div>
+    <div class="card"><div class="stat">11</div><div class="muted">class booking templates with server-enforced required fields</div></div>
+    <div class="card"><div class="stat">3 layers</div><div class="muted">vehicle blocks, turnaround buffer and driver-shift checks added to live availability</div></div>
+  </div>
+
+  <div class="card toc" style="margin-top:18px">
+    <strong>Contents</strong>
+    <p>
+      <a href="#scope">1. Scope delivered</a> ·
+      <a href="#rate">2. Rate cards</a> ·
+      <a href="#templates">3. Booking templates</a> ·
+      <a href="#sites">4. Project sites</a> ·
+      <a href="#availability">5. Availability &amp; shifts</a> ·
+      <a href="#wizard">6. Booking wizard UI</a> ·
+      <a href="#api">7. API surface</a> ·
+      <a href="#verify">8. Verification evidence</a> ·
+      <a href="#limits">9. Remaining gaps</a>
+    </p>
+  </div>
+
+  <h2 id="scope">1. Scope delivered</h2>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>Pricing</h3>
+      <ul>
+        <li>New <code>RateCard</code> collection with branch/workspace scope, customer overrides and multiple rules.</li>
+        <li>Server-side rate-card quote engine; client totals never trusted.</li>
+        <li>Quote and booking payloads carry <code>rateCardId</code>, <code>rateUnit</code> and <code>units</code>.</li>
+        <li>Package pricing remains fully backwards compatible.</li>
+        <li>Admin UI: Fleet → Rate Cards (create/edit/delete, rule builder).</li>
+        <li>Demo seed: <code>npm run seed:rate-cards</code>.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Booking rules</h3>
+      <ul>
+        <li>11 templates: car self-drive/chauffeur, bike, 3W, tempo, bus, truck, trailer, JCB, crane, other equipment.</li>
+        <li>Bus requires a passenger manifest; declared passenger count must match manifest entries.</li>
+        <li>Truck requires consignor, consignee and load type.</li>
+        <li>JCB/crane/equipment require a project site.</li>
+        <li>Stops accepted for bus, truck and tempo; stored on the booking.</li>
+        <li>Local/hourly car trips may omit a drop point without breaking legacy flows.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Availability</h3>
+      <ul>
+        <li>Vehicle blocks: manual hold, maintenance, reserved/hold, breakdown.</li>
+        <li>Company-level turn-around buffer in Settings → Billing Defaults (0–240 min).</li>
+        <li>Driver shift start/end; dispatch outside shift is blocked.</li>
+        <li>Blocks and shifts participate in <code>GET /availability/check</code> and booking creation.</li>
+        <li>Forced assignment cannot bypass safety/compliance blocks.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Site &amp; UI</h3>
+      <ul>
+        <li>Project-site registry with branch/tenant scope and audit trail.</li>
+        <li>Admin UI: Fleet → Project Sites.</li>
+        <li>Booking wizard now selects asset class and shows class-specific fields.</li>
+        <li>Rate-card selector + pricing-unit chips in the booking wizard.</li>
+        <li>Vehicle detail adds an Availability tab for blocks.</li>
+        <li>Quote → booking prefill carries trip, manifest, stops and site details.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 id="rate">2. Rate cards</h2>
+  <p>Rate cards are evaluated on the server, scoped to company → optional branch → optional customer. A quote picks the most specific active card and falls back to workspace defaults. An explicit <code>rateCardId</code> from another branch or customer is rejected.</p>
+  <table>
+    <tr><th>Rule field</th><th>Meaning</th></tr>
+    <tr><td><code>unit</code></td><td><code>hour</code>, <code>day</code>, <code>week</code>, <code>month</code>, <code>km</code>, <code>ton</code>, <code>lift</code>, <code>trip</code></td></tr>
+    <tr><td><code>baseRate</code></td><td>Price for one unit; multiplied by billed units / minimum units</td></tr>
+    <tr><td><code>minUnits</code></td><td>Minimum billable units (e.g. JCB 4 hours, truck 5 tons)</td></tr>
+    <tr><td><code>includedUnits</code></td><td>Included km/hours for day or hourly rules</td></tr>
+    <tr><td><code>extraKmRate</code>, <code>extraHourRate</code></td><td>Overage pricing</td></tr>
+    <tr><td><code>driverBatta</code>, <code>nightHalt</code></td><td>Driver allowance and night halt</td></tr>
+    <tr><td><code>mobilisation</code>, <code>permitFee</code></td><td>Equipment/crane mobilisation and permit charges</td></tr>
+  </table>
+  <div class="callout">
+    <strong>Pricing integrity:</strong> the quote engine writes line items, subtotal, discount, tax and total to the quote; booking creation copies the signed quote snapshot. Client-supplied totals are never used.
+  </div>
+
+  <h2 id="templates">3. Class booking templates</h2>
+  <table>
+    <tr><th>Template</th><th>Class</th><th>Server-enforced requirements</th></tr>
+    <tr><td>car_self_drive / car_chauffeur</td><td>car</td><td>pickup; drop unless local/hourly</td></tr>
+    <tr><td>bike_self_drive</td><td>bike</td><td>pickup; drop unless local/hourly</td></tr>
+    <tr><td>three_wheeler_hop</td><td>threeWheeler</td><td>pickup; drop unless local/hourly</td></tr>
+    <tr><td>tempo_group</td><td>tempo</td><td>pickup + drop; optional stops/passengers</td></tr>
+    <tr><td>bus_route</td><td>bus</td><td>pickup + drop + non-empty manifest; manifest count must equal declared passengers</td></tr>
+    <tr><td>truck_trip</td><td>truck</td><td>pickup + drop + consignor + consignee + load type; optional tonnage/stops</td></tr>
+    <tr><td>trailer_trip</td><td>trailer</td><td>pickup + drop; optional container number</td></tr>
+    <tr><td>equipment_hourly / crane_lift / equipment_site</td><td>jcb / crane / equipment</td><td>project site (registered <code>projectSiteId</code> or free-text site)</td></tr>
+  </table>
+  <p>The template is resolved from the vehicle’s <code>assetClass</code> when a vehicle is chosen, otherwise from the explicit class or the legacy category. The resolved <code>templateCode</code> and <code>assetClass</code> are persisted on the quote and booking.</p>
+
+  <h2 id="sites">4. Project sites</h2>
+  <p>Project sites give equipment and crane bookings a durable deployment location instead of free text. Records are tenant- and branch-scoped, audited on create/delete, and selectable in the booking wizard.</p>
+  <table>
+    <tr><th>Field</th><th>Purpose</th></tr>
+    <tr><td><code>name</code></td><td>Site / project name (required)</td></tr>
+    <tr><td><code>address</code></td><td>Deployment address</td></tr>
+    <tr><td><code>contactName</code>, <code>contactPhone</code></td><td>Site engineer / gate contact</td></tr>
+    <tr><td><code>branchId</code></td><td>Owning branch; workspace-wide when omitted</td></tr>
+    <tr><td><code>active</code></td><td>Selectable on new bookings</td></tr>
+    <tr><td><code>notes</code></td><td>Access restrictions, gate timings, safety notes</td></tr>
+  </table>
+  <p>Quotes and bookings reject a project site from another company or branch. Existing bookings keep their stored site snapshot if the registry record is later deleted.</p>
+
+  <h2 id="availability">5. Availability, buffers and driver shifts</h2>
+  <div class="grid cols-3">
+    <div class="card">
+      <h3>Vehicle blocks</h3>
+      <p>New <code>VehicleBlock</code> records with <code>startAt</code>, <code>endAt</code>, type and reason. Live availability reports a conflict with the block window; deleting the block restores availability. UI lives on Vehicle → Availability.</p>
+    </div>
+    <div class="card">
+      <h3>Turn-around buffer</h3>
+      <p><code>bookingRules.turnaroundMinutes</code> expands only the vehicle conflict window, so a returning car is not immediately re-booked. Configured in Settings → Billing Defaults. Default 0 preserves legacy back-to-back behaviour.</p>
+    </div>
+    <div class="card">
+      <h3>Driver shifts</h3>
+      <p>Drivers can store <code>shiftStart</code>/<code>shiftEnd</code> (HH:mm). Availability flags requests outside the shift, including overnight shifts. Blank shift = 24×7 availability.</p>
+    </div>
+  </div>
+  <div class="callout warn">
+    <strong>Safety precedence:</strong> a forced booking can override a schedule clash, but it cannot bypass compliance blocks, missing operator qualification or an explicit vehicle availability block.
+  </div>
+
+  <h2 id="wizard">6. Booking wizard UI</h2>
+  <ul>
+    <li><strong>Asset class selector</strong> in Trip details (car, bike, 3W, tempo, bus, truck, trailer, JCB, crane, equipment). Changing class resets the vehicle/package/rate-card selection so pricing cannot mix classes.</li>
+    <li><strong>Bus:</strong> passenger count + manifest textarea (Name, Phone per line) + route stops.</li>
+    <li><strong>Truck:</strong> consignor, consignee, load type, tonnage + route stops.</li>
+    <li><strong>JCB / crane / equipment:</strong> registered project-site picker + free-text site name/address fallback.</li>
+    <li><strong>Trailer:</strong> container / consignment number.</li>
+    <li><strong>Rate cards:</strong> cards for the selected class are listed beside packages; selecting a card shows its unit chips and units input. Selecting a package clears the rate card and vice versa.</li>
+    <li><strong>Quote conversion:</strong> pickup, drop, schedule, manifest, stops, truck details and site are prefilled from the quote.</li>
+    <li><strong>Vehicle detail:</strong> new Availability tab lists upcoming blocks and creates/removes blocks.</li>
+    <li><strong>Driver form:</strong> optional duty start/end next to preferred shift.</li>
+  </ul>
+
+  <h2 id="api">7. API surface added in Phase 3</h2>
+  <table>
+    <tr><th>Method</th><th>Path</th><th>Purpose / permission</th></tr>
+    <tr><td>GET</td><td><code>/rate-cards</code></td><td>List scoped rate cards — <code>quotes.view</code></td></tr>
+    <tr><td>POST / PATCH / DELETE</td><td><code>/rate-cards</code>, <code>/rate-cards/:id</code></td><td>Manage rate cards — <code>settings.manage</code></td></tr>
+    <tr><td>GET</td><td><code>/booking-templates</code></td><td>List class templates — <code>bookings.view</code></td></tr>
+    <tr><td>GET / POST / PATCH / DELETE</td><td><code>/project-sites</code>, <code>/project-sites/:id</code></td><td>Project-site registry — <code>vehicles.view</code> / <code>vehicles.manage</code></td></tr>
+    <tr><td>GET</td><td><code>/vehicles/:id/blocks</code></td><td>List availability blocks — <code>vehicles.view</code></td></tr>
+    <tr><td>POST</td><td><code>/vehicles/:id/blocks</code></td><td>Create block — <code>vehicles.manage</code></td></tr>
+    <tr><td>DELETE</td><td><code>/blocks/:id</code></td><td>Remove block — <code>vehicles.manage</code></td></tr>
+    <tr><td>GET</td><td><code>/availability/check</code></td><td>Now includes blocks, buffer and shift conflicts</td></tr>
+    <tr><td>POST</td><td><code>/quotes</code>, <code>/bookings</code></td><td>Accept <code>assetClass</code>, <code>rateCardId</code>, <code>rateUnit</code>, <code>units</code>, <code>stops</code>, <code>manifest</code>, <code>projectSiteId</code>, <code>loadDetails</code></td></tr>
+  </table>
+
+  <h2 id="verify">8. Verification evidence</h2>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>Commands</h3>
+      <ul>
+        <li><code>npm run build</code> (backend) — <span class="check">PASS</span></li>
+        <li><code>npx jest --silent</code> — <span class="check">55/55 PASS</span></li>
+        <li><code>npx tsc --noEmit</code> (frontend) — <span class="check">PASS</span></li>
+        <li><code>npm run build</code> (frontend) — <span class="check">PASS</span></li>
+        <li><code>npx playwright test e2e/api-fleet-booking-phase3.spec.ts e2e/api-fleet-classes.spec.ts e2e/api-core.spec.ts e2e/api-branch-isolation.spec.ts</code> — <span class="check">14/14 PASS</span></li>
+        <li><code>npx playwright test e2e/ui-admin.spec.ts -g "tenant admin can open all core admin pages"</code> — <span class="check">PASS</span></li>
+        <li><code>npm run seed:rate-cards</code> — <span class="check">7 cards created</span></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>E2E scenarios covered</h3>
+      <ul>
+        <li>Create/list/delete a rate card.</li>
+        <li>Truck quote without consignor is rejected; complete truck quote priced from a ton rate card.</li>
+        <li>Bus quote without manifest and with mismatched manifest is rejected; valid manifest succeeds.</li>
+        <li>Project site is created, selected on a crane quote and listed as active.</li>
+        <li>Vehicle block makes <code>/availability/check</code> unavailable with a blocking message.</li>
+        <li>Deleting the block restores availability.</li>
+        <li>Existing core, fleet-class and branch-isolation suites remain green.</li>
+        <li>Tenant admin can open <code>/admin/rate-cards</code> and <code>/admin/project-sites</code>.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 id="limits">9. Remaining gaps / next phase</h2>
+  <div class="callout danger">
+    <strong>Not claimed as complete:</strong> the items below are intentionally outside this phase and must not be described as production-complete yet.
+  </div>
+  <ul>
+    <li><strong>Phase 1 BranchConfig: CLOSED.</strong> Branch-level tax, invoice series, operating hours, turnaround buffer, default rate cards and class allow-list are implemented; Phase 3 now resolves branch config where applicable.</li>
+    <li><strong>Interval slot locking:</strong> availability is checked inside the booking transaction and vehicle blocks are consulted, but there is not yet a dedicated per-slot lock collection for high-concurrency exact-start contention. Add before aggressive multi-counter dispatch.</li>
+    <li><strong>Shift-time timezone:</strong> branch operating hours are timezone-aware, but driver shift checks still compare against server-local time. Convert shift windows to the branch timezone before overnight or multi-timezone go-live.</li>
+    <li><strong>Manifest editing after booking:</strong> manifests are captured and validated at booking creation; a dedicated manifest edit/history screen is still to be added.</li>
+    <li><strong>Maintenance work orders: CLOSED in Phase 4.</strong> Work orders create and release a vehicle block around downtime; breakdown incidents do the same.</li>
+    <li><strong>Rate-card tax-inclusive flag</strong> is stored but the pricing calculator currently adds GST as a separate line. Tax-inclusive display/reconciliation is a later finance refinement.</li>
+  </ul>
+
+  <h2>10. Key files</h2>
+  <table>
+    <tr><th>Area</th><th>File</th></tr>
+    <tr><td>Rate cards</td><td><code>car-rental-backend/src/bookings/schemas/rate-card.schema.ts</code>, <code>rate-card.service.ts</code>, <code>rate-card.controller.ts</code></td></tr>
+    <tr><td>Templates</td><td><code>car-rental-backend/src/bookings/booking-templates.service.ts</code></td></tr>
+    <tr><td>Booking integration</td><td><code>car-rental-backend/src/bookings/bookings.service.ts</code> (quote/booking validation, pricing, availability)</td></tr>
+    <tr><td>Availability blocks</td><td><code>car-rental-backend/src/fleet/schemas/vehicle-block.schema.ts</code>, <code>fleet.service.ts</code>, <code>fleet.controller.ts</code></td></tr>
+    <tr><td>Project sites</td><td><code>car-rental-backend/src/fleet/schemas/project-site.schema.ts</code>, <code>fleet.service.ts</code></td></tr>
+    <tr><td>Admin UI</td><td><code>car-rental-frontend/src/features/fleet/pages/RateCardsPage.tsx</code>, <code>ProjectSitesPage.tsx</code>, <code>VehicleBlocksPanel.tsx</code></td></tr>
+    <tr><td>Booking wizard</td><td><code>src/features/bookings/components/sections/TripSection.tsx</code>, <code>VehiclePackageSections.tsx</code>, <code>PricingDiscountSections.tsx</code>, <code>useBookingWizard.ts</code></td></tr>
+    <tr><td>Settings</td><td><code>src/features/settings/pages/CompanySettingsPage.tsx</code> (turn-around buffer)</td></tr>
+    <tr><td>Seeds/tests</td><td><code>scripts/seed-rate-cards.js</code>, <code>src/bookings/rate-card.spec.ts</code>, <code>e2e/api-fleet-booking-phase3.spec.ts</code></td></tr>
+  </table>
+
+  <div class="footer">
+    Phase 3 status · 20 Nov 2026 · Generated after backend build, 55 unit tests, frontend type-check/build, 14 API E2E tests and the admin route UI test.
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase 1 — BranchConfig, Inheritance & Branch Variation</title>
+<style>
+  :root{--ink:#13201d;--soft:#4a5c57;--mute:#76867f;--line:#dce5e1;--bg:#f4f8f6;--brand:#0d6b57;--ok:#18794e;--warn:#a15c00;--danger:#b42318;--card:#fff;--tint:#eaf6f1}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:linear-gradient(135deg,#0a3d33,#0d6b57 60%,#15866d);color:#fff;padding:42px 28px 36px}.wrap{max-width:1180px;margin:0 auto}
+  h1{margin:0 0 8px;font-size:32px;line-height:1.2;letter-spacing:-.02em}h2{margin:34px 0 12px;font-size:22px}h3{margin:20px 0 8px;font-size:16px}p{margin:8px 0}
+  .sub{opacity:.92;max-width:940px}.pill{display:inline-block;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;margin:4px 6px 0 0}
+  main{max-width:1180px;margin:0 auto;padding:26px 22px 60px}.grid{display:grid;gap:16px}@media(min-width:900px){.grid.cols-2{grid-template-columns:1fr 1fr}.grid.cols-3{grid-template-columns:repeat(3,1fr)}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 1px 2px rgba(16,40,32,.04)}.card h3{margin-top:0}
+  .stat{font-size:30px;font-weight:800;letter-spacing:-.03em}.badge{display:inline-block;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:800}
+  .b-ok{background:#e6f5ec;color:#12633f}.b-warn{background:#fff3dd;color:#8a4e00}.b-danger{background:#ffe9e7;color:#9f1c12}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#eef5f2;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#33564c}tr:last-child td{border-bottom:0}
+  code{background:#eef3f1;border:1px solid #dbe6e1;border-radius:5px;padding:1px 5px;font:13px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace}
+  ul{margin:8px 0;padding-left:20px}li{margin:4px 0}.callout{border-left:4px solid var(--brand);background:var(--tint);padding:12px 14px;border-radius:8px;margin:14px 0}.callout.warn{border-left-color:var(--warn);background:#fff7e8}.callout.danger{border-left-color:var(--danger);background:#fff0ee}
+  .muted{color:var(--mute)}.ok{color:var(--ok);font-weight:700}.warn{color:var(--warn);font-weight:700}.danger{color:var(--danger);font-weight:700}.footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+  .toc a{color:var(--brand);text-decoration:none;font-weight:600}.toc a:hover{text-decoration:underline}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Phase 1 delivered — BranchConfig, inheritance and branch variation</h1>
+    <p class="sub">A branch can now resolve its own tax, GST state, invoice series, operating hours, asset-class allow-list, compliance enforcement and default rate cards, while inheriting workspace and parent-branch values.</p>
+    <div>
+      <span class="pill">Backend 90/90 unit PASS</span>
+      <span class="pill">Frontend 11/11 unit PASS</span>
+      <span class="pill">59/59 broad API E2E PASS</span>
+      <span class="pill">Phase 1 E2E PASS</span>
+      <span class="pill">Branch config UI PASS</span>
+      <span class="pill">Pilot UAT 12/12 PASS</span>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="grid cols-3">
+    <div class="card"><div class="stat">4 layers</div><div class="muted">workspace → parent branch → branch overrides → effective resolved config</div></div>
+    <div class="card"><div class="stat">6 groups</div><div class="muted">identity/tax, operations, asset classes, compliance, finance and invoice series</div></div>
+    <div class="card"><div class="stat">0</div><div class="muted">cross-branch config reads; branch managers are scoped fail-closed</div></div>
+  </div>
+
+  <div class="card toc" style="margin-top:18px">
+    <strong>Contents</strong>
+    <p>
+      <a href="#scope">1. Scope delivered</a> ·
+      <a href="#resolver">2. Precedence &amp; cache</a> ·
+      <a href="#wiring">3. Pricing, invoices, hours &amp; compliance</a> ·
+      <a href="#ui">4. Branch Settings UI</a> ·
+      <a href="#transfer">5. Branch transfer</a> ·
+      <a href="#verify">6. Verification</a> ·
+      <a href="#gaps">7. Remaining gaps</a>
+    </p>
+  </div>
+
+  <h2 id="scope">1. Scope delivered</h2>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>BranchConfig</h3>
+      <ul>
+        <li>New <code>branchconfigs</code> collection, unique per company + branch.</li>
+        <li>Only overrides are stored; missing fields inherit.</li>
+        <li>Identity: legal name, GSTIN, GST state code.</li>
+        <li>Tax: rate, GST enabled, tax-inclusive flag.</li>
+        <li>Operations: timezone, opening/closing time, weekly off, turnaround buffer.</li>
+        <li>Classes: branch asset-class allow-list.</li>
+        <li>Compliance: car / non-car enforcement overrides.</li>
+        <li>Finance: invoice prefix, currency, default rate card per asset class.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Resolver</h3>
+      <ul>
+        <li>CompanySettings → parent branch chain → current branch.</li>
+        <li>Effective values plus per-field source labels.</li>
+        <li>Cycle-safe parent traversal (depth cap).</li>
+        <li>30-second in-memory cache with company-wide invalidation.</li>
+        <li>Invalidation on branch config, branch record and company settings changes.</li>
+        <li>Copy-config API from another branch, with audit.</li>
+        <li>Unique invoice prefix validation.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 id="resolver">2. Precedence and cache</h2>
+  <table>
+    <tr><th>Layer</th><th>Example</th><th>Source label</th></tr>
+    <tr><td>Workspace defaults</td><td>Company tax rate, GSTIN, state, timezone, turnaround</td><td><code>workspace</code></td></tr>
+    <tr><td>Parent branch</td><td>Parent hub's opening hours or tax</td><td><code>branch:&lt;id&gt;</code></td></tr>
+    <tr><td>Current branch</td><td>Branch override for invoice prefix, hours, rate card</td><td><code>branch:&lt;id&gt;</code></td></tr>
+    <tr><td>Built-in default</td><td>18% tax, 00:00–23:59 hours, no weekly off</td><td><code>default</code></td></tr>
+  </table>
+  <div class="callout">
+    <strong>Effective config API:</strong> <code>GET /branches/:id/config</code> returns the raw overrides, effective values, per-field sources and the inheritance chain. <code>PATCH</code> updates overrides; sending <code>null</code> resets a field to inherit.
+  </div>
+
+  <h2 id="wiring">3. Pricing, invoices, hours and compliance</h2>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>Pricing / tax</h3>
+      <ul>
+        <li>Quote and booking tax now resolve from BranchConfig.</li>
+        <li>Percent vs decimal tax values are normalised correctly.</li>
+        <li>Default rate card can be selected per branch and asset class.</li>
+        <li>Stale branch defaults fall back to safe auto-selection; explicit invalid cards still fail.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Invoice series</h3>
+      <ul>
+        <li>Invoice prefix resolves from BranchConfig, branch record or branch code.</li>
+        <li>Counter key remains branch-specific.</li>
+        <li>GSTIN / place of supply prefer branch overrides.</li>
+        <li>Invoice numbering verified in the Phase 1 E2E.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Availability hours</h3>
+      <ul>
+        <li>Opening/closing time and weekly off are enforced in live availability.</li>
+        <li>Timezone-aware weekday/time calculation (IANA timezone).</li>
+        <li>Branch turnaround buffer replaces the company fallback.</li>
+        <li>Defaults 00:00–23:59 preserve legacy behaviour.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Classes &amp; compliance</h3>
+      <ul>
+        <li>Branch allow-list blocks creating an asset class not enabled for that branch.</li>
+        <li>Car compliance enforcement can be enabled per branch.</li>
+        <li>Non-car compliance enforcement can be disabled only explicitly.</li>
+        <li>Force booking still cannot bypass compliance.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 id="ui">4. Branch Settings UI</h2>
+  <ul>
+    <li><strong>Settings → Branches → Config</strong> opens the branch configuration drawer.</li>
+    <li>Five tabs: Identity &amp; Tax, Operations, Asset Classes, Compliance, Finance.</li>
+    <li>Each field shows whether it is an override or inherited, with an “Inherit” reset.</li>
+    <li>Opening/closing time, weekly off and turnaround buffer are editable.</li>
+    <li>Allowed asset classes are selectable chips; empty means all classes.</li>
+    <li>Default rate cards per class are selectable from the branch's rate cards.</li>
+    <li>Copy effective config from another branch; invoice prefix stays unique.</li>
+  </ul>
+
+  <h2 id="transfer">5. Branch transfer</h2>
+  <p>Branch transfers use an explicit request/approval workflow. <code>POST /branches/:id/transfer</code> returns counts for <code>dryRun</code> or creates a Pending request; records do not move until approval. The workflow supports selected collections, optional staff reassignment, rejection, cancellation, replay protection and audit. Source/target tenant and branch fences are re-checked at request and approval time.</p>
+  <p>Approval APIs: <code>GET /branch-transfers</code>, <code>GET /branch-transfers/:id</code>, <code>POST /branch-transfers/:id/approve</code>, <code>POST /branch-transfers/:id/reject</code>, <code>POST /branch-transfers/:id/cancel</code>. A second approver is required for non-tenant-admin requesters; tenant admins can approve their own request and the audit records <code>selfApproved</code>.</p>
+<p>Branch creation now counts only non-deleted branches against the SaaS location limit. Soft-deleted branches no longer permanently consume plan locations, which previously caused repeated transfer-test cleanup to exhaust the tenant quota.</p>
+
+  <h2 id="verify">6. Verification</h2>
+  <table>
+    <tr><th>Check</th><th>Result</th></tr>
+    <tr><td>Backend unit (includes BranchConfig resolver tests)</td><td class="ok">90/90 PASS</td></tr>
+    <tr><td>Frontend unit</td><td class="ok">11/11 PASS</td></tr>
+    <tr><td>Frontend type-check + production build</td><td class="ok">PASS</td></tr>
+    <tr><td>Broad API E2E (core, tenant, branch, role, Phase 1/3/4/5/6, transfer approval, security residuals)</td><td class="ok">59/59 PASS</td></tr>
+    <tr><td>Branch transfer request stays Pending and does not move records</td><td class="ok">PASS</td></tr>
+    <tr><td>Approval executes transfer; replay approval rejected</td><td class="ok">PASS</td></tr>
+    <tr><td>Rejection keeps records in the source branch</td><td class="ok">PASS</td></tr>
+    <tr><td>Phase 1 E2E: different tax, rate card, invoice prefix, hours</td><td class="ok">PASS</td></tr>
+    <tr><td>Parent inheritance and child override</td><td class="ok">PASS</td></tr>
+    <tr><td>Copy config + unique invoice prefix</td><td class="ok">PASS</td></tr>
+    <tr><td>Branch asset-class allow-list</td><td class="ok">PASS</td></tr>
+    <tr><td>Branch manager own config 200 / other branch 403</td><td class="ok">PASS</td></tr>
+    <tr><td>Branch Settings drawer UI</td><td class="ok">PASS</td></tr>
+    <tr><td>Index audit (13 collections including branchconfigs and branchtransferrequests)</td><td class="ok">PASS</td></tr>
+    <tr><td>Backup/restore/rollback rehearsal</td><td class="ok">69 collections / 5,665 docs PASS</td></tr>
+    <tr><td>Load smoke</td><td class="ok">158 requests · 0 errors · p95 1,470 ms</td></tr>
+    <tr><td>One-branch pilot UAT</td><td class="ok">12/12 PASS</td></tr>
+  </table>
+
+  <h2 id="gaps">7. Remaining gaps / production sign-off</h2>
+  <div class="callout warn">
+    Phase 1 functional scope is complete for the implemented platform. Overall production sign-off still requires the non-code items below.
+  </div>
+  <ul>
+    <li>Live Razorpay, email/SMS and telematics credentials.</li>
+    <li>DPDP notice/consent/retention/DPO process and legal sign-off.</li>
+    <li>Production OpenTelemetry/error tracking/alerting/on-call.</li>
+    <li>Human pilot sign-off from owner, branch, fleet, finance and support leads.</li>
+    <li>Capacity test against production-like data and write traffic; the current load smoke is a local read-path smoke.</li>
+    <li>Server-side signed export job if exports must be generated outside the browser.</li>
+  </ul>
+
+  <div class="footer">
+    Phase 1 status · 20 Nov 2026 · Built and verified with backend/frontend builds, 90 backend unit tests, 11 frontend unit tests, 59 broad API E2E tests, branch transfer approval E2E, the branch-config UI test, index audit, restore/rollback rehearsal, load smoke and one-branch pilot UAT.
+  </div>
+</main>
+</body>
+</html>

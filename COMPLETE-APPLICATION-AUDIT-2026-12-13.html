@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Car Booking Platform — Complete Application Audit (13 Dec 2026)</title>
+<style>
+  :root { --bg:#0b1120; --panel:#111a2e; --line:#22304d; --ink:#e6edf7; --mute:#93a4c3; --good:#34d399; --warn:#fbbf24; --bad:#f87171; --accent:#38bdf8; --ext:#a78bfa; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.6 "Segoe UI", system-ui, sans-serif; }
+  .wrap { max-width:1180px; margin:0 auto; padding:40px 28px 90px; }
+  header.hero { padding:36px; border:1px solid var(--line); border-radius:20px; background:linear-gradient(135deg,#0e1830,#111a2e 60%,#0f2436); margin-bottom:30px; }
+  .eyebrow { text-transform:uppercase; letter-spacing:.14em; font-size:11px; color:var(--accent); font-weight:700; }
+  h1 { font-size:34px; margin:8px 0 10px; line-height:1.2; }
+  h2 { font-size:22px; margin:44px 0 12px; padding-top:10px; border-top:1px solid var(--line); }
+  h3 { font-size:16px; margin:22px 0 8px; color:#cfe1ff; }
+  p.lead { color:var(--mute); margin:0; }
+  .meta { display:flex; gap:18px; flex-wrap:wrap; margin-top:14px; font-size:12.5px; color:var(--mute); }
+  .meta b { color:var(--ink); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:14px; margin:22px 0; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:18px 20px; }
+  .card .k { font-size:11px; text-transform:uppercase; letter-spacing:.1em; color:var(--mute); font-weight:700; }
+  .card .v { font-size:26px; font-weight:800; margin-top:4px; }
+  .card .s { font-size:12px; color:var(--mute); }
+  .good { color:var(--good); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+  table { width:100%; border-collapse:collapse; margin:14px 0 8px; font-size:13.5px; }
+  th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--mute); border-bottom:1px solid var(--line); padding:9px 10px; }
+  td { border-bottom:1px solid #1a2740; padding:9px 10px; vertical-align:top; }
+  tr:hover td { background:#0f1729; }
+  .fname { font-weight:700; color:#dbe7fb; }
+  .num { text-align:right; font-variant-numeric:tabular-nums; color:var(--mute); }
+  .mono, code { font-family:Consolas,"Cascadia Mono",monospace; font-size:12.5px; }
+  .pill { display:inline-block; padding:2px 9px; border-radius:999px; font-size:11px; font-weight:700; white-space:nowrap; border:1px solid; }
+  .pill.good { color:var(--good); border-color:#1f6f52; background:#0d2a21; }
+  .pill.warn { color:var(--warn); border-color:#7a5a14; background:#2a2210; }
+  .pill.bad { color:var(--bad); border-color:#7a2b2b; background:#2a1212; }
+  .pill.ext { color:var(--ext); border-color:#4c3a85; background:#1c1533; }
+  details.spec { border:1px solid var(--line); border-radius:10px; padding:10px 14px; margin:8px 0; background:var(--panel); }
+  details.spec summary { cursor:pointer; color:#cfe1ff; }
+  details.spec ul { margin:8px 0 2px; padding-left:20px; color:var(--mute); font-size:13px; }
+  .note { border-left:3px solid var(--accent); background:#0e1a2e; padding:12px 16px; border-radius:0 10px 10px 0; color:#c6d6ee; margin:16px 0; }
+  nav.toc { columns:2; font-size:13px; margin:10px 0 0; }
+  nav.toc a { color:var(--accent); text-decoration:none; display:block; padding:2px 0; }
+  footer { margin-top:60px; color:var(--mute); font-size:12px; border-top:1px solid var(--line); padding-top:16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="hero">
+  <div class="eyebrow">Complete Application Audit · Feature-wise · Evidence-based</div>
+  <h1>Car Booking &amp; Rental SaaS — what works, what is out of sync, what is pending</h1>
+  <p class="lead">Single-page audit of the full platform (NestJS + React): every claim below is backed by an executed check or a source reference, not a checklist.</p>
+  <div class="meta">
+    <span><b>Date</b> 13 Dec 2026</span>
+    <span><b>Repo</b> car-booking (srikanth112236/car-book)</span>
+    <span><b>Scope</b> public site · customer portal · admin console · superadmin · driver/partner/support portals · API · data</span>
+    <span><b>Tools</b> free / open-source only (Jest, Vitest, Playwright, npm audit, ripgrep, Cloudflare security-audit skill)</span>
+  </div>
+</header>
+
+<nav class="toc">
+  <a href="#summary">1 · Executive summary</a>
+  <a href="#verified">2 · What was verified (runs)</a>
+  <a href="#inventory">3 · Application inventory</a>
+  <a href="#features">4 · Feature-wise status</a>
+  <a href="#sync">5 · Sync issues (S1–S16)</a>
+  <a href="#security">6 · Security &amp; compliance</a>
+  <a href="#fixes">7 · Bugs found &amp; fixed in this engagement</a>
+  <a href="#pending">8 · Still pending</a>
+  <a href="#evidence">9 · Evidence appendix (226 e2e tests)</a>
+</nav>
+
+<h2 id="summary">1 · Executive summary</h2>
+<div class="grid">
+  <div class="card"><div class="k">Playwright e2e</div><div class="v good">226 / 226</div><div class="s">desktop + mobile · 10.9 min · 0 skipped · 0 flaky</div></div>
+  <div class="card"><div class="k">Backend unit (Jest)</div><div class="v good">202</div><div class="s">48 suites, all passing</div></div>
+  <div class="card"><div class="k">Frontend unit (Vitest)</div><div class="v good">26</div><div class="s">8 files, all passing</div></div>
+  <div class="card"><div class="k">Builds</div><div class="v good">2 / 2</div><div class="s">nest build + tsc/vite build</div></div>
+  <div class="card"><div class="k">Backend prod vulns</div><div class="v warn">0 critical</div><div class="s">9 high remain (NestJS 12 migration) · was 3 critical / 13 high</div></div>
+  <div class="card"><div class="k">Frontend prod vulns</div><div class="v good">0</div><div class="s">was 5 high</div></div>
+</div>
+<div class="note"><b>Bottom line.</b> The application is functionally healthy across all four web apps and seven role portals: the entire
+226-test end-to-end suite passes on desktop and mobile, both apps build, and unit tests are green. The main risks are not
+broken features but <b>hygiene and scale items</b>: a huge uncommitted work tree, missing lint configs, bundle size, the NestJS 10→12
+upgrade, and external go-lives (payments, GST, WhatsApp, Azure, pen test) that need credentials or humans. Sync-level gaps
+(S1–S16) are mostly <i>partial by design</i>: safeguards exist, but the unified ledgers (allocation, outbox worker, entitlements) are still pending.</div>
+
+<h2 id="verified">2 · What was verified (executed runs)</h2>
+<table>
+<tr><th>Check</th><th>Command</th><th>Result</th></tr>
+<tr><td>Backend build</td><td class="mono">npm run build</td><td><span class="pill good">Working</span> exit 0</td></tr>
+<tr><td>Frontend build</td><td class="mono">npm run build</td><td><span class="pill good">Working</span> exit 0 (chunk-size warnings)</td></tr>
+<tr><td>Backend unit</td><td class="mono">npx jest --forceExit</td><td><span class="pill good">Working</span> 48 suites / 202 tests</td></tr>
+<tr><td>Frontend unit</td><td class="mono">npm test</td><td><span class="pill good">Working</span> 8 files / 26 tests</td></tr>
+<tr><td>Full e2e</td><td class="mono">npx playwright test</td><td><span class="pill good">Working</span> 226 passed (desktop-chrome + mobile-chrome)</td></tr>
+<tr><td>API surface</td><td class="mono">GET /api/docs-json</td><td><span class="pill good">Working</span> 655 documented paths (331 GET)</td></tr>
+<tr><td>Dependencies</td><td class="mono">npm audit --omit=dev</td><td><span class="pill warn">Partial</span> backend 0C/9H/13M · frontend 0</td></tr>
+<tr><td>Secret scan</td><td class="mono">ripgrep key patterns</td><td><span class="pill good">Working</span> no real secrets; only placeholders/prefix checks</td></tr>
+</table>
+
+<h2 id="inventory">3 · Application inventory</h2>
+<table>
+<tr><th>Area</th><th>Contents</th></tr>
+<tr><td class="fname">Backend</td><td>NestJS 10 · 37 modules · 38 controllers · 101 schemas · 655 documented paths · MongoDB + Redis/BullMQ + Socket.IO + Swagger · Jest</td></tr>
+<tr><td class="fname">Frontend</td><td>React 18 + Vite · 118 pages · 178 components · 24 feature folders · React Query + Zustand + Tailwind · Vitest + Playwright</td></tr>
+<tr><td class="fname">Four apps in one</td><td>Public marketing site <code>/</code> · Customer portal <code>/customer</code> · Staff console <code>/admin</code> · Platform console <code>/superadmin</code></td></tr>
+<tr><td class="fname">Role portals</td><td>Driver <code>/driver</code> · Partner <code>/partner</code> · Support <code>/support</code> · Billing (<code>/superadmin</code> finance pages)</td></tr>
+<tr><td class="fname">Deployment</td><td>Render blueprint + Docker compose + Azure Bicep (<code>infra/</code>) · MongoDB Atlas prod · Redis optional</td></tr>
+<tr><td class="fname">Mobile</td><td><code>car-rental-mobile-FUTURE</code> only — no mobile app yet; portals are responsive web (PWA manifests + service worker exist)</td></tr>
+</table>
+
+<h2 id="features">4 · Feature-wise status</h2>
+<p class="lead">“Tests” = desktop e2e tests that passed (each also ran on mobile-chrome, so ×2). Status “Partial” means core works but a documented capability is still missing.</p>
+<table>
+<tr><th>Feature area</th><th>Status</th><th class="num">Tests</th><th>Evidence / note</th></tr>
+<tr><td class="fname">Authentication &amp; sessions</td><td><span class="pill good">Working</span></td><td class="num">8</td><td>HttpOnly cookies, rotation, MFA, workspace picker (multi-tenant login fixed), lockout; e2e api-auth 7×2.</td></tr>
+<tr><td class="fname">RBAC &amp; permissions</td><td><span class="pill good">Working</span></td><td class="num">24</td><td>Role boundaries, branch scope, cross-company denial; api-isolation 10 + api-role-isolation 12 (×2).</td></tr>
+<tr><td class="fname">Multi-tenancy isolation</td><td><span class="pill good">Working</span></td><td class="num">2</td><td>Two-tenant e2e + x-company-id header cannot change scope; scope helpers fail-closed.</td></tr>
+<tr><td class="fname">Branch management &amp; isolation</td><td><span class="pill good">Working</span></td><td class="num">5</td><td>Branch config inheritance, branch-owned invoices, restricted staff blocked, transfer approval.</td></tr>
+<tr><td class="fname">Bookings &amp; pricing</td><td><span class="pill good">Working</span></td><td class="num">3</td><td>Booking wizard, rate cards, class templates, availability blocks (conflict detail fixed), quotes/manifest; api-fleet-booking-phase3 + P&amp;L.</td></tr>
+<tr><td class="fname">Fleet &amp; drivers</td><td><span class="pill good">Working</span></td><td class="num">4</td><td>Vehicles, drivers, documents, asset classes, compliance register; api-fleet-classes, api-documents-phase11.</td></tr>
+<tr><td class="fname">Finance, payments &amp; invoices</td><td><span class="pill good">Working</span></td><td class="num">6</td><td>Expenses (self-approval fixed), Razorpay guards, invoices, P&amp;L equals consolidated totals.</td></tr>
+<tr><td class="fname">Approvals &amp; audit</td><td><span class="pill good">Working</span></td><td class="num">8</td><td>Inbox, reminders/digest, audit date filters, CSV, manifest, verification (chain bugs fixed); api-phase9 + ui-phase9 + mobile.</td></tr>
+<tr><td class="fname">Media &amp; uploads</td><td><span class="pill good">Working</span></td><td class="num">2</td><td>Private signed media round-trip, chunked sessions abort; Azure provider ready.</td></tr>
+<tr><td class="fname">Customer portal</td><td><span class="pill good">Working</span></td><td class="num">1</td><td>Sign in + 12 pages open, isolated, storage contract updated; ui-customer ×2.</td></tr>
+<tr><td class="fname">Public website &amp; lead capture</td><td><span class="pill good">Working</span></td><td class="num">9</td><td>All marketing routes, fleet detail, lead form → CRM, newsletter, cookie consent, CaaS plans; ui-public 9 + responsive 3.</td></tr>
+<tr><td class="fname">Admin console</td><td><span class="pill good">Working</span></td><td class="num">7</td><td>All core pages, branch drawer, pilot UAT, denial matrix; ui-admin 7 (×2).</td></tr>
+<tr><td class="fname">Platform / superadmin console</td><td><span class="pill good">Working</span></td><td class="num">2</td><td>Platform pages + demo tenant visible; tenant admin blocked from platform APIs.</td></tr>
+<tr><td class="fname">Role portals (driver/partner/support/billing)</td><td><span class="pill good">Working</span></td><td class="num">7</td><td>Each portal opens its own pages; support workspace 360 + tenant session; ui-roles 7 (×2).</td></tr>
+<tr><td class="fname">Cross-role sync</td><td><span class="pill good">Working</span></td><td class="num">4</td><td>Admin pricing → public site, article → blog, lead → customer portal snapshot, tenant identity consistent; sync.spec.</td></tr>
+<tr><td class="fname">Offline / PWA queue</td><td><span class="pill warn">Partial</span></td><td class="num">2</td><td>Saved-on-device page + no overflow + queue tests green; server push configuration still honest “not configured” (VAPID keys absent).</td></tr>
+<tr><td class="fname">Push notifications</td><td><span class="pill warn">Partial</span></td><td class="num">2</td><td>API reports configuration honestly and rejects invalid subscriptions; real delivery needs VAPID/provider keys.</td></tr>
+<tr><td class="fname">Realtime (WebSocket)</td><td><span class="pill warn">Partial</span></td><td class="num">—</td><td>Socket.IO wired with Redis adapter when Redis runs; local Redis off (optional fallback scheduler). Needs multi-pod verification.</td></tr>
+<tr><td class="fname">AI features</td><td><span class="pill warn">Partial</span></td><td class="num">—</td><td>AI module responds; DeepSeek key configured locally; public AI extraction deliberately disabled.</td></tr>
+<tr><td class="fname">Telematics</td><td><span class="pill warn">Partial</span></td><td class="num">1</td><td>Ingest → positions covered in Phase 4; OEM/TLS adapters, geofence engine, alerts, immobilizer pending.</td></tr>
+<tr><td class="fname">Privacy / DPDP</td><td><span class="pill warn">Partial</span></td><td class="num">1</td><td>Privacy request/export endpoints exist; consent records; legal notice/DSAR/retention sign-off pending.</td></tr>
+<tr><td class="fname">Support help desk</td><td><span class="pill good">Working</span></td><td class="num">3</td><td>Support workspace, ticket 360, impersonation with reason; tenant support pages.</td></tr>
+<tr><td class="fname">Partner lifecycle</td><td><span class="pill warn">Partial</span></td><td class="num">2</td><td>Partner portal pages + payout/commission denial tests; partner apply hardened (validation + 5/min throttle).</td></tr>
+<tr><td class="fname">SaaS billing &amp; subscriptions</td><td><span class="pill warn">Partial</span></td><td class="num">2</td><td>Plans, invoices, dunning schemas, tenant billing; Razorpay live proration/dunning worker pending.</td></tr>
+<tr><td class="fname">Pilot UAT</td><td><span class="pill good">Working</span></td><td class="num">2</td><td>Role sign-offs with technical evidence; one active signature per role.</td></tr>
+<tr><td class="fname">Production readiness</td><td><span class="pill good">Working</span></td><td class="num">1</td><td>Readiness + Prometheus metrics live; production secret fail-fast.</td></tr>
+<tr><td class="fname">Contracts &amp; e-sign</td><td><span class="pill warn">Partial</span></td><td class="num">—</td><td>Contract archive + signing endpoints exist; legal OTP/Aadhaar e-sign provider pending.</td></tr>
+<tr><td class="fname">Meta / WhatsApp integration</td><td><span class="pill warn">Partial</span></td><td class="num">—</td><td>Webhook verify + receiver endpoint; Meta app review, token and queue-based retrieval pending.</td></tr>
+<tr><td class="fname">Mobile app</td><td><span class="pill bad">Pending</span></td><td class="num">—</td><td>car-rental-mobile-FUTURE folder only; driver/customer mobile surfaces are responsive web today.</td></tr>
+</table>
+
+<h2 id="sync">5 · Sync issues (S1–S16 register)</h2>
+<p class="lead">Scope: DB ↔ API server ↔ frontend ↔ external providers. From the project register, re-checked against today's code: cross-role sync is e2e-verified (admin pricing → public site, article → blog, lead → portal, tenant identity), and today's fixes closed login/workspace and audit-chain sync defects.</p>
+<table>
+<tr><th>ID</th><th>Gap</th><th>Status</th><th>Already in place</th><th>Still remaining</th></tr>
+<tr><td class="mono">S1</td><td>Overlapping plan/catalogue models</td><td><span class="pill warn">Partial</span></td><td>Plan versioning + API-driven selectors done</td><td>Single cross-product catalogue pending</td></tr>
+<tr><td class="mono">S2</td><td>CaaS ↔ rental allocation</td><td><span class="pill warn">Partial</span></td><td>Overlap checks + busy-asset guards</td><td>Unified asset_allocations ledger</td></tr>
+<tr><td class="mono">S3</td><td>Vehicle status vs allocation truth</td><td><span class="pill warn">Partial</span></td><td>Locks + guards; block conflict detail fixed today</td><td>Status derived from allocation</td></tr>
+<tr><td class="mono">S4</td><td>Invoice vs payment vs deposit</td><td><span class="pill warn">Partial</span></td><td>Deposit txns, credit notes, SaaS invoices</td><td>Gateway refund execution + 3-way reconciliation</td></tr>
+<tr><td class="mono">S5</td><td>Account / workspace / branch</td><td><span class="pill warn">Partial</span></td><td>Account model + consolidation API; workspace login fixed today</td><td>Backfill + account UI/switcher</td></tr>
+<tr><td class="mono">S6</td><td>Three entitlement sources</td><td><span class="pill warn">Partial</span></td><td>Persisted feature matrix + quota enforcement</td><td>Gate every premium endpoint; merge branch flags</td></tr>
+<tr><td class="mono">S7</td><td>Hardcoded frontend plan options</td><td><span class="pill good">Fixed</span></td><td>API-driven selectors</td><td>Remove offline fallback after staging</td></tr>
+<tr><td class="mono">S8</td><td>Hardcoded Render hosts</td><td><span class="pill good">Fixed</span></td><td>Env / same-origin only</td><td>Set deployment env values</td></tr>
+<tr><td class="mono">S9</td><td>Fake/partial superadmin data</td><td><span class="pill good">Fixed</span></td><td>MRR derived, live health, persisted webhooks</td><td>Deeper cohort/churn analytics</td></tr>
+<tr><td class="mono">S10</td><td>O(n) booking counter scan</td><td><span class="pill good">Fixed</span></td><td>Indexed last-number lookup</td><td>Load test &gt; 1M bookings</td></tr>
+<tr><td class="mono">S11</td><td>In-process scheduler/cache/metrics</td><td><span class="pill warn">Partial</span></td><td>BullMQ + job locks + Redis adapter</td><td>Per-pod metrics; cache invalidation partial</td></tr>
+<tr><td class="mono">S12</td><td>No generated API contract</td><td><span class="pill good">Fixed</span></td><td>openapi.json + generated client + contract test</td><td>None code-side</td></tr>
+<tr><td class="mono">S13</td><td>Browser storage as second state</td><td><span class="pill good">Fixed</span></td><td>HttpOnly cookies + CSRF; customer portal storage contract updated today</td><td>Customer BFF migration</td></tr>
+<tr><td class="mono">S14</td><td>Timezone &amp; currency</td><td><span class="pill warn">Partial</span></td><td>Branch TZ for shifts; new flows store UTC</td><td>INR-only; multi-currency/locale</td></tr>
+<tr><td class="mono">S15</td><td>No outbox</td><td><span class="pill warn">Partial</span></td><td>outboxevents persisted</td><td>Outbox worker / replay consumer</td></tr>
+<tr><td class="mono">S16</td><td>Local media transition</td><td><span class="pill warn">Partial</span></td><td>Azure Blob provider + migration script</td><td>Run migration; AV scan, retention, WORM</td></tr>
+</table>
+<div class="note"><b>Sync summary:</b> 6 fixed · 10 partial · 0 pending. Highest-impact remaining: S15 outbox worker, S2/S3 unified allocation ledger, S6 entitlements applied to every premium endpoint, S16 media migration.</div>
+
+<h2 id="security">6 · Security &amp; compliance</h2>
+<h3>Verified strong (source evidence)</h3>
+<table>
+<tr><td>Secrets &amp; config</td><td>No real secrets in the tree; <code>.env</code> gitignored; production fail-fast for JWT + field-encryption keys (<code>configuration.ts:8-17</code>).</td></tr>
+<tr><td>Sessions &amp; tokens</td><td>Access tokens in memory only, HttpOnly refresh cookie, rotation, CSRF header (S13 fixed).</td></tr>
+<tr><td>Tenancy</td><td>Fail-closed scope helpers; cross-tenant e2e; platform superadmin cannot read tenant business data.</td></tr>
+<tr><td>HTTP hardening</td><td>Helmet, explicit CORS allow-list, 10 MB body cap, global validation pipe, Swagger off in prod, no static upload mount.</td></tr>
+<tr><td>Media</td><td>HMAC-signed private URLs (expiry, path allowlist), nosniff + sandbox CSP, download audit trail.</td></tr>
+<tr><td>Payments</td><td>Raw-body HMAC preserved for Razorpay/Meta webhooks; simulated orders refused in production; signature tests green.</td></tr>
+<tr><td>Audit</td><td>Tamper-evident hash chain + manifest signatures; three hashing/ordering defects fixed today, local chain valid at 2,600+ entries.</td></tr>
+</table>
+<h3>Open items</h3>
+<table>
+<tr><th>Item</th><th>Severity</th><th>Status</th></tr>
+<tr><td>Public API key shipped in bundle (Turnstile is the real gate)</td><td>Medium</td><td><span class="pill bad">Open</span> Turnstile wired on lead + newsletter; activate in dashboard.</td></tr>
+<tr><td>Partner apply unthrottled/unvalidated</td><td>Medium</td><td><span class="pill good">Fixed</span> DTO + 5/min throttle; probe: 400×5 then 429.</td></tr>
+<tr><td>localhost CORS wildcard in production</td><td>Low</td><td><span class="pill bad">Open</span> tighten by env.</td></tr>
+<tr><td>NestJS 10→12 dependency advisories</td><td>High</td><td><span class="pill bad">Open</span> planned migration.</td></tr>
+<tr><td>External pen test · DPDP legal · UAT sign-off</td><td>High</td><td><span class="pill ext">External</span> human/legal work.</td></tr>
+</table>
+
+<h2 id="fixes">7 · Bugs found &amp; fixed in this engagement</h2>
+<table>
+<tr><th class="num">#</th><th>Issue</th><th>Cause</th><th>Fix &amp; verification</th></tr>
+<tr><td class="num">1</td><td class="fname">Multi-workspace login dead-end</td><td>Same email in 2 tenants returned 400 before the password check, so the workspace picker could never appear.</td><td>Password-verified disambiguation / picker in auth.service.ts + e2e helpers; 2 new unit tests.</td></tr>
+<tr><td class="num">2</td><td class="fname">Expense self-approval UI dead-end</td><td>Owner could never approve own expense in the UI (no reason input).</td><td>Prompt + retry with overrideReason; e2e updated.</td></tr>
+<tr><td class="num">3</td><td class="fname">GET /allocations/conflicts 500</td><td>Missing/invalid dates fed Invalid Date into Mongo.</td><td>400 validation at the controller boundary.</td></tr>
+<tr><td class="num">4</td><td class="fname">Block conflict shadowed</td><td>“Vehicle blocked (maintenance) …” unreachable when status was Reserved.</td><td>Block check moved outside the status branch.</td></tr>
+<tr><td class="num">5</td><td class="fname">Audit chain: hashed over unstored payload</td><td>Mongoose drops empty nested objects, so verify recomputed a different hash (proved by exact hash match).</td><td>Create → re-read → hash stored form inside the per-company queue.</td></tr>
+<tr><td class="num">6</td><td class="fname">Audit chain: prev link to unhashed rows</td><td>previousHash could point at legacy http.* rows excluded from the chain.</td><td>Previous = latest hashed row only.</td></tr>
+<tr><td class="num">7</td><td class="fname">Audit chain: concurrent write forks</td><td>Two writes could read the same previous hash.</td><td>Per-company in-process append queue.</td></tr>
+<tr><td class="num">8</td><td class="fname">Audit stale status</td><td>verify/status kept old brokenAt after a valid check.</td><td>Unset brokenAt/reason when valid.</td></tr>
+<tr><td class="num">9</td><td class="fname">Local audit chain broken (historical)</td><td>Orphan link at entry 1568.</td><td>repair-audit-chain.js --apply on LOCAL DB only (693 relinked, legacy fields kept, repair entry appended).</td></tr>
+<tr><td class="num">10</td><td class="fname">Partner apply abuse surface</td><td>Public, unthrottled, unvalidated, email+notification per call.</td><td>DTO validation + 5/min throttle + service re-caps; live-probed 400×5 then 429.</td></tr>
+<tr><td class="num">11</td><td class="fname">6 e2e storage/copy drifts</td><td>Tests asserted old copy/keys/breakpoints (Access denied, wh-customer-session, mobile-only dialog on desktop, …).</td><td>Expectations aligned to current product behavior; all 226 e2e green.</td></tr>
+<tr><td class="num">12</td><td class="fname">Dependency vulnerabilities</td><td>69 backend (5 critical) / 14 frontend (2 critical).</td><td>Safe fixes + tested majors (mongoose 9, react-router 7, zod 4); 0 prod critical backend, 0 frontend prod vulns.</td></tr>
+</table>
+
+<h2 id="pending">8 · Still pending</h2>
+<h3>Code-side (I can do these next)</h3>
+<table><tr><th>Item</th><th>What it needs</th></tr>
+<tr><td class="fname">NestJS 10→12 migration</td><td>Unlocks the remaining 9 backend prod high advisories (multer, body-parser, lodash, js-yaml).</td></tr>
+<tr><td class="fname">Lint configuration (F2)</td><td>No eslint.config.* in either app; lint scripts currently cannot run.</td></tr>
+<tr><td class="fname">Backend e2e script (F3)</td><td>test:e2e points at a missing test/ folder.</td></tr>
+<tr><td class="fname">Bundle split (F6)</td><td>Main chunk 2.5 MB, pdf chunk 982 KB, vendor 508 KB.</td></tr>
+<tr><td class="fname">Promotions preview sanitization (F7)</td><td>dangerouslySetInnerHTML with unescaped interpolations (staff-only surface).</td></tr>
+<tr><td class="fname">CaaS empty state (F8)</td><td>Silent failure when plans API fails.</td></tr>
+<tr><td class="fname">Duplicate Mongoose indexes (F9)</td><td>companyId / period / expiresAt declared twice.</td></tr>
+<tr><td class="fname">Jest open handles (F10)</td><td>Suites pass but the worker is force-exited.</td></tr>
+<tr><td class="fname">Public API key in bundle</td><td>Turnstile is the intended real gate; rotate/scope the key.</td></tr>
+<tr><td class="fname">CORS localhost in production</td><td>Tighten main.ts:34-35 by environment.</td></tr>
+</table>
+<h3>External / human gates (credentials, legal, deployment)</h3>
+<table><tr><th>Item</th><th>What it needs</th></tr>
+<tr><td class="fname">Turnstile activation</td><td>Create widget in Cloudflare dashboard; set VITE_TURNSTILE_SITEKEY, TURNSTILE_SECRET, TURNSTILE_HOSTNAMES; redeploy.</td></tr>
+<tr><td class="fname">Commit the WIP</td><td>684 dirty/untracked files, only 9 commits on main; commit per module slice.</td></tr>
+<tr><td class="fname">Azure production deploy</td><td>Needs subscription, DNS, credentials; infra/azure/main.bicep ready.</td></tr>
+<tr><td class="fname">MongoDB Atlas / Cosmos restore drill</td><td>Provision, PITR backup, restore, RPO/RTO evidence.</td></tr>
+<tr><td class="fname">Razorpay live keys</td><td>Live checkout/refund/webhook smoke + settlement reconciliation.</td></tr>
+<tr><td class="fname">GST / IRP e-invoice provider</td><td>Provider adapter, IRN/e-way registration, CA validation.</td></tr>
+<tr><td class="fname">WhatsApp/Meta token + app review</td><td>Then queue-based lead retrieval.</td></tr>
+<tr><td class="fname">Email/SMS/push providers</td><td>Verified domains/numbers; delivery receipts, bounce handling.</td></tr>
+<tr><td class="fname">Aadhaar/OTP e-sign</td><td>ASP/UIDAI agreement + legal template approval.</td></tr>
+<tr><td class="fname">External pen test, DPDP legal, UAT sign-off</td><td>Human/legal work.</td></tr>
+<tr><td class="fname">Load 10× / 24h soak</td><td>Staging cluster + k6 scripts already exist.</td></tr>
+<tr><td class="fname">Multi-region DR</td><td>Paired region + failover drill.</td></tr>
+<tr><td class="fname">Driver payroll payout</td><td>Bank/payroll provider integration.</td></tr>
+</table>
+
+<h2 id="evidence">9 · Evidence appendix — the 226 passing e2e tests</h2>
+<p class="lead">Every test below passed on desktop-chrome and mobile-chrome in the final full run (113 unique × 2 projects).</p>
+<details class="spec"><summary><code>a11y-phase10.spec.ts</code> <span class="pill good">2 tests × 2</span></summary><ul><li>Phase 10 — accessibility smoke › approvals, audit and queue pages have named controls</li><li>Phase 10 — accessibility smoke › approval detail opens and closes with the keyboard</li></ul></details>
+<details class="spec"><summary><code>api-auth.spec.ts</code> <span class="pill good">7 tests × 2</span></summary><ul><li>API · health, auth and route inventory › health endpoints respond</li><li>API · health, auth and route inventory › Swagger inventory covers the expected modules</li><li>API · health, auth and route inventory › all seeded roles can authenticate</li><li>API · health, auth and route inventory › tenant admin carries wildcard permissions and platform flag</li><li>API · health, auth and route inventory › invalid credentials are rejected</li><li>API · health, auth and route inventory › protected routes reject anonymous callers</li><li>API · health, auth and route inventory › refresh token returns a usable access token</li></ul></details>
+<details class="spec"><summary><code>api-branch-config-phase1.spec.ts</code> <span class="pill good">1 tests × 2</span></summary><ul><li>Phase 1 — BranchConfig inheritance and branch variation › two branches vary tax, rate card, invoice series and operating hours</li></ul></details>
+<details class="spec"><summary><code>api-branch-isolation.spec.ts</code> <span class="pill good">2 tests × 2</span></summary><ul><li>Branch isolation › invoices stay branch-owned and paid amounts match their booking</li><li>Branch isolation › restricted staff cannot read or mutate another branch</li></ul></details>
+<details class="spec"><summary><code>api-branch-transfer-approval.spec.ts</code> <span class="pill good">1 tests × 2</span></summary><ul><li>Branch transfer approval workflow › requests stay pending until approved, then execute and audit once</li></ul></details>
+<details class="spec"><summary><code>api-core.spec.ts</code> <span class="pill good">10 tests × 2</span></summary><ul><li>API · core modules › tenant admin can read every core module</li><li>API · core modules › report endpoints return real operational data</li><li>API · core modules › public content is tenant-scoped and published-only</li><li>API · core modules › blog publish is visible publicly and delete removes it</li><li>API · core modules › pricing plan CRUD syncs to the public pricing endpoint</li><li>API · core modules › CaaS plan CRUD syncs to the public CaaS endpoint</li><li>API · core modules › expense record can be created, approved and deleted</li><li>API · core modules › newsletter subscription reaches the admin list</li><li>API · core modules › public lead reaches the admin CRM with source and vehicle</li><li>API · core modules › invalid public lead is rejected by validation</li></ul></details>
+<details class="spec"><summary><code>api-documents-phase11.spec.ts</code> <span class="pill good">2 tests × 2</span></summary><ul><li>Fleet document register › vehicle papers support create, versioned edit, history and soft delete</li><li>Fleet document register › a role without vehicle document access cannot read the register</li></ul></details>
+<details class="spec"><summary><code>api-fleet-booking-phase3.spec.ts</code> <span class="pill good">1 tests × 2</span></summary><ul><li>Phase 3 — rate cards, class templates and availability blocks › prices by rate card, enforces class templates and blocks availability</li></ul></details>
+<details class="spec"><summary><code>api-fleet-classes.spec.ts</code> <span class="pill good">1 tests × 2</span></summary><ul><li>Fleet asset classes &amp; compliance › registry, class validation and compliance summary work</li></ul></details>
+<details class="spec"><summary><code>api-fleet-ops-phase4.spec.ts</code> <span class="pill good">1 tests × 2</span></summary><ul><li>Phase 4 — fleet operations, downtime and asset P&amp;L › maintenance, fuel, tyres, incidents and telematics reconcile to P&amp;L</li></ul></details>
+<details class="spec"><summary><code>api-isolation.spec.ts</code> <span class="pill good">10 tests × 2</span></summary><ul><li>API · role isolation and data leakage › customer cannot read staff or platform surfaces</li><li>API · role isolation and data leakage › fleet manager cannot read money, users or platform data</li><li>API · role isolation and data leakage › sales executive can read leads but not finance or platform data</li><li>API · role isolation and data leakage › accountant can read finance but not fleet administration</li><li>API · role isolation and data leakage › booking agent can read bookings but not payments or users</li><li>API · role isolation and data leakage › tenant admin can use core modules but not the platform console</li><li>API · role isolation and data leakage › platform superadmin should not receive tenant business records</li><li>API · role isolation and data leakage › x-company-id header cannot change tenant data scope</li><li>API · role isolation and data leakage › customer portal track requires the owner token and own contact</li><li>API · role isolation and data leakage › portal data response is scoped to the signed-in customer</li></ul></details>
+<details class="spec"><summary><code>api-media-storage.spec.ts</code> <span class="pill good">1 tests × 2</span></summary><ul><li>C1 media storage and signed delivery › public image and private KYC media round-trip through the media routes</li></ul></details>
+<details class="spec"><summary><code>api-offline-phase11.spec.ts</code> <span class="pill good">2 tests × 2</span></summary><ul><li>Phase 11 - background push and offline merge surfaces › push configuration is reported honestly and test sends are scoped to the user</li><li>Phase 11 - background push and offline merge surfaces › invalid push subscriptions are rejected or reported as unavailable</li></ul></details>
+<details class="spec"><summary><code>api-phase6-reminders.spec.ts</code> <span class="pill good">2 tests × 2</span></summary><ul><li>Phase 6 — approval reminders, escalation and digest › manual reminder and digest runs are available to the owner</li><li>Phase 6 — approval reminders, escalation and digest › a staff role cannot run approval reminders</li></ul></details>
+<details class="spec"><summary><code>api-phase9.spec.ts</code> <span class="pill good">4 tests × 2</span></summary><ul><li>Phase 9 — approvals, audit and upload operations › approval inbox exposes counts, filters and paging</li><li>Phase 9 — approvals, audit and upload operations › audit history supports date filters, CSV export and full verification</li><li>Phase 9 — approvals, audit and upload operations › chunked upload sessions validate, create and abort cleanly</li><li>Phase 9 — approvals, audit and upload operations › expense create is pending and self-approval is policy-bound</li></ul></details>
+<details class="spec"><summary><code>api-pilot-uat.spec.ts</code> <span class="pill good">2 tests × 2</span></summary><ul><li>E6 human pilot UAT sign-off › records role sign-offs, binds technical evidence, and enforces one active signature per role</li><li>E6 human pilot UAT sign-off › tenant staff can read UAT while platform staff and customers cannot</li></ul></details>
+<details class="spec"><summary><code>api-production-readiness.spec.ts</code> <span class="pill good">1 tests × 2</span></summary><ul><li>Production readiness and observability › readiness and Prometheus metrics endpoints are live</li></ul></details>
+<details class="spec"><summary><code>api-reports-phase5.spec.ts</code> <span class="pill good">1 tests × 2</span></summary><ul><li>Phase 5 — consolidated reports, 360 views and branch totals › branch P&amp;L equals consolidated totals and 360/report endpoints return scoped data</li></ul></details>
+<details class="spec"><summary><code>api-role-isolation.spec.ts</code> <span class="pill good">12 tests × 2</span></summary><ul><li>Role boundaries › branch manager sees one branch and only that branch records</li><li>Role boundaries › driver is self-scoped and can use duty/profile APIs</li><li>Role boundaries › customer is denied staff notification and branch surfaces</li><li>Role boundaries › sales executive gets CRM/customer permissions but no finance or user admin</li><li>Role boundaries › support is limited to assigned tenants while tenant admin stays own-tenant</li><li>Role boundaries › partner cannot approve payouts or read platform commission analytics</li><li>Role boundaries › support gets live analytics/diagnostics only for assigned tenants</li><li>Role boundaries › customer notification feed is server-backed and scoped to the customer</li><li>Role boundaries › branch transfer dry-run and complete export collections are available</li><li>Role boundaries › public signup rejects bot honeypot and invalid verification tokens</li><li>Role boundaries › platform gateway health reports configured providers instead of synthetic quotas</li><li>Role boundaries › platform superadmin cannot read or open tenant business detail</li></ul></details>
+<details class="spec"><summary><code>api-security-phase6.spec.ts</code> <span class="pill good">2 tests × 2</span></summary><ul><li>Phase 6 — security hardening probes › branch scope, compliance bypass, price safety and security headers</li><li>Phase 6 — security hardening probes › new fleet/report endpoints are tenant-isolated</li></ul></details>
+<details class="spec"><summary><code>api-security-residuals.spec.ts</code> <span class="pill good">1 tests × 2</span></summary><ul><li>Security/data residuals › sensitive driver fields round-trip as plaintext through the API</li></ul></details>
+<details class="spec"><summary><code>api-smoke.spec.ts</code> <span class="pill good">1 tests × 2</span></summary><ul><li>API · documented GET smoke coverage › all documented GET routes respond without server errors</li></ul></details>
+<details class="spec"><summary><code>api-superadmin.spec.ts</code> <span class="pill good">3 tests × 2</span></summary><ul><li>API · platform superadmin › superadmin can read the platform console</li><li>API · platform superadmin › platform tenants include the demo tenant</li><li>API · platform superadmin › tenant admin is blocked from every platform endpoint</li></ul></details>
+<details class="spec"><summary><code>api-tenant-isolation.spec.ts</code> <span class="pill good">1 tests × 2</span></summary><ul><li>Two-tenant isolation › tenant A records never leak into tenant B</li></ul></details>
+<details class="spec"><summary><code>responsive.spec.ts</code> <span class="pill good">3 tests × 2</span></summary><ul><li>Public website · responsive layouts › mobile 390px: navigation, pages and overflow</li><li>Public website · responsive layouts › tablet 768px: pages remain within the viewport</li><li>Public website · responsive layouts › desktop 1440px: navigation and pages remain within the viewport</li></ul></details>
+<details class="spec"><summary><code>sync.spec.ts</code> <span class="pill good">4 tests × 2</span></summary><ul><li>Cross-role data synchronisation › admin pricing update appears on the public pricing page</li><li>Cross-role data synchronisation › published admin article appears on the public blog</li><li>Cross-role data synchronisation › website lead appears in the signed-in customer portal track snapshot</li><li>Cross-role data synchronisation › tenant and platform views expose consistent tenant identity</li></ul></details>
+<details class="spec"><summary><code>ui-admin.spec.ts</code> <span class="pill good">7 tests × 2</span></summary><ul><li>Admin console · tenant admin › tenant admin can open all core admin pages</li><li>Admin console · tenant admin › branch config drawer opens for tenant admin</li><li>Admin console · tenant admin › pilot UAT page shows technical evidence and role sign-off progress</li><li>Admin console · tenant admin › tenant admin sees real operational data</li><li>Admin console · tenant admin › fleet manager is denied finance and settings pages</li><li>Admin console · tenant admin › accountant is denied fleet administration</li><li>Admin console · tenant admin › customer cannot enter the admin console</li></ul></details>
+<details class="spec"><summary><code>ui-customer.spec.ts</code> <span class="pill good">1 tests × 2</span></summary><ul><li>Customer portal › customer can sign in, open portal pages and remains isolated</li></ul></details>
+<details class="spec"><summary><code>ui-fleet-phase11.spec.ts</code> <span class="pill good">2 tests × 2</span></summary><ul><li>Phase 11 - compact fleet catalogue and paper register › vehicle features use a compact catalogue with management controls</li><li>Phase 11 - compact fleet catalogue and paper register › fleet papers register lists all papers and explains the OCR placeholder</li></ul></details>
+<details class="spec"><summary><code>ui-mobile-phase10.spec.ts</code> <span class="pill good">3 tests × 2</span></summary><ul><li>Phase 10 — mobile layout › approval inbox opens the mobile detail sheet</li><li>Phase 10 — mobile layout › audit filters remain usable at mobile width</li><li>Phase 10 — mobile layout › saved-on-device page has no horizontal overflow</li></ul></details>
+<details class="spec"><summary><code>ui-phase9.spec.ts</code> <span class="pill good">4 tests × 2</span></summary><ul><li>Phase 9 — approvals, audit and offline queue UI › approval inbox renders filters, counts and detail</li><li>Phase 9 — approvals, audit and offline queue UI › decided approvals are grouped by month</li><li>Phase 9 — approvals, audit and offline queue UI › audit page supports dates, export, manifest and full verification</li><li>Phase 9 — approvals, audit and offline queue UI › offline queue page renders without an empty state crash</li></ul></details>
+<details class="spec"><summary><code>ui-public.spec.ts</code> <span class="pill good">9 tests × 2</span></summary><ul><li>Public website · pages, interactions and forms › home renders the booking experience and interactive matcher</li><li>Public website · pages, interactions and forms › quick booking bar pre-fills the contact form</li><li>Public website · pages, interactions and forms › fleet card opens a detail page with mode selection and pre-filled form</li><li>Public website · pages, interactions and forms › public lead form creates a CRM lead with page source</li><li>Public website · pages, interactions and forms › newsletter form reaches the admin subscriber list</li><li>Public website · pages, interactions and forms › cookie consent saves a preference and can be reopened</li><li>Public website · pages, interactions and forms › CaaS page has a live plan selector and plan cards</li><li>Public website · pages, interactions and forms › premium hero and marquee render on every marketing page</li><li>Public website · pages, interactions and forms › all public routes render at desktop width</li></ul></details>
+<details class="spec"><summary><code>ui-roles.spec.ts</code> <span class="pill good">7 tests × 2</span></summary><ul><li>Role portals › branch manager can open branch operations pages</li><li>Role portals › dispatcher can open dispatch and fleet pages</li><li>Role portals › driver portal opens its own pages</li><li>Role portals › sales portal opens CRM and fleet pages</li><li>Role portals › support workspace only shows assigned tickets and live diagnostics</li><li>Role portals › partner portal opens dashboard, payouts and analytics</li><li>Role portals › platform billing manager can open finance pages</li></ul></details>
+<details class="spec"><summary><code>ui-superadmin.spec.ts</code> <span class="pill good">2 tests × 2</span></summary><ul><li>Platform console · superadmin › platform superadmin can open the platform pages</li><li>Platform console · superadmin › superadmin sees the demo tenant and platform data</li></ul></details>
+<footer>
+Generated 13 Dec 2026 · Sources: Playwright results + full-run log, Jest/Vitest runs, npm audit, source review with the open-source security-audit skill ·
+Companion files: <code>FREE-OPEN-SOURCE-AUDIT-REPORT.md</code>, <code>car-rental-frontend/application-e2e-report.html</code> ·
+Local DB repair note: the audit-chain repair script was run only against the local demo database.
+</footer>
+</div>
+</body>
+</html>

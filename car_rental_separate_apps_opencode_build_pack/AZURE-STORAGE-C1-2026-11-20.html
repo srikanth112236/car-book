@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C1 Media Object Storage - Azure Blob</title>
+<style>
+  :root{--ink:#13201d;--soft:#4a5c57;--mute:#76867f;--line:#dce5e1;--bg:#f4f8f6;--brand:#0d6b57;--ok:#18794e;--warn:#a15c00;--danger:#b42318;--card:#fff;--tint:#eaf6f1;--blue:#1f4f82}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:linear-gradient(135deg,#0a3d33,#0d6b57 60%,#15866d);color:#fff;padding:42px 28px 36px}.wrap{max-width:1180px;margin:0 auto}
+  h1{margin:0 0 8px;font-size:32px;line-height:1.2;letter-spacing:-.02em}h2{margin:34px 0 12px;font-size:22px}h3{margin:20px 0 8px;font-size:16px}p{margin:8px 0}
+  .sub{opacity:.94;max-width:1020px}.pill{display:inline-block;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;margin:4px 6px 0 0}
+  main{max-width:1180px;margin:0 auto;padding:26px 22px 60px}.grid{display:grid;gap:16px}@media(min-width:900px){.grid.cols-2{grid-template-columns:1fr 1fr}.grid.cols-3{grid-template-columns:repeat(3,1fr)}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 1px 2px rgba(16,40,32,.04)}.card h3{margin-top:0}
+  .stat{font-size:30px;font-weight:800;letter-spacing:-.03em}.muted{color:var(--mute)}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#eef5f2;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:#33564c}tr:last-child td{border-bottom:0}
+  code{background:#eef3f1;border:1px solid #dbe6e1;border-radius:5px;padding:1px 5px;font:12.5px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;word-break:break-word}
+  ul,ol{margin:8px 0;padding-left:22px}li{margin:4px 0}.callout{border-left:4px solid var(--brand);background:var(--tint);padding:12px 14px;border-radius:8px;margin:14px 0}.callout.warn{border-left-color:var(--warn);background:#fff7e8}.callout.danger{border-left-color:var(--danger);background:#fff0ee}
+  .ok{color:var(--ok);font-weight:700}.warn{color:var(--warn);font-weight:700}.danger{color:var(--danger);font-weight:700}.low{color:var(--blue);font-weight:700}.footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>C1: media object storage on Azure Blob</h1>
+    <p class="sub">Production media is Azure Blob Storage only. Local disk remains a development fallback and is refused when <code>NODE_ENV=production</code>. Private KYC, handover, signature and vehicle media stay behind the app's signed, expiring URL and audit path; Azure containers do not need public access.</p>
+    <div>
+      <span class="pill">Code: complete</span>
+      <span class="pill">Azure account/container: pending credentials</span>
+      <span class="pill">Production: still NO-GO pending external gates</span>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="grid cols-3">
+    <div class="card"><div class="stat">Azure</div><div class="muted">production storage provider</div></div>
+    <div class="card"><div class="stat">HMAC</div><div class="muted">signed private media URLs + audit</div></div>
+    <div class="card"><div class="stat">365d</div><div class="muted">default private retention, Azure-aware prune</div></div>
+  </div>
+
+  <h2>1. What changed</h2>
+  <table>
+    <tr><th>Area</th><th>Implementation</th><th>Evidence</th></tr>
+    <tr>
+      <td><strong>Provider</strong></td>
+      <td><code>StorageProvider</code> initialises <code>@azure/storage-blob</code> when <code>STORAGE_PROVIDER=azure</code>. It accepts a connection string or account name + key, checks/creates the container when enabled, and fails startup in production when Azure is not configured or local disk is selected.</td>
+      <td><code>car-rental-backend/src/uploads/storage.provider.ts</code></td>
+    </tr>
+    <tr>
+      <td><strong>Public images</strong></td>
+      <td>Stored under <code>public/&lt;year&gt;/&lt;month&gt;/&lt;uuid&gt;.&lt;ext&gt;</code> and served through <code>/api/v1/media/public/...</code> with immutable caching and <code>nosniff</code>.</td>
+      <td><code>uploads.service.ts</code>; <code>media.controller.ts</code></td>
+    </tr>
+    <tr>
+      <td><strong>Private media</strong></td>
+      <td>Stored under <code>private/&lt;category&gt;/&lt;year&gt;/&lt;month&gt;/...&lt;/ext&gt;</code>. The API returns an app-signed HMAC URL bound to expiry and optional company ID; every download is audited. Missing, expired or tampered tokens return 401.</td>
+      <td><code>signedPrivateUrl()</code>, <code>verifyPrivateToken()</code>, <code>media.controller.ts</code></td>
+    </tr>
+    <tr>
+      <td><strong>Streaming</strong></td>
+      <td>Public and private downloads stream from Azure instead of buffering whole files in memory. Local development streams from disk.</td>
+      <td><code>StorageProvider.getFile()</code></td>
+    </tr>
+    <tr>
+      <td><strong>Delete / erasure</strong></td>
+      <td><code>DELETE /api/v1/uploads/:id</code> removes private metadata and the stored object for the owning company only.</td>
+      <td><code>uploads.controller.ts</code>; <code>uploads.service.ts</code></td>
+    </tr>
+    <tr>
+      <td><strong>Retention</strong></td>
+      <td><code>npm run media:prune</code> is dry-run by default and now supports both Azure (<code>private/</code> prefix) and local disk. <code>MEDIA_RETENTION_DAYS</code> defaults to 365.</td>
+      <td><code>scripts/prune-private-media.js</code></td>
+    </tr>
+    <tr>
+      <td><strong>Gates</strong></td>
+      <td>Production readiness and <code>verify:production-gates</code> require <code>STORAGE_PROVIDER=azure</code> plus Azure credentials when running in production. The app itself also refuses local disk in production.</td>
+      <td><code>production-readiness.service.ts</code>; <code>scripts/check-production-gates.js</code></td>
+    </tr>
+  </table>
+
+  <h2>2. Required production configuration</h2>
+  <table>
+    <tr><th>Variable</th><th>Requirement</th></tr>
+    <tr><td><code>STORAGE_PROVIDER</code></td><td><code>azure</code> (required in production; <code>local</code> is refused)</td></tr>
+    <tr><td><code>STORAGE_REQUIRED</code></td><td><code>azure</code> for the explicit production gate</td></tr>
+    <tr><td><code>AZURE_STORAGE_CONNECTION_STRING</code></td><td>Preferred: full Azure Storage connection string from the production account</td></tr>
+    <tr><td><code>AZURE_STORAGE_ACCOUNT_NAME</code> + <code>AZURE_STORAGE_ACCOUNT_KEY</code></td><td>Alternative to the connection string</td></tr>
+    <tr><td><code>AZURE_STORAGE_CONTAINER</code></td><td>Private container name, default <code>car-rental-media</code></td></tr>
+    <tr><td><code>AZURE_STORAGE_CREATE_CONTAINER</code></td><td>Optional; production should normally pre-create the container and leave this false</td></tr>
+    <tr><td><code>MEDIA_SIGNING_SECRET</code></td><td>Unique 32+ character secret for private media URLs; required in production</td></tr>
+    <tr><td><code>MEDIA_RETENTION_DAYS</code></td><td>Retention window for private media, default 365</td></tr>
+  </table>
+  <div class="callout warn">
+    <strong>Still pending:</strong> the production Azure subscription, storage account, private container, network/private-endpoint policy, lifecycle rule and secret-manager reference. No credentials are stored in the repository.
+  </div>
+
+  <h2>3. Verification</h2>
+  <table>
+    <tr><th>Check</th><th>Result</th></tr>
+    <tr><td>Backend build</td><td class="ok">PASS</td></tr>
+    <tr><td>Storage unit tests</td><td class="ok">Local save/read/sign/delete; production local-disk refusal</td></tr>
+    <tr><td>Media API E2E (local fallback)</td><td class="ok">Public image round-trip; private media signed URL; no-token and tampered-token 401; metadata tenancy; delete removes object</td></tr>
+    <tr><td>Media API E2E (<code>STORAGE_PROVIDER=azure</code>, Azurite)</td><td class="ok">PASS. Azure container <code>car-rental-media-test</code> created; public blob uploaded and served; private blob uploaded, served through the signed URL, rejected without/tampered token, and deleted (subsequent GET 404). Blob listing showed only the public object remained.</td></tr>
+    <tr><td>Backend unit suite</td><td class="ok">90/90 PASS</td></tr>
+    <tr><td>Broad API E2E</td><td class="ok">59/59 PASS, including the new C1 media spec</td></tr>
+    <tr><td>Production gate</td><td class="warn">Still exits non-zero until Azure credentials and the other external gates exist; object storage check reports PASS when Azure env is supplied</td></tr>
+  </table>
+
+  <h2>4. Operational notes</h2>
+  <ul>
+    <li>Keep the container private. Serve public images through the app route so cache headers and content-type checks remain consistent.</li>
+    <li>Enable Azure lifecycle management for the <code>private/</code> prefix as defence in depth; <code>media:prune</code> remains the reviewed application control.</li>
+    <li>Run <code>node scripts/prune-private-media.js</code> first, review the candidate list, then use <code>--apply</code> after legal-hold review.</li>
+    <li>Do not point <code>UPLOAD_DIR</code> at ephemeral disk in production. It is only used by the development fallback.</li>
+    <li>Private URLs are intentionally short-lived. Do not copy them into public pages, emails or customer-facing exports.</li>
+  </ul>
+
+  <div class="callout">
+    <strong>Status:</strong> C1 code-side is complete. The remaining C1 work is configuration and acceptance evidence for the real Azure account, not application code.
+  </div>
+
+  <div class="footer">
+    C1 Azure Blob media storage - 20 Nov 2026. See <a href="PRODUCTION-PENDING-MASTER-2026-11-20.html">PRODUCTION-PENDING-MASTER-2026-11-20.html</a> for the authoritative production-pending register.
+  </div>
+</main>
+</body>
+</html>

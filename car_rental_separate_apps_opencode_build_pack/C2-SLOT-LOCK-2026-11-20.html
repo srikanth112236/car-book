@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C2 slot lock and booking concurrency</title>
+<style>
+  :root{--ink:#13201d;--soft:#4a5c57;--mute:#76867f;--line:#dce5e1;--bg:#f4f8f6;--brand:#0d6b57;--ok:#18794e;--warn:#a15c00;--danger:#b42318;--card:#fff;--tint:#eaf6f1}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:linear-gradient(135deg,#0a3d33,#0d6b57 60%,#15866d);color:#fff;padding:42px 28px 36px}.wrap{max-width:1100px;margin:0 auto}
+  h1{margin:0 0 8px;font-size:32px;line-height:1.2}h2{margin:34px 0 12px;font-size:22px}p{margin:8px 0}
+  .sub{opacity:.94;max-width:960px}.pill{display:inline-block;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;margin:4px 6px 0 0}
+  main{max-width:1100px;margin:0 auto;padding:26px 22px 60px}.grid{display:grid;gap:16px}@media(min-width:900px){.grid.cols-3{grid-template-columns:repeat(3,1fr)}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}.stat{font-size:30px;font-weight:800}.muted{color:var(--mute)}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#eef5f2;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:#33564c}tr:last-child td{border-bottom:0}
+  code{background:#eef3f1;border:1px solid #dbe6e1;border-radius:5px;padding:1px 5px;font:12.5px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;word-break:break-word}
+  ul,ol{margin:8px 0;padding-left:22px}.callout{border-left:4px solid var(--brand);background:var(--tint);padding:12px 14px;border-radius:8px;margin:14px 0}.callout.warn{border-left-color:var(--warn);background:#fff7e8}
+  .ok{color:var(--ok);font-weight:700}.warn{color:var(--warn);font-weight:700}.footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>C2: slot lock and booking concurrency</h1>
+    <p class="sub">Booking create and assignment now serialize per-asset writes across API instances with a short-lived Mongo lease. The lock covers both the vehicle and the driver, preventing two counters from passing the overlap check and inserting competing bookings.</p>
+    <div>
+      <span class="pill">Code: complete</span>
+      <span class="pill">Two-connection drill: PASS</span>
+      <span class="pill">Unique row: PASS</span>
+      <span class="pill">Conflict path: PASS</span>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="grid cols-3">
+    <div class="card"><div class="stat">60s</div><div class="muted">crash-safe asset lock lease</div></div>
+    <div class="card"><div class="stat">120s</div><div class="muted">pending slot reservation TTL</div></div>
+    <div class="card"><div class="stat">1</div><div class="muted">active row per asset + exact start</div></div>
+  </div>
+
+  <h2>1. Implementation</h2>
+  <table>
+    <tr><th>Item</th><th>Implementation</th></tr>
+    <tr><td><strong>Mutex storage</strong></td><td><code>asset_locks</code> collection, deterministic <code>_id = companyId:assetId</code>, atomic <code>findOneAndUpdate</code> upsert with a random owner token.</td></tr>
+    <tr><td><strong>Unique row storage</strong></td><td><code>availability_slots</code> collection with a unique index on <code>{companyId, assetType, assetId, startAt}</code>. Vehicle and driver rows are reserved before the booking is written.</td></tr>
+    <tr><td><strong>Crash safety</strong></td><td><code>lockedUntil</code> lease (60s) for the mutex; pending slot rows expire after 120s and are reclaimed only when expired. Booked rows persist until cancellation/no-show/refund.</td></tr>
+    <tr><td><strong>Contention</strong></td><td>Mutex waits up to 8s, then returns HTTP 409. A duplicate unique row also returns HTTP 409, including across separate API instances.</td></tr>
+    <tr><td><strong>Coverage</strong></td><td><code>createBooking</code> and <code>assign</code> acquire the vehicle lock then the driver lock in a fixed order. Reassignment reserves the new asset and releases the old slot row.</td></tr>
+    <tr><td><strong>Lifecycle</strong></td><td>Cancellation, no-show and refund remove the booking's slot rows. Completed bookings retain the historical row; expired pending rows are cleaned by the scheduled maintenance job.</td></tr>
+    <tr><td><strong>Existing checks</strong></td><td>Interval overlap and branch/compliance checks remain; the mutex plus unique row add durable cross-request serialization.</td></tr>
+  </table>
+
+  <h2>2. Drill result</h2>
+  <table>
+    <tr><th>Check</th><th>Result</th></tr>
+    <tr><td>Commands</td><td><code>npm run verify:slot-lock</code><br><code>npm run verify:slot-booking</code></td></tr>
+    <tr><td>Two independent Mongo connections</td><td class="ok">PASS</td></tr>
+    <tr><td>Second writer waits for first</td><td class="ok">PASS — second started 3ms after first released</td></tr>
+    <tr><td>Bounded-wait contention</td><td class="ok">PASS — rejected with conflict</td></tr>
+    <tr><td>Unique row rejects duplicate</td><td class="ok">PASS — second reservation on another connection returned 409</td></tr>
+    <tr><td>Released row reusable</td><td class="ok">PASS — pending row release allowed a new reservation</td></tr>
+    <tr><td>Booked row enforced</td><td class="ok">PASS — booked row blocked a new reservation</td></tr>
+    <tr><td>Lease cleanup</td><td class="ok">PASS — lock and slot rows removed after drill</td></tr>
+    <tr><td>Real API booking race</td><td class="ok">PASS — one request returned 201; the other returned 400 "Availability conflict"</td></tr>
+    <tr><td>Real booking slot lifecycle</td><td class="ok">PASS — one <code>booked</code> row before cancellation and zero after cancellation</td></tr>
+    <tr><td>Assignment slot lifecycle</td><td class="ok">PASS — assignment created one row and cancellation released it</td></tr>
+    <tr><td>Evidence</td><td><code>car-rental-backend/backups/slot-lock-2026-11-20T07-53-19-926Z.json</code><br><code>car-rental-backend/backups/slot-booking-2026-11-20T08-06-46-905Z.json</code></td></tr>
+  </table>
+
+  <h2>3. Verification</h2>
+  <table>
+    <tr><th>Check</th><th>Result</th></tr>
+    <tr><td>Asset-lock unit tests</td><td class="ok">3/3 PASS — acquire/release, exception release, conflict</td></tr>
+    <tr><td>Backend unit suite</td><td class="ok">90/90 PASS</td></tr>
+    <tr><td>Broad API E2E</td><td class="ok">59/59 PASS after slot-row integration</td></tr>
+    <tr><td>Cross-connection mutex drill</td><td class="ok">PASS</td></tr>
+    <tr><td>Unique-row drill</td><td class="ok">PASS — duplicate, release/reuse and booked-row checks</td></tr>
+    <tr><td>Index audit</td><td class="ok">PASS — <code>uniq_company_asset_start</code> unique index present</td></tr>
+    <tr><td>Live booking race</td><td class="ok">PASS — <code>npm run verify:slot-booking</code> created exactly one booking and one row</td></tr>
+    <tr><td>Assignment lifecycle</td><td class="ok">PASS — assignment created a row; cancellation released it</td></tr>
+    <tr><td>Cancellation release</td><td class="ok">PASS — cancelled bookings left zero slot rows</td></tr>
+    <tr><td>Staging 100-concurrent same-slot test</td><td class="warn">Recommended before high-scale launch; not yet run</td></tr>
+  </table>
+
+  <div class="callout">
+    <strong>Status:</strong> C2 is code-complete and locally verified. It now has both a cross-instance mutex and a durable unique availability row, including release on cancellation. The remaining acceptance evidence is a staging load test with many concurrent same-slot attempts.
+  </div>
+
+  <div class="footer">
+    C2 slot lock - 20 Nov 2026. See <a href="PRODUCTION-PENDING-MASTER-2026-11-20.html">PRODUCTION-PENDING-MASTER-2026-11-20.html</a>.
+  </div>
+</main>
+</body>
+</html>

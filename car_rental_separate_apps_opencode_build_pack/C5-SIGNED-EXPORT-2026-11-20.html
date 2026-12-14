@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C5 server-side signed export job</title>
+<style>
+  :root{--ink:#13201d;--soft:#4a5c57;--mute:#76867f;--line:#dce5e1;--bg:#f4f8f6;--brand:#0d6b57;--ok:#18794e;--warn:#a15c00;--danger:#b42318;--card:#fff;--tint:#eaf6f1}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:linear-gradient(135deg,#0a3d33,#0d6b57 60%,#15866d);color:#fff;padding:42px 28px 36px}.wrap{max-width:1120px;margin:0 auto}
+  h1{margin:0 0 8px;font-size:32px;line-height:1.2}h2{margin:32px 0 12px;font-size:21px}p{margin:8px 0}
+  .sub{opacity:.94;max-width:980px}.pill{display:inline-block;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;margin:4px 6px 0 0}
+  main{max-width:1120px;margin:0 auto;padding:26px 22px 60px}.grid{display:grid;gap:16px}@media(min-width:900px){.grid.cols-3{grid-template-columns:repeat(3,1fr)}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}.stat{font-size:29px;font-weight:800}.muted{color:var(--mute)}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#eef5f2;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:#33564c}tr:last-child td{border-bottom:0}
+  code{background:#eef3f1;border:1px solid #dbe6e1;border-radius:5px;padding:1px 5px;font:12.5px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;word-break:break-word}
+  ul,ol{margin:8px 0;padding-left:22px}.callout{border-left:4px solid var(--brand);background:var(--tint);padding:12px 14px;border-radius:8px;margin:14px 0}.callout.warn{border-left-color:var(--warn);background:#fff7e8}
+  .ok{color:var(--ok);font-weight:700}.warn{color:var(--warn);font-weight:700}.danger{color:var(--danger);font-weight:700}.footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>C5: server-side signed export job</h1>
+    <p class="sub">Database exports now run as persisted server jobs, not browser-side downloads. The job produces the Excel/JSON artifact, stores it privately, computes SHA-256, signs the manifest with HMAC-SHA256 and exposes a short-lived signed download plus a verifier.</p>
+    <div>
+      <span class="pill">Code: complete</span>
+      <span class="pill">Persisted job: PASS</span>
+      <span class="pill">SHA-256 verifier: PASS</span>
+      <span class="pill">HMAC verifier: PASS</span>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="grid cols-3">
+    <div class="card"><div class="stat">SHA-256</div><div class="muted">artifact digest</div></div>
+    <div class="card"><div class="stat">HMAC-SHA256</div><div class="muted">signed manifest</div></div>
+    <div class="card"><div class="stat">15 min</div><div class="muted">signed download URL</div></div>
+  </div>
+
+  <h2>1. Job flow</h2>
+  <table>
+    <tr><th>Step</th><th>Implementation</th></tr>
+    <tr><td><strong>Create</strong></td><td><code>POST /settings/export/jobs</code> persists an <code>exportjobs</code> record with tenant/branch scope, format, range, requester and a generated <code>EXP-</code> number.</td></tr>
+    <tr><td><strong>Queue</strong></td><td>BullMQ receives an <code>export-job</code> job when Redis is enabled; the development fallback executes the same server-side processor via <code>setImmediate</code>.</td></tr>
+    <tr><td><strong>Generate</strong></td><td>Existing tenant-scoped <code>ExportService</code> builds the Excel/JSON artifact inside the API process. No browser export logic is used.</td></tr>
+    <tr><td><strong>Archive</strong></td><td>Artifact is stored under <code>private/export/YYYY/MM/</code> through the storage provider; job stores file reference, size, MIME and SHA-256.</td></tr>
+    <tr><td><strong>Sign</strong></td><td>Manifest signature is HMAC-SHA256 over <code>exportNumber | sha256 | companyId | completedAt</code> using <code>EXPORT_SIGNING_SECRET</code>.</td></tr>
+    <tr><td><strong>Download</strong></td><td><code>GET /settings/export/jobs/:id/download</code> issues a 15-minute app-signed URL and returns the signed manifest.</td></tr>
+    <tr><td><strong>Verify</strong></td><td><code>GET /settings/export/jobs/:id/verify</code> re-reads the stored artifact, recomputes SHA-256 and checks the HMAC signature.</td></tr>
+    <tr><td><strong>UI</strong></td><td>Data Export page creates the job, polls status, verifies the manifest and opens the signed download. No client-side export buffer is trusted as the source of truth.</td></tr>
+  </table>
+
+  <h2>2. API surface</h2>
+  <table>
+    <tr><th>Endpoint</th><th>Result</th></tr>
+    <tr><td><code>POST /settings/export/jobs</code></td><td>Persist and queue an export job.</td></tr>
+    <tr><td><code>GET /settings/export/jobs</code></td><td>Branch-safe job list.</td></tr>
+    <tr><td><code>GET /settings/export/jobs/:id</code></td><td>Job status, counts, hash and signature metadata.</td></tr>
+    <tr><td><code>GET /settings/export/jobs/:id/download</code></td><td>Signed manifest and short-lived private download URL.</td></tr>
+    <tr><td><code>GET /settings/export/jobs/:id/verify</code></td><td>Byte-level SHA-256 and HMAC signature verification.</td></tr>
+    <tr><td><code>GET /settings/export/download</code></td><td>Legacy synchronous export retained for compatibility; new UI uses jobs.</td></tr>
+  </table>
+
+  <h2>3. Verification</h2>
+  <table>
+    <tr><th>Check</th><th>Result</th></tr>
+    <tr><td><code>npm run verify:signed-export</code></td><td class="ok">PASS</td></tr>
+    <tr><td>Job created and completed</td><td class="ok">PASS — <code>EXP-000001</code>, status <code>Completed</code></td></tr>
+    <tr><td>Server-generated file</td><td class="ok">PASS — 54,297-byte XLSX stored under <code>private/export/</code></td></tr>
+    <tr><td>Private download</td><td class="ok">PASS — signed URL returned and file downloaded</td></tr>
+    <tr><td>SHA-256 match</td><td class="ok">PASS — downloaded bytes match stored digest</td></tr>
+    <tr><td>HMAC signature</td><td class="ok">PASS — 64-character HMAC-SHA256 manifest</td></tr>
+    <tr><td>Hash verifier endpoint</td><td class="ok">PASS — <code>hashValid: true</code></td></tr>
+    <tr><td>Signature verifier endpoint</td><td class="ok">PASS — <code>signatureValid: true</code></td></tr>
+    <tr><td>Backend unit suite</td><td class="ok">90/90 PASS</td></tr>
+    <tr><td>Broad API E2E</td><td class="ok">59/59 PASS</td></tr>
+    <tr><td>Frontend unit suite</td><td class="ok">11/11 PASS</td></tr>
+    <tr><td>Frontend build</td><td class="ok">PASS</td></tr>
+    <tr><td>Evidence</td><td><code>car-rental-backend/backups/signed-export-2026-11-20T09-17-55-570Z.json</code></td></tr>
+  </table>
+
+  <div class="callout warn">
+    <strong>Production configuration:</strong> set a unique <code>EXPORT_SIGNING_SECRET</code> in the secret manager. The production gate now requires it. Export artifacts contain tenant PII and require a documented retention/legal-hold policy; the current job metadata records a seven-day artifact expiry but automatic deletion is not yet a legal retention decision.
+  </div>
+
+  <div class="footer">
+    C5 server-side signed export job - 20 Nov 2026. See <a href="PRODUCTION-PENDING-MASTER-2026-11-20.html">PRODUCTION-PENDING-MASTER-2026-11-20.html</a> and <a href="C4-REFUND-APPROVAL-2026-11-20.html">C4-REFUND-APPROVAL-2026-11-20.html</a>.
+  </div>
+</main>
+</body>
+</html>

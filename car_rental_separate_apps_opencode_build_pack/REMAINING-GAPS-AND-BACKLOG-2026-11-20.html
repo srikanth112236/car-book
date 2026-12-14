@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Remaining Gaps & Backlog — After Phase 1 and Pilot</title>
+<style>
+  :root{--ink:#13201d;--soft:#4a5c57;--mute:#76867f;--line:#dce5e1;--bg:#f4f8f6;--brand:#0d6b57;--ok:#18794e;--warn:#a15c00;--danger:#b42318;--card:#fff;--tint:#eaf6f1;--blue:#1f4f82}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:linear-gradient(135deg,#0a3d33,#0d6b57 60%,#15866d);color:#fff;padding:42px 28px 36px}.wrap{max-width:1240px;margin:0 auto}
+  h1{margin:0 0 8px;font-size:32px;line-height:1.2;letter-spacing:-.02em}h2{margin:34px 0 12px;font-size:22px}h3{margin:20px 0 8px;font-size:16px}p{margin:8px 0}
+  .sub{opacity:.93;max-width:980px}.pill{display:inline-block;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;margin:4px 6px 0 0}
+  main{max-width:1240px;margin:0 auto;padding:26px 22px 60px}.grid{display:grid;gap:16px}@media(min-width:900px){.grid.cols-2{grid-template-columns:1fr 1fr}.grid.cols-3{grid-template-columns:repeat(3,1fr)}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 1px 2px rgba(16,40,32,.04)}.card h3{margin-top:0}
+  .stat{font-size:30px;font-weight:800;letter-spacing:-.03em}.muted{color:var(--mute)}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#eef5f2;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:#33564c}tr:last-child td{border-bottom:0}
+  code{background:#eef3f1;border:1px solid #dbe6e1;border-radius:5px;padding:1px 5px;font:12.5px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;word-break:break-word}
+  ul{margin:8px 0;padding-left:20px}li{margin:4px 0}.callout{border-left:4px solid var(--brand);background:var(--tint);padding:12px 14px;border-radius:8px;margin:14px 0}.callout.warn{border-left-color:var(--warn);background:#fff7e8}.callout.danger{border-left-color:var(--danger);background:#fff0ee}
+  .ok{color:var(--ok);font-weight:700}.high{color:var(--danger);font-weight:800}.med{color:var(--warn);font-weight:800}.low{color:var(--blue);font-weight:800}
+  .footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Remaining gaps &amp; backlog</h1>
+    <p class="sub">After closing Phase 1 BranchConfig and executing the one-branch pilot. This is the honest list of what is still missing, partial, external, or only verified at demo scale.</p>
+    <div>
+      <span class="pill">Phase 1: CLOSED</span>
+      <span class="pill">Pilot technical UAT: 12/12 PASS</span>
+      <span class="pill">Broad API E2E: 59/59 PASS</span>
+      <span class="pill">No known blocker in the tested pilot flow</span>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="callout">
+    <strong>Production status is centralized:</strong> see <a href="PRODUCTION-PENDING-MASTER-2026-11-20.html"><code>PRODUCTION-PENDING-MASTER-2026-11-20.html</code></a> for the single authoritative production-pending and go/no-go register. This page remains the wider product backlog.
+  </div>
+  <div class="grid cols-3">
+    <div class="card"><div class="stat">9</div><div class="muted">open functional / product gaps (C2-C5 closed code-side)</div></div>
+    <div class="card"><div class="stat">0</div><div class="muted">open security/data residuals (C1 Azure Blob code complete)</div></div>
+    <div class="card"><div class="stat">7</div><div class="muted">production / operations gates</div></div>
+  </div>
+
+  <div class="callout">
+    <strong>Not pending anymore:</strong> #1 branch transfer approval workflow, Phase 1 BranchConfig, branch tax/invoice series/hours, branch default rate cards, class allow-list, parent inheritance, Phase 2 compliance, Phase 3 rate cards/templates/blocks, Phase 4 work-order downtime blocks, Phase 5 branch/consolidated reports, Phase 6 hardening/pilot execution, C1 Azure Blob media storage code, C2 vehicle/driver asset lock, the E6 human sign-off workflow (real signatures still pending), and the E7 Redis/BullMQ production path (managed Redis failover still pending).
+  </div>
+
+  <h2>1. Functional / product gap status <span class="muted">(9 open; C2-C5 closed code-side)</span></h2>
+  <div class="callout">
+    <strong>Closed since the first pass:</strong> #1 branch transfer approval workflow — Pending request → approve / reject / cancel, replay protection, self-approval flag and audit. Records do not move until approval.
+  </div>
+  <table>
+    <tr><th>#</th><th>Gap</th><th>Impact</th><th>Where</th><th>Priority</th></tr>
+    <tr>
+      <td>2</td>
+      <td><strong>Dedicated slot lock / unique availability row</strong> - fixed with the <code>asset_locks</code> mutex plus a unique <code>availability_slots</code> row per company/asset/start.</td>
+      <td>Cross-instance exact-start contention is serialized and duplicates are rejected; staging 100-concurrent acceptance remains recommended.</td>
+      <td><code>src/common/utils/asset-lock.util.ts</code>; <code>src/common/utils/availability-slot.util.ts</code>; <a href="C2-SLOT-LOCK-2026-11-20.html"><code>C2-SLOT-LOCK-2026-11-20.html</code></a></td>
+      <td class="ok">Code complete; mutex + unique-row drill PASS</td>
+    </tr>
+    <tr>
+      <td>3</td>
+      <td><strong>Driver shift timezone</strong> — branch operating hours are timezone-aware, but shift checks still use server-local <code>start.getHours()</code>.</td>
+      <td>Overnight or multi-timezone driver shifts can be accepted/rejected at the wrong local time.</td>
+      <td><code>bookings/bookings.service.ts</code> around the <code>driverDoc.shiftStart / shiftEnd</code> block</td>
+      <td class="med">Medium</td>
+    </tr>
+    <tr>
+      <td>4</td>
+      <td><strong>Manifest editing after booking</strong> — manifest is captured/validated at creation; no dedicated edit/history endpoint or screen.</td>
+      <td>Bus/conductor changes and late passenger edits require workaround.</td>
+      <td><code>bookings/booking.schema.ts</code> → <code>manifest</code><br><code>bookings.controller.ts</code> has no manifest update route.</td>
+      <td class="med">Medium</td>
+    </tr>
+    <tr>
+      <td>5</td>
+      <td><strong>Tax-inclusive rate cards</strong> — <code>taxInclusive</code> is stored, but pricing always adds GST as a separate line.</td>
+      <td>Tax-inclusive rate cards will overstate totals and mis-reconcile invoices.</td>
+      <td><code>bookings/rate-card.schema.ts</code>, <code>rate-card.service.ts</code><br><code>bookings/pricing.service.ts</code> lines ~106–109</td>
+      <td class="med">Medium</td>
+    </tr>
+    <tr>
+      <td>6</td>
+      <td><strong>Contract e-sign &amp; immutable PDF archive</strong> - fixed with a provider-neutral e-sign gateway, signed PDF generation and append-only archive versions.</td>
+      <td>Signed PDFs are hash-verified and downloadable; live legal provider credentials and legal retention review remain.</td>
+      <td><code>src/contracts/contract-archive.service.ts</code>; <code>src/contracts/esign.provider.ts</code>; <a href="C3-CONTRACT-ESIGN-2026-11-20.html"><code>C3-CONTRACT-ESIGN-2026-11-20.html</code></a></td>
+      <td class="ok">Code complete; live provider pending</td>
+    </tr>
+    <tr>
+      <td>7</td>
+      <td><strong>Refund approval + gateway refund</strong> - fixed with a distinct requester/approver workflow, Razorpay refund execution and idempotent ledger posting.</td>
+      <td>Money movement is code-complete; live Razorpay refund acceptance remains.</td>
+      <td><code>src/finance/finance.service.ts</code>; <code>src/payments/razorpay.service.ts</code>; <a href="C4-REFUND-APPROVAL-2026-11-20.html"><code>C4-REFUND-APPROVAL-2026-11-20.html</code></a></td>
+      <td class="ok">Code complete; simulated gateway PASS</td>
+    </tr>
+    <tr>
+      <td>8</td>
+      <td><strong>Work-order vendor master &amp; parts stock</strong> — work orders use free-text vendor; parts have <code>stockQty</code> but work-order part lines do not decrement stock or trigger reorder.</td>
+      <td>Vendor spend is not linked; inventory drifts.</td>
+      <td><code>fleet/fleet.service.ts</code> work-order create/update<br><code>fleet/schemas/maintenance-order.schema.ts</code> → <code>vendor</code>, <code>parts</code><br><code>fleet/schemas/part.schema.ts</code> → <code>stockQty</code></td>
+      <td class="med">Medium</td>
+    </tr>
+    <tr>
+      <td>9</td>
+      <td><strong>Formal maintenance approval workflow</strong> — auto-posted costs are created as Approved; no request/approve/reject state on work orders.</td>
+      <td>Spend-control gap for larger fleets.</td>
+      <td><code>fleet/schemas/maintenance-order.schema.ts</code> has no approval fields<br><code>fleet/fleet.service.ts</code> completion posts cost</td>
+      <td class="med">Medium</td>
+    </tr>
+    <tr>
+      <td>10</td>
+      <td><strong>Incident SLA automation</strong> — no escalation timers, SLA breach alerts, notification ladder or tow dispatch automation.</td>
+      <td>Breakdown response depends on manual monitoring.</td>
+      <td><code>fleet/fleet-ops.service.ts</code> incident flow<br><code>fleet/schemas/vehicle-incident.schema.ts</code> has no SLA fields</td>
+      <td class="med">Medium</td>
+    </tr>
+    <tr>
+      <td>11</td>
+      <td><strong>Telematics provider adapters</strong> — only webhook ingestion; no OEM API/TLS client, geofence engine, alerts or remote immobilizer/engine-kill.</td>
+      <td>Limited telematics value; vendor integration remains custom work.</td>
+      <td><code>fleet/fleet-ops.service.ts</code> → <code>ingestTelematics</code><br><code>fleet/fleet-ops.controller.ts</code> → <code>POST /telematics/ingest</code></td>
+      <td class="med">Medium</td>
+    </tr>
+    <tr>
+      <td>12</td>
+      <td><strong>Asset finance depth</strong> — straight-line depreciation / EMI / lease proration only; no monthly depreciation schedule, interest split or residual-value disposal workflow.</td>
+      <td>Asset P&amp;L is directionally useful but not a full finance subledger.</td>
+      <td><code>reports/reports.service.ts</code> asset P&amp;L / asset-cost logic<br><code>reports/asset-cost.spec.ts</code></td>
+      <td class="med">Medium</td>
+    </tr>
+    <tr>
+      <td>13</td>
+      <td><strong>Server-side signed export job</strong> - fixed with a persisted export job, private artifact, SHA-256 and HMAC manifest signature.</td>
+      <td>Export integrity is server-verifiable; production secret/retention configuration remains.</td>
+      <td><a href="C5-SIGNED-EXPORT-2026-11-20.html"><code>C5-SIGNED-EXPORT-2026-11-20.html</code></a>; <code>src/settings/export-job.service.ts</code></td>
+      <td class="ok">Code complete; signed export PASS</td>
+    </tr>
+    <tr>
+      <td>14</td>
+      <td><strong>Report delivery &amp; presentation</strong> — no scheduled email/PDF reports; 360 views are read-only; operator 360 lacks attendance/leave/shift roster; consolidated trends are table/stat only.</td>
+      <td>Owners still download CSV and review manually; no scheduled packs.</td>
+      <td><code>reports/reports.service.ts</code><br><code>ConsolidatedDashboardPage.tsx</code><br><code>Reports360Page.tsx</code></td>
+      <td class="low">Low/Medium</td>
+    </tr>
+    <tr>
+      <td>15</td>
+      <td><strong>Account-level consolidation across businesses</strong> — workspace switching works; consolidated reports are within one workspace only.</td>
+      <td>One owner with multiple businesses cannot see one combined P&amp;L.</td>
+      <td><code>reports/reports.service.ts</code> consolidated scope<br><code>ConsolidatedDashboardPage.tsx</code><br>Phase 5 status doc notes this limit.</td>
+      <td class="med">Medium</td>
+    </tr>
+  </table>
+
+  <h2>2. Security, data and platform residuals <span class="muted">(0 remaining)</span></h2>
+  <div class="callout"><strong>Closed in this pass:</strong> field-level AES-256-GCM encryption for Aadhaar/PAN/bank, immediate tenant-cache invalidation on suspension/reactivation, removal of the bogus <code>platform_global</code> tenant with a guard against platform staff becoming tenant admins, and C1 Azure Blob media storage with signed private delivery, audit, delete and retention.</div>
+  <table>
+    <tr><th>#</th><th>Gap</th><th>Impact</th><th>Where</th><th>Priority</th></tr>
+    <tr>
+      <td>17</td>
+      <td><strong>Media object storage</strong> - closed code-side. Azure Blob is the production provider; signed private delivery, audit, delete and retention are implemented. Production account/container/network/secret configuration remains in the production pending register.</td>
+      <td>No open code residual.</td>
+      <td><code>car-rental-backend/src/uploads/storage.provider.ts</code>; <a href="AZURE-STORAGE-C1-2026-11-20.html"><code>AZURE-STORAGE-C1-2026-11-20.html</code></a></td>
+      <td class="ok">Closed code-side</td>
+    </tr>
+  </table>
+
+  <h2>3. Production / operations gates</h2>
+  <div class="callout warn">
+    <strong>Gate harness added:</strong> <code>/health/ready</code>, <code>/health/metrics</code>, <code>npm run capacity:test</code> and <code>npm run verify:production-gates</code> now make these gates enforceable. The seven external evidence items below remain open until credentials, legal approval, APM/on-call, staging Atlas restore, capacity evidence and human UAT are supplied. See <code>PRODUCTION-GATES-STATUS-2026-11-20.html</code>.
+  </div>
+  <table>
+    <tr><th>#</th><th>Gate</th><th>Current state</th><th>Where / owner</th><th>Priority</th></tr>
+    <tr><td>20</td><td>Live provider credentials</td><td>Razorpay live, email/SMS, WhatsApp/Meta, telematics, Azure Blob, managed Redis/Atlas, APM, e-sign and GST/IRP groups are tracked in the production-pending master section 0. Current audit: 12 required groups missing.</td><td><code>PRODUCTION-PENDING-MASTER-2026-11-20.html</code> section 0; <code>npm run verify:live-credentials</code>; secret manager</td><td class="high">Blocker</td></tr>
+    <tr><td>21</td><td>DPDP / legal program</td><td>No formal notice, consent ledger, retention schedule, DPO/grievance SLA or breach playbook sign-off.</td><td>Legal + policy/ops; not a code-only fix</td><td class="high">Blocker</td></tr>
+    <tr><td>22</td><td>Production observability / on-call</td><td>No OpenTelemetry, error tracking, alert routing or on-call rota provisioned.</td><td>Platform/ops</td><td class="high">Blocker</td></tr>
+    <tr><td>23</td><td>Production-like capacity test</td><td>Load smoke is a local read-path smoke (latest: 165 requests, 0 errors, p95 1,298 ms), not a write-heavy multi-counter test.</td><td><code>scripts/load-smoke.js</code>; run against staging with realistic data</td><td class="high">Blocker before scale</td></tr>
+    <tr><td>24</td><td>Provider backup/restore</td><td>Local <code>mongodump</code>/<code>mongorestore</code> drill PASS (69 collections / 6,517 docs, 7.4s). Staging Atlas restore, Cloud Backup retention and <code>BACKUP_PROVIDER_REF</code> are still pending.</td><td><code>scripts/provider-restore-drill.js</code>; <a href="E5-PROVIDER-RESTORE-2026-11-20.html"><code>E5-PROVIDER-RESTORE-2026-11-20.html</code></a>; DBA/ops</td><td class="high">Atlas pending</td></tr>
+    <tr><td>25</td><td>Human pilot UAT sign-off</td><td>Technical UAT is 12/12 and the workflow is live at <code>/admin/pilot-uat</code>; owner/branch/fleet/finance/support signatures are still 0/5, and <code>npm run verify:pilot-signoff</code> correctly fails until they sign.</td><td><a href="E6-PILOT-UAT-SIGNOFF-2026-11-20.html"><code>E6-PILOT-UAT-SIGNOFF-2026-11-20.html</code></a>; business leads</td><td class="high">Workflow ready; signatures pending</td></tr>
+    <tr><td>26</td><td>Redis / BullMQ production behaviour</td><td>Local Redis 8.10.3 + BullMQ 6.7.8 drill PASS: 20/20 jobs unique, 0 duplicates, 2 workers 10/10, repeatable schedulers, notification delivered. Managed Redis TLS/failover/persistence remains pending.</td><td><a href="E7-REDIS-BULLMQ-2026-11-20.html"><code>E7-REDIS-BULLMQ-2026-11-20.html</code></a>; <code>src/common/queue</code>; ops</td><td class="med">Local PASS; managed pending</td></tr>
+  </table>
+
+  <h2>4. Verification gaps</h2>
+  <ul>
+    <li><strong>Full UI suite as one clean pass:</strong> targeted admin routes, branch-config drawer, API suites and pilot pass; rerun the entire Playwright UI suite on a clean preview before sign-off.</li>
+    <li><strong>Gateway sandbox E2E:</strong> Razorpay order/verify has no live/sandbox credentials in this environment, so real checkout and refund execution are unverified.</li>
+    <li><strong>Provider restore and multi-instance test:</strong> local <code>mongodump</code>/<code>mongorestore</code> restore/index/load evidence is green, but staging Atlas restore/retention and multi-instance behaviour are not.</li>
+  </ul>
+
+  <h2>5. Suggested order</h2>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>Before go-live</h3>
+      <ol>
+        <li>Supply LC14 live legal e-sign provider credentials and confirm contract retention policy.</li>
+        <li>Configure Azure Blob production storage for KYC/handover media.</li>
+        <li>Run live Razorpay refund acceptance and retain the gateway evidence.</li>
+        <li>Live credentials, DPDP/legal, observability/on-call.</li>
+        <li>Atlas staging restore + production-like capacity test.</li>
+        <li>Collect all five human pilot UAT signatures at <code>/admin/pilot-uat</code>.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h3>Before multi-counter / scale</h3>
+      <ol>
+        <li>Run the staging 100-concurrent slot-lock drill.</li>
+        <li>Shift-time timezone conversion.</li>
+        <li>Configure the Azure Blob production storage account.</li>
+        <li>Work-order approvals, parts stock and incident SLA automation.</li>
+        <li>Scheduled report delivery and presentation packs.</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="callout warn">
+    <strong>Bottom line:</strong> the implemented single-branch pilot flow is working and tested. The biggest remaining risks are the live legal e-sign provider/retention policy, encryption-at-rest, refund execution, provider credentials, observability, and scale/concurrency controls — not the Phase 1/2/3/4/5/6 functional slices.
+  </div>
+
+  <div class="footer">
+    Remaining gaps and backlog · 20 Nov 2026 · Based on the current codebase, Phase 1–6 status documents, one-branch pilot evidence, 90 backend unit tests, 11 frontend unit tests, 59 broad API E2E tests, index audit, scratch restore rehearsal, provider-native restore drill and load smoke.
+  </div>
+</main>
+</body>
+</html>

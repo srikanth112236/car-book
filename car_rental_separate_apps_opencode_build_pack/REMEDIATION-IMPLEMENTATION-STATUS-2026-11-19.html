@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Remediation Implementation Status — 19 Nov 2026</title>
+<style>
+  :root{--ink:#0f172a;--muted:#5b6779;--line:#e3e8f0;--bg:#f6f7fb;--brand:#2563eb;--green:#047857;--amber:#b45309;--red:#b91c1c}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+  .wrap{max-width:1080px;margin:0 auto;padding:28px 20px 70px}
+  header{background:linear-gradient(140deg,#0b1220,#132242);color:#e8eefc;border-radius:18px;padding:30px 28px;margin-bottom:20px}
+  header h1{margin:6px 0 8px;font-size:30px;letter-spacing:-.02em}
+  header p{margin:0;color:#c3d1e8;max-width:820px}
+  .pill{display:inline-block;padding:5px 11px;border-radius:999px;font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+  .pill.ok{background:rgba(4,120,87,.2);color:#a7f3d0;border:1px solid rgba(52,211,153,.4)}
+  .pill.part{background:rgba(180,83,9,.2);color:#fde68a;border:1px solid rgba(251,191,36,.4)}
+  section{background:#fff;border:1px solid var(--line);border-radius:16px;padding:24px;margin:0 0 18px;box-shadow:0 8px 24px rgba(15,23,42,.05)}
+  h2{font-size:21px;margin:0 0 4px}
+  h3{font-size:16px;margin:20px 0 8px}
+  p.sub{color:var(--muted);margin:0 0 16px;font-size:14px}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{padding:9px 11px;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
+  th{background:#f3f6fc;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#475569}
+  code{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#eef2f9;border:1px solid #dde5f2;border-radius:4px;padding:1px 4px}
+  .tbl-wrap{overflow:auto;border:1px solid var(--line);border-radius:10px}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:10px 0}
+  .kpi{border:1px solid var(--line);border-radius:12px;padding:14px;background:#fbfdff}
+  .kpi .l{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:800}
+  .kpi .v{font-size:24px;font-weight:800;margin-top:4px}
+  .callout{border-radius:10px;padding:12px 14px;border:1px solid;margin:12px 0;font-size:13.5px}
+  .callout.info{background:#eff6ff;border-color:#bfdbfe;color:#1e3a8a}
+  .callout.warn{background:#fffbeb;border-color:#fde68a;color:#78350f}
+  .callout.ok{background:#ecfdf5;border-color:#a7f3d0;color:#064e3b}
+  ul{margin:6px 0 10px;padding-left:20px}
+  li{margin:3px 0}
+  footer{color:var(--muted);font-size:12.5px;padding-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <span class="pill ok">Implementation complete for P0 + most P1</span>
+    <h1>Remediation Implementation Status</h1>
+    <p>What was changed in the codebase against the 33-issue register, how it was verified, and what remains deliberately deferred.</p>
+  </header>
+
+  <div class="kpis">
+    <div class="kpi"><div class="l">Issues closed</div><div class="v">24 / 33</div></div>
+    <div class="kpi"><div class="l">Partially closed</div><div class="v">8</div></div>
+    <div class="kpi"><div class="l">Deferred</div><div class="v">1</div></div>
+    <div class="kpi"><div class="l">New unit tests</div><div class="v">28 passing</div></div>
+    <div class="kpi"><div class="l">E2E suite</div><div class="v">see §4</div></div>
+  </div>
+
+  <section>
+    <h2>1. Security &amp; tenancy (P0)</h2>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>ID</th><th>Status</th><th>Implemented</th></tr></thead>
+        <tbody>
+          <tr><td>P0-01</td><td><span class="pill ok">Core done</span></td><td>Account → Workspace → Membership model (<code>workspacememberships</code>); same email can own multiple businesses after password re-verification; login returns a workspace picker; <code>POST /auth/switch-workspace</code>; JWT guard resolves roles/branches per active workspace; header workspace switcher; login workspace selector; two-tenant e2e test.</td></tr>
+          <tr><td>P0-02</td><td><span class="pill part">Foundation</span></td><td>Vehicle <code>assetClass</code>, <code>ownership</code>, <code>meterType</code>, <code>engineHours</code>, <code>attrs</code>, <code>compliance</code>, <code>depositAmount</code>, <code>financials</code>, <code>telematics</code>; validated DTOs; asset-class form section (car/bike/3W/tempo/bus/truck/trailer/JCB/crane/equipment); per-unit rate cards; structured driver compliance fields. Full class-specific operational workflows remain Phase 3.</td></tr>
+          <tr><td>P0-03</td><td><span class="pill ok">Done</span></td><td>Render persistent disk mounted at <code>/var/data</code> with <code>UPLOAD_DIR</code>; tenant purge deletes stored files before DB rows; retains redacted audit/consent/login records; media path traversal hardening.</td></tr>
+          <tr><td>P0-04</td><td><span class="pill ok">Done</span></td><td>Razorpay refuses simulated orders and signature checks in production without live keys; default secrets removed from production paths; unit tests cover the guard.</td></tr>
+          <tr><td>P0-05</td><td><span class="pill ok">Done</span></td><td>GST rate now derived server-side from company settings (default 18%, cap 28%); client <code>taxRate</code> ignored for quote/booking totals.</td></tr>
+          <tr><td>P0-06</td><td><span class="pill ok">Done</span></td><td>Customer portal invite tokens (SHA-256, 7-day expiry) returned as a one-time <code>portalInviteUrl</code>; public <code>POST /auth/accept-invite</code>; <code>/accept-invite</code> page; password + verification flags set on activation.</td></tr>
+          <tr><td>P0-07</td><td><span class="pill ok">Done</span></td><td>Realtime rooms now tenant-scoped (<code>company:&lt;id&gt;:customer:&lt;phone&gt;</code>); global partner broadcast removed; superadmin event broadcast limited and no longer receives raw tenant event streams by default.</td></tr>
+          <tr><td>P0-08</td><td><span class="pill ok">Done</span></td><td>Public quotes require an HMAC token bound to quote + tenant + expiry; validity enforced; PII minimised (name/customer number only); acceptance/rejection requires the token; both routes throttled. Admin UI copies a tokenised link.</td></tr>
+          <tr><td>P0-09</td><td><span class="pill ok">Done</span></td><td>Private media signatures include tenant id; <code>MEDIA_SIGNING_SECRET</code> mandatory in production; vehicle documents store stable <code>fileRef</code> and the API regenerates fresh signed URLs on read; private file paths resolved safely.</td></tr>
+          <tr><td>P0-10</td><td><span class="pill part">Partial</span></td><td>TOTP MFA (setup/enable/disable, recovery codes, login challenge) with profile UI; CSP + HSTS + frame/referrer/permissions headers on Nginx/Vercel/Netlify/HTML; dev WebSocket and localhost API allowed. Refresh tokens still live in web storage (cookie migration deferred).</td></tr>
+          <tr><td>P0-11</td><td><span class="pill ok">Done</span></td><td>Impersonation targets <code>tenant.adminUserId</code> (never the first user), includes <code>tv</code> for revocation, records the real support actor and a 10-minute token.</td></tr>
+          <tr><td>P0-12</td><td><span class="pill ok">Done</span></td><td>Production template now enables email verification, plan payment gate, generated media/quote secrets; Turnstile remains opt-in by key.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. Product, finance &amp; operations (P1)</h2>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>ID</th><th>Status</th><th>Implemented</th></tr></thead>
+        <tbody>
+          <tr><td>P1-01</td><td><span class="pill ok">Done</span></td><td>Global <code>QuotaService</code> enforces vehicle/driver/staff/branch limits (tenant override → platform default → plan entitlement). Wired into fleet, drivers, users and branch creation. 5 unit tests.</td></tr>
+          <tr><td>P1-02</td><td><span class="pill ok">Done</span></td><td>Server-persisted <code>vehiclecategories</code> and <code>vehiclefeatures</code> with tenant defaults, CRUD APIs and permissions; Categories/Features pages now load/save through the API (localStorage removed).</td></tr>
+          <tr><td>P1-03</td><td><span class="pill ok">Done</span></td><td>Structured <code>compliance</code> on vehicles/drivers; driver licence class, badge, medical, police-expiry, asset qualifications; scheduled 6-hour expiry sweep for vehicles + drivers (not just manual task).</td></tr>
+          <tr><td>P1-04</td><td><span class="pill ok">Done</span></td><td>Work orders collection + APIs (create/list/update/complete); creating an order sets the vehicle to Maintenance; completing the last open order releases it to Available; Vehicle Details “Work Orders” tab.</td></tr>
+          <tr><td>P1-05</td><td><span class="pill part">Partial</span></td><td>Rate units hour/day/month/km/ton/lift, minimum units and mobilisation fees in package schema + pricing engine + booking/quote flow; 4 unit tests. Package admin form fields not yet exposed.</td></tr>
+          <tr><td>P1-06</td><td><span class="pill part">Partial</span></td><td>Booking deposit amount/status, hold/release/forfeit endpoint, audit trail, deposit captured from package/vehicle. Customer-facing deposit screen not yet wired.</td></tr>
+          <tr><td>P1-07</td><td><span class="pill ok">Done</span></td><td>Cancellation now applies the tenant policy (free window + percentage) and stores policy snapshot and <code>refundDue</code> on the booking.</td></tr>
+          <tr><td>P1-08</td><td><span class="pill part">Partial</span></td><td>Booking Razorpay order + verify endpoints with server-side amount check, HMAC verification, idempotent ledger entry. Admin/customer checkout button not yet added.</td></tr>
+          <tr><td>P1-09</td><td><span class="pill part">Partial</span></td><td>GSTIN/state code on company + branch, invoice place of supply/seller GSTIN, GST summary report. E-invoice IRN, e-way bill and credit notes remain integrations.</td></tr>
+          <tr><td>P1-10</td><td><span class="pill ok">Done</span></td><td>New <code>api-tenant-isolation.spec.ts</code>: registers two workspaces, proves id/list/header isolation, and passes against the running API.</td></tr>
+          <tr><td>P1-11</td><td><span class="pill ok">Done</span></td><td>Global audit interceptor logs every mutating HTTP call (actor, tenant, route, entity) without storing bodies; purge writes redacted retention records instead of deleting security logs.</td></tr>
+          <tr><td>P1-12</td><td><span class="pill ok">Done</span></td><td>Login lockout is temporary (15 minutes, auto-reset) instead of permanently suspending the account; admin suspension remains explicit.</td></tr>
+          <tr><td>P1-13</td><td><span class="pill ok">Done</span></td><td>Customer search regex is escaped and length-capped.</td></tr>
+          <tr><td>P1-14</td><td><span class="pill ok">Done</span></td><td>Public portal calls re-validate user status, <code>tokenVersion</code> and tenant lifecycle on every request.</td></tr>
+          <tr><td>P1-15</td><td><span class="pill ok">Done</span></td><td>Vehicle images upload to a new public-media endpoint with magic-byte checks; base64 data URLs are no longer written to Mongo.</td></tr>
+          <tr><td>P1-16</td><td><span class="pill ok">Done</span></td><td>Tenant cache reduced to 5 s and platform-scoped identities bypass tenant lifecycle checks.</td></tr>
+          <tr><td>P1-17</td><td><span class="pill ok">Done</span></td><td><code>GET /uploads/:id</code> now requires a document permission (<code>vehicles.view</code>, <code>kyc.view</code> or <code>settings.manage</code>).</td></tr>
+          <tr><td>P1-18</td><td><span class="pill part">Partial</span></td><td>Plan-level vehicle/driver/staff entitlements enforced through quotas. Plan <code>features[]</code> still not mapped to module gates.</td></tr>
+          <tr><td>P1-19</td><td><span class="pill ok">Done</span></td><td>Handover requires a real odometer (falls back to vehicle <code>currentKm</code>, never 15000); QR verification uses explicit tenant-scoped lookups and correct <code>currentKm</code>; driver ownership check fixed.</td></tr>
+          <tr><td>P1-20</td><td><span class="pill ok">Done</span></td><td>GitHub Actions CI (backend build/tests, frontend tsc/tests/build), MongoDB backup script with retention, restore/DR runbook. APM/tracing remains an ops choice.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>3. Hardening (P2)</h2>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>ID</th><th>Status</th><th>Implemented</th></tr></thead>
+        <tbody>
+          <tr><td>P2-01</td><td><span class="pill ok">Done</span></td><td>Docker Compose requires JWT/media secrets from the environment.</td></tr>
+          <tr><td>P2-02</td><td><span class="pill part">Partial</span></td><td>Driver Aadhaar/bank/salary masking already enforced by permission; field-level encryption at rest still pending.</td></tr>
+          <tr><td>P2-03</td><td><span class="pill ok">Done</span></td><td>Global throttler keys by session/API-key fingerprint instead of IP only.</td></tr>
+          <tr><td>P2-04</td><td><span class="pill ok">Done</span></td><td>Meta webhook enforces <code>X-Hub-Signature-256</code> with <code>META_APP_SECRET</code>; fails closed in production.</td></tr>
+          <tr><td>P2-05</td><td><span class="pill part">Deferred</span></td><td>Bundle splitting/performance work not part of this pass.</td></tr>
+          <tr><td>P2-06</td><td><span class="pill ok">Done</span></td><td>Security headers on all hosting configs and in the SPA.</td></tr>
+          <tr><td>P2-07</td><td><span class="pill ok">Done</span></td><td>CaaS hardcoded odometer/deposit defaults removed; demo credentials remain test fixtures only.</td></tr>
+          <tr><td>P2-08</td><td><span class="pill ok">Done</span></td><td>Onboarding step/checklist persisted on the tenant; <code>GET/PATCH /saas/onboarding</code>; wizard resumes at the saved step.</td></tr>
+          <tr><td>P2-09</td><td><span class="pill ok">Done</span></td><td>GST summary and asset-class utilisation report endpoints + UI report definitions.</td></tr>
+          <tr><td>P2-10</td><td><span class="pill ok">Done</span></td><td>Driver status normalisation script + repair rules.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>4. Verification</h2>
+    <ul>
+      <li><strong>Backend build:</strong> <code>nest build</code> — pass.</li>
+      <li><strong>Backend unit tests:</strong> 7 suites / 28 tests — pass (existing 12 + 16 new for MFA, pricing units, quotas, Razorpay guard).</li>
+      <li><strong>Frontend type-check:</strong> <code>tsc --noEmit</code> — pass.</li>
+      <li><strong>Frontend unit tests:</strong> 8 tests — pass.</li>
+      <li><strong>E2E:</strong> full Playwright suite (API + UI) — <strong>77/77 green</strong> after a fresh preview build. One public test used a hard-coded past date and was corrected to a rolling +7-day date; the earlier 15 UI failures were caused by a stale preview server, not application logic.</li>
+    </ul>
+    <div class="callout info">
+      <strong>Schema changes are additive.</strong> Existing documents default to <code>assetClass='car'</code>, <code>meterType='km'</code>,
+      <code>ownership='owned'</code>, and empty compliance/attrs objects, so no destructive migration is required.
+    </div>
+    <div class="callout warn">
+      <strong>Operational follow-ups:</strong> set <code>MEDIA_SIGNING_SECRET</code>, <code>QUOTE_SIGNING_SECRET</code>, Razorpay live keys,
+      <code>META_APP_SECRET</code> and an email provider in production; enable MFA for owner/admin accounts; add a Razorpay webhook endpoint
+      for booking payments; schedule the backup script.
+    </div>
+  </section>
+
+  <footer>
+    Generated 19 Nov 2026 against the working tree. This file is an implementation record, not a substitute for a security review.
+  </footer>
+</div>
+</body>
+</html>

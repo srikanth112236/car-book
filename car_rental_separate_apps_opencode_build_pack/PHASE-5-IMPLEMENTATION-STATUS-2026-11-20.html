@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase 5 — Reports, Consolidated Dashboards, 360 Views &amp; Scoped Exports</title>
+<style>
+  :root{--ink:#13201d;--soft:#4a5c57;--mute:#76867f;--line:#dce5e1;--bg:#f4f8f6;--brand:#0d6b57;--ok:#18794e;--warn:#a15c00;--danger:#b42318;--card:#fff;--tint:#eaf6f1}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:linear-gradient(135deg,#0a3d33,#0d6b57 60%,#15866d);color:#fff;padding:42px 28px 36px}.wrap{max-width:1180px;margin:0 auto}
+  h1{margin:0 0 8px;font-size:32px;line-height:1.2;letter-spacing:-.02em}h2{margin:34px 0 12px;font-size:22px}h3{margin:20px 0 8px;font-size:16px}p{margin:8px 0}
+  .sub{opacity:.92;max-width:940px}.pill{display:inline-block;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;margin:4px 6px 0 0}
+  main{max-width:1180px;margin:0 auto;padding:26px 22px 60px}.grid{display:grid;gap:16px}@media(min-width:900px){.grid.cols-2{grid-template-columns:1fr 1fr}.grid.cols-3{grid-template-columns:repeat(3,1fr)}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 1px 2px rgba(16,40,32,.04)}.card h3{margin-top:0}
+  .stat{font-size:30px;font-weight:800;letter-spacing:-.03em}.badge{display:inline-block;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:800}
+  .b-ok{background:#e6f5ec;color:#12633f}.b-warn{background:#fff3dd;color:#8a4e00}.b-danger{background:#ffe9e7;color:#9f1c12}.b-info{background:#e8f2ff;color:#1b4f9c}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#eef5f2;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#33564c}tr:last-child td{border-bottom:0}
+  code{background:#eef3f1;border:1px solid #dbe6e1;border-radius:5px;padding:1px 5px;font:13px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace}
+  ul{margin:8px 0;padding-left:20px}li{margin:4px 0}.callout{border-left:4px solid var(--brand);background:var(--tint);padding:12px 14px;border-radius:8px;margin:14px 0}.callout.warn{border-left-color:var(--warn);background:#fff7e8}.callout.danger{border-left-color:var(--danger);background:#fff0ee}
+  .muted{color:var(--mute)}.ok{color:var(--ok);font-weight:700}.warn{color:var(--warn);font-weight:700}.danger{color:var(--danger);font-weight:700}.footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+  .toc a{color:var(--brand);text-decoration:none;font-weight:600}.toc a:hover{text-decoration:underline}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Phase 5 delivered — Branch P&amp;L, consolidated dashboards, asset/operator 360 and scoped exports</h1>
+    <p class="sub">The reporting layer now reconciles branch totals to a consolidated total, exposes class/compliance/fuel/maintenance/GST views, adds per-asset and per-operator 360 screens, and masks PII in CSV exports.</p>
+    <div>
+      <span class="pill">Backend build PASS</span>
+      <span class="pill">59 / 59 backend unit PASS</span>
+      <span class="pill">11 / 11 frontend unit PASS</span>
+      <span class="pill">Frontend tsc PASS</span>
+      <span class="pill">Frontend production build PASS</span>
+      <span class="pill">13 / 13 targeted API E2E PASS</span>
+      <span class="pill">Admin route UI test PASS</span>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="grid cols-3">
+    <div class="card"><div class="stat">6</div><div class="muted">new report views: branch P&amp;L, compliance expiry, fuel efficiency, maintenance cost, asset class utilisation, consolidated dashboard</div></div>
+    <div class="card"><div class="stat">2</div><div class="muted">360 views: asset 360 and operator 360</div></div>
+    <div class="card"><div class="stat">1 gate</div><div class="muted">branch totals verified equal to consolidated totals; export masking unit-tested</div></div>
+  </div>
+
+  <div class="card toc" style="margin-top:18px">
+    <strong>Contents</strong>
+    <p>
+      <a href="#scope">1. Scope delivered</a> ·
+      <a href="#branch">2. Branch &amp; consolidated P&amp;L</a> ·
+      <a href="#reports">3. New reports</a> ·
+      <a href="#360">4. 360 views</a> ·
+      <a href="#exports">5. Scoped, masked exports</a> ·
+      <a href="#ui">6. UI</a> ·
+      <a href="#api">7. API surface</a> ·
+      <a href="#verify">8. Verification</a> ·
+      <a href="#limits">9. Remaining gaps</a>
+    </p>
+  </div>
+
+  <h2 id="scope">1. Scope delivered</h2>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>Analytics</h3>
+      <ul>
+        <li>Per-branch revenue, operating cost, asset cost, total cost, net profit and margin.</li>
+        <li>Consolidated owner dashboard across all branches in scope.</li>
+        <li>Asset class utilisation, compliance expiry, fuel efficiency and maintenance cost.</li>
+        <li>GST summary retained and included in the consolidated view.</li>
+        <li>Per-asset and per-operator 360 views.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Security &amp; exports</h3>
+      <ul>
+        <li>Every report uses the existing company/branch scope helpers.</li>
+        <li>Restricted staff get a branch-scoped view; no cross-branch rows.</li>
+        <li>CSV export fetches only the API rows in scope.</li>
+        <li>Phones, emails, Aadhaar/PAN/account/IFSC/licence/GSTIN are masked in exports.</li>
+        <li>CSV formula injection protection retained.</li>
+        <li>Export row cap retained at 5,000.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Branch gate</h3>
+      <ul>
+        <li>Branch P&amp;L rows include branch name/city, assets, bookings, revenue, costs and utilisation.</li>
+        <li>Summary is computed from the branch rows, not a separate query.</li>
+        <li>Consolidated totals must equal the sum of branch rows.</li>
+        <li>E2E asserts revenue, operating cost, asset cost and net profit equality.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Operational views</h3>
+      <ul>
+        <li>Asset 360: P&amp;L, finance, compliance, fuel, maintenance, tyres, incidents, work orders and upcoming bookings.</li>
+        <li>Operator 360: qualification by class, licence/badge/medical expiries, bookings, revenue, toll/parking and upcoming trips.</li>
+        <li>Reports hub links to the 360 workspace.</li>
+        <li>Owner dashboard exposes branch and operating health in one screen.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 id="branch">2. Branch P&amp;L and consolidated owner dashboard</h2>
+  <table>
+    <tr><th>Metric</th><th>Source / formula</th></tr>
+    <tr><td>Revenue</td><td>Real bookings excluding Cancelled, Draft and No Show; demo-seeded rows excluded</td></tr>
+    <tr><td>Operating cost</td><td>Expense ledger by vehicle, including maintenance, fuel, tyres, breakdown, insurance and other</td></tr>
+    <tr><td>Asset cost</td><td>Straight-line depreciation (owned), EMI (loan) or lease rent, prorated to the selected window</td></tr>
+    <tr><td>Total cost</td><td>Operating cost + asset cost</td></tr>
+    <tr><td>Net profit</td><td>Revenue − operating cost − asset cost</td></tr>
+    <tr><td>Utilisation</td><td>Average vehicle utilisation in the branch report rows</td></tr>
+  </table>
+  <div class="callout">
+    <strong>Gate verified:</strong> the Phase 5 E2E sums the branch P&amp;L rows and compares revenue, operating cost, asset cost and net profit to the summary and consolidated totals.
+  </div>
+  <p><strong>Consolidated dashboard</strong> adds fleet status, compliance counts, fuel efficiency, maintenance totals, GST totals and asset class utilisation. If a branch-restricted user opens it, the API returns only their allowed branch scope with <code>meta.scope = "branch"</code>.</p>
+
+  <h2 id="reports">3. New reports</h2>
+  <table>
+    <tr><th>Report</th><th>What it shows</th></tr>
+    <tr><td>Branch P&amp;L</td><td>One row per branch with revenue, operating, asset, total cost, net profit, margin, assets, utilisation and cost buckets.</td></tr>
+    <tr><td>Compliance expiry</td><td>Per asset: blocked / expiring / clear, required, missing, expired and expiring documents.</td></tr>
+    <tr><td>Fuel efficiency</td><td>Per asset: logs, full-to-full distance, litres, km/l, fuel spend and last odometer.</td></tr>
+    <tr><td>Maintenance cost</td><td>Per asset: work orders, work-order cost, servicing, fuel, tyres, breakdown and total operating cost.</td></tr>
+    <tr><td>Asset class utilisation</td><td>Existing report exposed under both American and British routes; total, available, busy, maintenance and utilisation.</td></tr>
+    <tr><td>Asset P&amp;L</td><td>Existing report enhanced in Phase 4; now available in the new reporting hub.</td></tr>
+    <tr><td>GST summary</td><td>Existing monthly GST totals, included in the consolidated dashboard.</td></tr>
+  </table>
+
+  <h2 id="360">4. Asset &amp; operator 360</h2>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>Asset 360</h3>
+      <p><code>GET /reports/asset-360?vehicleId=</code></p>
+      <ul>
+        <li>Vehicle profile and branch.</li>
+        <li>Asset P&amp;L row with finance type and cost breakdown.</li>
+        <li>Compliance verdict, required/missing/expired/expiring documents.</li>
+        <li>Fuel efficiency and maintenance totals.</li>
+        <li>Tyre list, incident list and work orders.</li>
+        <li>Upcoming bookings.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Operator 360</h3>
+      <p><code>GET /reports/operator-360?driverId=</code></p>
+      <ul>
+        <li>Safe driver profile (no Aadhaar/bank fields).</li>
+        <li>Eligibility per asset class using the compliance/qualification matrix.</li>
+        <li>Licence, badge, medical and police expiry signals.</li>
+        <li>Completed rides, bookings, revenue, toll and parking.</li>
+        <li>Recent and upcoming bookings.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 id="exports">5. Scoped, PII-masked exports</h2>
+  <ul>
+    <li>Export fetches report pages through the same scoped API as the UI, including the active branch and date/search/status filters.</li>
+    <li>Restricted staff cannot export another branch because the backend branch fence applies to every report.</li>
+    <li><code>maskPiiCell</code> masks:
+      <ul>
+        <li>phone/mobile/contact → last four digits</li>
+        <li>email → first character + <code>***@domain</code></li>
+        <li>Aadhaar/PAN/account/IFSC/licence/GSTIN → last four characters</li>
+      </ul>
+    </li>
+    <li>Names, registrations, amounts and operational values remain readable.</li>
+    <li>CSV formula injection and 5,000-row cap protections are retained.</li>
+    <li>Frontend unit tests cover phone, email, Aadhaar, GSTIN and end-to-end CSV masking.</li>
+  </ul>
+
+  <h2 id="ui">6. User interface</h2>
+  <ul>
+    <li><strong>Owner Dashboard</strong> (`/admin/owner-dashboard`): consolidated/branch stats, branch P&amp;L table, class utilisation and operating health.</li>
+    <li><strong>Reports hub</strong> now lists Branch P&amp;L, Compliance expiry, Fuel efficiency, Maintenance cost and Asset P&amp;L.</li>
+    <li><strong>Asset &amp; Operator 360</strong> (`/admin/reports/360`) with selectors and read-only detail views.</li>
+    <li><strong>Report summary cards</strong> for branch P&amp;L, compliance, fuel and maintenance.</li>
+    <li><strong>CSV export note</strong> states that PII is masked.</li>
+    <li>Nav entries added for the Owner Dashboard and 360 workspace.</li>
+  </ul>
+
+  <h2 id="api">7. API surface added in Phase 5</h2>
+  <table>
+    <tr><th>Method</th><th>Path</th><th>Purpose</th></tr>
+    <tr><td>GET</td><td><code>/reports/branch-pnl</code></td><td>Per-branch P&amp;L + sums</td></tr>
+    <tr><td>GET</td><td><code>/reports/consolidated</code></td><td>Consolidated owner dashboard data</td></tr>
+    <tr><td>GET</td><td><code>/reports/compliance-expiry</code></td><td>Compliance state per asset</td></tr>
+    <tr><td>GET</td><td><code>/reports/fuel-efficiency</code></td><td>Full-to-full km/l and fuel spend</td></tr>
+    <tr><td>GET</td><td><code>/reports/maintenance-cost</code></td><td>Work-order/fuel/tyre/breakdown cost</td></tr>
+    <tr><td>GET</td><td><code>/reports/asset-class-utilisation</code></td><td>British-spelling alias for class utilisation</td></tr>
+    <tr><td>GET</td><td><code>/reports/asset-360</code></td><td>Asset 360 payload</td></tr>
+    <tr><td>GET</td><td><code>/reports/operator-360</code></td><td>Operator 360 payload</td></tr>
+  </table>
+  <p>All routes are protected by <code>reports.view</code> and use the same company/branch scope helpers as the rest of the reports module.</p>
+
+  <h2 id="verify">8. Verification evidence</h2>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>Commands</h3>
+      <ul>
+        <li><code>npm run build</code> (backend) — <span class="ok">PASS</span></li>
+        <li><code>npx jest --silent</code> — <span class="ok">59/59 PASS</span></li>
+        <li><code>npx tsc --noEmit</code> — <span class="ok">PASS</span></li>
+        <li><code>npm test -- --run</code> — <span class="ok">11/11 PASS</span></li>
+        <li><code>npm run build</code> (frontend) — <span class="ok">PASS</span></li>
+        <li><code>npx playwright test e2e/api-core.spec.ts e2e/api-fleet-booking-phase3.spec.ts e2e/api-fleet-ops-phase4.spec.ts e2e/api-reports-phase5.spec.ts</code> — <span class="ok">13/13 PASS</span></li>
+        <li>Admin route test including <code>/admin/owner-dashboard</code> and <code>/admin/reports/360</code> — <span class="ok">PASS</span></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>E2E scenario</h3>
+      <ul>
+        <li>Branch P&amp;L rows sum to branch summary for revenue, operating cost, asset cost and net profit.</li>
+        <li>Consolidated branch totals equal the branch P&amp;L summary.</li>
+        <li>Asset class, compliance, fuel, maintenance and GST sections are present and scoped.</li>
+        <li>Asset 360 returns vehicle, P&amp;L, compliance, tyres, incidents and work orders.</li>
+        <li>Operator 360 returns safe profile, eligibility and performance.</li>
+        <li>Branch-restricted consolidated request returns only branch scope or is denied.</li>
+        <li>Frontend export masking tests cover phone, email, Aadhaar, GSTIN and CSV output.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 id="limits">9. Remaining gaps / next phase</h2>
+  <div class="callout danger">
+    <strong>Not claimed as complete:</strong> the items below remain outside this Phase 5 slice.
+  </div>
+  <ul>
+    <li><strong>Phase 1 BranchConfig: CLOSED.</strong> Branch-specific tax, invoice series, operating hours, class allow-list, compliance overrides and inheritance are implemented and verified.</li>
+    <li><strong>Account-level consolidation</strong> across multiple workspaces/businesses is not part of this page; the current consolidated view is within one workspace.</li>
+    <li><strong>Exports are generated in the browser</strong> from scoped API data and masked client-side. A server-side signed export/audit job is a security hardening follow-up.</li>
+    <li><strong>No scheduled email/PDF report delivery</strong>; CSV download only.</li>
+    <li><strong>360 views are read-only</strong>; actions still live in the vehicle/driver pages.</li>
+    <li><strong>Asset P&amp;L finance</strong> remains straight-line / EMI / lease proration; no monthly depreciation schedule, interest split or disposal workflow.</li>
+    <li><strong>Operator 360</strong> does not yet include attendance, leave or shift roster history.</li>
+    <li><strong>Consolidated charts</strong> are table/stat based; charting for branch trends is a presentation follow-up.</li>
+  </ul>
+
+  <h2>10. Key files</h2>
+  <table>
+    <tr><th>Area</th><th>Files</th></tr>
+    <tr><td>Backend reports</td><td><code>reports/reports.service.ts</code>, <code>reports/reports.controller.ts</code>, <code>reports/reports.module.ts</code></td></tr>
+    <tr><td>Backend models</td><td><code>settings/schemas/branch.schema.ts</code>, <code>fleet/schemas/maintenance-order.schema.ts</code>, <code>fuel-log.schema.ts</code>, <code>tyre.schema.ts</code>, <code>vehicle-incident.schema.ts</code></td></tr>
+    <tr><td>Frontend dashboards</td><td><code>features/reports/pages/ConsolidatedDashboardPage.tsx</code>, <code>Reports360Page.tsx</code></td></tr>
+    <tr><td>Frontend reports</td><td><code>features/reports/reports-config.ts</code>, <code>components/ReportView.tsx</code>, <code>pages/ReportsHubPage.tsx</code></td></tr>
+    <tr><td>Exports</td><td><code>features/reports/reports-config.ts</code> (<code>maskPiiCell</code>, <code>toCsv</code>), <code>reports-config.test.ts</code></td></tr>
+    <tr><td>Tests</td><td><code>e2e/api-reports-phase5.spec.ts</code>, <code>ui-admin.spec.ts</code></td></tr>
+  </table>
+
+  <div class="footer">
+    Phase 5 status · 20 Nov 2026 · Generated after backend build, 59 backend unit tests, 11 frontend unit tests, frontend type-check/build, 13 targeted API E2E tests and the admin route UI test.
+  </div>
+</main>
+</body>
+</html>

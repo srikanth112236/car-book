@@ -1,0 +1,1425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Fleet &amp; Rental Platform — Complete Readiness Audit (19 Nov 2026)</title>
+<style>
+  :root{
+    --bg:#f6f7fb; --panel:#ffffff; --ink:#0f172a; --muted:#5b6779; --line:#e3e8f0;
+    --nav:#0b1220; --brand:#2563eb; --brand2:#0ea5a4; --amber:#b45309; --red:#b91c1c;
+    --green:#047857; --violet:#6d28d9;
+    --p0:#b91c1c; --p1:#c2410c; --p2:#a16207;
+    --shadow:0 10px 30px rgba(15,23,42,.07);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif}
+  a{color:var(--brand);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+  header.hero{background:
+      radial-gradient(900px 400px at 15% 0%, rgba(37,99,235,.35), transparent 60%),
+      radial-gradient(700px 380px at 90% 10%, rgba(14,165,164,.28), transparent 60%),
+      linear-gradient(140deg,#0b1220 0%,#111c33 60%,#0b1220 100%);
+    color:#e8eefc;padding:54px 0 42px;border-bottom:1px solid #1c2a46}
+  .hero .kicker{display:inline-flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#9fb4d8;border:1px solid #2a3d61;background:rgba(255,255,255,.04);padding:6px 12px;border-radius:999px}
+  .hero h1{font-size:40px;line-height:1.12;margin:16px 0 10px;letter-spacing:-.02em}
+  .hero p.lead{font-size:17px;color:#c3d1e8;max-width:900px;margin:0 0 18px}
+  .hero .meta{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:13px;color:#a9bcda}
+  .hero .meta strong{color:#e8eefc;font-weight:600}
+  .verdict{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
+  .pill{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:8px 14px;font-size:13px;font-weight:700;border:1px solid transparent}
+  .pill.bad{background:rgba(185,28,28,.16);border-color:rgba(248,113,113,.45);color:#fecaca}
+  .pill.warn{background:rgba(180,83,9,.18);border-color:rgba(251,191,36,.4);color:#fde68a}
+  .pill.ok{background:rgba(4,120,87,.18);border-color:rgba(52,211,153,.4);color:#a7f3d0}
+
+  nav.top{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  nav.top .inner{max-width:1180px;margin:0 auto;padding:10px 20px;display:flex;gap:16px;align-items:center;overflow:auto}
+  nav.top a{white-space:nowrap;font-size:12.5px;font-weight:600;color:#334155;padding:6px 9px;border-radius:8px}
+  nav.top a:hover{background:#eef2f9;text-decoration:none;color:#0f172a}
+
+  main{padding:34px 0 80px}
+  section{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:28px;margin:0 0 22px;box-shadow:var(--shadow)}
+  section > h2{margin:0 0 6px;font-size:24px;letter-spacing:-.01em}
+  section > h2 .num{display:inline-flex;width:30px;height:30px;border-radius:9px;background:#e8efff;color:#1d4ed8;align-items:center;justify-content:center;font-size:14px;margin-right:10px;vertical-align:2px}
+  section > p.sub{color:var(--muted);margin:0 0 22px;font-size:14px}
+  h3{font-size:17.5px;margin:26px 0 10px;letter-spacing:-.01em}
+  h4{font-size:14.5px;margin:18px 0 8px}
+  p{margin:0 0 12px}
+  ul,ol{margin:0 0 14px;padding-left:22px}
+  li{margin:4px 0}
+  small{color:var(--muted)}
+  code{font-family:var(--mono);font-size:12.4px;background:#eef2f9;border:1px solid #dde5f2;padding:1px 5px;border-radius:5px;color:#1e293b;overflow-wrap:anywhere}
+  pre{font-family:var(--mono);font-size:12.3px;background:#0b1220;color:#dbe6f7;border-radius:12px;padding:16px 18px;overflow:auto;line-height:1.55;border:1px solid #1b2a45}
+  pre .c{color:#8aa4c8}
+  pre .k{color:#93c5fd}
+  pre .s{color:#86efac}
+
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin:6px 0 4px}
+  .kpi{border:1px solid var(--line);border-radius:14px;padding:16px;background:linear-gradient(180deg,#fff,#f9fbff)}
+  .kpi .l{font-size:11.5px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);font-weight:700}
+  .kpi .v{font-size:26px;font-weight:800;letter-spacing:-.02em;margin:6px 0 2px}
+  .kpi .n{font-size:12px;color:var(--muted)}
+
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+  .card{border:1px solid var(--line);border-radius:14px;padding:18px;background:#fff}
+  .card .h{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+  .card h3{margin:0;font-size:15.5px}
+  .card p{margin:8px 0 0;font-size:13.5px;color:#3f4c60}
+  .score{font-weight:800;font-size:20px;letter-spacing:-.02em}
+  .score small{font-size:11px;color:var(--muted);font-weight:600}
+  .bar{height:8px;background:#edf3fa;border-radius:999px;overflow:hidden;margin:12px 0 0}
+  .bar > i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#2563eb,#0ea5a4)}
+  .bar.red > i{background:linear-gradient(90deg,#b91c1c,#f97316)}
+  .bar.amber > i{background:linear-gradient(90deg,#b45309,#f59e0b)}
+  .bar.green > i{background:linear-gradient(90deg,#047857,#10b981)}
+
+  .tbl-wrap{overflow:auto;border:1px solid var(--line);border-radius:12px;margin:10px 0 18px}
+  table{border-collapse:collapse;width:100%;font-size:13.2px;background:#fff}
+  th,td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
+  th{background:#f3f6fc;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:#475569;position:sticky;top:0;z-index:1}
+  tr:last-child td{border-bottom:none}
+  tbody tr:hover{background:#f8faff}
+  td.center,th.center{text-align:center}
+  .nowrap{white-space:nowrap}
+  .sev{display:inline-block;font-size:10.5px;font-weight:800;letter-spacing:.06em;padding:2px 7px;border-radius:999px;color:#fff}
+  .sev.p0{background:var(--p0)} .sev.p1{background:var(--p1)} .sev.p2{background:var(--p2)}
+  .tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#eef2f9;color:#334155;border:1px solid #dbe3ef}
+  .ok{color:#047857;font-weight:800}
+  .part{color:#b45309;font-weight:800}
+  .no{color:#b91c1c;font-weight:800}
+
+  .callout{border-radius:12px;padding:14px 16px;border:1px solid;margin:14px 0}
+  .callout.info{background:#eff6ff;border-color:#bfdbfe;color:#1e3a8a}
+  .callout.warn{background:#fffbeb;border-color:#fde68a;color:#78350f}
+  .callout.danger{background:#fef2f2;border-color:#fecaca;color:#7f1d1d}
+  .callout.ok{background:#ecfdf5;border-color:#a7f3d0;color:#064e3b}
+  .callout strong{font-weight:800}
+
+  .toc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+  .toc a{display:block;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fbfdff;font-size:13px;font-weight:600;color:#243449}
+  .toc a:hover{background:#eef4ff;text-decoration:none}
+
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:860px){.split{grid-template-columns:1fr}.hero h1{font-size:30px}}
+  .list-check{list-style:none;padding-left:0}
+  .list-check li{padding-left:26px;position:relative}
+  .list-check li:before{content:"✓";position:absolute;left:0;top:0;color:#047857;font-weight:900}
+  .list-x{list-style:none;padding-left:0}
+  .list-x li{padding-left:26px;position:relative}
+  .list-x li:before{content:"✕";position:absolute;left:0;top:0;color:#b91c1c;font-weight:900}
+
+  details{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:#fcfdff;margin:8px 0}
+  details summary{cursor:pointer;font-weight:700;font-size:13px;color:#1f2d43}
+  details[open]{background:#fff}
+
+  .filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 12px}
+  .filters input{border:1px solid var(--line);border-radius:9px;padding:8px 11px;font-size:13px;min-width:240px;background:#fff}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:7px 11px;font-size:12.5px;font-weight:700;color:#334155;cursor:pointer}
+  .btn.on{background:#0b1220;color:#fff;border-color:#0b1220}
+  .btn:hover{background:#eef2f9}
+  .btn.on:hover{background:#0b1220}
+
+  .roadmap{border-left:3px solid #dbe6f7;margin-left:6px;padding-left:20px}
+  .phase{position:relative;margin:0 0 18px}
+  .phase:before{content:"";position:absolute;left:-27px;top:3px;width:13px;height:13px;border-radius:50%;background:#2563eb;border:3px solid #dbeafe}
+  .phase h4{margin:0 0 6px}
+  .phase .when{font-size:12px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.07em}
+
+  footer{border-top:1px solid var(--line);padding:22px 0 40px;color:var(--muted);font-size:12.5px}
+  .small{font-size:12.5px;color:var(--muted)}
+  .totop{position:fixed;right:18px;bottom:18px;background:#0b1220;color:#fff;border:none;border-radius:50%;width:44px;height:44px;cursor:pointer;box-shadow:var(--shadow);font-size:18px;display:none;z-index:60}
+  @media print{
+    nav.top,.totop{display:none!important}
+    body{background:#fff;font-size:11.5px}
+    section{box-shadow:none;break-inside:avoid;page-break-inside:avoid;border-color:#cbd5e1}
+    header.hero{background:#0b1220!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .tbl-wrap{overflow:visible}
+    th{position:static}
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap" style="padding-top:18px;padding-bottom:0">
+  <div class="callout ok" style="margin:0 0 14px">
+    <strong>Remediation update (19 Nov 2026):</strong> the issue register in §12 has been implemented across the codebase.
+    See <a href="REMEDIATION-IMPLEMENTATION-STATUS-2026-11-19.html">REMEDIATION-IMPLEMENTATION-STATUS-2026-11-19.html</a>
+    for per-issue status, verification results and remaining Phase 3 work.
+  </div>
+</div>
+
+<header class="hero">
+  <div class="wrap">
+    <span class="kicker">Independent Readiness Audit · Code-Level · 19 November 2026</span>
+    <h1>Fleet &amp; Rental Platform<br/>Complete Readiness Audit</h1>
+    <p class="lead">
+      A full-stack audit of the WheelHouse / car-booking platform covering multi-tenancy, multi-business
+      per client, booking management, full-fleet (cars → bikes → trucks → buses → JCB → cranes), data
+      security, and onboarding. Every finding below is tied to the actual code in this repository.
+    </p>
+    <div class="meta">
+      <span>Repository: <strong>car-booking</strong> (branch <code style="background:#1a2742;border-color:#2a3d61;color:#cfe0ff">main</code>)</span>
+      <span>Baseline commit: <strong>c33247f</strong> (19 Sep 2026) + 193 uncommitted files (153 tracked edits)</span>
+      <span>Backend: <strong>NestJS 10 / MongoDB / Redis</strong></span>
+      <span>Frontend: <strong>React 18 / Vite 5 / TypeScript</strong></span>
+    </div>
+    <div class="verdict">
+      <span class="pill bad">✕ Not production-ready for full-fleet SaaS</span>
+      <span class="pill warn">◐ Pilot-ready for single-business car rental</span>
+      <span class="pill warn">◐ Multi-tenant foundation exists</span>
+      <span class="pill bad">✕ Multi-business per client not supported</span>
+    </div>
+  </div>
+</header>
+
+<nav class="top">
+  <div class="inner">
+    <a href="#answers">Direct answers</a>
+    <a href="#scores">Scores</a>
+    <a href="#method">Method</a>
+    <a href="#inventory">Inventory</a>
+    <a href="#tenancy">Multi-tenancy</a>
+    <a href="#multibiz">Multi-business</a>
+    <a href="#fleet">Fleet</a>
+    <a href="#booking">Bookings</a>
+    <a href="#security">Security</a>
+    <a href="#onboarding">Onboarding</a>
+    <a href="#quality">QA &amp; Ops</a>
+    <a href="#issues">Issue register</a>
+    <a href="#roadmap">Roadmap</a>
+    <a href="#golive">Go / No-Go</a>
+  </div>
+</nav>
+
+<main class="wrap">
+
+<!-- ============================================================ -->
+<section id="answers">
+  <h2><span class="num">1</span>Direct answers to your questions</h2>
+  <p class="sub">Short verdicts first, with the proof in the sections that follow.</p>
+
+  <div class="cards">
+    <div class="card">
+      <div class="h"><h3>Is it multi-tenant? Is it ready?</h3><span class="score">6.5<small>/10</small></span></div>
+      <p><strong>Foundation: yes. Enterprise-ready: no.</strong> Every business record carries a
+      <code>companyId</code> and the app enforces it in guards, services and branch fences. But isolation is
+      application-level only (shared MongoDB, no row-level security), and this audit found several concrete
+      cross-tenant leak paths (realtime rooms, media links, tenant purge).</p>
+      <div class="bar amber"><i style="width:65%"></i></div>
+    </div>
+
+    <div class="card">
+      <div class="h"><h3>Is complete car booking management ready?</h3><span class="score">7.5<small>/10</small></span></div>
+      <p><strong>Core flow: yes. Production-grade: not yet.</strong> Lead → customer → quote → booking →
+      availability → assignment → ride → inspection/handover → payment → invoice → rewards is wired and
+      tested end-to-end (49/52 e2e green). But GST is client-controllable, online collection is manual,
+      cancellation policy is not automated, and customer portal credentials are undeliverable.</p>
+      <div class="bar amber"><i style="width:70%"></i></div>
+    </div>
+
+    <div class="card">
+      <div class="h"><h3>Full fleet: cars, bikes, trucks, lorries, tempos, buses, travellers, JCB, cranes?</h3><span class="score">2.0<small>/10</small></span></div>
+      <p><strong>No. The data model is a car-rental model.</strong> A “vehicle” is registration + make/model +
+      seats + fuel + transmission + price-per-day. There is no asset class, no tonnage/axle/payload, no
+      engine-hour meter, no lifting capacity, no permit/fitness/PUC model, and no site/project allocation.
+      Bikes, trucks, buses, JCBs and cranes cannot be represented correctly today.</p>
+      <div class="bar red"><i style="width:20%"></i></div>
+    </div>
+
+    <div class="card">
+      <div class="h"><h3>Can one client own multiple businesses and switch between them?</h3><span class="score">1.0<small>/10</small></span></div>
+      <p><strong>No — it is hard-blocked by design.</strong> A user belongs to exactly one
+      <code>companyId</code>; registration rejects any email that already exists anywhere; login silently
+      picks one workspace; there is no membership table, no workspace switcher and no consolidated view.</p>
+      <div class="bar red"><i style="width:10%"></i></div>
+    </div>
+
+    <div class="card">
+      <div class="h"><h3>Is data safe from leakage?</h3><span class="score">5.0<small>/10</small></span></div>
+      <p><strong>Good basics, serious gaps.</strong> Good: JWT guard, RBAC, branch fences, audit schema,
+      signed media, magic-byte upload checks, CORS allow-list, Helmet, idempotent refunds. Gaps: socket
+      rooms keyed only by customer phone, public quote IDOR, media links not tenant-bound, ephemeral file
+      storage, tenant purge deletes audit logs but leaves files, no MFA, tokens in <code>localStorage</code>,
+      no CSP.</p>
+      <div class="bar red"><i style="width:50%"></i></div>
+    </div>
+
+    <div class="card">
+      <div class="h"><h3>Is onboarding ready?</h3><span class="score">4.0<small>/10</small></span></div>
+      <p><strong>Basic self-signup only.</strong> Signup creates tenant + admin + branch + 10 roles, but the
+      “onboarding wizard” is 4 information screens and one branch save. No asset-type selection, no data
+      import, no GST/company profile, no team invites, no rate cards, no compliance docs, no payment gate by
+      default, and customer portal logins are created but never delivered.</p>
+      <div class="bar red"><i style="width:40%"></i></div>
+    </div>
+  </div>
+
+  <div class="callout danger">
+    <strong>Bottom line:</strong> This is a substantial, well-structured car-rental SaaS (≈101k lines across
+    backend + frontend, 315 route handlers, 51 schemas, 49/52 e2e tests green). It is <strong>not</strong> yet
+    an enterprise multi-asset fleet platform, and it is <strong>not</strong> safe to onboard paying
+    multi-business clients until the P0 issues in §12 are closed.
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="scores">
+  <h2><span class="num">2</span>Readiness scorecard</h2>
+  <p class="sub">Weighted for a multi-tenant, multi-asset fleet SaaS targeting Indian commercial fleets.</p>
+
+  <div class="tbl-wrap">
+    <table>
+      <thead>
+        <tr><th>Dimension</th><th class="center">Weight</th><th class="center">Score</th><th>Assessment</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Tenant architecture &amp; isolation</td><td class="center">15%</td><td class="center"><strong>7.0</strong></td><td class="part">Solid application-level scoping; no DB-level guarantee</td></tr>
+        <tr><td>Multiple businesses per client</td><td class="center">10%</td><td class="center"><strong>1.0</strong></td><td class="no">Not supported at all</td></tr>
+        <tr><td>Booking management (car rental)</td><td class="center">15%</td><td class="center"><strong>7.5</strong></td><td class="part">Pilot-ready; production gaps in tax/payments/cancellation</td></tr>
+        <tr><td>Full fleet management (multi-asset)</td><td class="center">20%</td><td class="center"><strong>2.0</strong></td><td class="no">Car-centric; trucks/buses/JCB/cranes unsupported</td></tr>
+        <tr><td>Data security &amp; privacy</td><td class="center">20%</td><td class="center"><strong>5.0</strong></td><td class="no">Several P0 leak paths + missing MFA/CSP</td></tr>
+        <tr><td>Onboarding &amp; activation</td><td class="center">10%</td><td class="center"><strong>4.0</strong></td><td class="no">Informational wizard only; broken customer credentials</td></tr>
+        <tr><td>QA, operations &amp; deployment</td><td class="center">10%</td><td class="center"><strong>4.0</strong></td><td class="no">No CI; 20 unit tests; ephemeral uploads; no backups/DR</td></tr>
+        <tr style="background:#f8faff">
+          <td><strong>Weighted readiness</strong></td><td class="center"><strong>100%</strong></td>
+          <td class="center"><strong style="font-size:17px;color:#b91c1c">4.5 / 10</strong></td>
+          <td><strong>Not production-ready — controlled pilot only</strong></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="l">Backend code</div><div class="v">22,011</div><div class="n">lines · 175 TS files</div></div>
+    <div class="kpi"><div class="l">Frontend code</div><div class="v">79,020</div><div class="n">lines · 383 files</div></div>
+    <div class="kpi"><div class="l">API route handlers</div><div class="v">315</div><div class="n">across 27 controllers</div></div>
+    <div class="kpi"><div class="l">Mongo schemas</div><div class="v">51</div><div class="n">all tenant-scoped except 5 globals</div></div>
+    <div class="kpi"><div class="l">Automated tests</div><div class="v">20</div><div class="n">12 backend + 8 frontend unit</div></div>
+    <div class="kpi"><div class="l">E2E last run</div><div class="v">49/52</div><div class="n">3 UI admin failures</div></div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="method">
+  <h2><span class="num">3</span>Scope, method &amp; evidence</h2>
+  <p class="sub">What was inspected, what was executed, and what this report does not claim.</p>
+
+  <div class="split">
+    <div>
+      <h3>Inspected</h3>
+      <ul class="list-check">
+        <li>All 25 backend modules, 51 schemas, guards, filters, interceptors, scheduler</li>
+        <li>All 27 controllers and their permission decorators (315 handlers)</li>
+        <li>Auth, tenant lifecycle, RBAC, branch scoping, payments, uploads, realtime, portal</li>
+        <li>Frontend router (≈130 routes), auth/session, fleet forms, categories, onboarding wizard</li>
+        <li>Deployment configs: Render, Docker Compose, Nginx, Vercel, Netlify</li>
+        <li>Env templates and secret handling (values redacted, presence only)</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Executed</h3>
+      <ul class="list-check">
+        <li><code>nest build</code> — <strong>passed</strong></li>
+        <li><code>jest</code> — <strong>3 suites / 12 tests passed</strong></li>
+        <li><code>tsc --noEmit</code> (frontend) — <strong>passed</strong></li>
+        <li><code>vitest run</code> — <strong>8 tests passed</strong></li>
+        <li><code>vite build</code> — <strong>passed</strong> (1.94 MB main chunk warning)</li>
+        <li>Reviewed last Playwright run — <strong>49 passed / 3 failed</strong></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout info">
+    <strong>Limits of this audit:</strong> This is a static code + build audit. No live penetration test, load
+    test, or production database inspection was performed. Multi-tenant isolation tests in the repo use a
+    single demo tenant; there is no two-tenant A/B isolation suite. Line references point to the working tree
+    audited on 19 Nov 2026 (commit <code>c33247f</code> + uncommitted changes).
+  </div>
+
+  <h3>Verification notes</h3>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Check</th><th>Result</th><th>Evidence</th></tr></thead>
+      <tbody>
+        <tr><td>Backend type-check + build</td><td class="ok">PASS</td><td><code>nest build</code> completed without errors</td></tr>
+        <tr><td>Backend unit tests</td><td class="part">THIN</td><td><code>ai.spec</code>, <code>bookings.spec</code>, <code>channel.providers.spec</code> — 12 tests total</td></tr>
+        <tr><td>Frontend type-check</td><td class="ok">PASS</td><td><code>tsc --noEmit</code></td></tr>
+        <tr><td>Frontend bundle</td><td class="part">HEAVY</td><td>index 1.94 MB, pdf 982 KB, vendor 508 KB (gzip 428 KB main)</td></tr>
+        <tr><td>E2E suite</td><td class="part">49/52</td><td>Failures: <code>ui-admin.spec.ts</code> lines 34, 50, 62</td></tr>
+        <tr><td>CI pipeline</td><td class="no">NONE</td><td>No <code>.github/</code>, no pipeline config in repo</td></tr>
+        <tr><td>Working tree</td><td class="part">DIRTY</td><td>193 uncommitted files (153 tracked edits, 9,305 insertions) vs baseline commit</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="inventory">
+  <h2><span class="num">4</span>What is actually built</h2>
+  <p class="sub">A fair inventory — this is a large application, not a demo skeleton.</p>
+
+  <h3>Backend modules</h3>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Module</th><th>Capabilities</th><th class="center">Maturity</th></tr></thead>
+      <tbody>
+        <tr><td><strong>auth</strong></td><td>Login, refresh (Redis allow-list), logout-all, password change, forgot/reset, email verify, login audit, lockout</td><td class="center"><span class="tag">Solid</span></td></tr>
+        <tr><td><strong>users / roles</strong></td><td>Staff CRUD, custom roles, 10 seeded roles, permission matrix, branch assignment</td><td class="center"><span class="tag">Solid</span></td></tr>
+        <tr><td><strong>tenants / superadmin / saas-billing</strong></td><td>Tenant lifecycle, plans, promos, trial ₹11 activation, quotas, frozen mode, payouts, support desk, partners, impersonation</td><td class="center"><span class="tag">Broad</span></td></tr>
+        <tr><td><strong>crm</strong></td><td>Leads, scoring, assignment, follow-ups, pipeline, customers, notes, convert-to-customer, public lead API</td><td class="center"><span class="tag">Solid</span></td></tr>
+        <tr><td><strong>bookings</strong></td><td>Quotes, packages, bookings, state machine, availability/conflicts, force-override, contracts, handover checklist, QR pass</td><td class="center"><span class="tag">Broad</span></td></tr>
+        <tr><td><strong>fleet / drivers</strong></td><td>Vehicle CRUD, driver CRUD + login, eligibility, dispatch, rides, maintenance log, documents, fleet health, retirement</td><td class="center"><span class="tag">Car-centric</span></td></tr>
+        <tr><td><strong>inspections</strong></td><td>KYC/pickup/return inspections, templates, damage, disputes, approval, immutable hash</td><td class="center"><span class="tag">Solid</span></td></tr>
+        <tr><td><strong>finance</strong></td><td>Payments, refunds (idempotent), invoices with CGST/SGST/IGST fields, expenses, discounts, offers, P&amp;L</td><td class="center"><span class="tag">Broad</span></td></tr>
+        <tr><td><strong>subscriptions (CaaS)</strong></td><td>Vehicle-as-a-service plans, swaps, QR handover/return, e-sign, deposit logic</td><td class="center"><span class="tag">Demo-laced</span></td></tr>
+        <tr><td><strong>rewards / referrals</strong></td><td>Points ledger, expiry, referral qualification, idempotent rewards</td><td class="center"><span class="tag">Solid</span></td></tr>
+        <tr><td><strong>notifications</strong></td><td>In-app + email/SMS/WhatsApp/push adapters, templates, retry queue, socket gateway</td><td class="center"><span class="tag">Broad</span></td></tr>
+        <tr><td><strong>reports / export</strong></td><td>12 report endpoints, Excel/JSON tenant export, 9 UI reports</td><td class="center"><span class="tag">Basic</span></td></tr>
+        <tr><td><strong>portal</strong></td><td>Customer portal APIs: track, notifications, handover, contracts, KYC, subscriptions, offers</td><td class="center"><span class="tag">Broad</span></td></tr>
+        <tr><td><strong>uploads / media</strong></td><td>Private media, signed URLs, magic-byte checks, retention script</td><td class="center"><span class="tag">Partial</span></td></tr>
+        <tr><td><strong>ai</strong></td><td>Lead extraction + dispatch optimiser (DeepSeek), graceful degradation</td><td class="center"><span class="tag">Add-on</span></td></tr>
+        <tr><td><strong>content / public website</strong></td><td>Blog, pricing, CaaS content, newsletter, consent records, legal pages</td><td class="center"><span class="tag">Add-on</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Frontend surfaces</h3>
+  <p>Seven distinct portals are implemented: public website, customer portal, driver console, sales console,
+  tenant admin console, partner portal, support workspace, and platform super-admin console — roughly 130 routes
+  and 380 source files. Visual coverage is genuinely strong; the gaps are in the domain model and backend
+  guarantees, not in screen count.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="tenancy">
+  <h2><span class="num">5</span>Multi-tenancy audit</h2>
+  <p class="sub">Shared database, <code>companyId</code> discriminator, application-enforced isolation.</p>
+
+  <h3>Isolation model (as built)</h3>
+  <pre><span class="c">// Every tenant business collection carries companyId</span>
+Booking / Quote / Customer / Lead / Vehicle / Driver / Payment / Invoice /
+Expense / Inspection / Notification / RewardTxn / Referral / Subscription /
+Upload / AuditLog / LoginAudit / ConsentRecord  →  { companyId: "comp_..." }
+
+<span class="c">// Request pipeline</span>
+ThrottlerGuard → JwtAuthGuard (verify JWT, load user, tenant status, RBAC)
+              → TenantLifecycleGuard (suspend / freeze / hard lock)
+              → FeatureGuard (rewards, referrals)
+              → Controller @RequirePermissions(...)
+              → Service: filter by companyId + assertSameCompany + branch fence</pre>
+
+  <h3>What is genuinely good</h3>
+  <ul class="list-check">
+    <li><strong>Tenant-scoped role resolution.</strong> A user's roles are filtered by their own <code>companyId</code> or global roles; cross-tenant role escalation is blocked (<code>jwt-auth.guard.ts:85-95</code>).</li>
+    <li><strong>Centralised branch fences.</strong> <code>scope.util.ts</code> provides fail-closed branch filters (<code>branchFenceOr</code>, <code>applyBranchFence</code>, <code>assertResourceBranch</code>) used across bookings, fleet, finance, CRM and reports.</li>
+    <li><strong>Platform super-admin cannot read tenant business data.</strong> Checklist enforcement in <code>superadmin.controller.ts:119</code> and a dedicated <code>SuperAdminGuard</code>; platform impersonation is audited.</li>
+    <li><strong>Tenant lifecycle is safe-by-design.</strong> Expired tenants enter Freeze Mode (read-only), then hard lock; data is <em>never wiped</em> (<code>saas-tenant-billing.service.ts:74-77</code>).</li>
+    <li><strong>Header spoofing is ineffective.</strong> <code>x-company-id</code> is accepted by CORS but never trusted; scope always comes from the JWT/user document. Covered by an e2e test.</li>
+    <li><strong>Unique constraints are tenant-scoped</strong> (booking number, invoice number, vehicle registration, customer email, driver phone) — the correct pattern for a shared database.</li>
+    <li><strong>Counters are per tenant</strong> (<code>quote:${companyId}</code>, <code>payment:${companyId}</code>), so document sequences cannot collide or leak volume across clients.</li>
+    <li><strong>Permissions are re-computed per request</strong> from the database, so role changes take effect immediately, except for token revocation which uses <code>tokenVersion</code>.</li>
+  </ul>
+
+  <h3>Isolation test matrix</h3>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Attack surface</th><th class="center">Result</th><th>Evidence / note</th></tr></thead>
+      <tbody>
+        <tr><td>Cross-company read via API id</td><td class="ok">PASS</td><td>Services load by id then <code>assertSameCompany</code>; verified in CRM, fleet, finance, inspections, rewards</td></tr>
+        <tr><td>Cross-branch read/write</td><td class="ok">PASS</td><td>Dedicated e2e suite creates a restricted staffer and probes branches</td></tr>
+        <tr><td><code>x-company-id</code> header spoof</td><td class="ok">PASS</td><td>e2e asserts rows still belong to the token's company</td></tr>
+        <tr><td>Platform super-admin reading tenant leads</td><td class="ok">PASS</td><td>e2e asserts no tenant rows are returned</td></tr>
+        <tr><td>Customer token calling staff APIs</td><td class="ok">PASS</td><td>Role isolation e2e asserts 401/403 on leads/users/payments/vehicles</td></tr>
+        <tr><td>Realtime room isolation</td><td class="no">FAIL</td><td>Customer rooms keyed by phone only; partner events broadcast to all partners</td></tr>
+        <tr><td>Private media cross-tenant access</td><td class="no">FAIL</td><td>Signed token binds file path + expiry only, not tenant</td></tr>
+        <tr><td>Public quote access</td><td class="no">FAIL</td><td>Raw Mongo id, no tenant or expiry check; returns customer PII</td></tr>
+        <tr><td>Tenant deletion completeness</td><td class="part">PARTIAL</td><td>DB rows purged, but disk files are orphaned and audit/consent logs are destroyed</td></tr>
+        <tr><td>Two-tenant A/B automated proof</td><td class="no">MISSING</td><td>All e2e tests run against one demo tenant (<code>comp_demo_seed01</code>)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Tenancy gaps that matter</h3>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Gap</th><th>Why it matters</th><th>Evidence</th></tr></thead>
+      <tbody>
+        <tr><td>No database-level enforcement</td><td>One missing <code>companyId</code> filter becomes a data breach. There is no repository layer that forces the filter, no Mongo RLS/views, no per-tenant DB.</td><td>1261 manual <code>companyId</code> references; a few queries already miss it (e.g. CRM lead timeline, upload lookup)</td></tr>
+        <tr><td>Tenant cache staleness</td><td>Suspending a tenant can take up to 30 s to take effect on in-flight sessions.</td><td><code>jwt-auth.guard.ts:22,67-73</code></td></tr>
+        <tr><td>Public routes bypass lifecycle</td><td>Frozen/expired tenants can still transact through the customer portal (quote accept, handover, subscription payments).</td><td><code>tenant-lifecycle.guard.ts:38-41</code>; portal controller is entirely <code>@Public()</code></td></tr>
+        <tr><td>Purge destroys the audit trail</td><td>Tenant deletion removes <code>auditlogs</code>, <code>loginaudits</code> and <code>consentrecords</code>; statutory/security records should be retained and access-restricted.</td><td><code>superadmin.service.ts:483-518</code></td></tr>
+        <tr><td>Billing records retained</td><td><code>saassubscriptionpayments</code> is explicitly excluded from purge and keeps admin email + Razorpay IDs. This may be intentional, but there is no retention policy.</td><td><code>superadmin.service.ts:483-493</code>; schema line 8</td></tr>
+        <tr><td>Path-substring platform authorisation</td><td><code>SuperAdminGuard</code> grants access by URL substring (<code>/support</code>, <code>/partner</code>, etc.). Service-level scoping currently saves it, but the pattern is fragile.</td><td><code>superadmin.guard.ts:36-72</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout warn">
+    <strong>Verdict:</strong> The tenancy foundation is better than most early-stage SaaS products — but it is
+    “correct by discipline”, not “correct by construction”. Before enterprise sales, move tenant scoping into a
+    mandatory data-access layer and add a two-tenant adversarial test suite.
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="multibiz">
+  <h2><span class="num">6</span>Multiple businesses per client (core requirement)</h2>
+  <p class="sub">You asked: one client → many businesses → choose workspace → zero data leakage. Today this is impossible.</p>
+
+  <h3>Why it fails today (five independent blockers)</h3>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>#</th><th>Blocker</th><th>Evidence</th><th>Effect</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>Registration rejects a globally existing email</td><td><code>superadmin.service.ts:154-157</code> — <code>findOne({ email })</code></td><td>A client cannot create a second business with the same login email</td></tr>
+        <tr><td>2</td><td>User has exactly one <code>companyId</code></td><td><code>user.schema.ts:8</code></td><td>No membership model; identity and business are welded together</td></tr>
+        <tr><td>3</td><td>JWT carries one <code>companyId</code></td><td><code>auth.service.ts:111-130</code></td><td>Every request is permanently scoped to one business</td></tr>
+        <tr><td>4</td><td>Login silently picks the first matching user</td><td><code>auth.service.ts:149-171</code> — exact email, then phone, then <code>candidates[0]</code></td><td>Same email across businesses is ambiguous; the “wrong” business can win</td></tr>
+        <tr><td>5</td><td>No workspace API or UI</td><td>No <code>/auth/workspaces</code>, no switch endpoint, no switcher in <code>app/store.ts</code> or header</td><td>Even if data existed, the user cannot choose a business</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Target model: Account → Workspace (business) → Branch</h3>
+  <p>Keep <code>companyId</code> as the tenant discriminator — that part is sound. Add an owning
+  <strong>Account</strong> (the client), and turn each business into a <strong>Workspace</strong> (= current tenant).
+  Users become identities with <strong>memberships</strong> in one or more workspaces.</p>
+
+  <pre><span class="k">Account</span>            // one paying client (billing relationship)
+  _id, name, billingEmail, primaryContact, status
+
+<span class="k">Workspace</span>          // one business; this is today's Tenant
+  _id, accountId, companyId, name, slug, industry,
+  assetClasses[], gstin, stateCode, currency, status
+
+<span class="k">Membership</span>         // user ↔ workspace, with role set
+  accountId, workspaceId, userId, status,
+  roleIds[], branchIds[], allBranches, isOwner
+  unique(workspaceId, userId)
+
+<span class="k">User</span>               // one identity, one email globally
+  _id, email(unique), phone, passwordHash, status, tokenVersion
+
+<span class="k">Branch</span>             // unchanged
+  companyId, name, city, stateCode, gstin, invoicePrefix</pre>
+
+  <h3>Required API changes</h3>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Endpoint</th><th>Purpose</th><th>Rules</th></tr></thead>
+      <tbody>
+        <tr><td><code>POST /auth/login</code></td><td>Return <code>workspaces[]</code> when &gt; 1 membership</td><td>Never auto-select; require <code>workspaceId</code> or issue a short-lived “workspace picker” token</td></tr>
+        <tr><td><code>GET /auth/workspaces</code></td><td>List businesses the user can access</td><td>From memberships only</td></tr>
+        <tr><td><code>POST /auth/switch-workspace</code></td><td>Issue new access/refresh tokens for another business</td><td>Verify active membership + workspace status; rotate refresh token; audit the switch</td></tr>
+        <tr><td><code>GET /auth/me</code></td><td>Return active workspace + permissions</td><td>Permissions derived from that workspace's roles only</td></tr>
+        <tr><td><code>/accounts/:id/reports/*</code></td><td>Consolidated cross-business reporting</td><td>Requires an explicit account-level permission; never reuses tenant tokens blindly</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Data-leakage guarantees to add</h3>
+  <ul class="list-check">
+    <li><strong>One active workspace per token.</strong> Tokens must include <code>activeWorkspaceId</code>; all services continue to filter by that workspace's <code>companyId</code>.</li>
+    <li><strong>Membership check on every switch</strong> (not just a client-supplied header).</li>
+    <li><strong>No cross-workspace joins.</strong> Customer, lead and driver dedupe must be per workspace, not per account.</li>
+    <li><strong>Account-level reporting reads a read-model</strong>, not raw tenant collections, or explicitly fans out with a separate permission and audit entry.</li>
+    <li><strong>Separate billing per workspace</strong> unless a contract says otherwise; the Account owns invoices but Workspace owns usage.</li>
+  </ul>
+
+  <div class="callout danger">
+    <strong>Effort estimate:</strong> 4–6 developer-weeks (schema migration + auth/JWT + guards + UI switcher +
+    regression suite). This is a P0 if “multiple businesses per client” is a launch requirement — and it is
+    currently the single largest gap between the product and your stated goal.
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="fleet">
+  <h2><span class="num">7</span>Full-fleet management audit</h2>
+  <p class="sub">Cars, bikes, three-wheelers, tempos, travellers, buses, trucks, lorries, trailers, JCBs, cranes, other equipment.</p>
+
+  <h3>The core problem</h3>
+  <p>The platform models a fleet as a list of <em>cars</em>. A vehicle is:</p>
+  <pre>registrationNumber, make, model, variant, year, color, fuelType,
+transmission, seats, luggageCapacity, categoryId (free string),
+featureIds, status, currentKm, pricePerDay, images,
+documents: [any], maintenance: [any]</pre>
+  <p>There is <strong>no asset class</strong>, no structured compliance record, no meter model (km vs engine
+  hours), no payload/tonnage, no passenger manifest, no operator certification, and no site/project allocation.
+  Categories and features are not even persisted server-side — they live in browser
+  <code>localStorage</code> (<code>CategoriesPage.tsx:31-122</code>, <code>FeaturesPage.tsx:142-166</code>).</p>
+
+  <h3>Asset-class coverage matrix</h3>
+  <p class="small">Legend: <span class="ok">●</span> supported · <span class="part">◐</span> partial / car-shaped workaround · <span class="no">○</span> missing</p>
+  <div class="tbl-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Capability</th>
+          <th class="center">Car / SUV</th>
+          <th class="center">Bike / Scooter</th>
+          <th class="center">Auto / 3W</th>
+          <th class="center">Tempo / Traveller</th>
+          <th class="center">Bus / Coach</th>
+          <th class="center">Truck / Lorry</th>
+          <th class="center">Trailer</th>
+          <th class="center">JCB / Excavator</th>
+          <th class="center">Crane</th>
+          <th class="center">Other equipment</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>Registry &amp; specs</td><td class="center ok">●</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Compliance documents (structured + expiry)</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Driver / operator qualification</td><td class="center ok">●</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Booking model</td><td class="center ok">●</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Pricing (per km / hour / day / month / ton / lift)</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Availability &amp; conflict engine</td><td class="center ok">●</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Dispatch / allocation</td><td class="center ok">●</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Maintenance / workshop</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Fuel / energy / consumption</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Telematics / GPS / IoT</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Asset P&amp;L (depreciation, EMI, lease)</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Customer catalogue &amp; portal</td><td class="center ok">●</td><td class="center no">○</td><td class="center no">○</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+        <tr><td>Reports &amp; utilisation by class</td><td class="center part">◐</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td><td class="center no">○</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>What each asset class actually needs (and what is missing)</h3>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Asset class</th><th>Required model fields today's schema lacks</th><th>Required workflows</th><th class="center">Readiness</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Car / SUV</strong></td>
+          <td>Mostly present; add chassis/engine no., RC, insurance, PUC, ownership, vendor, deposit, fuel policy</td>
+          <td>Self-drive + chauffeur, handover, damage claims — present</td>
+          <td class="center"><strong>70%</strong></td>
+        </tr>
+        <tr>
+          <td><strong>Bike / Scooter</strong></td>
+          <td>Engine cc, MCWG licence requirement, helmet count, side bags, top box, deposit, km cap, damage waiver</td>
+          <td>Hourly/day rentals, helmet issue/return, self-drive KYC</td>
+          <td class="center"><strong>25%</strong></td>
+        </tr>
+        <tr>
+          <td><strong>Auto / 3W</strong></td>
+          <td>Passenger vs goods, permit type, seating, meter/fare, CNG, driver badge</td>
+          <td>Short-hop billing, driver duty, permit compliance</td>
+          <td class="center"><strong>30%</strong></td>
+        </tr>
+        <tr>
+          <td><strong>Tempo / Traveller</strong></td>
+          <td>9–17 seats, AC/non-AC, luggage, contract-carriage permit, driver badge, per-day + per-km slabs</td>
+          <td>Group trips, multiple stops, driver batta, night halt</td>
+          <td class="center"><strong>40%</strong></td>
+        </tr>
+        <tr>
+          <td><strong>Bus / Coach</strong></td>
+          <td>Seat layout/manifest, stage vs contract carriage permit, fitness, speed governor, AIS-140 GPS, conductor, route, monthly contract</td>
+          <td>Route scheduling, passenger manifest, seat allocation, monthly invoicing</td>
+          <td class="center"><strong>35%</strong></td>
+        </tr>
+        <tr>
+          <td><strong>Truck / Lorry</strong></td>
+          <td>Tonnage, body type, axles, national permit, goods tax, e-way bill, consignor/consignee, load type, HMV licence, diesel logs</td>
+          <td>Trip/tonnage billing, loading/unloading, multiple consignments, halting charges</td>
+          <td class="center"><strong>20%</strong></td>
+        </tr>
+        <tr>
+          <td><strong>Trailer / Container</strong></td>
+          <td>Capacity, axle count, coupling type, tractor mapping, container number, port/ICD flows</td>
+          <td>Pairing with tractor, port trips, detention/demurrage</td>
+          <td class="center"><strong>10%</strong></td>
+        </tr>
+        <tr>
+          <td><strong>JCB / Excavator</strong></td>
+          <td>Engine-hour meter, bucket/attachment, tonnage, site/project, operator certification, mobilisation, diesel at site</td>
+          <td>Hourly billing with minimum hours, site allocation, idle time, breakdown</td>
+          <td class="center"><strong>8%</strong></td>
+        </tr>
+        <tr>
+          <td><strong>Crane</strong></td>
+          <td>Lifting capacity, boom length, load chart, radius, road-move permit, operator + rigger certification, mobilisation</td>
+          <td>Lift-based/hourly billing, project site, safety checklist, crew assignment</td>
+          <td class="center"><strong>8%</strong></td>
+        </tr>
+        <tr>
+          <td><strong>Other equipment</strong></td>
+          <td>Roller, paver, mixer, boom lift, ambulance, tractor, tanker — attributes differ per type</td>
+          <td>Project allocation, hour metering, maintenance schedules</td>
+          <td class="center"><strong>5%</strong></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Compliance &amp; document management</h3>
+  <p>Documents are stored as <strong>untyped objects</strong> inside the vehicle and driver documents
+  (<code>vehicle.schema.ts:29-30</code>, <code>driver.schema.ts:52-56</code>). There is no structured record for
+  the documents that actually get a fleet fined or grounded:</p>
+  <div class="split">
+    <div>
+      <h4>Missing vehicle compliance fields</h4>
+      <ul class="list-x">
+        <li>RC number, owner, hypothecation</li>
+        <li>Insurance provider, policy no., expiry, IDV</li>
+        <li>PUC certificate + expiry</li>
+        <li>Fitness certificate + expiry</li>
+        <li>National / state / contract-carriage permit + valid states</li>
+        <li>Road tax receipt + expiry</li>
+        <li>Speed-governor certificate (buses/trucks)</li>
+        <li>AIS-140 GPS device + validity</li>
+        <li>Goods-carriage / passenger endorsement</li>
+      </ul>
+    </div>
+    <div>
+      <h4>Missing driver/operator compliance fields</h4>
+      <ul class="list-x">
+        <li>Licence class (MCWG / LMV / HMV / HGMV / TRANS)</li>
+        <li>Badge / permit number + expiry</li>
+        <li>Medical fitness + eye test expiry</li>
+        <li>Police verification expiry (only a free-text status exists)</li>
+        <li>Hazardous-goods endorsement</li>
+        <li>JCB/crane operator certification</li>
+        <li>Training/induction records</li>
+        <li>Licence verified via Parivahan/Sarathi (not integrated)</li>
+        <li>Asset-class qualification mapping</li>
+      </ul>
+    </div>
+  </div>
+  <p>Expiry alerts exist only for vehicle documents, only when someone manually calls
+  <code>POST /tasks/run/documents-expiring</code>; the scheduler does not run it
+  (<code>scheduler.service.ts:29-33</code>, <code>tasks.service.ts:61-77</code>). There are <strong>no driver
+  licence, medical, badge, insurance, PUC, fitness or permit alerts</strong>.</p>
+
+  <h3>Maintenance, fuel, tyres and parts</h3>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Capability</th><th class="center">Status</th><th>Reality</th></tr></thead>
+      <tbody>
+        <tr><td>Preventive maintenance by km/hours</td><td class="center no">MISSING</td><td>No schedules, no due-soon engine, no auto work orders</td></tr>
+        <tr><td>Work orders / job cards</td><td class="center no">MISSING</td><td>Maintenance is an untyped array appended to the vehicle (<code>fleet.service.ts:270-279</code>)</td></tr>
+        <tr><td>Downtime blocking</td><td class="center part">PARTIAL</td><td>Only if the caller sets status to Maintenance; no start/end window</td></tr>
+        <tr><td>Parts / inventory / purchase orders</td><td class="center no">MISSING</td><td>No parts catalogue, stock, vendors, approvals</td></tr>
+        <tr><td>Fuel logs / efficiency</td><td class="center no">MISSING</td><td>Only fuel level captured during inspection; no fill logs or km/l</td></tr>
+        <tr><td>Tyres</td><td class="center no">MISSING</td><td>No tyre serials, position, tread, rotation, retread</td></tr>
+        <tr><td>Breakdown / roadside assistance</td><td class="center no">MISSING</td><td>No breakdown ticket or SLA</td></tr>
+        <tr><td>Telematics / GPS / geofence</td><td class="center no">MISSING</td><td>Roadmap only (<code>updates/FUTURE_UPDATES.md</code>)</td></tr>
+        <tr><td>Depreciation / EMI / lease</td><td class="center no">MISSING</td><td>No purchase price, loan, residual value or depreciation schedule</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Recommended asset model (discriminated by class)</h3>
+  <pre><span class="c">// One collection, class-specific attributes, structured compliance</span>
+Asset {
+  companyId, branchId, assetClass: <span class="s">'car'|'bike'|'threeWheeler'|'tempo'|'bus'|'truck'|'trailer'|'jcb'|'crane'|'equipment'</span>,
+  regNo?, chassisNo?, engineNo?, ownership: <span class="s">'owned'|'leased'|'vendor'</span>, vendorId?,
+  meter: { type: <span class="s">'km'|'hours'</span>, current: number, lastReadingAt },
+  attrs: { <span class="c">// class-specific</span>
+    seats?, seatLayout?, ac?, tonnage?, axles?, bodyType?, payloadKg?,
+    liftingCapacityT?, boomLengthM?, attachments?[], cc?, helmetCount?,
+    fuelType?, batteryKwh?, rangeKm?
+  },
+  compliance: {
+    rc?:          { number, expiry, fileRef, verifiedAt }
+    insurance?:   { provider, policyNo, validFrom, validTo, idv, fileRef }
+    puc?:         { number, validTo, fileRef }
+    fitness?:     { number, validTo, fileRef }
+    permits?:     [{ type, number, validFrom, validTo, states[], fileRef }]
+    roadTax?:     { paidTo, fileRef }
+    gpsDevice?:   { imei, provider, validTo }
+  },
+  documents: [{ type, number, issuer, issuedAt, expiresAt, fileRef, verifiedAt }],
+  status, odometer, pricePerDay, rateCardId, projectSiteId?, telematicsId?,
+  depreciation?: { cost, purchaseDate, method, rate, residualValue },
+  createdAt, updatedAt
+}</pre>
+  <p>Use structured subdocuments + indexes on <code>compliance.*.validTo</code> so a nightly job can emit
+  renewal tasks. Use <code>assetClass</code> to render different forms, booking rules and reports — not free-text
+  <code>categoryId</code>.</p>
+
+  <div class="callout danger">
+    <strong>Verdict:</strong> For cars, the fleet module is a credible 70% product. For bikes, tempos, buses,
+    trucks, trailers, JCBs and cranes it is effectively a placeholder. This is the single biggest product gap
+    relative to your stated vision, and it is a <strong>data-model change</strong>, not a UI change.
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="booking">
+  <h2><span class="num">8</span>Booking management audit</h2>
+  <p class="sub">The car-rental booking engine is the strongest part of the product.</p>
+
+  <h3>Flow coverage</h3>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Stage</th><th class="center">Status</th><th>What exists</th><th>Gaps</th></tr></thead>
+      <tbody>
+        <tr><td>Lead capture</td><td class="center ok">DONE</td><td>Public form + API key, CRM pipeline, lead scoring, assignment, follow-ups</td><td>No WhatsApp/OTP capture; Meta webhook is log-only</td></tr>
+        <tr><td>Lead → customer</td><td class="center ok">DONE</td><td>Conversion creates customer + portal user</td><td>Portal password is discarded (see P0-06)</td></tr>
+        <tr><td>Quote</td><td class="center ok">DONE</td><td>Server-side pricing, line items, validity, public quote page, accept/reject</td><td>Public quote is unprotected; tax rate is client-supplied</td></tr>
+        <tr><td>Booking creation</td><td class="center ok">DONE</td><td>Quote conversion, package pricing, branch validation, numbering</td><td>No deposit/pre-auth; no multi-stop; no passenger manifest</td></tr>
+        <tr><td>Availability</td><td class="center ok">DONE</td><td>Vehicle/driver overlap detection, dashboard, force override with audit</td><td>No maintenance windows, buffers, turnaround, or project-site allocation</td></tr>
+        <tr><td>Assignment</td><td class="center ok">DONE</td><td>Vehicle + driver, eligibility, conflict check, branch guard</td><td>Driver licence class vs asset type not checked</td></tr>
+        <tr><td>Trip lifecycle</td><td class="center ok">DONE</td><td>State machine Draft → … → Completed, terminal states, transition guards</td><td>No driver relay, no multiple legs, no live tracking</td></tr>
+        <tr><td>Handover / inspection</td><td class="center part">PARTIAL</td><td>Pickup/return checklists, media, signatures, damage, disputes, immutable hash</td><td>Odometer defaults to 15000 if omitted; QR verify populates wrong fields</td></tr>
+        <tr><td>Contract / e-sign</td><td class="center part">PARTIAL</td><td>Digital contract, signature data URL, version, IP</td><td>No OTP/Aadhaar e-sign; no PDF archive; contract terms static</td></tr>
+        <tr><td>Payments</td><td class="center part">PARTIAL</td><td>Ledger, refunds with idempotency, partial payments, reconciliations</td><td>No online booking payments; Razorpay used only for SaaS fees</td></tr>
+        <tr><td>Invoice / GST</td><td class="center part">PARTIAL</td><td>Invoice numbers, CGST/SGST/IGST fields, company header</td><td>Client-controlled tax rate; no state code/place of supply; no e-invoice/e-way bill; no credit notes</td></tr>
+        <tr><td>Cancellation / refund policy</td><td class="center part">PARTIAL</td><td>Policy stored in settings; cancellation reason/actor saved</td><td>No automated refund computation or approval workflow</td></tr>
+        <tr><td>Rewards / referrals</td><td class="center ok">DONE</td><td>Points ledger, expiry, referral qualification, idempotency</td><td>Business rules not asset-class aware</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Booking readiness by asset class</h3>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Asset class</th><th>Booking units supported today</th><th>Units required</th><th class="center">Ready?</th></tr></thead>
+      <tbody>
+        <tr><td>Car (self-drive / chauffeur)</td><td>Hours + km + day rate + driver/day</td><td>Day/hour, km slab, deposit, fuel policy</td><td class="center part">◐ 80%</td></tr>
+        <tr><td>Bike / scooter</td><td>Hours + km (generic)</td><td>Hour/day, km cap, helmet, deposit</td><td class="center part">◐ 40%</td></tr>
+        <tr><td>Auto / 3W</td><td>Hours + km (generic)</td><td>Short-hop fare, passenger/goods, permit</td><td class="center part">◐ 35%</td></tr>
+        <tr><td>Tempo / Traveller</td><td>Hours + km + driver/day</td><td>Per-day + min km, multiple stops, batta</td><td class="center part">◐ 55%</td></tr>
+        <tr><td>Bus / Coach</td><td>Hours + km (generic)</td><td>Per-day + min km, route, seat manifest, monthly contract</td><td class="center part">◐ 30%</td></tr>
+        <tr><td>Truck / Lorry</td><td>Hours + km (generic)</td><td>Per trip, per ton, load, e-way bill, halting</td><td class="center no">○ 15%</td></tr>
+        <tr><td>Trailer</td><td>—</td><td>Per trip, detention, tractor pairing</td><td class="center no">○ 5%</td></tr>
+        <tr><td>JCB / Excavator</td><td>Hours (generic)</td><td>Hourly + minimum hours + mobilisation + site</td><td class="center no">○ 10%</td></tr>
+        <tr><td>Crane</td><td>Hours (generic)</td><td>Per lift / per hour + capacity + crew + mobilisation</td><td class="center no">○ 8%</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Concrete booking defects found</h3>
+  <ul class="list-x">
+    <li><strong>Tax rate is client-controlled.</strong> <code>CreateBookingDto.taxRate</code> and <code>CreateQuoteDto.taxRate</code> are accepted and fed straight into pricing (0–28%). Any user with <code>bookings.create</code> can under-collect GST. <code>booking.dto.ts:38,63</code>; <code>pricing.service.ts:50-51</code>.</li>
+    <li><strong>Odometer/fuel values are fabricated when omitted.</strong> <code>odometerKm ?? 15000</code>, <code>fuelLevelPct ?? 100</code>. <code>bookings.service.ts:1450-1456</code>.</li>
+    <li><strong>QR pass vehicle data is broken.</strong> <code>populate()</code> is used on string fields with no <code>ref</code>, and the code reads <code>currentOdometer</code>/<code>currentFuelLevel</code> while the schema defines <code>currentKm</code>. Driver ownership check compares against a non-object id. <code>bookings.service.ts:1540-1580</code>.</li>
+    <li><strong>Public quote endpoints are unauthenticated and unexpired.</strong> <code>GET /quotes/public/:id</code> returns customer name/phone/email/address/GST; <code>POST /quotes/public/:id/respond</code> can accept/reject any quote. <code>bookings.controller.ts:50-60</code>; <code>bookings.service.ts:322-372</code>.</li>
+    <li><strong>No security deposit or pre-authorisation.</strong> Only the CaaS subscription module models a deposit, with hardcoded fallbacks (<code>?? 10000</code>).</li>
+    <li><strong>Hardcoded fallbacks in production paths:</strong> handover odometer <code>|| 14250</code> / <code>|| 15800</code> in <code>subscriptions.service.ts:770,1007,1022</code>.</li>
+    <li><strong>Availability is duration-only.</strong> A 4-hour default is assumed when duration is missing; no per-day calendar logic, no turnaround buffer, no maintenance windows.</li>
+    <li><strong>Cancellation policy is not executed.</strong> The policy object is stored but no refund is computed at cancellation.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="security">
+  <h2><span class="num">9</span>Data security, privacy &amp; leakage</h2>
+  <p class="sub">Focused on the “no data leakage” requirement. Severity is about real-world exploitability.</p>
+
+  <h3>Security scorecard</h3>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Control</th><th class="center">Status</th><th>Evidence</th></tr></thead>
+      <tbody>
+        <tr><td>Authentication (JWT access + refresh)</td><td class="center ok">PASS</td><td>15 min access / 30 day refresh; refresh allow-list in Redis; tokenVersion revocation</td></tr>
+        <tr><td>Password hashing</td><td class="center ok">PASS</td><td>bcrypt, cost 10; temporary passwords never stored in plaintext</td></tr>
+        <tr><td>RBAC on endpoints</td><td class="center ok">PASS</td><td>Class/handler <code>@RequirePermissions</code> across most controllers</td></tr>
+        <tr><td>Tenant scoping in services</td><td class="center part">PARTIAL</td><td>Manual <code>companyId</code> filters; a few omissions found</td></tr>
+        <tr><td>MFA / 2FA</td><td class="center no">MISSING</td><td>None for platform super-admin, tenant admins, staff or customers</td></tr>
+        <tr><td>Session storage</td><td class="center part">PARTIAL</td><td>Tokens in <code>localStorage</code>/<code>sessionStorage</code>; XSS → token theft</td></tr>
+        <tr><td>Content Security Policy / headers</td><td class="center no">MISSING</td><td>No CSP in <code>index.html</code>, <code>vercel.json</code>, <code>netlify.toml</code> or <code>nginx.conf</code></td></tr>
+        <tr><td>Rate limiting</td><td class="center part">PARTIAL</td><td>Auth routes throttled; default is 5000 req/min and not per tenant</td></tr>
+        <tr><td>File upload validation</td><td class="center ok">PASS</td><td>MIME allow-list, extension allow-list, magic bytes, size cap</td></tr>
+        <tr><td>Private media access</td><td class="center part">PARTIAL</td><td>Signed + expiring, but not tenant-bound; secret can fall back to a dev default</td></tr>
+        <tr><td>Secret management</td><td class="center part">PARTIAL</td><td><code>.env</code> ignored; Render generates JWT secrets; Docker Compose hardcodes secrets</td></tr>
+        <tr><td>Payment verification</td><td class="center part">PARTIAL</td><td>HMAC verify exists, but default key/secret and mock orders can be abused if unconfigured</td></tr>
+        <tr><td>Audit logging</td><td class="center part">PARTIAL</td><td>Append-only schema, but only ~25 write sites; some writes are fire-and-forget</td></tr>
+        <tr><td>PII minimization / encryption</td><td class="center no">MISSING</td><td>Aadhaar, bank account, address stored in plaintext; exports include them</td></tr>
+        <tr><td>Retention / erasure</td><td class="center no">MISSING</td><td>No policy; deletion destroys audit logs but leaves files on disk</td></tr>
+        <tr><td>Backups / DR</td><td class="center no">MISSING</td><td>No backup automation or restore runbook in the repo</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>P0 leakage &amp; abuse paths (detailed)</h3>
+
+  <details open>
+    <summary>SEC-01 · Cross-tenant realtime leak via customer phone rooms — <span class="sev p0">P0</span></summary>
+    <p><strong>Evidence:</strong> <code>realtime.gateway.ts:96-110,171-177</code>; <code>events.service.ts:66-79</code>.</p>
+    <p>Socket rooms for customers are named <code>customer:&lt;phone&gt;</code> with no company prefix. A customer in
+    Tenant A and a customer in Tenant B with the same 10-digit phone share a room. Every domain event with a phone
+    in its payload is emitted to that room. In addition, every partner event is emitted to the global
+    <code>partner</code> room (<code>partner:&lt;id&gt;</code> + <code>partner</code>), and <strong>every</strong>
+    domain event is broadcast to <code>superadmin</code>.</p>
+    <p><strong>Impact:</strong> booking/payment/ride notifications can reach another tenant's customer; partner
+    payloads can reach all partners; platform console receives all tenant event payloads.</p>
+    <p><strong>Fix:</strong> room keys must be <code>company:&lt;companyId&gt;:customer:&lt;customerId&gt;</code>,
+    <code>company:&lt;companyId&gt;:partner:&lt;partnerId&gt;</code>; remove the global partner room; scope
+    superadmin broadcast to explicit platform events with redacted payloads. Add a socket isolation test.</p>
+  </details>
+
+  <details>
+    <summary>SEC-02 · Public quote IDOR + PII exposure — <span class="sev p0">P0</span></summary>
+    <p><strong>Evidence:</strong> <code>bookings.controller.ts:50-60</code>; <code>bookings.service.ts:322-372</code>.</p>
+    <p><code>GET /quotes/public/:id</code> takes a raw Mongo id, does not check <code>validityUntil</code> or status,
+    and returns customer name, phone, email, address, GST number and company details. The matching
+    <code>POST</code> lets anyone accept or reject the quote. There is no signed token and no rate limit on the
+    respond route.</p>
+    <p><strong>Fix:</strong> issue a signed, expiring quote token (HMAC with tenant + quote id + exp), verify it on
+    both endpoints, enforce <code>validityUntil</code>, throttle, and return only the minimum fields (mask phone/email).</p>
+  </details>
+
+  <details>
+    <summary>SEC-03 · Private media links are not tenant-bound — <span class="sev p0">P0</span></summary>
+    <p><strong>Evidence:</strong> <code>storage.provider.ts:158-185</code>; <code>media.controller.ts:17-62</code>;
+    <code>uploads.service.ts:54-66</code>; <code>VehicleDocuments.tsx:57,81</code>.</p>
+    <p>The HMAC covers only <code>fileRef + expiry</code>. Anyone with a link can download KYC, contracts,
+    handover photos or vehicle documents for up to 7–30 days, from any tenant. If
+    <code>MEDIA_SIGNING_SECRET</code> is unset, the code falls back to <code>JWT_ACCESS_SECRET</code> or the literal
+    <code>dev-private-media-secret</code>.</p>
+    <p>Worse, vehicle documents <strong>store the signed URL itself</strong> (<code>f.url</code>) and link to it
+    directly, so the document becomes inaccessible as soon as the signature expires — a compliance failure for
+    insurance/PUC/permit documents.</p>
+    <p><strong>Fix:</strong> include <code>companyId</code> in the signed payload, require authentication for
+    KYC/contract media (signed URLs only for truly public assets), store <code>fileRef</code> and generate a fresh
+    URL on read, and fail startup in production when the media secret is missing or default.</p>
+  </details>
+
+  <details>
+    <summary>SEC-04 · Razorpay default secret + mock orders enable free activation — <span class="sev p0">P0</span></summary>
+    <p><strong>Evidence:</strong> <code>razorpay.service.ts:14-15,39-73</code>; <code>saas-tenant-billing.service.ts:373,418,513,562</code>.</p>
+    <p>When <code>RAZORPAY_KEY_ID/SECRET</code> are absent, the service uses
+    <code>rzp_test_dev_key_123</code> / <code>rzp_test_secret_dev_123</code> and <code>createOrder()</code> returns a
+    fake order id. Signature verification then HMACs with the hardcoded secret — which is in the repository — so an
+    attacker can forge a valid signature for the fake order and activate the ₹11 trial or a paid plan without paying.</p>
+    <p><strong>Fix:</strong> hard-fail order creation in production when keys are missing or match known defaults;
+    verify the order server-side against Razorpay before activation; add a startup config assertion.</p>
+  </details>
+
+  <details>
+    <summary>SEC-05 · No MFA, tokens in localStorage, no CSP — <span class="sev p0">P0</span></summary>
+    <p><strong>Evidence:</strong> <code>api-client.ts:37-105</code>; <code>index.html</code>; <code>vercel.json</code>;
+    <code>nginx.conf</code>.</p>
+    <p>Platform super-admin and tenant admins have no second factor. Both access and 30-day refresh tokens are
+    persisted in web storage, and the app ships no CSP or security headers, so any XSS becomes full account
+    takeover for up to 30 days.</p>
+    <p><strong>Fix:</strong> TOTP/WebAuthn for super-admin and tenant owners; move refresh tokens to HttpOnly
+    Secure SameSite cookies (or short-lived access + device binding); add CSP, HSTS, frame-ancestors, Referrer-Policy.</p>
+  </details>
+
+  <details>
+    <summary>SEC-06 · Impersonation picks an arbitrary user and is weakly bound — <span class="sev p0">P0</span></summary>
+    <p><strong>Evidence:</strong> <code>superadmin.service.ts:814-840</code>.</p>
+    <p><code>users.findOne({ companyId })</code> returns the first user in the tenant — which may be a driver or a
+    customer, not the admin. The minted token also omits <code>tv</code> (tokenVersion) and <code>aud</code> is not
+    checked by the guard, so it cannot be revoked like a normal session. The login audit records a hardcoded IP
+    (<code>127.0.0.1</code>).</p>
+    <p><strong>Fix:</strong> use <code>tenant.adminUserId</code>, include <code>tv</code>, add a distinct
+    <code>impersonatedBy</code> claim, record the real actor/IP, and write an explicit audit event on every
+    impersonated action.</p>
+  </details>
+
+  <details>
+    <summary>SEC-07 · Tenant purge leaves files and destroys audit trail — <span class="sev p0">P0</span></summary>
+    <p><strong>Evidence:</strong> <code>superadmin.service.ts:476-521</code>; <code>storage.provider.ts:92-104</code>.</p>
+    <p>Deletion removes every collection that has <code>companyId</code> (including <code>auditlogs</code>,
+    <code>loginaudits</code> and <code>consentrecords</code>) but never deletes the underlying files on disk. KYC,
+    contracts and handover media therefore remain indefinitely on shared storage, with no tenant prefix to locate
+    them, while the evidence needed to investigate their exposure is destroyed.</p>
+    <p><strong>Fix:</strong> store files under <code>tenants/&lt;companyId&gt;/...</code>, implement a verified
+    purge job, retain security/financial audit logs for the statutory period in a restricted archive, and record a
+    deletion certificate.</p>
+  </details>
+
+  <details>
+    <summary>SEC-08 · Customer portal credentials are never deliverable — <span class="sev p0">P0</span></summary>
+    <p><strong>Evidence:</strong> <code>crm.service.ts:684-707</code>; <code>channel.providers.ts</code> (email throws
+    when unconfigured); <code>password.util.ts:16-27</code>.</p>
+    <p>When a customer or lead is converted, a login is created with <code>mustChangePassword</code> and a random
+    <code>Name@6digits</code> password that is <strong>never returned and never emailed</strong>. In practice the
+    customer cannot sign in. Password reset also depends on an email provider that is optional and unset in the
+    deployment template.</p>
+    <p><strong>Fix:</strong> invite flow with one-time signed token (or mobile OTP) and forced first-login password
+    set; return credentials only in the admin UI once; never set a usable password nobody can receive.</p>
+  </details>
+
+  <p class="small">Additional P1/P2 security findings are listed in the issue register in §12.</p>
+
+  <h3>DPDP / privacy readiness</h3>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>DPDP obligation</th><th class="center">Status</th><th>Gap</th></tr></thead>
+      <tbody>
+        <tr><td>Notice &amp; consent</td><td class="center part">PARTIAL</td><td>Cookie consent records exist; no per-purpose notice/consent for KYC, Aadhaar, bank details or marketing</td></tr>
+        <tr><td>Purpose limitation</td><td class="center part">PARTIAL</td><td>No data-purpose registry or field-level classification</td></tr>
+        <tr><td>Data minimization</td><td class="center no">FAIL</td><td>Aadhaar/bank stored in plaintext; exports contain all PII</td></tr>
+        <tr><td>Retention</td><td class="center no">FAIL</td><td>No retention schedule; audit logs deleted with tenant; login audit TTL 90 days only</td></tr>
+        <tr><td>Right to access / portability</td><td class="center part">PARTIAL</td><td>Tenant Excel/JSON export exists; no customer-facing data access</td></tr>
+        <tr><td>Right to correction</td><td class="center part">PARTIAL</td><td>Staff can edit; no customer self-service</td></tr>
+        <tr><td>Right to erasure</td><td class="center no">FAIL</td><td>Customers with bookings cannot be deleted; tenant deletion is incomplete (files/audit)</td></tr>
+        <tr><td>Breach notification</td><td class="center no">FAIL</td><td>No incident process, no notification template, no 72-hour runbook</td></tr>
+        <tr><td>Grievance officer</td><td class="center part">PARTIAL</td><td>Legal pages exist; no workflow or SLA</td></tr>
+        <tr><td>Security safeguards</td><td class="center part">PARTIAL</td><td>bcrypt, TLS, RBAC — but no MFA, no encryption at field level, no CSP</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="onboarding">
+  <h2><span class="num">10</span>Onboarding audit</h2>
+  <p class="sub">Self-signup, admin wizard, staff, drivers, customers, billing activation.</p>
+
+  <h3>Current self-signup flow</h3>
+  <pre>POST /auth/register
+  → optional Turnstile check
+  → reject if email exists anywhere
+  → create Tenant (status: trial_pending_payment, single location, limit 1)
+  → create Admin user (allBranches, no roleIds yet)
+  → create "&lt;Name&gt; Main Hub" branch
+  → seed 10 roles (admin, driver, customer, branch mgr, accountant,
+                   fleet mgr, booking agent, sales, dispatcher, billing)
+  → send credentials email (only if generated password)
+  → optionally send email verification
+Then: login → 5-step wizard → POST /saas/onboarding-complete → /admin/saas-billing</pre>
+
+  <h3>What the “onboarding wizard” actually does</h3>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Step</th><th>Screen title</th><th>Actually saved?</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>Primary Location Setup</td><td class="part">Partial — only branch name/code/city/address/phone at the end</td></tr>
+        <tr><td>2</td><td>Lead &amp; Booking Workflow</td><td class="no">No — informational text only</td></tr>
+        <tr><td>3</td><td>Fleet &amp; Inspection</td><td class="no">No — informational text only</td></tr>
+        <tr><td>4</td><td>Chauffeur &amp; Finance</td><td class="no">No — informational text only</td></tr>
+        <tr><td>5</td><td>7-Day Free Trial Activation</td><td class="part">Sets <code>onboardingCompleted</code> + branch; payment is a separate screen</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Wizard state is React <code>useState</code> only — a refresh restarts at step 1. There is no progress persistence,
+  no resume, and no server-side checklist.</p>
+
+  <h3>Onboarding gaps</h3>
+  <div class="split">
+    <div>
+      <h4>Business setup</h4>
+      <ul class="list-x">
+        <li>No industry / asset-class selection (car, bus, truck, equipment, mixed)</li>
+        <li>No legal entity, GSTIN, state code, address, logo, invoice prefix</li>
+        <li>No rate cards, packages, tax rules or currency setup</li>
+        <li>No branch/team invitation flow during onboarding</li>
+        <li>No data import (vehicles, drivers, customers)</li>
+        <li>No opening balances or payment configuration</li>
+      </ul>
+    </div>
+    <div>
+      <h4>Activation &amp; trust</h4>
+      <ul class="list-x">
+        <li>Email verification and plan-payment gates default to <code>false</code> in <code>render.yaml</code></li>
+        <li>Turnstile is optional and unset in the deployment template</li>
+        <li>No KYC/business verification before trial</li>
+        <li>No checklist to first value (add vehicle → add driver → first booking)</li>
+        <li>Customer portal invites are broken (no password delivery)</li>
+        <li>No “what happens at trial end” data/export guidance in-product</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout warn">
+    <strong>Reality check:</strong> a new tenant can be inside a fully-unlocked workspace without verifying email,
+    paying, passing a bot check, or completing any meaningful configuration. The wizard looks polished but is
+    mostly a slideshow.
+  </div>
+
+  <h3>Recommended onboarding v2</h3>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Step</th><th>Collect</th><th>Backend</th><th>Exit criteria</th></tr></thead>
+      <tbody>
+        <tr><td>1. Identity</td><td>Name, email, phone, password, OTP verification</td><td>OTP service + email/SMS provider</td><td>Verified identity</td></tr>
+        <tr><td>2. Business</td><td>Legal name, GSTIN, state, address, logo, industry, asset classes</td><td><code>PATCH /settings</code>, <code>POST /onboarding/business</code></td><td>Valid GSTIN/state; invoice identity set</td></tr>
+        <tr><td>3. Workspace</td><td>Business name(s), plan, branch(es)</td><td>Account + workspace + branch creation</td><td>At least one active workspace</td></tr>
+        <tr><td>4. Fleet</td><td>Add manually or import CSV per asset class</td><td>Bulk vehicle import + validation</td><td>≥ 1 asset created</td></tr>
+        <tr><td>5. Team</td><td>Invite staff/drivers with roles and branches</td><td>Invite tokens, not plaintext passwords</td><td>Owner + ≥ 1 staff</td></tr>
+        <tr><td>6. Pricing</td><td>Packages/rate cards per asset class</td><td>Package + rate-card APIs</td><td>≥ 1 bookable rate</td></tr>
+        <tr><td>7. Compliance</td><td>Insurance/PUC/permit renewal dates</td><td>Structured compliance records</td><td>Expiry alerts scheduled</td></tr>
+        <tr><td>8. Payments</td><td>Razorpay/UPI/bank, advance %, deposit rules</td><td>Gateway config + test transaction</td><td>Test payment succeeds</td></tr>
+        <tr><td>9. Go live</td><td>Checklist + plan activation</td><td><code>onboardingCompleted</code>, persist step state</td><td>Checklist 100% or explicit skip</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="quality">
+  <h2><span class="num">11</span>Quality, operations &amp; deployment</h2>
+  <p class="sub">A product is only “ready” if it can be run, observed, recovered and changed safely.</p>
+
+  <div class="split">
+    <div>
+      <h3>Testing</h3>
+      <ul class="list-x">
+        <li>Backend: 3 spec files, 12 tests for 22k lines — critical services (tenant, auth, payments, fleet) have no unit tests</li>
+        <li>Frontend: 2 unit test files, 8 tests</li>
+        <li>E2E: strong role/branch coverage, but all against one seeded tenant</li>
+        <li>3 failing UI admin tests in the last run</li>
+        <li>No CI pipeline: nothing prevents a broken build from merging</li>
+        <li>No load/performance tests; no accessibility tests</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Operations</h3>
+      <ul class="list-x">
+        <li>Uploads stored on local disk; Render config has no persistent disk → files vanish on redeploy</li>
+        <li>No backup automation or restore runbook</li>
+        <li>No APM, tracing or error tracking (Sentry/OTel absent)</li>
+        <li>In-process scheduler only; no durable job queue for document/renewal tasks</li>
+        <li>No database migrations framework (schema is implicit via Mongoose)</li>
+        <li>No staging environment definition</li>
+        <li>Docker Compose hardcodes JWT secrets</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>Deployment findings</h3>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Area</th><th class="center">Status</th><th>Detail</th></tr></thead>
+      <tbody>
+        <tr><td>Backend build/start</td><td class="ok">OK</td><td><code>nest build</code> → <code>node dist/main.js</code>; health check <code>/api/v1/health</code></td></tr>
+        <tr><td>Frontend build</td><td class="ok">OK</td><td>Vite build succeeds; rewrite/SPA configs present</td></tr>
+        <tr><td>Static asset caching</td><td class="part">PARTIAL</td><td>Nginx caches assets; Render static site has no security headers config</td></tr>
+        <tr><td>Persistent storage</td><td class="no">FAIL</td><td>No disk on Render; local FS is ephemeral</td></tr>
+        <tr><td>Secrets</td><td class="part">MIXED</td><td>Render generates JWT secrets; compose file hardcodes them; media secret unset by default</td></tr>
+        <tr><td>Observability</td><td class="no">MISSING</td><td>Logs only; no metrics, traces, alerts or uptime monitoring</td></tr>
+        <tr><td>Backups</td><td class="no">MISSING</td><td>No automated MongoDB backup or restore test</td></tr>
+        <tr><td>Payment production guard</td><td class="no">MISSING</td><td>Falls back to mock orders/default secret instead of refusing to start</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout info">
+    <strong>Performance note:</strong> the main frontend bundle is 1.94 MB minified (≈428 KB gzip) plus a 982 KB
+    PDF chunk. Acceptable for an internal admin console, but it will hurt mobile acquisition and Core Web Vitals.
+    Route-level lazy loading exists for role consoles; chart/PDF libraries should be deferred.
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="issues">
+  <h2><span class="num">12</span>Full issue register</h2>
+  <p class="sub">Filter by severity or search by keyword. P0 = blocks paying customers; P1 = blocks scale/enterprise; P2 = hardening.</p>
+
+  <div class="filters">
+    <button class="btn on" data-sev="all">All</button>
+    <button class="btn" data-sev="p0">P0 only</button>
+    <button class="btn" data-sev="p1">P1 only</button>
+    <button class="btn" data-sev="p2">P2 only</button>
+    <input id="issueSearch" type="search" placeholder="Search issue, area or evidence…" />
+  </div>
+
+  <div class="tbl-wrap">
+    <table id="issueTable">
+      <thead>
+        <tr><th style="min-width:90px">ID</th><th class="center" style="min-width:60px">Sev</th><th style="min-width:120px">Area</th><th style="min-width:300px">Finding</th><th style="min-width:280px">Evidence</th><th style="min-width:260px">Remediation</th><th class="center" style="min-width:80px">Effort</th></tr>
+      </thead>
+      <tbody>
+        <tr data-sev="p0"><td><strong>P0-01</strong></td><td class="center"><span class="sev p0">P0</span></td><td>Multi-business</td><td>One client cannot own multiple businesses; emails are globally unique; no membership/switcher.</td><td><code>superadmin.service.ts:154</code>; <code>user.schema.ts:8</code>; <code>auth.service.ts:149-171</code></td><td>Account → Workspace → Membership model; workspace picker at login; <code>switch-workspace</code> tokens.</td><td class="center">4–6 wk</td></tr>
+        <tr data-sev="p0"><td><strong>P0-02</strong></td><td class="center"><span class="sev p0">P0</span></td><td>Fleet</td><td>No asset class or class-specific attributes; bikes/trucks/buses/JCB/cranes cannot be modelled.</td><td><code>vehicle.schema.ts:7-31</code>; <code>fleet.dto.ts:7-29</code></td><td>Add <code>assetClass</code> + <code>attrs</code> + structured compliance + meter model; per-class forms/rules.</td><td class="center">6–8 wk</td></tr>
+        <tr data-sev="p0"><td><strong>P0-03</strong></td><td class="center"><span class="sev p0">P0</span></td><td>Files</td><td>Uploads were on ephemeral local disk with no durable production provider.</td><td><code>uploads/storage.provider.ts</code>; <code>uploads/media.controller.ts</code></td><td><strong>Addressed 20 Nov 2026:</strong> Azure Blob Storage is the production provider, local disk is refused in production, private media uses signed URLs + audit, and delete/retention are implemented. Production Azure account/container/network/secrets remain in the production pending register. See <a href="AZURE-STORAGE-C1-2026-11-20.html"><code>AZURE-STORAGE-C1-2026-11-20.html</code></a>.</td><td class="center">Closed code-side</td></tr>
+        <tr data-sev="p0"><td><strong>P0-04</strong></td><td class="center"><span class="sev p0">P0</span></td><td>Payments</td><td>Missing Razorpay keys fall back to a hardcoded test secret and fake orders → free activation.</td><td><code>razorpay.service.ts:14-15,63-73</code></td><td>Fail fast in production; verify order server-side; remove defaults.</td><td class="center">2–3 d</td></tr>
+        <tr data-sev="p0"><td><strong>P0-05</strong></td><td class="center"><span class="sev p0">P0</span></td><td>Tax</td><td>Tax rate supplied by the client (0–28%) and used directly in quote/booking totals.</td><td><code>booking.dto.ts:38,63</code>; <code>pricing.service.ts:50-51</code></td><td>Derive GST from company/branch/state + SAC/product tax rules server-side; ignore client rate.</td><td class="center">3–5 d</td></tr>
+        <tr data-sev="p0"><td><strong>P0-06</strong></td><td class="center"><span class="sev p0">P0</span></td><td>Onboarding</td><td>Customer portal accounts are created with a password nobody receives; reset needs optional email.</td><td><code>crm.service.ts:684-707</code>; <code>channel.providers.ts</code></td><td>Invite tokens or mobile OTP; forced first-login; email/SMS provider mandatory.</td><td class="center">1 wk</td></tr>
+        <tr data-sev="p0"><td><strong>P0-07</strong></td><td class="center"><span class="sev p0">P0</span></td><td>Realtime</td><td>Socket rooms keyed by phone; partner events broadcast globally; all events sent to superadmin.</td><td><code>realtime.gateway.ts:96-110,162-177</code>; <code>events.service.ts:66-79</code></td><td>Tenant-prefixed rooms; remove global partner room; explicit platform event allow-list.</td><td class="center">2–3 d</td></tr>
+        <tr data-sev="p0"><td><strong>P0-08</strong></td><td class="center"><span class="sev p0">P0</span></td><td>Privacy</td><td>Public quote endpoints expose PII and allow accept/reject without auth or expiry.</td><td><code>bookings.controller.ts:50-60</code>; <code>bookings.service.ts:322-372</code></td><td>Signed expiring quote tokens, expiry/status enforcement, minimal fields, throttling.</td><td class="center">2–3 d</td></tr>
+        <tr data-sev="p0"><td><strong>P0-09</strong></td><td class="center"><span class="sev p0">P0</span></td><td>Files / Privacy</td><td>Media links are bearer-style, not tenant-bound; default secret fallback; stored document URLs expire.</td><td><code>storage.provider.ts:158-185</code>; <code>VehicleDocuments.tsx:57,81</code></td><td>Tenant-bound signatures, auth on private media, store refs not URLs, regenerate on read.</td><td class="center">3–5 d</td></tr>
+        <tr data-sev="p0"><td><strong>P0-10</strong></td><td class="center"><span class="sev p0">P0</span></td><td>Auth</td><td>No MFA; 30-day refresh tokens in localStorage; no CSP or security headers.</td><td><code>api-client.ts:37-105</code>; <code>index.html</code>; <code>nginx.conf</code></td><td>TOTP/WebAuthn, HttpOnly cookies, CSP/HSTS/Referrer-Policy, XSS review.</td><td class="center">2–3 wk</td></tr>
+        <tr data-sev="p0"><td><strong>P0-11</strong></td><td class="center"><span class="sev p0">P0</span></td><td>Superadmin</td><td>Impersonation selects the first user in the tenant; token cannot be revoked; hardcoded audit IP.</td><td><code>superadmin.service.ts:814-840</code></td><td>Use <code>tenant.adminUserId</code>, add <code>tv</code>, explicit actor/IP audit, short TTL.</td><td class="center">1–2 d</td></tr>
+        <tr data-sev="p0"><td><strong>P0-12</strong></td><td class="center"><span class="sev p0">P0</span></td><td>Activation</td><td>Email verification and plan payment gates default off; Turnstile optional; full access before payment.</td><td><code>render.yaml</code>; <code>auth.service.ts:229-249</code></td><td>Production defaults on; verify email/phone; require plan or explicit trial approval.</td><td class="center">2–3 d</td></tr>
+
+        <tr data-sev="p1"><td><strong>P1-01</strong></td><td class="center"><span class="sev p1">P1</span></td><td>Billing</td><td>Vehicle/driver/staff trial quotas are stored but never enforced; only bookings are limited.</td><td><code>tenant.schema.ts:48-61</code>; <code>superadmin.service.ts:2427-2430</code>; grep shows no enforcement</td><td>Central quota service used by fleet, drivers, users and branches.</td><td class="center">3–5 d</td></tr>
+        <tr data-sev="p1"><td><strong>P1-02</strong></td><td class="center"><span class="sev p1">P1</span></td><td>Fleet</td><td>Vehicle categories and features live only in browser localStorage; no server catalogue or FK integrity.</td><td><code>CategoriesPage.tsx:31-122</code>; <code>FeaturesPage.tsx:142-166</code></td><td>Tenant-scoped category/feature collections + API + validation.</td><td class="center">1 wk</td></tr>
+        <tr data-sev="p1"><td><strong>P1-03</strong></td><td class="center"><span class="sev p1">P1</span></td><td>Compliance</td><td>Insurance/PUC/fitness/permit and driver-badge/medical records are untyped; no expiry automation.</td><td><code>vehicle.schema.ts:29-30</code>; <code>driver.schema.ts:52-56</code>; <code>tasks.service.ts:61-77</code></td><td>Structured compliance subdocs + nightly renewal job + alerts.</td><td class="center">3–4 wk</td></tr>
+        <tr data-sev="p1"><td><strong>P1-04</strong></td><td class="center"><span class="sev p1">P1</span></td><td>Maintenance</td><td>Maintenance is a free-form array; no work orders, preventive schedules, parts, vendors or downtime.</td><td><code>fleet.service.ts:270-279</code></td><td>Work orders + schedules by km/hours + downtime windows + parts/vendors.</td><td class="center">4–6 wk</td></tr>
+        <tr data-sev="p1"><td><strong>P1-05</strong></td><td class="center"><span class="sev p1">P1</span></td><td>Booking</td><td>Pricing is hours/km only; no per-day/month/tonnage/lift/minimum-hours/mobilisation models.</td><td><code>pricing.service.ts</code>; <code>package.schema.ts:14-20</code></td><td>Rate-card engine with unit types per asset class.</td><td class="center">4–6 wk</td></tr>
+        <tr data-sev="p1"><td><strong>P1-06</strong></td><td class="center"><span class="sev p1">P1</span></td><td>Booking</td><td>No security deposit or pre-authorisation for rentals.</td><td>Only CaaS uses <code>securityDeposit</code>, with <code>?? 10000</code></td><td>Deposit ledger + hold/release + damage deduction.</td><td class="center">2–3 wk</td></tr>
+        <tr data-sev="p1"><td><strong>P1-07</strong></td><td class="center"><span class="sev p1">P1</span></td><td>Booking</td><td>Cancellation policy is stored but never applied; no automatic refund or approval.</td><td><code>bookings.service.ts:1280-1285</code>; settings only</td><td>Policy engine at cancellation + refund ledger entries.</td><td class="center">1–2 wk</td></tr>
+        <tr data-sev="p1"><td><strong>P1-08</strong></td><td class="center"><span class="sev p1">P1</span></td><td>Finance</td><td>No online booking payments; Razorpay only for platform SaaS fees.</td><td>grep: Razorpay used only in <code>saas-tenant-billing</code></td><td>Payment intents/link + webhook reconciliation for bookings.</td><td class="center">2–3 wk</td></tr>
+        <tr data-sev="p1"><td><strong>P1-09</strong></td><td class="center"><span class="sev p1">P1</span></td><td>GST</td><td>No place of supply/state code, e-invoice/IRN, e-way bill, credit notes, TDS/TCS, GSTR export.</td><td><code>company-settings.schema.ts</code>; <code>invoice.schema.ts</code></td><td>Tax profile per branch + compliance exports + IRN/e-way integration.</td><td class="center">4–6 wk</td></tr>
+        <tr data-sev="p1"><td><strong>P1-10</strong></td><td class="center"><span class="sev p1">P1</span></td><td>Testing</td><td>No two-tenant isolation test; role/branch tests use one demo tenant only.</td><td><code>e2e/helpers.ts:5</code> (<code>comp_demo_seed01</code>)</td><td>Provision two tenants in test env; adversarial matrix.</td><td class="center">1 wk</td></tr>
+        <tr data-sev="p1"><td><strong>P1-11</strong></td><td class="center"><span class="sev p1">P1</span></td><td>Audit</td><td>Only ~25 audit write sites; some are fire-and-forget; logs deleted on tenant purge.</td><td>grep <code>auditLog.write</code>; <code>superadmin.service.ts:498-514</code></td><td>Audit interceptor for mutations + retain security logs separately.</td><td class="center">1–2 wk</td></tr>
+        <tr data-sev="p1"><td><strong>P1-12</strong></td><td class="center"><span class="sev p1">P1</span></td><td>Auth</td><td>Five failed logins permanently suspend the account (trivial admin lockout); no CAPTCHA.</td><td><code>auth.service.ts:197-227</code></td><td>Temporary lockout with backoff + admin unlock + CAPTCHA/OTP after threshold.</td><td class="center">2–3 d</td></tr>
+        <tr data-sev="p1"><td><strong>P1-13</strong></td><td class="center"><span class="sev p1">P1</span></td><td>Search</td><td>Unescaped regex from user input in customer search → ReDoS/injection.</td><td><code>crm.service.ts:723-725</code></td><td>Escape regex + cap length (pattern already used in fleet/reports).</td><td class="center">1 d</td></tr>
+        <tr data-sev="p1"><td><strong>P1-14</strong></td><td class="center"><span class="sev p1">P1</span></td><td>Portal</td><td>Portal JWT is verified for signature only; user status/tokenVersion not rechecked; public portal bypasses tenant lifecycle.</td><td><code>portal.controller.ts:31-42</code>; <code>tenant-lifecycle.guard.ts:38-41</code></td><td>Revalidate user/tenant on portal calls; enforce freeze mode.</td><td class="center">2–3 d</td></tr>
+        <tr data-sev="p1"><td><strong>P1-15</strong></td><td class="center"><span class="sev p1">P1</span></td><td>Vehicle media</td><td>Vehicle form stores base64 data URLs for images → multi-MB docs in Mongo.</td><td><code>VehicleForm.tsx:104-116,135-136</code></td><td>Upload through <code>/uploads</code>; reject data URLs in DTO.</td><td class="center">1 d</td></tr>
+        <tr data-sev="p1"><td><strong>P1-16</strong></td><td class="center"><span class="sev p1">P1</span></td><td>Tenancy</td><td>Tenant status cache can serve a suspended tenant for up to 30 s.</td><td><code>jwt-auth.guard.ts:22,67-73</code></td><td>Invalidate cache on status change; shorten TTL; fail-closed.</td><td class="center">1 d</td></tr>
+        <tr data-sev="p1"><td><strong>P1-17</strong></td><td class="center"><span class="sev p1">P1</span></td><td>Uploads</td><td><code>GET /uploads/:id</code> has no permission and returns metadata cross-role.</td><td><code>uploads.controller.ts:34-37</code></td><td>Add KYC/vehicle permission + audit.</td><td class="center">0.5 d</td></tr>
+        <tr data-sev="p1"><td><strong>P1-18</strong></td><td class="center"><span class="sev p1">P1</span></td><td>Quotas</td><td>Plan <code>features[]</code> is stored but never used for entitlements; feature flags cover only rewards/referrals.</td><td><code>saas-plan.schema.ts:21-22</code>; <code>@RequireFeature</code> grep</td><td>Feature/entitlement service per plan + UI gates.</td><td class="center">1–2 wk</td></tr>
+        <tr data-sev="p1"><td><strong>P1-19</strong></td><td class="center"><span class="sev p1">P1</span></td><td>Data integrity</td><td>Handover odometer/fuel defaults and QR/populate defects produce wrong trip records.</td><td><code>bookings.service.ts:1450-1456,1540-1580</code></td><td>Require real readings; fix field names; remove populate on string ids.</td><td class="center">2–3 d</td></tr>
+        <tr data-sev="p1"><td><strong>P1-20</strong></td><td class="center"><span class="sev p1">P1</span></td><td>Ops</td><td>No CI/CD, backups, migrations, observability or DR plan.</td><td>No <code>.github</code>; no backup config</td><td>Pipeline, Atlas backups + restore drills, OTel/Sentry, migration scripts.</td><td class="center">2–3 wk</td></tr>
+
+        <tr data-sev="p2"><td><strong>P2-01</strong></td><td class="center"><span class="sev p2">P2</span></td><td>Secrets</td><td>Docker Compose hardcodes JWT secrets.</td><td><code>docker-compose.yml:31-32</code></td><td>Use env files/secrets, fail if default.</td><td class="center">0.5 d</td></tr>
+        <tr data-sev="p2"><td><strong>P2-02</strong></td><td class="center"><span class="sev p2">P2</span></td><td>PII</td><td>Aadhaar and bank account numbers stored in plaintext; included in exports.</td><td><code>driver.schema.ts:32,46</code>; <code>export.service.ts</code></td><td>Encrypt at field level; mask by default; audit exports.</td><td class="center">1–2 wk</td></tr>
+        <tr data-sev="p2"><td><strong>P2-03</strong></td><td class="center"><span class="sev p2">P2</span></td><td>Rate limits</td><td>Default 5,000 req/min; no per-tenant/API-key quotas.</td><td><code>app.module.ts:70-73</code></td><td>Per-tenant buckets + anomaly alerts.</td><td class="center">1 wk</td></tr>
+        <tr data-sev="p2"><td><strong>P2-04</strong></td><td class="center"><span class="sev p2">P2</span></td><td>Webhook</td><td>Meta POST webhook accepts unsigned requests (currently log-only).</td><td><code>meta-webhook.controller.ts:27-40</code>; <code>meta-webhook.service.ts:72-76</code></td><td>Enforce X-Hub-Signature-256 before enabling processing.</td><td class="center">0.5 d</td></tr>
+        <tr data-sev="p2"><td><strong>P2-05</strong></td><td class="center"><span class="sev p2">P2</span></td><td>Performance</td><td>1.94 MB main bundle; PDF chunk 982 KB.</td><td><code>vite build</code> output</td><td>Split heavy modules; defer PDF/chart libs.</td><td class="center">3–5 d</td></tr>
+        <tr data-sev="p2"><td><strong>P2-06</strong></td><td class="center"><span class="sev p2">P2</span></td><td>Deployment</td><td>No security headers on static hosting.</td><td><code>vercel.json</code>; <code>netlify.toml</code></td><td>CSP, HSTS, X-Frame-Options, Referrer-Policy.</td><td class="center">0.5 d</td></tr>
+        <tr data-sev="p2"><td><strong>P2-07</strong></td><td class="center"><span class="sev p2">P2</span></td><td>Demo data</td><td>E2E credentials hardcoded in repo; demo odometer/deposit fallbacks in service code.</td><td><code>e2e/helpers.ts:22-36</code>; <code>subscriptions.service.ts:770,1007,1022</code></td><td>Fixture provisioning via env; remove production fallbacks.</td><td class="center">1–2 d</td></tr>
+        <tr data-sev="p2"><td><strong>P2-08</strong></td><td class="center"><span class="sev p2">P2</span></td><td>UX</td><td>Onboarding wizard state is not persisted; refresh restarts.</td><td><code>OnboardingWizardModal.tsx:13-40</code></td><td>Persist step + completed checklist server-side.</td><td class="center">2–3 d</td></tr>
+        <tr data-sev="p2"><td><strong>P2-09</strong></td><td class="center"><span class="sev p2">P2</span></td><td>Reports</td><td>No GST, maintenance, fuel, downtime, renewal, asset-class or client-profitability reports.</td><td><code>reports.service.ts</code> (12 endpoints)</td><td>Add operational + compliance report pack.</td><td class="center">2–3 wk</td></tr>
+        <tr data-sev="p2"><td><strong>P2-10</strong></td><td class="center"><span class="sev p2">P2</span></td><td>Consistency</td><td>Driver status enum mixes “On Duty”, “On Leave” and “Leave”.</td><td><code>driver.schema.ts:37</code></td><td>Normalise enum + migration.</td><td class="center">0.5 d</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="small" id="issueCount">Showing all issues.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="roadmap">
+  <h2><span class="num">13</span>Remediation roadmap</h2>
+  <p class="sub">Assumes 2 backend + 2 frontend engineers + 1 QA, ~20 weeks end-to-end. Effort scales with team size.</p>
+
+  <div class="roadmap">
+    <div class="phase">
+      <div class="when">Phase 0 · Weeks 1–2 · Production blockers</div>
+      <h4>Stop the leaks and the free-lunch paths</h4>
+      <ul>
+        <li>SEC-01 realtime room scoping; SEC-02 signed quote tokens; SEC-03 tenant-bound media + no default secret</li>
+        <li>SEC-04 Razorpay production guard + server-side order verification</li>
+        <li>SEC-08 customer invite/OTP flow; turn on email/SMS provider</li>
+        <li>Enable email verification + plan gate + Turnstile in production</li>
+        <li>Audit-log retention on tenant purge; file purge job</li>
+        <li>Add CSP/HSTS headers and MFA for super-admin/tenant owners</li>
+      </ul>
+      <p class="small"><strong>Exit criteria:</strong> no known cross-tenant leak path; no payment bypass; all P0 in §12 closed or explicitly risk-accepted.</p>
+    </div>
+
+    <div class="phase">
+      <div class="when">Phase 1 · Weeks 3–5 · Correctness &amp; money</div>
+      <h4>Make car-rental bookings production-grade</h4>
+      <ul>
+        <li>Server-derived GST (branch state + SAC), place of supply, credit notes</li>
+        <li>Fix odometer/fuel/QR defects; require real readings at handover</li>
+        <li>Cancellation policy engine + deposit ledger + pre-auth</li>
+        <li>Online booking payments + webhook reconciliation</li>
+        <li>Quota enforcement (vehicles, drivers, staff, branches) and plan entitlements</li>
+        <li>Server-side vehicle category/feature catalogues; escape all search regex</li>
+      </ul>
+      <p class="small"><strong>Exit criteria:</strong> a ₹ invoice is tax-correct without client input; cancellation produces a correct refund; quotas enforce on every creation path.</p>
+    </div>
+
+    <div class="phase">
+      <div class="when">Phase 2 · Weeks 6–11 · Multi-business</div>
+      <h4>Account → Workspace → Membership</h4>
+      <ul>
+        <li>Schema migration + membership backfill from existing <code>companyId</code></li>
+        <li>Login returns workspace list; <code>switch-workspace</code> issues scoped tokens</li>
+        <li>Header/workspace switcher in all consoles; per-workspace branding/billing</li>
+        <li>Account-level consolidated reporting behind a separate permission</li>
+        <li>Two-tenant adversarial e2e suite in CI</li>
+      </ul>
+      <p class="small"><strong>Exit criteria:</strong> one login → three businesses → switch with zero cross-workspace rows in every API, file and socket response.</p>
+    </div>
+
+    <div class="phase">
+      <div class="when">Phase 3 · Weeks 12–20 · Full fleet</div>
+      <h4>Multi-asset data model, pricing and operations</h4>
+      <ul>
+        <li>Asset class registry + per-class attributes + structured compliance + meter model</li>
+        <li>Rate-card engine: km / hour / day / month / ton / lift / minimum hours / mobilisation</li>
+        <li>Project sites for equipment; operator qualification mapping</li>
+        <li>Work orders, preventive schedules by km/hours, downtime, parts/vendors</li>
+        <li>Fuel logs, tyre management, breakdown tickets, telematics adapter interface</li>
+        <li>Asset-class reports/P&amp;L; customer catalogue per class</li>
+      </ul>
+      <p class="small"><strong>Exit criteria:</strong> create and rent a bus (seat manifest + permit), a truck (tonnage + e-way bill), a JCB (hour meter + site + mobilisation), and a crane (capacity + crew + lift billing) end-to-end.</p>
+    </div>
+
+    <div class="phase">
+      <div class="when">Phase 4 · Ongoing · Enterprise hardening</div>
+      <h4>Operate like enterprise software</h4>
+      <ul>
+        <li>CI/CD, migrations, Atlas backups + quarterly restore drills</li>
+        <li>OpenTelemetry + error tracking + alerting + on-call runbooks</li>
+        <li>DPDP program: notice/consent, retention schedule, erasure, breach playbook, DPO/grievance SLA</li>
+        <li>Field-level encryption for Aadhaar/bank; masked exports</li>
+        <li>Performance: route-level splitting, image CDN, index review</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="golive">
+  <h2><span class="num">14</span>Go / No-Go checklist</h2>
+  <p class="sub">Different buyers, different bars. Do not mix them.</p>
+
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Market</th><th class="center">Verdict</th><th>Conditions</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Internal demo / investor walkthrough</strong></td>
+          <td class="center"><span class="ok">GO</span></td>
+          <td>Use seeded data; avoid public quote links; do not claim multi-asset support.</td>
+        </tr>
+        <tr>
+          <td><strong>Single-business car rental pilot (invite-only)</strong></td>
+          <td class="center"><span class="part">CONDITIONAL GO</span></td>
+          <td>Close Phase 0 (leaks/payments/onboarding), fix tax + handover defects, enforce quotas, add backups. No public signup.</td>
+        </tr>
+        <tr>
+          <td><strong>Self-serve SaaS with paying tenants</strong></td>
+          <td class="center"><span class="no">NO-GO</span></td>
+          <td>Requires Phase 0 + Phase 1 + Phase 2 minimum; otherwise billing bypass and tenant leakage remain.</td>
+        </tr>
+        <tr>
+          <td><strong>Multi-business client (your stated requirement)</strong></td>
+          <td class="center"><span class="no">NO-GO</span></td>
+          <td>Impossible today. Requires the Account/Workspace model (Phase 2).</td>
+        </tr>
+        <tr>
+          <td><strong>Full-fleet operator (bikes/trucks/buses/JCB/cranes)</strong></td>
+          <td class="center"><span class="no">NO-GO</span></td>
+          <td>Requires Phase 3. Selling it now would be a misrepresentation.</td>
+        </tr>
+        <tr>
+          <td><strong>Enterprise / government / listed client</strong></td>
+          <td class="center"><span class="no">NO-GO</span></td>
+          <td>Requires MFA, audit coverage, DPDP program, backups/DR, e-invoicing, SLA and security documentation.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Pre-pilot checklist (print this)</h3>
+  <div class="split">
+    <div>
+      <h4>Security</h4>
+      <ul class="list-check">
+        <li>Razorpay keys set; mock/default paths refuse to start</li>
+        <li>Media secret set; links tenant-bound; docs regenerate on read</li>
+        <li>Realtime rooms tenant-prefixed; partner broadcast removed</li>
+        <li>Quote links signed + expiring</li>
+        <li>MFA for super-admin and tenant owner</li>
+        <li>CSP/HSTS on all frontends</li>
+        <li>Tenant purge verified (DB + files) with retained audit archive</li>
+        <li>Two-tenant isolation suite green</li>
+      </ul>
+    </div>
+    <div>
+      <h4>Commercial &amp; compliance</h4>
+      <ul class="list-check">
+        <li>GST derived server-side; invoice footer has GSTIN/state/SAC</li>
+        <li>Cancellation/refund policy executes</li>
+        <li>Deposit/pre-auth flow works</li>
+        <li>Email/SMS provider live; invites and resets deliver</li>
+        <li>Quotas enforced per plan</li>
+        <li>Backups + restore drill documented</li>
+        <li>DPDP notice, consent, retention and grievance workflow published</li>
+        <li>Monitoring/alerts and on-call runbook</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="appendix">
+  <h2><span class="num">15</span>Appendix · evidence index</h2>
+  <p class="sub">Key files behind the findings, for engineering follow-up.</p>
+
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Concern</th><th>Primary files</th></tr></thead>
+      <tbody>
+        <tr><td>Tenant &amp; auth</td><td><code>src/common/guards/jwt-auth.guard.ts</code>, <code>src/common/guards/tenant-lifecycle.guard.ts</code>, <code>src/common/utils/scope.util.ts</code>, <code>src/tenants/schemas/tenant.schema.ts</code>, <code>src/auth/auth.service.ts</code>, <code>src/superadmin/superadmin.service.ts</code></td></tr>
+        <tr><td>Multi-business</td><td><code>src/users/schemas/user.schema.ts</code>, <code>src/superadmin/superadmin.service.ts</code> (register/create tenant), frontend <code>src/app/store.ts</code>, <code>src/app/nav.ts</code></td></tr>
+        <tr><td>Fleet model</td><td><code>src/fleet/schemas/vehicle.schema.ts</code>, <code>src/fleet/schemas/driver.schema.ts</code>, <code>src/fleet/dto/fleet.dto.ts</code>, <code>src/fleet/fleet.service.ts</code>, frontend <code>features/fleet/</code></td></tr>
+        <tr><td>Bookings &amp; pricing</td><td><code>src/bookings/bookings.service.ts</code>, <code>src/bookings/pricing.service.ts</code>, <code>src/bookings/dto/booking.dto.ts</code>, <code>src/bookings/schemas/*</code></td></tr>
+        <tr><td>Finance &amp; GST</td><td><code>src/finance/finance.service.ts</code>, <code>src/finance/schemas/invoice.schema.ts</code>, <code>src/settings/schemas/company-settings.schema.ts</code></td></tr>
+        <tr><td>Payments</td><td><code>src/payments/razorpay.service.ts</code>, <code>src/saas-billing/saas-tenant-billing.service.ts</code></td></tr>
+        <tr><td>Realtime</td><td><code>src/notifications/realtime.gateway.ts</code>, <code>src/events/events.service.ts</code></td></tr>
+        <tr><td>Files &amp; media</td><td><code>src/uploads/storage.provider.ts</code>, <code>src/uploads/media.controller.ts</code>, <code>src/uploads/uploads.service.ts</code>, frontend <code>shared/components/ui/FileUpload.tsx</code></td></tr>
+        <tr><td>Onboarding</td><td><code>src/superadmin/superadmin.service.ts</code>, <code>src/saas-billing/saas-tenant-billing.service.ts</code>, frontend <code>features/auth/components/RegisterForm.tsx</code>, <code>features/admin/OnboardingWizardModal.tsx</code></td></tr>
+        <tr><td>Portal</td><td><code>src/portal/portal.controller.ts</code>, <code>src/portal/portal.service.ts</code>, frontend <code>features/customer-portal/</code></td></tr>
+        <tr><td>Reports &amp; export</td><td><code>src/reports/reports.service.ts</code>, <code>src/settings/export.service.ts</code></td></tr>
+        <tr><td>Deployment</td><td><code>render.yaml</code>, <code>docker-compose.yml</code>, <code>car-rental-frontend/nginx.conf</code>, <code>vercel.json</code>, <code>netlify.toml</code></td></tr>
+        <tr><td>Tests</td><td><code>car-rental-frontend/e2e/*.spec.ts</code>, <code>e2e/helpers.ts</code>, backend <code>*.spec.ts</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Assumptions</h3>
+  <ul>
+    <li>Target market is India: GST, DPDP Act 2023, commercial permits, RTO compliance.</li>
+    <li>“Multiple businesses” means separate operational data, branding, invoicing and reports under one client relationship — not just multiple branches.</li>
+    <li>“Full fleet” includes owned, leased and vendor-supplied assets, with or without drivers/operators.</li>
+    <li>Effort estimates assume an experienced team already familiar with the codebase.</li>
+  </ul>
+
+  <div class="callout ok">
+    <strong>Credit where due:</strong> the codebase shows deliberate security work — tenant-scoped roles, branch
+    fences, idempotent refunds, magic-byte upload checks, CORS allow-lists, safe freeze instead of data wipe,
+    no plaintext temp passwords, CSV formula-injection protection, and a real RBAC model. The foundation is
+    worth building on; the gaps are concentrated in the data model (assets, workspaces) and in production
+    hardening (files, payments, MFA, audit).
+  </div>
+</section>
+
+</main>
+
+<footer class="wrap">
+  <p><strong>Fleet &amp; Rental Platform — Complete Readiness Audit</strong> · 19 November 2026 · Prepared from source code at commit <code>c33247f</code> + uncommitted working tree.</p>
+  <p class="small">This document contains security-sensitive findings. Distribute on a need-to-know basis. Re-audit after Phase 0 and Phase 1 are complete.</p>
+</footer>
+
+<button class="totop" id="toTop" aria-label="Back to top">↑</button>
+
+<script>
+  // Severity filter
+  var issueRows = Array.prototype.slice.call(document.querySelectorAll('#issueTable tbody tr'));
+  var sevButtons = Array.prototype.slice.call(document.querySelectorAll('.filters .btn'));
+  var searchInput = document.getElementById('issueSearch');
+  var countEl = document.getElementById('issueCount');
+  var activeSev = 'all';
+
+  function applyFilters() {
+    var q = (searchInput && searchInput.value || '').toLowerCase().trim();
+    var shown = 0;
+    issueRows.forEach(function (row) {
+      var sev = row.getAttribute('data-sev');
+      var text = row.textContent.toLowerCase();
+      var okSev = (activeSev === 'all') || (sev === activeSev);
+      var okText = !q || text.indexOf(q) !== -1;
+      var show = okSev && okText;
+      row.style.display = show ? '' : 'none';
+      if (show) shown++;
+    });
+    if (countEl) {
+      countEl.textContent = 'Showing ' + shown + ' of ' + issueRows.length + ' issues' +
+        (activeSev === 'all' ? '' : ' · severity ' + activeSev.toUpperCase()) +
+        (q ? ' · search "' + q + '"' : '') + '.';
+    }
+  }
+
+  sevButtons.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      sevButtons.forEach(function (b) { b.classList.remove('on'); });
+      btn.classList.add('on');
+      activeSev = btn.getAttribute('data-sev');
+      applyFilters();
+    });
+  });
+  if (searchInput) searchInput.addEventListener('input', applyFilters);
+  applyFilters();
+
+  // Back to top
+  var topBtn = document.getElementById('toTop');
+  window.addEventListener('scroll', function () {
+    if (topBtn) topBtn.style.display = window.scrollY > 600 ? 'block' : 'none';
+  }, { passive: true });
+  if (topBtn) topBtn.addEventListener('click', function () {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+</script>
+</body>
+</html>

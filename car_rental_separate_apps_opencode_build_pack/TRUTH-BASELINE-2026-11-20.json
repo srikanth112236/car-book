@@ -1,0 +1,226 @@
+{
+  "generatedAt": "2026-11-20T11:44:41.918Z",
+  "workingDirectory": "C:\\Users\\USER\\Documents\\vedasynk-applications\\car-booking\\car_rental_separate_apps_opencode_build_pack",
+  "backend": {
+    "modules": 37,
+    "controllers": 38,
+    "routes": 542,
+    "schemas": 101,
+    "tests": 21,
+    "scheduledJobs": [
+      "recoverNotifications",
+      "processOutbox",
+      "reconcileDaily",
+      "scanRenewalTasks",
+      "materializeRecurring",
+      "scanIncidentSla",
+      "enforceLifecycles",
+      "markNoShows",
+      "scanDocumentExpiries"
+    ]
+  },
+  "frontend": {
+    "pages": 118,
+    "components": 178,
+    "tests": 3,
+    "roleNavs": [
+      "SUPERADMIN_NAV",
+      "ADMIN_NAV",
+      "BILLING_NAV",
+      "PARTNER_NAV",
+      "SUPPORT_NAV",
+      "DRIVER_NAV",
+      "SALES_NAV"
+    ]
+  },
+  "routeFiles": [
+    {
+      "file": "car-rental-backend\\src\\superadmin\\superadmin.controller.ts",
+      "routes": 67
+    },
+    {
+      "file": "car-rental-backend\\src\\fleet\\fleet.controller.ts",
+      "routes": 62
+    },
+    {
+      "file": "car-rental-backend\\src\\fleet\\fleet-ops.controller.ts",
+      "routes": 42
+    },
+    {
+      "file": "car-rental-backend\\src\\bookings\\bookings.controller.ts",
+      "routes": 39
+    },
+    {
+      "file": "car-rental-backend\\src\\finance\\finance.controller.ts",
+      "routes": 34
+    },
+    {
+      "file": "car-rental-backend\\src\\portal\\portal.controller.ts",
+      "routes": 29
+    },
+    {
+      "file": "car-rental-backend\\src\\settings\\settings.controller.ts",
+      "routes": 26
+    },
+    {
+      "file": "car-rental-backend\\src\\reports\\reports.controller.ts",
+      "routes": 23
+    },
+    {
+      "file": "car-rental-backend\\src\\saas-billing\\saas-tenant-billing.controller.ts",
+      "routes": 22
+    },
+    {
+      "file": "car-rental-backend\\src\\content\\content.controller.ts",
+      "routes": 21
+    },
+    {
+      "file": "car-rental-backend\\src\\crm\\crm.controller.ts",
+      "routes": 20
+    },
+    {
+      "file": "car-rental-backend\\src\\subscriptions\\subscriptions.controller.ts",
+      "routes": 18
+    },
+    {
+      "file": "car-rental-backend\\src\\auth\\auth.controller.ts",
+      "routes": 17
+    },
+    {
+      "file": "car-rental-backend\\src\\users\\users.controller.ts",
+      "routes": 11
+    },
+    {
+      "file": "car-rental-backend\\src\\inspections\\inspections.controller.ts",
+      "routes": 10
+    },
+    {
+      "file": "car-rental-backend\\src\\saas-billing\\saas-plan-admin.controller.ts",
+      "routes": 10
+    },
+    {
+      "file": "car-rental-backend\\src\\notifications\\notifications.controller.ts",
+      "routes": 9
+    },
+    {
+      "file": "car-rental-backend\\src\\rewards\\rewards.controller.ts",
+      "routes": 9
+    },
+    {
+      "file": "car-rental-backend\\src\\ai\\ai.controller.ts",
+      "routes": 7
+    },
+    {
+      "file": "car-rental-backend\\src\\settings\\export.controller.ts",
+      "routes": 7
+    },
+    {
+      "file": "car-rental-backend\\src\\accounts\\accounts.controller.ts",
+      "routes": 5
+    },
+    {
+      "file": "car-rental-backend\\src\\bookings\\rate-card.controller.ts",
+      "routes": 5
+    },
+    {
+      "file": "car-rental-backend\\src\\finance\\expenses.controller.ts",
+      "routes": 5
+    },
+    {
+      "file": "car-rental-backend\\src\\portal\\public-booking.controller.ts",
+      "routes": 5
+    },
+    {
+      "file": "car-rental-backend\\src\\roles\\roles.controller.ts",
+      "routes": 5
+    },
+    {
+      "file": "car-rental-backend\\src\\common\\approvals\\approvals.controller.ts",
+      "routes": 4
+    },
+    {
+      "file": "car-rental-backend\\src\\health\\health.controller.ts",
+      "routes": 4
+    },
+    {
+      "file": "car-rental-backend\\src\\uploads\\uploads.controller.ts",
+      "routes": 4
+    },
+    {
+      "file": "car-rental-backend\\src\\common\\outbox\\outbox.controller.ts",
+      "routes": 3
+    },
+    {
+      "file": "car-rental-backend\\src\\crm\\campaigns.controller.ts",
+      "routes": 3
+    },
+    {
+      "file": "car-rental-backend\\src\\pilot-uat\\pilot-uat.controller.ts",
+      "routes": 3
+    },
+    {
+      "file": "car-rental-backend\\src\\catalogue\\catalogue.controller.ts",
+      "routes": 2
+    },
+    {
+      "file": "car-rental-backend\\src\\common\\allocation\\asset-allocation.controller.ts",
+      "routes": 2
+    },
+    {
+      "file": "car-rental-backend\\src\\external\\external.controller.ts",
+      "routes": 2
+    },
+    {
+      "file": "car-rental-backend\\src\\meta-webhook\\meta-connections.controller.ts",
+      "routes": 2
+    },
+    {
+      "file": "car-rental-backend\\src\\meta-webhook\\meta-webhook.controller.ts",
+      "routes": 2
+    },
+    {
+      "file": "car-rental-backend\\src\\uploads\\media.controller.ts",
+      "routes": 2
+    },
+    {
+      "file": "car-rental-backend\\src\\superadmin\\partner-application.controller.ts",
+      "routes": 1
+    }
+  ],
+  "registers": [
+    "APPLICATION-COMPLETE-AUDIT-2026-11-19.html",
+    "BOOKING-GAPS-B1-B18-STATUS-2026-11-20.md",
+    "COMPLETE-PLATFORM-AUDIT-AND-ROADMAP-2026-11-20.html",
+    "COMPLIANCE-SAFETY-C1-C10-STATUS-2026-11-20.md",
+    "COMPREHENSIVE-18-PHASE-PLAN-2026-11-20.md",
+    "FULL-FLEET-AND-BOOKING-COMPLETE-PLAN-2026-11-19.html",
+    "FULL-FLEET-MULTI-BRANCH-PLAN-2026-11-19.md",
+    "FULL-PLAN-GAP-MATRIX-2026-11-20.html",
+    "FUTURE-PENDING-FIXES-2026-11-20.md",
+    "GAP-CLOSURE-REPORT-2026-11-20.html",
+    "MANAGEMENT-GAPS-M1-M15-STATUS-2026-11-20.md",
+    "NO-EXTERNAL-GAPS-BACKLOG-2026-11-20.md",
+    "P0-CLOSURE-STATUS-2026-11-20.md",
+    "P1-CLOSURE-STATUS-2026-11-20.md",
+    "P2-CLOSURE-STATUS-2026-11-20.md",
+    "PHASE-1-BRANCHCONFIG-STATUS-2026-11-20.html",
+    "PHASE-2-IMPLEMENTATION-STATUS-2026-11-19.html",
+    "PHASE-3-IMPLEMENTATION-STATUS-2026-11-20.html",
+    "PHASE-4-IMPLEMENTATION-STATUS-2026-11-20.html",
+    "PHASE-5-IMPLEMENTATION-STATUS-2026-11-20.html",
+    "PHASE-6-IMPLEMENTATION-STATUS-2026-11-20.html",
+    "PHASE-A-IMPLEMENTATION-STATUS-2026-11-20.md",
+    "PHASE-B-IMPLEMENTATION-STATUS-2026-11-20.md",
+    "PHASE-C-IMPLEMENTATION-STATUS-2026-11-20.md",
+    "PHASE-D-IMPLEMENTATION-STATUS-2026-11-20.md",
+    "PILOT-ROLLOUT-PLAN-2026-11-20.md",
+    "PRODUCTION-GATES-STATUS-2026-11-20.html",
+    "PRODUCTION-PENDING-MASTER-2026-11-20.html",
+    "RELEASE-CHECKLIST-2026-11-20.md",
+    "REMAINING-GAPS-AND-BACKLOG-2026-11-20.html",
+    "REMEDIATION-IMPLEMENTATION-STATUS-2026-11-19.html",
+    "SECURITY-DATA-RESIDUALS-STATUS-2026-11-20.html",
+    "SUBSCRIPTION-DEFECTS-SUB1-SUB12-STATUS-2026-11-20.md",
+    "SYNC-GAPS-S1-S16-STATUS-2026-11-20.md"
+  ]
+}

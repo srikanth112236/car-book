@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Production Pending — Master Register</title>
+<style>
+  :root{--ink:#13201d;--soft:#4a5c57;--mute:#76867f;--line:#dce5e1;--bg:#f4f8f6;--brand:#0d6b57;--ok:#18794e;--warn:#a15c00;--danger:#b42318;--card:#fff;--tint:#eaf6f1;--blue:#1f4f82}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:linear-gradient(135deg,#0a3d33,#0d6b57 60%,#15866d);color:#fff;padding:42px 28px 36px}.wrap{max-width:1240px;margin:0 auto}
+  h1{margin:0 0 8px;font-size:32px;line-height:1.2;letter-spacing:-.02em}h2{margin:34px 0 12px;font-size:22px}h3{margin:20px 0 8px;font-size:16px}p{margin:8px 0}
+  .sub{opacity:.94;max-width:1000px}.pill{display:inline-block;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;margin:4px 6px 0 0}
+  main{max-width:1240px;margin:0 auto;padding:26px 22px 60px}.grid{display:grid;gap:16px}@media(min-width:900px){.grid.cols-2{grid-template-columns:1fr 1fr}.grid.cols-3{grid-template-columns:repeat(3,1fr)}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 1px 2px rgba(16,40,32,.04)}.card h3{margin-top:0}
+  .stat{font-size:30px;font-weight:800;letter-spacing:-.03em}.muted{color:var(--mute)}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#eef5f2;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:#33564c}tr:last-child td{border-bottom:0}
+  code{background:#eef3f1;border:1px solid #dbe6e1;border-radius:5px;padding:1px 5px;font:12.5px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;word-break:break-word}
+  ul,ol{margin:8px 0;padding-left:22px}li{margin:4px 0}.callout{border-left:4px solid var(--brand);background:var(--tint);padding:12px 14px;border-radius:8px;margin:14px 0}.callout.warn{border-left-color:var(--warn);background:#fff7e8}.callout.danger{border-left-color:var(--danger);background:#fff0ee}
+  .ok{color:var(--ok);font-weight:700}.warn{color:var(--warn);font-weight:700}.danger{color:var(--danger);font-weight:700}.footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Production pending — master register</h1>
+    <p class="sub">This is the single authoritative list of what still blocks production go-live. Phase evidence, pilot evidence and the wider product backlog remain in their phase documents, but production-pending status lives here.</p>
+    <div>
+      <span class="pill">GO/NO-GO: NO-GO</span>
+      <span class="pill">7 external gates open</span>
+      <span class="pill">17 live credential groups in register</span>
+      <span class="pill">C1-C5 code complete; 0 production-critical code items</span>
+      <span class="pill">C1 Azure Blob code complete; config pending</span>
+      <span class="pill">E5 local mongodump/mongorestore drill PASS; Atlas pending</span>
+      <span class="pill">E6 sign-off workflow ready; 0/5 human signatures</span>
+      <span class="pill">E7 Redis/BullMQ local drill PASS; managed Redis pending</span>
+      <span class="pill">Latest broad API E2E: 59/59 PASS</span>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="grid cols-3">
+    <div class="card"><div class="stat">7</div><div class="muted">external / human / provider gates</div></div>
+    <div class="card"><div class="stat">0</div><div class="muted">open production-critical code items; C1-C5 code complete</div></div>
+    <div class="card"><div class="stat">NO-GO</div><div class="muted">current production decision until evidence is supplied</div></div>
+  </div>
+
+  <div class="callout danger">
+    <strong>Do not treat the platform as production-complete.</strong> The implemented functional phases and pilot flow pass their tests, but production sign-off is blocked by the items below. The enforced gate checker correctly exits non-zero until they are closed.
+  </div>
+
+  <h2>0. Live credentials and provider configuration</h2>
+  <div class="callout warn">
+    <strong>Authoritative credential register.</strong> This is the complete list of live values that must exist before production. Only variable names are recorded here; values belong in the hosting secret manager or Key Vault. Run <code>npm run verify:live-credentials</code> to produce redacted missing/configured evidence. It never calls providers or prints secret values.
+  </div>
+  <table>
+    <tr><th>ID</th><th>Provider / capability</th><th>Required variable names</th><th>Gate</th><th>Current status</th></tr>
+    <tr>
+      <td>LC1</td>
+      <td><strong>Razorpay live payments</strong></td>
+      <td><code>RAZORPAY_MODE=live</code>, <code>RAZORPAY_KEY_ID=rzp_live_...</code>, <code>RAZORPAY_KEY_SECRET</code>, <code>RAZORPAY_WEBHOOK_SECRET</code>, <code>PAYMENTS_REQUIRED=1</code></td>
+      <td>E1 / C4</td>
+      <td class="danger">Missing — test mode only</td>
+    </tr>
+    <tr>
+      <td>LC2</td>
+      <td><strong>Email delivery</strong></td>
+      <td><code>EMAIL_PROVIDER</code>, <code>EMAIL_FROM</code>, plus one of <code>RESEND_API_KEY</code> / <code>SENDGRID_API_KEY</code> / <code>EMAIL_WEBHOOK_URL</code> + <code>EMAIL_WEBHOOK_TOKEN</code></td>
+      <td>E1</td>
+      <td class="danger">Missing</td>
+    </tr>
+    <tr>
+      <td>LC3</td>
+      <td><strong>SMS delivery</strong></td>
+      <td><code>SMS_PROVIDER</code>, plus <code>TWILIO_ACCOUNT_SID</code> + <code>TWILIO_AUTH_TOKEN</code> + <code>TWILIO_FROM_NUMBER</code> or <code>SMS_WEBHOOK_URL</code> + <code>SMS_WEBHOOK_TOKEN</code></td>
+      <td>E1</td>
+      <td class="danger">Missing</td>
+    </tr>
+    <tr>
+      <td>LC4</td>
+      <td><strong>WhatsApp / Meta</strong></td>
+      <td><code>META_APP_SECRET</code>, <code>META_WEBHOOK_VERIFY_TOKEN</code>, plus <code>WHATSAPP_TOKEN</code> + <code>WHATSAPP_PHONE_NUMBER_ID</code> or <code>WHATSAPP_WEBHOOK_URL</code> + <code>WHATSAPP_WEBHOOK_TOKEN</code></td>
+      <td>E1</td>
+      <td class="warn">Optional until enabled</td>
+    </tr>
+    <tr>
+      <td>LC5</td>
+      <td><strong>Push notifications</strong></td>
+      <td><code>PUSH_KEY</code> or <code>PUSH_WEBHOOK_URL</code> + <code>PUSH_WEBHOOK_TOKEN</code></td>
+      <td>E1</td>
+      <td class="warn">Optional until enabled</td>
+    </tr>
+    <tr>
+      <td>LC6</td>
+      <td><strong>Telematics provider</strong></td>
+      <td><code>TELEMATICS_PROVIDER</code>, <code>TELEMATICS_API_KEY</code>, <code>TELEMATICS_HEALTH_URL</code>, <code>TELEMATICS_REQUIRED=1</code></td>
+      <td>E1</td>
+      <td class="danger">Missing</td>
+    </tr>
+    <tr>
+      <td>LC7</td>
+      <td><strong>Azure Blob media storage</strong></td>
+      <td><code>STORAGE_PROVIDER=azure</code>, <code>STORAGE_REQUIRED=azure</code>, <code>AZURE_STORAGE_CONTAINER</code>, <code>MEDIA_SIGNING_SECRET</code>, plus <code>AZURE_STORAGE_CONNECTION_STRING</code> or account name + key</td>
+      <td>C1</td>
+      <td class="danger">Missing — local/Azurite only</td>
+    </tr>
+    <tr>
+      <td>LC8</td>
+      <td><strong>Managed Redis / BullMQ</strong></td>
+      <td><code>REDIS_URL</code> (managed TLS/private endpoint), <code>REQUIRE_REDIS=true</code>, <code>REDIS_VERIFIED=1</code>, <code>REDIS_BULLMQ_REF</code></td>
+      <td>E7</td>
+      <td class="warn">Local Redis PASS; managed pending</td>
+    </tr>
+    <tr>
+      <td>LC9</td>
+      <td><strong>MongoDB Atlas / managed MongoDB</strong></td>
+      <td><code>MONGODB_URI=mongodb+srv://...</code> with least-privilege user and network/private access</td>
+      <td>E5</td>
+      <td class="warn">Local database currently used</td>
+    </tr>
+    <tr>
+      <td>LC10</td>
+      <td><strong>Provider backup / restore</strong></td>
+      <td>Atlas Cloud Backup enabled with retention, <code>BACKUP_PROVIDER_REQUIRED=1</code>, <code>BACKUP_PROVIDER_REF</code></td>
+      <td>E5</td>
+      <td class="danger">Missing provider evidence</td>
+    </tr>
+    <tr>
+      <td>LC11</td>
+      <td><strong>AI / DeepSeek</strong></td>
+      <td><code>DEEPSEEK_API_KEY</code>, <code>DEEPSEEK_MODEL</code></td>
+      <td>AI</td>
+      <td class="warn">Optional until enabled</td>
+    </tr>
+    <tr>
+      <td>LC12</td>
+      <td><strong>Turnstile bot protection</strong></td>
+      <td><code>TURNSTILE_SECRET_KEY</code> plus public frontend <code>VITE_TURNSTILE_SITE_KEY</code></td>
+      <td>Public signup</td>
+      <td class="warn">Optional until enabled</td>
+    </tr>
+    <tr>
+      <td>LC13</td>
+      <td><strong>APM / error tracking / alert routing</strong></td>
+      <td><code>ALERT_WEBHOOK_URL</code>, plus <code>APPLICATIONINSIGHTS_CONNECTION_STRING</code> or <code>SENTRY_DSN</code> or <code>OTEL_EXPORTER_OTLP_ENDPOINT</code>; <code>METRICS_TOKEN</code>; <code>OBSERVABILITY_APPROVED=1</code>; <code>ONCALL_ROTA_REF</code></td>
+      <td>E3</td>
+      <td class="danger">Missing</td>
+    </tr>
+    <tr>
+      <td>LC14</td>
+      <td><strong>Legal e-sign provider</strong></td>
+      <td><code>ESIGN_PROVIDER</code> (non-local), <code>ESIGN_BASE_URL</code>, <code>ESIGN_API_KEY</code>, <code>ESIGN_WEBHOOK_SECRET</code></td>
+      <td>C3</td>
+      <td class="danger">Code complete; live provider/credentials missing</td>
+    </tr>
+    <tr>
+      <td>LC15</td>
+      <td><strong>GST e-invoice / IRP / e-way / GSTR</strong></td>
+      <td><code>GST_GSP_CLIENT_ID</code>, <code>GST_GSP_CLIENT_SECRET</code>, <code>IRP_CLIENT_ID</code>, <code>IRP_CLIENT_SECRET</code>, <code>IRP_USERNAME</code>, <code>IRP_PASSWORD</code>, <code>EWAY_USERNAME</code>, <code>EWAY_PASSWORD</code>, <code>GSTR_CLIENT_ID</code>, <code>GSTR_CLIENT_SECRET</code></td>
+      <td>C5</td>
+      <td class="warn">Code integration pending</td>
+    </tr>
+    <tr>
+      <td>LC16</td>
+      <td><strong>Platform secrets</strong></td>
+      <td><code>JWT_ACCESS_SECRET</code>, <code>JWT_REFRESH_SECRET</code>, <code>FIELD_ENCRYPTION_KEY</code>, <code>MEDIA_SIGNING_SECRET</code>, <code>PUBLIC_BOOKING_SECRET</code>, <code>QUOTE_SIGNING_SECRET</code>, <code>PUBLIC_LEAD_API_KEY</code>, <code>METRICS_TOKEN</code></td>
+      <td>Security</td>
+      <td class="danger">Placeholders in local env</td>
+    </tr>
+    <tr>
+      <td>LC17</td>
+      <td><strong>Platform legal / billing identity</strong></td>
+      <td><code>PLATFORM_LEGAL_NAME</code>, <code>PLATFORM_ADDRESS</code>, <code>PLATFORM_GSTIN</code>, <code>PLATFORM_STATE_CODE</code>, <code>PLATFORM_SUPPORT_EMAIL</code></td>
+      <td>E2</td>
+      <td class="danger">Missing</td>
+    </tr>
+  </table>
+
+  <div class="callout">
+    <strong>Evidence references:</strong> <code>LIVE_CREDENTIALS_REF</code>, <code>PROVIDER_CREDENTIALS_REF</code>, <code>REDIS_BULLMQ_REF</code>, <code>BACKUP_PROVIDER_REF</code>, <code>PILOT_SIGNOFF_REF</code>, <code>CAPACITY_TEST_REF</code>, <code>DPDP_SIGNOFF_REF</code> and <code>ONCALL_ROTA_REF</code> must point to passing evidence files or signed references before the gate can exit 0. Latest live-credential audit: <code>car-rental-backend/backups/live-credentials-2026-11-20T09-16-36-194Z.json</code>.
+  </div>
+
+  <h2>1. External / human gates</h2>
+  <table>
+    <tr><th>#</th><th>Gate</th><th>Why it blocks</th><th>Required evidence / owner</th><th>Status</th></tr>
+    <tr>
+      <td>E1</td>
+      <td><strong>Live provider credentials</strong></td>
+      <td>All live groups in section 0 are incomplete: Razorpay, email, SMS, WhatsApp/Meta, push, telematics, Azure Blob, managed Redis, Atlas, backup, APM, e-sign, GST/IRP and platform secrets. The live-credential audit currently reports 12 required groups missing.</td>
+      <td>Run <code>npm run verify:live-credentials</code> until it passes; set <code>LIVE_CREDENTIALS_REF</code>. Then run <code>PROVIDER_GATE=1 PROVIDER_SMOKE=1 npm run verify:provider-credentials</code> and set <code>PROVIDER_CREDENTIALS_REF</code>. See <code>E1-PROVIDER-CREDENTIALS-RUNBOOK-2026-11-20.md</code> and section 0 above. Owner: platform + finance.</td>
+      <td class="warn">Pending</td>
+    </tr>
+    <tr>
+      <td>E2</td>
+      <td><strong>DPDP / legal program</strong></td>
+      <td>No signed notice, consent ledger, retention schedule, DPO/grievance SLA or breach playbook.</td>
+      <td>Legal/DPO sign-off reference. Owner: legal + privacy owner.</td>
+      <td class="warn">Pending</td>
+    </tr>
+    <tr>
+      <td>E3</td>
+      <td><strong>Observability / on-call</strong></td>
+      <td>Metrics/readiness exist, but no hosted APM, error tracking, alert routing or on-call rota.</td>
+      <td>APM/error-tracker project, alert rules, rota and escalation evidence. Owner: platform/on-call lead.</td>
+      <td class="warn">Partial</td>
+    </tr>
+    <tr>
+      <td>E4</td>
+      <td><strong>Production-like capacity test</strong></td>
+      <td>Local read-path smoke is environment-sensitive; latest p95 was 2,291 ms vs the 1,500 ms threshold. Local capacity harness passed, but that is not staging/production evidence.</td>
+      <td>Staging run with realistic data and write traffic; record p50/p95/p99 and error rate. Owner: QA + platform.</td>
+      <td class="warn">Pending</td>
+    </tr>
+    <tr>
+      <td>E5</td>
+      <td><strong>Provider-native backup/restore</strong></td>
+      <td>MongoDB Database Tools <code>100.20.1</code> installed. A real <code>mongodump</code>/<code>mongorestore</code> drill now passes against the local provider: 69 collections / 6,517 docs, all indexes, key collections and the latest booking verified; scratch DB and archive cleaned. Remaining: run the same drill against staging Atlas, enable Cloud Backup retention and set <code>BACKUP_PROVIDER_REF</code>.</td>
+      <td><code>car-rental-backend/scripts/provider-restore-drill.js</code>; <a href="E5-PROVIDER-RESTORE-2026-11-20.html"><code>E5-PROVIDER-RESTORE-2026-11-20.html</code></a>. Owner: DBA/ops.</td>
+      <td class="warn">Local PASS; Atlas pending</td>
+    </tr>
+    <tr>
+      <td>E6</td>
+      <td><strong>Human pilot UAT sign-off</strong></td>
+      <td>Technical UAT is 12/12 and the tenant-scoped sign-off workflow is live at <code>/admin/pilot-uat</code>, with signatures bound to the technical evidence SHA-256. Real signatures are still 0/5: owner, branch, fleet, finance and support must each sign.</td>
+      <td><a href="E6-PILOT-UAT-SIGNOFF-2026-11-20.html"><code>E6-PILOT-UAT-SIGNOFF-2026-11-20.html</code></a>; <code>src/pilot-uat</code>; <code>/admin/pilot-uat</code>. Owner: business leads.</td>
+      <td class="warn">Workflow ready; 0/5 signatures</td>
+    </tr>
+    <tr>
+      <td>E7</td>
+      <td><strong>Redis / BullMQ production behaviour</strong></td>
+      <td>Redis 8.10.3 + BullMQ 6.7.8 verified locally: 20 jobs through 2 workers, 20 unique, 0 duplicates, 10/10 distribution, repeatable schedulers registered, notification delivered through the queue and in-process scheduler disabled. Remaining: managed production Redis with TLS/private endpoint, failover, persistence/eviction and multi-host evidence.</td>
+      <td><a href="E7-REDIS-BULLMQ-2026-11-20.html"><code>E7-REDIS-BULLMQ-2026-11-20.html</code></a>; <code>src/common/queue</code>. Owner: platform/ops.</td>
+      <td class="warn">Local PASS; managed Redis pending</td>
+    </tr>
+  </table>
+
+  <h2>2. Production-critical code / hardening items</h2>
+  <table>
+    <tr><th>#</th><th>Item</th><th>Why it blocks or materially risks production</th><th>Where</th><th>Status</th></tr>
+    <tr>
+      <td>C1</td>
+      <td><strong>Media object storage (Azure Blob)</strong></td>
+      <td>Code is complete and verified against Azurite: Azure Blob upload/read/delete, signed private media, audit, retention and production local-disk refusal. Remaining: production Azure account/container, private endpoint, lifecycle policy and secret-manager reference.</td>
+      <td><code>car-rental-backend/src/uploads/storage.provider.ts</code>; <a href="AZURE-STORAGE-C1-2026-11-20.html"><code>AZURE-STORAGE-C1-2026-11-20.html</code></a></td>
+      <td class="warn">Config pending</td>
+    </tr>
+    <tr>
+      <td>C2</td>
+      <td><strong>Dedicated slot lock / unique availability row</strong></td>
+      <td>Fixed: <code>asset_locks</code> mutex plus a durable <code>availability_slots</code> row with a unique index on <code>{companyId, assetType, assetId, startAt}</code>. Vehicle and driver rows are reserved before booking create; cancellation/no-show/refund release them.</td>
+      <td><a href="C2-SLOT-LOCK-2026-11-20.html"><code>C2-SLOT-LOCK-2026-11-20.html</code></a>; <code>src/common/utils/asset-lock.util.ts</code>; <code>src/common/utils/availability-slot.util.ts</code></td>
+      <td class="ok">Code complete; mutex + unique-row drill PASS</td>
+    </tr>
+    <tr>
+      <td>C3</td>
+      <td><strong>Legal-grade contract e-sign + immutable PDF archive</strong></td>
+      <td>Fixed: provider-neutral e-sign gateway, signed PDF generation, append-only archive versions, SHA-256 verifier and customer archive download. Local provider is development-only; live LC14 provider remains required.</td>
+      <td><a href="C3-CONTRACT-ESIGN-2026-11-20.html"><code>C3-CONTRACT-ESIGN-2026-11-20.html</code></a>; <code>src/contracts/contract-archive.service.ts</code>; <code>src/contracts/esign.provider.ts</code></td>
+      <td class="ok">Code complete; local archive PASS</td>
+    </tr>
+    <tr>
+      <td>C4</td>
+      <td><strong>Refund approval + gateway refund execution</strong></td>
+      <td>Fixed: distinct requester/approver workflow, Razorpay refund REST call with idempotency key, pending-status sync, append-only ledger row and payment/booking/invoice updates.</td>
+      <td><a href="C4-REFUND-APPROVAL-2026-11-20.html"><code>C4-REFUND-APPROVAL-2026-11-20.html</code></a>; <code>src/finance/finance.service.ts</code>; <code>src/payments/razorpay.service.ts</code></td>
+      <td class="ok">Code complete; simulated gateway PASS</td>
+    </tr>
+    <tr>
+      <td>C5</td>
+      <td><strong>Server-side signed export job</strong></td>
+      <td>Fixed: persisted export job, BullMQ/in-process server worker, private artifact storage, SHA-256 digest, HMAC-SHA256 manifest signature, signed download and verifier.</td>
+      <td><a href="C5-SIGNED-EXPORT-2026-11-20.html"><code>C5-SIGNED-EXPORT-2026-11-20.html</code></a>; <code>src/settings/export-job.service.ts</code>; <code>src/settings/export.controller.ts</code></td>
+      <td class="ok">Code complete; signed export PASS</td>
+    </tr>
+  </table>
+
+  <h2>3. Verification gaps</h2>
+  <ul>
+    <li><strong>Full UI suite as one clean pass:</strong> targeted admin, branch-config, API and pilot suites pass; rerun the entire Playwright UI suite on a clean preview before sign-off.</li>
+    <li><strong>Razorpay sandbox checkout and refund E2E:</strong> blocked by missing credentials; ledger/idempotency tests do not prove gateway money movement.</li>
+    <li><strong>Provider restore + multi-instance test:</strong> local <code>mongodump</code>/<code>mongorestore</code> restore is green; staging Atlas restore/retention is not. Local Redis/BullMQ two-worker uniqueness is green; managed Redis failover/multi-host evidence is not.</li>
+    <li><strong>Staging capacity test:</strong> latest local read-path smoke p95 2,291 ms exceeded 1,500 ms; do not use local results as production capacity evidence.</li>
+  </ul>
+
+  <h2>4. Already closed (do not re-open as pending)</h2>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>Functional</h3>
+      <ul>
+        <li>Phase 1 BranchConfig: branch tax, invoice series, hours, default rate cards, class allow-list, inheritance.</li>
+        <li>Branch transfer approval workflow: request → approve/reject/cancel, replay protection, audit.</li>
+        <li>Phase 2 asset classes/compliance; Phase 3 rates/templates/availability; Phase 4 fleet ops/downtime; Phase 5 reports; Phase 6 hardening/pilot.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Security / data / ops harness</h3>
+      <ul>
+        <li>AES-256-GCM field encryption for Aadhaar/PAN/bank + backfill and verification.</li>
+        <li>Tenant-cache invalidation on suspension/reactivation.</li>
+        <li>Bogus <code>platform_global</code> tenant removed; platform-staff tenant-admin guard.</li>
+        <li><code>/health/ready</code>, <code>/health/metrics</code>, <code>capacity:test</code>, <code>verify:production-gates</code>.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>5. Enforced commands and evidence</h2>
+  <table>
+    <tr><th>Command / check</th><th>Purpose</th><th>Evidence</th></tr>
+    <tr><td><code>PRODUCTION_GATE=1 npm run verify:production-gates</code></td><td>Strict go/no-go check for secrets, providers, Redis, storage, backup, DPDP, capacity, UAT and on-call references.</td><td><code>backups/production-gates-2026-11-20T05-46-01-236Z.json</code> — expected fail while gates are open.</td></tr>
+    <tr><td><code>npm run verify:production-gates</code></td><td>Development audit; reports warnings without pretending production is ready.</td><td><code>backups/production-gates-2026-11-20T05-46-00-518Z.json</code> - ready=true in dev with warnings.</td></tr>
+    <tr><td><code>npm run verify:live-credentials</code></td><td>Redacted live-credential matrix across all providers; never prints or calls secrets.</td><td class="warn">Expected FAIL - <code>backups/live-credentials-2026-11-20T09-16-36-194Z.json</code>; 12 required groups missing.</td></tr>
+    <tr><td><code>PROVIDER_GATE=1 PROVIDER_SMOKE=1 npm run verify:provider-credentials</code></td><td>Read-only provider credential smoke check; test keys are rejected in production.</td><td><code>backups/provider-credentials-2026-11-20T05-43-16-368Z.json</code> - expected fail until live providers exist. See <code>E1-PROVIDER-CREDENTIALS-RUNBOOK-2026-11-20.md</code>.</td></tr>
+    <tr><td><code>npm run capacity:test</code></td><td>Safe read+write capacity harness.</td><td><code>backups/capacity-2026-11-20T05-24-53-803Z.json</code> — 160 requests, 14 writes, 0 errors.</td></tr>
+    <tr><td><code>npm run load:smoke</code></td><td>Read-path load smoke.</td><td><code>backups/load-smoke-2026-11-20T05-29-16-988Z.json</code> — p95 2,291 ms, 0 errors, threshold failed.</td></tr>
+    <tr><td><code>npm run rehearse:backup-restore</code></td><td>Scratch restore/rollback drill.</td><td><code>backups/rehearsal-2026-11-20T05-19-07-392Z.json</code> - 69 collections / 5,665 docs.</td></tr>
+    <tr><td><code>npm run verify:provider-restore</code></td><td>Real <code>mongodump</code> → isolated <code>mongorestore</code> drill with count/index/latest-booking verification.</td><td class="ok">PASS - <code>backups/provider-restore-2026-11-20T06-23-49-948Z.json</code>; 69 collections / 6,517 docs, 7.4s. See <a href="E5-PROVIDER-RESTORE-2026-11-20.html"><code>E5-PROVIDER-RESTORE-2026-11-20.html</code></a>.</td></tr>
+    <tr><td><code>npm run pilot:uat</code></td><td>One-branch technical UAT.</td><td class="ok">12/12 PASS - <code>backups/pilot-uat-2026-11-20T06-30-52-946Z.json</code>.</td></tr>
+    <tr><td><code>npx playwright test e2e/api-pilot-uat.spec.ts</code></td><td>Five distinct staff signers, owner-only enforcement, evidence hash, duplicate/one-person-per-role rules, platform/customer denial and revoke.</td><td class="ok">2/2 PASS. UI page test PASS. Human signatures remain 0/5. See <a href="E6-PILOT-UAT-SIGNOFF-2026-11-20.html"><code>E6-PILOT-UAT-SIGNOFF-2026-11-20.html</code></a>.</td></tr>
+    <tr><td><code>npm run verify:pilot-signoff</code></td><td>E6 gate verifier: five approved roles, current technical evidence hash and no stale signatures.</td><td class="warn">Expected FAIL - 0/5 approved. Evidence: <code>backups/pilot-signoff-2026-11-20T07-00-28-995Z.json</code>.</td></tr>
+    <tr><td><code>npm run verify:redis</code></td><td>Real Redis + BullMQ two-worker uniqueness, repeatable scheduler and Redis command drill.</td><td class="ok">PASS - <code>backups/redis-bullmq-2026-11-20T08-02-16-608Z.json</code>; 20/20 jobs, 0 duplicates, 10/10 workers. See <a href="E7-REDIS-BULLMQ-2026-11-20.html"><code>E7-REDIS-BULLMQ-2026-11-20.html</code></a>.</td></tr>
+    <tr><td><code>GET /api/v1/health/queue</code></td><td>Live BullMQ worker state, job counts and schedulers.</td><td class="ok">Worker active; 4 schedulers registered.</td></tr>
+    <tr><td><code>npm run verify:slot-lock</code></td><td>Two-connection mutex serialization, conflict, duplicate unique-row, release/reuse and booked-row enforcement drill.</td><td class="ok">PASS - <code>backups/slot-lock-2026-11-20T07-53-19-926Z.json</code>. See <a href="C2-SLOT-LOCK-2026-11-20.html"><code>C2-SLOT-LOCK-2026-11-20.html</code></a>.</td></tr>
+    <tr><td><code>npm run verify:slot-booking</code></td><td>Real API race for one vehicle/start, assignment of an unassigned booking, and cancellation release.</td><td class="ok">PASS - one 201, one 400; 1 booked row before cancel, 0 after; assignment created/released a row. <code>backups/slot-booking-2026-11-20T08-06-46-905Z.json</code>.</td></tr>
+    <tr><td><code>npm run verify:contract-archive</code></td><td>Staff sign, PDF download/hash, verifier, repeated-sign idempotency, customer portal v2 and append-only versions.</td><td class="ok">PASS - <code>backups/contract-archive-2026-11-20T08-37-39-661Z.json</code>. See <a href="C3-CONTRACT-ESIGN-2026-11-20.html"><code>C3-CONTRACT-ESIGN-2026-11-20.html</code></a>.</td></tr>
+    <tr><td><code>npm run verify:refund-approval</code></td><td>Request, self-approval rejection, second approver, simulated gateway execution, idempotency and full ledger reconciliation.</td><td class="ok">PASS - <code>backups/refund-approval-2026-11-20T08-52-29-928Z.json</code>. See <a href="C4-REFUND-APPROVAL-2026-11-20.html"><code>C4-REFUND-APPROVAL-2026-11-20.html</code></a>.</td></tr>
+    <tr><td><code>npm run verify:signed-export</code></td><td>Server-side export job, private artifact download, SHA-256 and HMAC manifest verification.</td><td class="ok">PASS - <code>backups/signed-export-2026-11-20T09-17-55-570Z.json</code>. See <a href="C5-SIGNED-EXPORT-2026-11-20.html"><code>C5-SIGNED-EXPORT-2026-11-20.html</code></a>.</td></tr>
+    <tr><td><code>npm run verify:security-residuals</code></td><td>Plaintext PII and platform-tenant audit.</td><td><code>backups/security-residuals-2026-11-20T05-19-52-461Z.json</code> - 0 plaintext, 0 platform_global tenants.</td></tr>
+    <tr><td><code>npx playwright test e2e/api-media-storage.spec.ts</code></td><td>Media route, signed URL, tamper rejection and delete.</td><td>PASS on local fallback and on <code>STORAGE_PROVIDER=azure</code> against Azurite; see <a href="AZURE-STORAGE-C1-2026-11-20.html"><code>AZURE-STORAGE-C1-2026-11-20.html</code></a>.</td></tr>
+    <tr><td><code>GET /api/v1/health/ready</code></td><td>Runtime readiness with provider/Redis/secret checks.</td><td>Returns 503 when a required production check fails.</td></tr>
+    <tr><td><code>GET /api/v1/health/metrics</code></td><td>Prometheus metrics for alerting/APM ingestion.</td><td>Request/latency/process metrics; optional <code>METRICS_TOKEN</code>.</td></tr>
+  </table>
+
+  <h2>6. Go-live sequence</h2>
+  <ol>
+    <li>Run <code>npm run verify:live-credentials</code> until all required groups in section 0 pass; set <code>LIVE_CREDENTIALS_REF</code>.</li>
+    <li>Verify C1 Azure storage configuration (account, private container, lifecycle, secrets) and run the C2 staging concurrency drill.</li>
+    <li>Run live Razorpay refund acceptance for C4, supply LC14 live e-sign credentials for C3 production signing, and set a unique <code>EXPORT_SIGNING_SECRET</code> for C5.</li>
+    <li>Supply E1 provider credentials and run read-only provider smoke checks; set <code>PROVIDER_CREDENTIALS_REF</code>.</li>
+    <li>Complete E2 DPDP/legal sign-off and collect all five E6 signatures at <code>/admin/pilot-uat</code>; set <code>PILOT_SIGNOFF_REF</code>.</li>
+    <li>Run E4 staging capacity and the E5 Atlas staging restore drill; set <code>BACKUP_PROVIDER_REF</code> to the passing evidence.</li>
+    <li>Run E7 against managed Redis with failover/persistence evidence, set <code>REDIS_BULLMQ_REF</code>, and configure E3 APM/alerts/on-call.</li>
+    <li>Run <code>PRODUCTION_GATE=1 npm run verify:production-gates</code>; require exit code 0.</li>
+    <li>Only then issue production go-live approval.</li>
+  </ol>
+
+  <h2>7. Sign-off matrix</h2>
+  <table>
+    <tr><th>Role</th><th>Responsibility</th><th>Status</th></tr>
+    <tr><td>Engineering lead</td><td>C1–C5 technical closure and release build</td><td class="warn">Pending</td></tr>
+    <tr><td>Platform / SRE</td><td>E3 observability, E7 managed Redis/BullMQ failover, runtime readiness</td><td class="warn">Local PASS; managed pending</td></tr>
+    <tr><td>DBA / ops</td><td>E5 provider backup/restore and retention</td><td class="warn">Pending</td></tr>
+    <tr><td>QA</td><td>E4 staging capacity, full UI suite, gateway sandbox E2E</td><td class="warn">Pending</td></tr>
+    <tr><td>Legal / DPO</td><td>E2 DPDP/legal program</td><td class="warn">Pending</td></tr>
+    <tr><td>Owner / branch / fleet / finance / support</td><td>E6 human pilot UAT (workflow ready; 0/5 signatures)</td><td class="warn">Pending</td></tr>
+  </table>
+
+  <div class="callout warn">
+    <strong>Single-document rule:</strong> this master register is the authoritative production-pending list. Phase documents and the wider product backlog remain useful evidence, but production go/no-go is decided here.
+  </div>
+
+  <div class="footer">
+    Production pending master register · 20 Nov 2026 · External gates, production-critical code gaps, verification gaps, enforced commands and evidence. Current decision: NO-GO.
+  </div>
+</main>
+</body>
+</html>

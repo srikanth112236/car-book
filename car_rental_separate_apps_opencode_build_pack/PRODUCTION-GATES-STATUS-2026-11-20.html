@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Production / Operations Gates — Status</title>
+<style>
+  :root{--ink:#13201d;--soft:#4a5c57;--mute:#76867f;--line:#dce5e1;--bg:#f4f8f6;--brand:#0d6b57;--ok:#18794e;--warn:#a15c00;--danger:#b42318;--card:#fff;--tint:#eaf6f1;--blue:#1f4f82}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:linear-gradient(135deg,#0a3d33,#0d6b57 60%,#15866d);color:#fff;padding:42px 28px 36px}.wrap{max-width:1200px;margin:0 auto}
+  h1{margin:0 0 8px;font-size:32px;line-height:1.2;letter-spacing:-.02em}h2{margin:34px 0 12px;font-size:22px}h3{margin:20px 0 8px;font-size:16px}p{margin:8px 0}
+  .sub{opacity:.93;max-width:980px}.pill{display:inline-block;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;margin:4px 6px 0 0}
+  main{max-width:1200px;margin:0 auto;padding:26px 22px 60px}.grid{display:grid;gap:16px}@media(min-width:900px){.grid.cols-2{grid-template-columns:1fr 1fr}.grid.cols-3{grid-template-columns:repeat(3,1fr)}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 1px 2px rgba(16,40,32,.04)}.card h3{margin-top:0}
+  .stat{font-size:28px;font-weight:800;letter-spacing:-.03em}.muted{color:var(--mute)}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#eef5f2;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:#33564c}tr:last-child td{border-bottom:0}
+  code{background:#eef3f1;border:1px solid #dbe6e1;border-radius:5px;padding:1px 5px;font:12.5px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;word-break:break-word}
+  ul{margin:8px 0;padding-left:20px}li{margin:4px 0}.callout{border-left:4px solid var(--brand);background:var(--tint);padding:12px 14px;border-radius:8px;margin:14px 0}.callout.warn{border-left-color:var(--warn);background:#fff7e8}.callout.danger{border-left-color:var(--danger);background:#fff0ee}
+  .ok{color:var(--ok);font-weight:700}.warn{color:var(--warn);font-weight:700}.danger{color:var(--danger);font-weight:700}.footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Production / operations gates</h1>
+    <p class="sub">Code-side readiness, metrics, Redis/provider enforcement, capacity and backup checks are now in place. External credentials, legal approval, APM/on-call and human sign-off are still required.</p>
+    <div>
+      <span class="pill">/health/ready live</span>
+      <span class="pill">/health/metrics live</span>
+      <span class="pill">Production gate script</span>
+      <span class="pill">Capacity harness PASS (local)</span>
+      <span class="pill">External sign-off pending</span>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="callout">
+    <strong>Canonical register:</strong> use <a href="PRODUCTION-PENDING-MASTER-2026-11-20.html"><code>PRODUCTION-PENDING-MASTER-2026-11-20.html</code></a> as the single production-pending source of truth. This page is the detailed readiness/metrics evidence view.
+  </div>
+  <div class="grid cols-3">
+    <div class="card"><div class="stat">4</div><div class="muted">operational harnesses added: readiness, metrics, capacity, gate audit</div></div>
+    <div class="card"><div class="stat">7</div><div class="muted">production/operations gates still requiring external evidence</div></div>
+    <div class="card"><div class="stat">0</div><div class="muted">automated gate checks can invent credentials or legal approval</div></div>
+  </div>
+
+  <div class="callout">
+    <strong>Honest status:</strong> this is not a production sign-off. It makes the remaining gates enforceable and auditable, but does not fabricate live provider credentials, legal approval, an APM contract, an on-call rota or human UAT signatures.
+  </div>
+
+  <h2>1. What was added</h2>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>Readiness and provider gates</h3>
+      <ul>
+        <li><code>GET /api/v1/health</code> — liveness.</li>
+        <li><code>GET /api/v1/health/ready</code> — Mongo, Redis, encryption, JWT, media signing, storage, payments, email, SMS and telematics checks.</li>
+        <li>Returns <strong>503</strong> when a required production check fails.</li>
+        <li><code>REQUIRE_REDIS=true</code> makes Redis a hard readiness dependency.</li>
+        <li><code>PAYMENTS_REQUIRED=true</code> makes Razorpay credentials mandatory.</li>
+        <li>Optional gates: <code>EMAIL_REQUIRED</code>, <code>SMS_REQUIRED</code>, <code>TELEMATICS_REQUIRED</code>, <code>STORAGE_REQUIRED=azure</code>.</li>
+        <li>Production storage is Azure Blob only; local disk is refused at startup. See <a href="AZURE-STORAGE-C1-2026-11-20.html"><code>AZURE-STORAGE-C1-2026-11-20.html</code></a>.</li>
+        <li><code>npm run verify:live-credentials</code> audits every live provider/secret group without printing values; <code>LIVE_CREDENTIALS_REF</code> is the gate evidence.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Observability</h3>
+      <ul>
+        <li><code>GET /api/v1/health/metrics</code> — Prometheus text format.</li>
+        <li>Request count by method/route/status.</li>
+        <li>Latency histogram and p50/p95/p99 inputs.</li>
+        <li>Process uptime, RSS and Node heap.</li>
+        <li>Optional <code>METRICS_TOKEN</code> header protection.</li>
+        <li>No PII in metrics labels.</li>
+        <li>No OpenTelemetry exporter or hosted error tracker yet; see remaining gates.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Capacity harness</h3>
+      <ul>
+        <li><code>npm run capacity:test</code> — read + write mix.</li>
+        <li>Safe writes: creates and deletes a small expense; no bookings/invoices.</li>
+        <li>Configurable duration, concurrency, write percentage and p95 thresholds.</li>
+        <li>Local run: 160 requests, 14 writes, 0 errors, read p95 812.55 ms, write p95 402.61 ms.</li>
+        <li>Production-like capacity still needs staging data and write traffic.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Provider backup / gate audit</h3>
+      <ul>
+        <li><code>npm run verify:production-gates</code> checks required secrets, providers, Redis, storage, backup binaries and human evidence references.</li>
+        <li>It never invents values; it fails with an evidence JSON when required items are absent.</li>
+        <li><code>BACKUP_PROVIDER_REQUIRED=1</code> requires <code>mongodump</code>/<code>mongorestore</code>.</li>
+        <li>Existing scratch-copy rehearsal remains: 69 collections / 5,665 docs.</li>
+        <li>Real <code>mongodump</code>/<code>mongorestore</code> drill now passes against the local provider: 69 collections / 6,517 docs, indexes and latest booking verified.</li>
+        <li>Staging Atlas restore/retention and <code>BACKUP_PROVIDER_REF</code> evidence are still pending.</li>
+        <li><code>npm run verify:redis</code> proves two-worker BullMQ uniqueness and repeatable schedulers; <code>REDIS_BULLMQ_REF</code> is the E7 gate evidence.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>2. Gate status</h2>
+  <table>
+    <tr><th>#</th><th>Gate</th><th>Status</th><th>Evidence / next action</th></tr>
+    <tr>
+      <td>20</td>
+      <td>Live provider credentials</td>
+      <td class="warn">External / pending</td>
+      <td>Razorpay/email/SMS/WhatsApp/telematics/APM and other live groups are not configured. The complete matrix is section 0 of the production-pending master. Run <code>npm run verify:live-credentials</code> and set <code>LIVE_CREDENTIALS_REF</code>; run <code>PROVIDER_GATE=1 PROVIDER_SMOKE=1 npm run verify:provider-credentials</code> and set <code>PROVIDER_CREDENTIALS_REF</code>. Then run <code>PRODUCTION_GATE=1 npm run verify:production-gates</code>. See <code>E1-PROVIDER-CREDENTIALS-RUNBOOK-2026-11-20.md</code>.</td>
+    </tr>
+    <tr>
+      <td>21</td>
+      <td>DPDP / legal program</td>
+      <td class="warn">External / pending</td>
+      <td>Requires legal notice, consent ledger, retention schedule, DPO/grievance SLA and breach playbook. Set <code>DPDP_LEGAL_APPROVED=1</code> and <code>DPDP_SIGNOFF_REF</code> only after sign-off.</td>
+    </tr>
+    <tr>
+      <td>22</td>
+      <td>Production observability / on-call</td>
+      <td class="warn">Partial</td>
+      <td>Metrics and readiness are implemented; OpenTelemetry/exporter, hosted error tracking, alert routing and on-call rota remain external. See <code>OBSERVABILITY-ONCALL-2026-11-20.md</code>.</td>
+    </tr>
+    <tr>
+      <td>23</td>
+      <td>Production-like capacity test</td>
+      <td class="warn">Harness ready; staging run pending</td>
+      <td>Local harness passed. Run against staging with realistic data and write traffic; set <code>CAPACITY_TEST_REF</code> with the evidence.</td>
+    </tr>
+    <tr>
+      <td>24</td>
+      <td>Provider backup / restore</td>
+      <td class="warn">Local native drill PASS; Atlas pending</td>
+      <td>MongoDB Database Tools 100.20.1 installed; <code>npm run verify:provider-restore</code> passed on the local provider (69 collections / 6,517 docs, 7.4s). Run the same drill against staging Atlas, enable Cloud Backup retention and set <code>BACKUP_PROVIDER_REF</code>. See <a href="E5-PROVIDER-RESTORE-2026-11-20.html"><code>E5-PROVIDER-RESTORE-2026-11-20.html</code></a>.</td>
+    </tr>
+    <tr>
+      <td>25</td>
+      <td>Human pilot UAT sign-off</td>
+      <td class="warn">Workflow ready; 0/5 signatures</td>
+      <td>Technical UAT is 12/12. Use <code>/admin/pilot-uat</code> to collect owner, branch, fleet, finance and support signatures bound to the evidence hash. Then run <code>npm run verify:pilot-signoff</code> and set <code>PILOT_SIGNOFF_REF</code>. API/UI tests pass, but no real signatures exist (verifier: 0/5). See <a href="E6-PILOT-UAT-SIGNOFF-2026-11-20.html"><code>E6-PILOT-UAT-SIGNOFF-2026-11-20.html</code></a>.</td>
+    </tr>
+    <tr>
+      <td>26</td>
+      <td>Redis / BullMQ production behaviour</td>
+      <td class="warn">Local PASS; managed Redis pending</td>
+      <td>Redis 8.10.3 + BullMQ 6.7.8 verified with 2 workers: 20/20 jobs unique, 0 duplicates, 10/10 distribution, 4 repeatable schedulers and a notification delivered through the queue. Production still needs managed Redis TLS/private endpoint, failover, persistence/eviction and multi-host evidence. Set <code>REQUIRE_REDIS=true</code>, <code>REDIS_VERIFIED=1</code> and <code>REDIS_BULLMQ_REF</code>. See <a href="E7-REDIS-BULLMQ-2026-11-20.html"><code>E7-REDIS-BULLMQ-2026-11-20.html</code></a>.</td>
+    </tr>
+  </table>
+
+  <h2>3. Verification</h2>
+  <table>
+    <tr><th>Check</th><th>Result</th></tr>
+    <tr><td>Health readiness API test</td><td class="ok">PASS — <code>/health/ready</code> 200 in development, Mongo connected</td></tr>
+    <tr><td>Prometheus metrics API test</td><td class="ok">PASS — request/latency/process metrics exposed</td></tr>
+    <tr><td>Capacity harness</td><td class="ok">PASS — 160 requests, 14 writes, 0 errors</td></tr>
+    <tr><td>Read-path load smoke (latest)</td><td class="warn">187 requests, 0 errors, p95 2,291 ms — FAIL vs 1,500 ms on the shared dev host; staging capacity remains an open gate</td></tr>
+    <tr><td>Production gate audit (development)</td><td class="ok">ready=true with expected warnings</td></tr>
+    <tr><td>Production gate audit (enforced)</td><td class="danger">expected FAIL — external credentials/legal/UAT/backup/capacity refs absent</td></tr>
+    <tr><td>Backup/restore/rollback rehearsal</td><td class="ok">69 collections / 5,665 docs</td></tr>
+    <tr><td>Provider-native restore drill (<code>mongodump</code>/<code>mongorestore</code>)</td><td class="ok">PASS — 69 collections / 6,517 docs, all indexes, key collections and latest booking verified; scratch DB/archive cleaned</td></tr>
+    <tr><td>E6 sign-off API / UI</td><td class="ok">2/2 API PASS; admin page PASS. Real human signatures 0/5 pending.</td></tr>
+    <tr><td>E7 Redis + BullMQ drill</td><td class="ok">PASS — Redis 8.10.3, BullMQ 6.7.8, 20/20 unique jobs, 0 duplicates, 2 workers (10/10), repeatable schedulers</td></tr>
+    <tr><td>C2 slot-lock drill</td><td class="ok">PASS — mutex serialized; unique row rejected duplicates; released row reusable; booked row enforced</td></tr>
+    <tr><td>C3 contract archive drill</td><td class="ok">PASS — staff and customer signatures, v2 append-only PDF, SHA-256 verifier, repeated sign idempotent</td></tr>
+    <tr><td>C4 refund approval drill</td><td class="ok">PASS - self-approval blocked, second approver, simulated gateway, idempotent ledger, full refund</td></tr>
+    <tr><td>C5 signed export drill</td><td class="ok">PASS - server job, private artifact, SHA-256 and HMAC manifest verifier</td></tr>
+    <tr><td>Backend unit</td><td class="ok">90/90</td></tr>
+    <tr><td>Broad API E2E</td><td class="ok">59/59 (includes readiness/metrics test)</td></tr>
+  </table>
+
+  <h3>Evidence files</h3>
+  <ul>
+    <li><code>backups/capacity-2026-11-20T05-24-53-803Z.json</code></li>
+    <li><code>backups/production-gates-2026-11-20T05-46-00-518Z.json</code> — development audit, ready=true with warnings</li>
+    <li><code>backups/production-gates-2026-11-20T05-46-01-236Z.json</code> — enforced audit, expected failures while external gates are open</li>
+    <li><code>backups/load-smoke-2026-11-20T05-29-16-988Z.json</code> — latest read-path load smoke, p95 2,291 ms (open capacity gate)</li>
+    <li><code>backups/rehearsal-2026-11-20T05-19-07-392Z.json</code></li>
+    <li><code>backups/provider-restore-2026-11-20T06-23-49-948Z.json</code> - local provider-native restore drill</li>
+    <li><code>backups/pilot-uat-2026-11-20T06-30-52-946Z.json</code> - 12/12 technical pilot UAT</li>
+    <li><a href="E6-PILOT-UAT-SIGNOFF-2026-11-20.html"><code>E6-PILOT-UAT-SIGNOFF-2026-11-20.html</code></a> - sign-off workflow and 0/5 status</li>
+    <li><code>backups/pilot-signoff-2026-11-20T07-00-28-995Z.json</code> - E6 verifier, expected 0/5 fail</li>
+    <li><code>backups/redis-bullmq-2026-11-20T08-02-16-608Z.json</code> - E7 two-worker Redis/BullMQ drill</li>
+    <li><code>backups/live-credentials-2026-11-20T09-16-36-194Z.json</code> - live credential audit, expected 12 required groups missing</li>
+    <li><a href="E7-REDIS-BULLMQ-2026-11-20.html"><code>E7-REDIS-BULLMQ-2026-11-20.html</code></a> - Redis/BullMQ evidence and managed-Redis residuals</li>
+    <li><code>backups/slot-lock-2026-11-20T07-53-19-926Z.json</code> - C2 mutex and unique availability-row drill</li>
+    <li><code>backups/slot-booking-2026-11-20T08-06-46-905Z.json</code> - C2 real API booking race, assignment and cancellation release</li>
+    <li><code>backups/contract-archive-2026-11-20T08-37-39-661Z.json</code> - C3 staff/customer signatures, v2 append-only PDF, hash verifier and idempotency</li>
+    <li><code>backups/refund-approval-2026-11-20T08-52-29-928Z.json</code> - C4 four-eyes approval, simulated gateway, idempotent ledger and full refund</li>
+    <li><code>backups/signed-export-2026-11-20T09-17-55-570Z.json</code> - C5 signed server-side export job</li>
+  </ul>
+
+  <h2>4. Go-live checklist</h2>
+  <ol>
+    <li>Set all production secrets and provider credentials.</li>
+    <li>Run the E7 drill against managed Redis with failover/persistence; set <code>REDIS_BULLMQ_REF</code>.</li>
+    <li>Run the provider-native backup and restore drill against staging Atlas; set <code>BACKUP_PROVIDER_REF</code>.</li>
+    <li>Run capacity test against staging with realistic data and write traffic.</li>
+    <li>Connect metrics to Prometheus/Grafana or equivalent and configure alert routing.</li>
+    <li>Complete DPDP/legal sign-off and record the evidence reference.</li>
+    <li>Collect all five human pilot UAT signatures at <code>/admin/pilot-uat</code> and set <code>PILOT_SIGNOFF_REF</code>.</li>
+    <li>Run <code>PRODUCTION_GATE=1 npm run verify:production-gates</code> and require exit code 0.</li>
+  </ol>
+
+  <div class="callout danger">
+    <strong>Current go/no-go result: NO-GO for production.</strong> The code-side gates are ready and the enforced checker correctly fails until the external items are supplied. That is intentional.
+  </div>
+
+  <div class="footer">
+    Production/operations gates · 20 Nov 2026 · Readiness, metrics, capacity harness, production gate checker, local capacity run, 90 backend unit tests, 59 broad API E2E tests, scratch restore rehearsal, provider-native restore drill and gate evidence.
+  </div>
+</main>
+</body>
+</html>

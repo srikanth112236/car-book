@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security, Data & Platform Residuals — Status</title>
+<style>
+  :root{--ink:#13201d;--soft:#4a5c57;--mute:#76867f;--line:#dce5e1;--bg:#f4f8f6;--brand:#0d6b57;--ok:#18794e;--warn:#a15c00;--danger:#b42318;--card:#fff;--tint:#eaf6f1;--blue:#1f4f82}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:linear-gradient(135deg,#0a3d33,#0d6b57 60%,#15866d);color:#fff;padding:42px 28px 36px}.wrap{max-width:1180px;margin:0 auto}
+  h1{margin:0 0 8px;font-size:32px;line-height:1.2;letter-spacing:-.02em}h2{margin:34px 0 12px;font-size:22px}h3{margin:20px 0 8px;font-size:16px}p{margin:8px 0}
+  .sub{opacity:.93;max-width:960px}.pill{display:inline-block;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;margin:4px 6px 0 0}
+  main{max-width:1180px;margin:0 auto;padding:26px 22px 60px}.grid{display:grid;gap:16px}@media(min-width:900px){.grid.cols-2{grid-template-columns:1fr 1fr}.grid.cols-3{grid-template-columns:repeat(3,1fr)}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 1px 2px rgba(16,40,32,.04)}.card h3{margin-top:0}
+  .stat{font-size:30px;font-weight:800;letter-spacing:-.03em}.muted{color:var(--mute)}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#eef5f2;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:#33564c}tr:last-child td{border-bottom:0}
+  code{background:#eef3f1;border:1px solid #dbe6e1;border-radius:5px;padding:1px 5px;font:12.5px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;word-break:break-word}
+  ul{margin:8px 0;padding-left:20px}li{margin:4px 0}.callout{border-left:4px solid var(--brand);background:var(--tint);padding:12px 14px;border-radius:8px;margin:14px 0}.callout.warn{border-left-color:var(--warn);background:#fff7e8}
+  .ok{color:var(--ok);font-weight:700}.warn{color:var(--warn);font-weight:700}.footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Security, data &amp; platform residuals</h1>
+    <p class="sub">Field-level encryption, tenant-cache invalidation and platform-tenant cleanup are now implemented. Object storage remains a provider/deployment gate.</p>
+    <div>
+      <span class="pill">90/90 backend unit PASS</span>
+      <span class="pill">59/59 broad API E2E PASS</span>
+      <span class="pill">Plaintext PII audit: 0</span>
+      <span class="pill">Load p95 1,470 ms / 0 errors</span>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="grid cols-3">
+    <div class="card"><div class="stat">AES-256-GCM</div><div class="muted">Aadhaar, PAN, bank account and IFSC fields</div></div>
+    <div class="card"><div class="stat">0</div><div class="muted">plaintext PII values in the known sensitive locations</div></div>
+    <div class="card"><div class="stat">Immediate</div><div class="muted">tenant suspension/reactivation cache invalidation</div></div>
+  </div>
+
+  <h2>1. Field-level encryption</h2>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>Implementation</h3>
+      <ul>
+        <li>AES-256-GCM with random 96-bit IV and auth tag.</li>
+        <li>Stored as <code>enc:v1:&lt;iv&gt;:&lt;tag&gt;:&lt;ciphertext&gt;</code>.</li>
+        <li>Production requires <code>FIELD_ENCRYPTION_KEY</code>; startup fails if missing or placeholder.</li>
+        <li>Transparent schema plugin on Driver, Customer, Booking and CustomerSubscription.</li>
+        <li>Top-level driver PII and nested <code>savedKyc</code>/<code>kycDocuments</code> are covered.</li>
+        <li>Reads are idempotent; legacy plaintext is still readable until backfilled.</li>
+        <li>Decryption failures never return ciphertext.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Rollout / verification</h3>
+      <ul>
+        <li>Backfill script: <code>npm run encrypt:fields</code>.</li>
+        <li>Demo backfill: 16 drivers updated; 0 plaintext remaining.</li>
+        <li>Verification: <code>npm run verify:security-residuals</code>.</li>
+        <li>API round-trip test: create driver → GET returns plaintext, DB stores ciphertext.</li>
+        <li>Sample at-rest check shows <code>enc:v1:</code> on bank/IFSC fields.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>2. Tenant-cache invalidation</h2>
+  <ul>
+    <li>Tenant cache moved to a shared <code>tenantCache</code> instance.</li>
+    <li><code>invalidateTenantCache(companyId)</code> is called on superadmin suspend/reactivate/unlock/delete.</li>
+    <li>Also called on SaaS trial activation, plan activation, payment verification and lifecycle freeze.</li>
+    <li>TTL remains 5s as a backstop; normal status changes are visible on the next request.</li>
+    <li>Unit coverage: tenant-cache invalidation tests.</li>
+  </ul>
+
+  <h2>3. Platform tenant hygiene</h2>
+  <ul>
+    <li>Removed the bogus <code>platform_global</code> tenant document.</li>
+    <li>Added cleanup command: <code>npm run cleanup:platform-tenants</code>.</li>
+    <li>Guard: platform SUPERADMIN/SUPPORT staff cannot be assigned as tenant admins.</li>
+    <li>Verification: <code>platformGlobalTenants = 0</code>.</li>
+  </ul>
+
+  <h2>4. Residual status</h2>
+  <table>
+    <tr><th>Residual</th><th>Status</th><th>Where</th></tr>
+    <tr>
+      <td><strong>Media object storage (Azure Blob)</strong></td>
+      <td class="ok">Code complete; credentials pending</td>
+      <td><code>car-rental-backend/src/uploads/storage.provider.ts</code> now uses Azure Blob in production, refuses local disk when <code>NODE_ENV=production</code>, keeps private media behind signed HMAC URLs with audit, and supports Azure-aware retention and delete. Remaining: production account/container, private endpoint, lifecycle policy and secret-manager reference. See <a href="AZURE-STORAGE-C1-2026-11-20.html"><code>AZURE-STORAGE-C1-2026-11-20.html</code></a>.</td>
+    </tr>
+  </table>
+
+  <h2>5. Verification evidence</h2>
+  <table>
+    <tr><th>Check</th><th>Result</th></tr>
+    <tr><td>Backend unit</td><td class="ok">90/90 PASS</td></tr>
+    <tr><td>Broad API E2E</td><td class="ok">59/59 PASS</td></tr>
+    <tr><td>Media storage E2E</td><td class="ok">PASS on local fallback and on <code>STORAGE_PROVIDER=azure</code> against Azurite (public/private/signed/tamper/delete)</td></tr>
+    <tr><td>Admin UI tests</td><td class="ok">2/2 PASS</td></tr>
+    <tr><td>Plaintext PII audit</td><td class="ok">0 plaintext in known sensitive locations</td></tr>
+    <tr><td>Platform tenant audit</td><td class="ok">0 <code>platform_global</code> tenant documents</td></tr>
+    <tr><td>Index audit</td><td class="ok">PASS</td></tr>
+    <tr><td>Backup/restore/rollback</td><td class="ok">69 collections / 5,665 docs</td></tr>
+    <tr><td>Load smoke</td><td class="ok">158 requests · 0 errors · p95 1,470 ms</td></tr>
+    <tr><td>Security residual evidence</td><td><code>backups/security-residuals-2026-11-20T05-19-52-461Z.json</code></td></tr>
+  </table>
+
+  <div class="callout warn">
+    <strong>Remaining production gate:</strong> Azure storage configuration and acceptance evidence. The code is Azure Blob-only in production, but the real subscription, private container, private endpoint/network policy, lifecycle rule, secret-manager reference and multi-instance read/write check are still pending.
+  </div>
+
+  <div class="footer">
+    Security/data residuals status · 20 Nov 2026 · AES-256-GCM field encryption, backfill and verification, tenant-cache invalidation, platform-tenant cleanup, Azure Blob media storage, 90 backend unit tests, 59 broad API E2E tests, load smoke, index audit and restore rehearsal.
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C3 contract e-sign and immutable PDF archive</title>
+<style>
+  :root{--ink:#13201d;--soft:#4a5c57;--mute:#76867f;--line:#dce5e1;--bg:#f4f8f6;--brand:#0d6b57;--ok:#18794e;--warn:#a15c00;--danger:#b42318;--card:#fff;--tint:#eaf6f1}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:linear-gradient(135deg,#0a3d33,#0d6b57 60%,#15866d);color:#fff;padding:42px 28px 36px}.wrap{max-width:1120px;margin:0 auto}
+  h1{margin:0 0 8px;font-size:32px;line-height:1.2}h2{margin:32px 0 12px;font-size:21px}p{margin:8px 0}
+  .sub{opacity:.94;max-width:980px}.pill{display:inline-block;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;margin:4px 6px 0 0}
+  main{max-width:1120px;margin:0 auto;padding:26px 22px 60px}.grid{display:grid;gap:16px}@media(min-width:900px){.grid.cols-3{grid-template-columns:repeat(3,1fr)}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}.stat{font-size:29px;font-weight:800}.muted{color:var(--mute)}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#eef5f2;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:#33564c}tr:last-child td{border-bottom:0}
+  code{background:#eef3f1;border:1px solid #dbe6e1;border-radius:5px;padding:1px 5px;font:12.5px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;word-break:break-word}
+  ul,ol{margin:8px 0;padding-left:22px}.callout{border-left:4px solid var(--brand);background:var(--tint);padding:12px 14px;border-radius:8px;margin:14px 0}.callout.warn{border-left-color:var(--warn);background:#fff7e8}
+  .ok{color:var(--ok);font-weight:700}.warn{color:var(--warn);font-weight:700}.danger{color:var(--danger);font-weight:700}.footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>C3: contract e-sign and immutable PDF archive</h1>
+    <p class="sub">Digital contracts now go through a provider-neutral e-sign gateway, produce a signed PDF, store it under a private contract prefix, and keep the PDF SHA-256 and signature evidence in an append-only archive record. Local signing is development-only; production refuses it until a live provider is configured.</p>
+    <div>
+      <span class="pill">Code: complete</span>
+      <span class="pill">PDF archive: PASS</span>
+      <span class="pill">Hash verifier: PASS</span>
+      <span class="pill">Customer v2: PASS</span>
+      <span class="pill">Append-only: PASS</span>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="grid cols-3">
+    <div class="card"><div class="stat">SHA-256</div><div class="muted">document and archive digest</div></div>
+    <div class="card"><div class="stat">1</div><div class="muted">immutable archive version per signer event</div></div>
+    <div class="card"><div class="stat">15 min</div><div class="muted">signed download URL expiry</div></div>
+  </div>
+
+  <h2>1. Flow</h2>
+  <table>
+    <tr><th>Step</th><th>Implementation</th></tr>
+    <tr><td><strong>Canonical contract</strong></td><td>Company, branch, booking, customer, vehicle, driver, trip, pricing, terms version and previous signature hashes are sorted into a stable JSON payload.</td></tr>
+    <tr><td><strong>Document hash</strong></td><td>SHA-256 of the canonical payload becomes the document hash bound to the signing event.</td></tr>
+    <tr><td><strong>E-sign verification</strong></td><td><code>EsignGateway</code> supports <code>local</code> (development only) and <code>generic-http</code> (live provider adapter). A production signing request rejects <code>local</code>.</td></tr>
+    <tr><td><strong>Signed PDF</strong></td><td><code>pdf-lib</code> generates the agreement with parties, vehicle, trip, commercial terms, signature image, signer role, IP, signature hash, provider envelope and document hash.</td></tr>
+    <tr><td><strong>Immutable archive</strong></td><td>PDF is written to <code>private/contract/YYYY/MM/&lt;uuid&gt;.pdf</code> through the storage provider; the database stores the file reference, SHA-256, size, version, document hash, signature hashes, provider and envelope.</td></tr>
+    <tr><td><strong>Multiple signers</strong></td><td>Customer and staff signatures are keyed by role. A second role creates a new archive version; the previous PDF is never overwritten.</td></tr>
+    <tr><td><strong>Downloads</strong></td><td>App-signed private URLs expire after 15 minutes. The archive verifier re-hashes the stored bytes and compares them with the stored SHA-256.</td></tr>
+    <tr><td><strong>Retention</strong></td><td>The generic private-media pruner explicitly skips <code>private/contract/</code>; contract retention requires a separate legal-hold policy.</td></tr>
+  </table>
+
+  <h2>2. API and UI surface</h2>
+  <table>
+    <tr><th>Surface</th><th>Result</th></tr>
+    <tr><td><code>POST /bookings/:id/contract/sign</code></td><td>Staff signature, archive metadata and fresh download URL.</td></tr>
+    <tr><td><code>GET /bookings/:id/contract/archive</code></td><td>Latest archive plus all immutable versions with signed URLs.</td></tr>
+    <tr><td><code>GET /bookings/:id/contract/archive/verify</code></td><td>Re-hashes stored PDF and returns expected/actual SHA-256.</td></tr>
+    <tr><td><code>POST /portal/bookings/:id/contract/sign</code></td><td>Customer signature through the portal, same archive pipeline.</td></tr>
+    <tr><td><code>GET /portal/bookings/:id/contract/archive</code></td><td>Customer-owned archive metadata and download URL.</td></tr>
+    <tr><td><code>GET /portal/bookings/:id/contract/archive/verify</code></td><td>Customer-owned archive integrity check.</td></tr>
+    <tr><td>Customer contracts UI</td><td>Shows <em>Download Signed PDF</em> when the server archive exists; the local preview remains available.</td></tr>
+  </table>
+
+  <h2>3. Verification</h2>
+  <table>
+    <tr><th>Check</th><th>Result</th></tr>
+    <tr><td><code>npm run verify:contract-archive</code></td><td class="ok">PASS</td></tr>
+    <tr><td>Real booking signed</td><td class="ok">PASS — staff signature returned <code>201</code> and archive metadata</td></tr>
+    <tr><td>PDF download</td><td class="ok">PASS — <code>application/pdf</code>, file starts with <code>%PDF-</code></td></tr>
+    <tr><td>Archive hash</td><td class="ok">PASS — downloaded bytes re-hash to the stored SHA-256</td></tr>
+    <tr><td>Archive verifier endpoint</td><td class="ok">PASS — expected and actual hashes match</td></tr>
+    <tr><td>Repeated signature</td><td class="ok">PASS — same role returns the same archive version, no overwrite</td></tr>
+    <tr><td>Customer portal signature</td><td class="ok">PASS — customer signed after staff and received archive version 2</td></tr>
+    <tr><td>Append-only versions</td><td class="ok">PASS — version 1 retained; version 2 has a different PDF hash</td></tr>
+    <tr><td>Customer PDF download/hash</td><td class="ok">PASS — version 2 downloaded and re-hashed to its stored SHA-256</td></tr>
+    <tr><td>Customer archive verifier</td><td class="ok">PASS — portal verifier returned expected/actual match</td></tr>
+    <tr><td>Backend unit suite</td><td class="ok">90/90 PASS</td></tr>
+    <tr><td>Broad API E2E</td><td class="ok">59/59 PASS</td></tr>
+    <tr><td>Frontend unit suite</td><td class="ok">11/11 PASS</td></tr>
+    <tr><td>Frontend production build</td><td class="ok">PASS</td></tr>
+    <tr><td>Evidence</td><td><code>car-rental-backend/backups/contract-archive-2026-11-20T08-37-39-661Z.json</code></td></tr>
+  </table>
+
+  <div class="callout warn">
+    <strong>Remaining production dependency:</strong> LC14 live legal e-sign provider contract, credentials and certificate mapping. The local provider is deterministic development evidence only and is rejected when <code>NODE_ENV=production</code>. Legal review of the terms text, retention period and provider certificate format remains required.
+  </div>
+
+  <div class="footer">
+    C3 contract e-sign and archive - 20 Nov 2026. See <a href="PRODUCTION-PENDING-MASTER-2026-11-20.html">PRODUCTION-PENDING-MASTER-2026-11-20.html</a> and <a href="C2-SLOT-LOCK-2026-11-20.html">C2-SLOT-LOCK-2026-11-20.html</a>.
+  </div>
+</main>
+</body>
+</html>

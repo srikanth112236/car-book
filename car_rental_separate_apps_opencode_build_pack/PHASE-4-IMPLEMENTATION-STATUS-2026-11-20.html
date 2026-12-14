@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase 4 — Fleet Operations, Downtime and Asset P&amp;L</title>
+<style>
+  :root{
+    --ink:#13201d;--soft:#4a5c57;--mute:#76867f;--line:#dce5e1;--bg:#f4f8f6;
+    --brand:#0d6b57;--ok:#18794e;--warn:#a15c00;--danger:#b42318;--card:#fff;--tint:#eaf6f1;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:linear-gradient(135deg,#0a3d33,#0d6b57 60%,#15866d);color:#fff;padding:42px 28px 36px}
+  .wrap{max-width:1180px;margin:0 auto}
+  h1{margin:0 0 8px;font-size:32px;line-height:1.2;letter-spacing:-.02em}
+  h2{margin:34px 0 12px;font-size:22px;letter-spacing:-.01em}
+  h3{margin:20px 0 8px;font-size:16px}
+  p{margin:8px 0}
+  .sub{opacity:.92;max-width:940px}
+  .pill{display:inline-block;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;margin:4px 6px 0 0}
+  main{max-width:1180px;margin:0 auto;padding:26px 22px 60px}
+  .grid{display:grid;gap:16px}
+  @media(min-width:900px){.grid.cols-2{grid-template-columns:1fr 1fr}.grid.cols-3{grid-template-columns:repeat(3,1fr)}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 1px 2px rgba(16,40,32,.04)}
+  .card h3{margin-top:0}
+  .stat{font-size:30px;font-weight:800;letter-spacing:-.03em}
+  .badge{display:inline-block;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:800}
+  .b-ok{background:#e6f5ec;color:#12633f}.b-warn{background:#fff3dd;color:#8a4e00}.b-danger{background:#ffe9e7;color:#9f1c12}.b-info{background:#e8f2ff;color:#1b4f9c}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:#eef5f2;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#33564c}
+  tr:last-child td{border-bottom:0}
+  code{background:#eef3f1;border:1px solid #dbe6e1;border-radius:5px;padding:1px 5px;font:13px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace}
+  ul{margin:8px 0;padding-left:20px}li{margin:4px 0}
+  .callout{border-left:4px solid var(--brand);background:var(--tint);padding:12px 14px;border-radius:8px;margin:14px 0}
+  .callout.warn{border-left-color:var(--warn);background:#fff7e8}
+  .callout.danger{border-left-color:var(--danger);background:#fff0ee}
+  .muted{color:var(--mute)}.ok{color:var(--ok);font-weight:700}.warn{color:var(--warn);font-weight:700}.danger{color:var(--danger);font-weight:700}
+  .footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+  .toc a{color:var(--brand);text-decoration:none;font-weight:600}.toc a:hover{text-decoration:underline}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Phase 4 delivered — Fleet operations, downtime and asset P&amp;L</h1>
+    <p class="sub">Preventive maintenance, work orders with downtime blocks, fuel efficiency, tyres, breakdown tickets, vendors, parts, telematics ingestion and asset-level P&amp;L with depreciation / EMI / lease cost.</p>
+    <div>
+      <span class="pill">Backend build PASS</span>
+      <span class="pill">59 / 59 unit tests PASS</span>
+      <span class="pill">Frontend tsc PASS</span>
+      <span class="pill">Frontend production build PASS</span>
+      <span class="pill">12 / 12 targeted API E2E PASS</span>
+      <span class="pill">Admin UI route test PASS</span>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="grid cols-3">
+    <div class="card"><div class="stat">7</div><div class="muted">new operational modules: plans, work orders, fuel, tyres, incidents, vendors/parts, telematics</div></div>
+    <div class="card"><div class="stat">4</div><div class="muted">cost sources reconciled: maintenance, fuel, tyres, breakdown + asset finance/depreciation</div></div>
+    <div class="card"><div class="stat">1 gate</div><div class="muted">downtime blocks availability; completing/releasing restores it automatically</div></div>
+  </div>
+
+  <div class="card toc" style="margin-top:18px">
+    <strong>Contents</strong>
+    <p>
+      <a href="#scope">1. Scope delivered</a> ·
+      <a href="#maintenance">2. Maintenance &amp; downtime</a> ·
+      <a href="#fuel">3. Fuel &amp; tyres</a> ·
+      <a href="#incidents">4. Incidents</a> ·
+      <a href="#vendors">5. Vendors, parts &amp; telematics</a> ·
+      <a href="#pnl">6. Asset P&amp;L</a> ·
+      <a href="#ui">7. UI</a> ·
+      <a href="#api">8. API surface</a> ·
+      <a href="#verify">9. Verification</a> ·
+      <a href="#limits">10. Remaining gaps</a>
+    </p>
+  </div>
+
+  <h2 id="scope">1. Scope delivered</h2>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>Maintenance</h3>
+      <ul>
+        <li>Preventive plans by km, engine hours and calendar days.</li>
+        <li>Due-plan calculation against live vehicle odometer/engine hours.</li>
+        <li>Work orders linked to plans; completing one advances the plan.</li>
+        <li>Work-order downtime creates a maintenance availability block.</li>
+        <li>Completing/cancelling a work order releases the block.</li>
+        <li>Completed work-order cost auto-posts to the expense ledger.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Fleet operations</h3>
+      <ul>
+        <li>Fuel logs with litres, amount, odometer, station, receipt and full-tank flag.</li>
+        <li>Full-to-full km/l efficiency calculation.</li>
+        <li>Tyre registry with serial, position, tread, status, cost and history.</li>
+        <li>Breakdown/incident tickets with severity, SLA window and downtime block.</li>
+        <li>Vendor master and parts catalogue.</li>
+        <li>Telematics webhook ingestion + latest position snapshot.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Financial</h3>
+      <ul>
+        <li>Structured vehicle financials: purchase price, residual value, useful life, depreciation override, EMI/tenor, lease rent and dates.</li>
+        <li>Owned assets use straight-line depreciation.</li>
+        <li>Loan assets use EMI; leased assets use rent, avoiding double counting.</li>
+        <li>Asset P&amp;L subtracts operating expenses + asset cost.</li>
+        <li>Cost breakdown splits maintenance, fuel, tyres, breakdown, insurance and other.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Safety &amp; scoping</h3>
+      <ul>
+        <li>Every new record is tenant-scoped and branch-fenced.</li>
+        <li>Vehicle ownership is re-checked before any create/update.</li>
+        <li>New expenses use the existing approved ledger and counters.</li>
+        <li>Domain actions write audit records.</li>
+        <li>Availability blocks participate in live booking checks.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 id="maintenance">2. Maintenance plans, work orders and downtime</h2>
+  <table>
+    <tr><th>Object</th><th>Key fields</th><th>Behaviour</th></tr>
+    <tr><td><code>MaintenancePlan</code></td><td>vehicleId, name, type, intervalKm, intervalHours, intervalDays, lastServiceKm/Hours/At, nextDueKm/Hours/At, active</td><td>Due when current meter or date reaches the next threshold. Completing a linked work order advances last-service values and recalculates next due.</td></tr>
+    <tr><td><code>MaintenanceOrder</code></td><td>title, type, status, vendor, cost, odometer, engineHours, planId, downtimeStart/End, blockId, expenseId, parts</td><td>Create → maintenance block + vehicle Maintenance status. Complete → block removed, cost posted to <code>vehicle_servicing</code>, plan advanced, vehicle released when no open orders/blocks remain.</td></tr>
+    <tr><td><code>VehicleBlock</code></td><td>startAt, endAt, type, reason</td><td>Existing availability primitive; now written by work orders and incidents. A forced booking cannot bypass it.</td></tr>
+  </table>
+  <div class="callout">
+    <strong>Downtime gate:</strong> the Phase 4 E2E creates a future work-order downtime window, verifies availability is false, completes the work order, then verifies availability is true again.
+  </div>
+
+  <h2 id="fuel">3. Fuel logs and tyre management</h2>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>Fuel</h3>
+      <ul>
+        <li>Every entry stores date, litres, amount, odometer/engine hours, station, receipt and full-tank flag.</li>
+        <li>Amount auto-posts to expense category <code>fuel_tolls</code>.</li>
+        <li>Efficiency is calculated between consecutive full-tank fills: distance ÷ litres.</li>
+        <li>Latest odometer updates the vehicle meter when higher.</li>
+        <li>Deleting a fuel entry removes its linked expense.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Tyres</h3>
+      <ul>
+        <li>Serial, position (FL/FR/RL/RR/RL2/RR2/SPARE/OTHER), brand, size, tread, install odometer/date and status.</li>
+        <li>Statuses: Fitted, Spare, Retired, Retread.</li>
+        <li>Rotation endpoint records from/to position, odometer and timestamp in tyre history.</li>
+        <li>Tyre cost auto-posts to expense category <code>tyres</code>.</li>
+        <li>Serial is unique per company.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 id="incidents">4. Breakdown and incident tickets</h2>
+  <ul>
+    <li>Ticket number <code>BD-######</code> generated by the tenant counter.</li>
+    <li>Types: breakdown, accident, tyre, electrical, other; severity: low, medium, high, critical.</li>
+    <li>Status flow: Open → Dispatched → Resolved → Closed.</li>
+    <li>Create immediately writes a <code>breakdown</code> availability block for the downtime window (default 4 hours if no end supplied).</li>
+    <li>Resolve releases the block, records resolution and posts the incident cost to expense category <code>breakdown</code>.</li>
+    <li>Deleting an incident removes its block and linked expense.</li>
+  </ul>
+
+  <h2 id="vendors">5. Vendors, parts and telematics</h2>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>Vendor master</h3>
+      <p>Name, type (workshop, parts, fuel, towing, insurance, other), contact, phone, email, GSTIN, address, payment terms, rating, active flag and notes. Branch-scoped.</p>
+      <h3>Parts catalogue</h3>
+      <p>Name, part number, category, unit, unit cost, stock quantity, reorder level, vendor reference and active flag. Low-stock condition is surfaced in the UI.</p>
+    </div>
+    <div class="card">
+      <h3>Telematics adapter</h3>
+      <ul>
+        <li><code>POST /telematics/ingest</code> accepts vehicleId, timestamp, lat/lng, speed, odometer, engine hours, ignition and provider payload.</li>
+        <li>Positions are stored for 180 days (TTL index).</li>
+        <li>The latest position updates the vehicle <code>telematics</code> snapshot and raises current odometer/engine hours when higher.</li>
+        <li>Vehicle detail shows the latest position, speed, ignition, odometer and Maps link.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 id="pnl">6. Asset P&amp;L</h2>
+  <p>The existing <code>/reports/vehicle-pnl</code> endpoint now includes operating cost breakdown and finance/depreciation cost.</p>
+  <table>
+    <tr><th>Formula</th><th>Source</th></tr>
+    <tr><td>Revenue</td><td>Real bookings, excluding Cancelled / Draft / No Show</td></tr>
+    <tr><td>Operating expenses</td><td>Expense ledger grouped by vehicle and category</td></tr>
+    <tr><td>Maintenance</td><td><code>vehicle_servicing</code> + <code>vendor</code></td></tr>
+    <tr><td>Fuel</td><td><code>fuel_tolls</code> + <code>fastag</code></td></tr>
+    <tr><td>Tyres</td><td><code>tyres</code></td></tr>
+    <tr><td>Breakdown</td><td><code>breakdown</code></td></tr>
+    <tr><td>Other</td><td>insurance, hub rent, marketing</td></tr>
+    <tr><td>Asset cost</td><td>Owned: straight-line depreciation. Loan: EMI. Lease: rent.</td></tr>
+    <tr><td>Net profit</td><td>Revenue − operating expenses − asset cost</td></tr>
+  </table>
+  <p>With a date window the finance cost is prorated to that window; without dates it is lifetime-to-date. The report adds <code>assetCost</code>, <code>depreciation</code>, <code>emi</code>, <code>lease</code>, <code>totalCost</code> and <code>costBreakdown</code>.</p>
+  <div class="callout warn">
+    <strong>Double-count protection:</strong> loan assets use EMI instead of also counting depreciation; leased assets use rent instead of depreciation. Vendor and tyre/incident costs post to the expense ledger once, then P&amp;L reads the ledger.
+  </div>
+
+  <h2 id="ui">7. User interface</h2>
+  <ul>
+    <li><strong>Fleet → Fleet Operations</strong> (`/admin/fleet-ops`) with tabs: Overview, Work Orders, Fuel, Tyres, Incidents, Vendors, Parts.</li>
+    <li>Overview shows open work orders, due plans, open incidents, fitted tyres, 30-day fuel spend/litres.</li>
+    <li>Vehicle detail gains: Preventive Plans, Fuel, Tyres, Incidents, Telematics and Financials tabs.</li>
+    <li>Work Orders tab now captures downtime start/end, preventive plan, vendor and cost, and shows whether availability and expense are linked.</li>
+    <li>Vehicle Financials tab edits purchase/depreciation/EMI/lease inputs used by asset P&amp;L.</li>
+    <li>Reports hub adds an <strong>Asset P&amp;L</strong> report with revenue, operating cost, finance cost, total cost, net profit and margin.</li>
+    <li>Dashboard vehicle performance now shows asset cost alongside operating expenses.</li>
+    <li>Expense category selector adds Tyres and Breakdown / Towing.</li>
+  </ul>
+
+  <h2 id="api">8. API surface added in Phase 4</h2>
+  <table>
+    <tr><th>Method</th><th>Path</th><th>Purpose</th></tr>
+    <tr><td>GET</td><td><code>/fleet-ops/summary</code></td><td>Operational counters and 30-day fuel spend</td></tr>
+    <tr><td>GET/POST/PATCH/DELETE</td><td><code>/maintenance-plans</code>, <code>/maintenance-plans/:id</code></td><td>Preventive plan CRUD</td></tr>
+    <tr><td>GET</td><td><code>/maintenance-plans/due</code></td><td>Due plans with reasons</td></tr>
+    <tr><td>GET</td><td><code>/work-orders</code></td><td>Global work-order list with vehicle registration</td></tr>
+    <tr><td>GET/POST/PATCH/DELETE</td><td><code>/fuel-logs</code>, <code>/fuel-logs/:id</code></td><td>Fuel ledger CRUD</td></tr>
+    <tr><td>GET</td><td><code>/fuel-logs/efficiency?vehicleId=</code></td><td>Full-to-full km/l</td></tr>
+    <tr><td>GET/POST/PATCH/DELETE</td><td><code>/tyres</code>, <code>/tyres/:id</code></td><td>Tyre registry</td></tr>
+    <tr><td>POST</td><td><code>/tyres/:id/rotate</code></td><td>Record position rotation</td></tr>
+    <tr><td>GET/POST/PATCH/DELETE</td><td><code>/incidents</code>, <code>/incidents/:id</code></td><td>Breakdown tickets</td></tr>
+    <tr><td>POST</td><td><code>/incidents/:id/resolve</code></td><td>Release downtime + post cost</td></tr>
+    <tr><td>GET/POST/PATCH/DELETE</td><td><code>/vendors</code>, <code>/vendors/:id</code></td><td>Vendor master</td></tr>
+    <tr><td>GET/POST/PATCH/DELETE</td><td><code>/parts</code>, <code>/parts/:id</code></td><td>Parts catalogue</td></tr>
+    <tr><td>POST</td><td><code>/telematics/ingest</code></td><td>GPS/OBD webhook ingestion</td></tr>
+    <tr><td>GET</td><td><code>/vehicles/:id/telematics</code></td><td>Last 100 positions</td></tr>
+    <tr><td>GET</td><td><code>/telematics/status</code></td><td>Adapter/position status</td></tr>
+    <tr><td>GET</td><td><code>/reports/vehicle-pnl</code></td><td>Enhanced asset P&amp;L</td></tr>
+  </table>
+
+  <h2 id="verify">9. Verification evidence</h2>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>Commands</h3>
+      <ul>
+        <li><code>npm run build</code> (backend) — <span class="ok">PASS</span></li>
+        <li><code>npx jest --silent</code> — <span class="ok">59/59 PASS</span></li>
+        <li><code>npx tsc --noEmit</code> — <span class="ok">PASS</span></li>
+        <li><code>npm run build</code> (frontend) — <span class="ok">PASS</span></li>
+        <li><code>npx playwright test e2e/api-core.spec.ts e2e/api-fleet-booking-phase3.spec.ts e2e/api-fleet-ops-phase4.spec.ts</code> — <span class="ok">12/12 PASS</span></li>
+        <li>Admin route test including <code>/admin/fleet-ops</code> — <span class="ok">PASS</span></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>E2E scenario</h3>
+      <ul>
+        <li>Create vehicle financials and verify asset cost appears in P&amp;L.</li>
+        <li>Create due preventive plan → due endpoint reports it.</li>
+        <li>Create work order with downtime → availability blocked.</li>
+        <li>Complete work order → availability released, plan advances, expense posted.</li>
+        <li>Add two fuel fills → efficiency is exactly 20 km/l and expenses total correctly.</li>
+        <li>Add tyre → cost appears in tyre bucket.</li>
+        <li>Create breakdown ticket → availability blocked; resolve → released and cost posted.</li>
+        <li>Create vendor and part; ingest telematics position; verify vehicle position.</li>
+        <li>P&amp;L shows maintenance, fuel, tyres and breakdown buckets and positive asset cost.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 id="limits">10. Remaining gaps / next phase</h2>
+  <div class="callout danger">
+    <strong>Not claimed as complete:</strong> the items below are intentionally outside this Phase 4 slice.
+  </div>
+  <ul>
+    <li><strong>Phase 1 BranchConfig: CLOSED.</strong> Branch-specific tax, invoice series, operating hours, class config and default rate cards are implemented and verified.</li>
+    <li><strong>Branch/consolidated P&amp;L</strong> is Phase 5. Phase 4 provides asset-level P&amp;L.</li>
+    <li><strong>Telematics provider adapters</strong> are webhook-only; there is no provider-specific API key/TLS client, geofence engine or remote engine-kill.</li>
+    <li><strong>Vendor links:</strong> work orders still accept a free-text vendor; linking work orders to vendor master IDs is a follow-up. Parts stock is not decremented by work-order part lines.</li>
+    <li><strong>Work-order default downtime</strong> is 4 hours when no end is supplied. Teams should always set explicit downtime for planned work.</li>
+    <li><strong>Finance:</strong> straight-line depreciation / EMI / lease is prorated to the reporting window; there is no monthly depreciation schedule, interest split or residual-value disposal workflow.</li>
+    <li><strong>Incident SLA automation</strong> (escalation timers, notifications, tow dispatch) is not implemented; tickets are manually managed.</li>
+    <li><strong>Approvals:</strong> auto-posted costs are created as Approved. A formal maintenance approval workflow is still to be added.</li>
+  </ul>
+
+  <h2>11. Key files</h2>
+  <table>
+    <tr><th>Area</th><th>Files</th></tr>
+    <tr><td>Schemas</td><td><code>fleet/schemas/maintenance-plan.schema.ts</code>, <code>fuel-log.schema.ts</code>, <code>tyre.schema.ts</code>, <code>vehicle-incident.schema.ts</code>, <code>vendor.schema.ts</code>, <code>part.schema.ts</code>, <code>telematics-position.schema.ts</code></td></tr>
+    <tr><td>Operations service/API</td><td><code>fleet/fleet-ops.service.ts</code>, <code>fleet/fleet-ops.controller.ts</code></td></tr>
+    <tr><td>Work orders/downtime</td><td><code>fleet/fleet.service.ts</code>, <code>fleet/schemas/maintenance-order.schema.ts</code></td></tr>
+    <tr><td>P&amp;L</td><td><code>reports/reports.service.ts</code>, <code>reports/reports.controller.ts</code></td></tr>
+    <tr><td>UI</td><td><code>features/fleet/pages/FleetOpsPage.tsx</code>; vehicle tabs under <code>features/fleet/components/Vehicle*</code></td></tr>
+    <tr><td>Reports UI</td><td><code>features/reports/reports-config.ts</code>, dashboard vehicle P&amp;L table</td></tr>
+    <tr><td>Tests</td><td><code>reports/asset-cost.spec.ts</code>, <code>e2e/api-fleet-ops-phase4.spec.ts</code></td></tr>
+  </table>
+
+  <div class="footer">
+    Phase 4 status · 20 Nov 2026 · Generated after backend build, 59 unit tests, frontend type-check/build, 12 targeted API E2E tests and the admin route UI test.
+  </div>
+</main>
+</body>
+</html>

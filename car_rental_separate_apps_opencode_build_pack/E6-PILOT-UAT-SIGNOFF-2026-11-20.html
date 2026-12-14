@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E6 Human pilot UAT sign-off</title>
+<style>
+  :root{--ink:#13201d;--soft:#4a5c57;--mute:#76867f;--line:#dce5e1;--bg:#f4f8f6;--brand:#0d6b57;--ok:#18794e;--warn:#a15c00;--danger:#b42318;--card:#fff;--tint:#eaf6f1;--blue:#1f4f82}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:linear-gradient(135deg,#0a3d33,#0d6b57 60%,#15866d);color:#fff;padding:42px 28px 36px}.wrap{max-width:1180px;margin:0 auto}
+  h1{margin:0 0 8px;font-size:32px;line-height:1.2;letter-spacing:-.02em}h2{margin:34px 0 12px;font-size:22px}h3{margin:20px 0 8px;font-size:16px}p{margin:8px 0}
+  .sub{opacity:.94;max-width:1020px}.pill{display:inline-block;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;margin:4px 6px 0 0}
+  main{max-width:1180px;margin:0 auto;padding:26px 22px 60px}.grid{display:grid;gap:16px}@media(min-width:900px){.grid.cols-3{grid-template-columns:repeat(3,1fr)}.grid.cols-2{grid-template-columns:1fr 1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 1px 2px rgba(16,40,32,.04)}.card h3{margin-top:0}
+  .stat{font-size:30px;font-weight:800;letter-spacing:-.03em}.muted{color:var(--mute)}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#eef5f2;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:#33564c}tr:last-child td{border-bottom:0}
+  code{background:#eef3f1;border:1px solid #dbe6e1;border-radius:5px;padding:1px 5px;font:12.5px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;word-break:break-word}
+  ul,ol{margin:8px 0;padding-left:22px}li{margin:4px 0}.callout{border-left:4px solid var(--brand);background:var(--tint);padding:12px 14px;border-radius:8px;margin:14px 0}.callout.warn{border-left-color:var(--warn);background:#fff7e8}.callout.danger{border-left-color:var(--danger);background:#fff0ee}
+  .ok{color:var(--ok);font-weight:700}.warn{color:var(--warn);font-weight:700}.danger{color:var(--danger);font-weight:700}.footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>E6: human pilot UAT sign-off</h1>
+    <p class="sub">The technical pilot UAT is 12/12. A tenant-scoped sign-off workflow now captures the five required business signatures, binds each one to the technical UAT evidence hash, and exposes progress in the admin console. No signatures have been fabricated.</p>
+    <div>
+      <span class="pill">Technical UAT: 12/12 PASS</span>
+      <span class="pill">Sign-off workflow: ready</span>
+      <span class="pill">Human signatures: 0/5 pending</span>
+      <span class="pill">Production: NO-GO until signed</span>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="grid cols-3">
+    <div class="card"><div class="stat">12/12</div><div class="muted">technical pilot checks passed</div></div>
+    <div class="card"><div class="stat">5</div><div class="muted">required human roles</div></div>
+    <div class="card"><div class="stat">0/5</div><div class="muted">real signatures recorded so far</div></div>
+  </div>
+
+  <div class="callout warn">
+    <strong>Honest status:</strong> E6 is not complete. The workflow, permissions, evidence binding and UI are ready, but the owner, branch manager, fleet manager, finance and support lead must each sign in person. API/UI test signatures were revoked and removed.
+  </div>
+
+  <h2>1. What was added</h2>
+  <table>
+    <tr><th>Item</th><th>Implementation</th></tr>
+    <tr>
+      <td><strong>Sign-off API</strong></td>
+      <td><code>GET /api/v1/pilot/uat/status</code> returns technical evidence, role progress, pending/rejected roles and conditions. <code>POST /api/v1/pilot/uat/signoff</code> records a signature. <code>POST /api/v1/pilot/uat/signoff/:id/revoke</code> preserves a revocation audit trail.</td>
+    </tr>
+    <tr>
+      <td><strong>Evidence binding</strong></td>
+      <td>Each signature stores the technical UAT evidence reference, its SHA-256 hash, the signer identity, role, decision, comments, conditions, IP, user agent, timestamp and a payload hash.</td>
+    </tr>
+    <tr>
+      <td><strong>Roles</strong></td>
+      <td>Owner, branch manager, fleet manager, finance and support lead. Completion requires approved or approved-with-conditions for all five. Rejection requires a comment.</td>
+    </tr>
+    <tr>
+      <td><strong>Access control</strong></td>
+      <td>Tenant admins and tenant staff can read/sign. Platform staff, drivers and customers are denied. Owner sign-off requires the tenant-owner role; each role must be signed by a different person. Optional <code>PILOT_UAT_SIGNER_MAP</code> restricts roles to named emails. A role can have only one active signature; revoked rows remain for audit.</td>
+    </tr>
+    <tr>
+      <td><strong>Admin UI</strong></td>
+      <td><code>/admin/pilot-uat</code> shows technical evidence, evidence hash, 0/5 progress, role status and a sign-off form. The page can be printed as the acceptance pack.</td>
+    </tr>
+    <tr>
+      <td><strong>Audit</strong></td>
+      <td>Every sign-off and revocation writes an append-only audit entry.</td>
+    </tr>
+  </table>
+
+  <h2>2. Technical UAT evidence</h2>
+  <table>
+    <tr><th>Metric</th><th>Result</th></tr>
+    <tr><td>Command</td><td><code>npm run pilot:uat</code></td></tr>
+    <tr><td>Branch</td><td>HSR Hub (demo workspace)</td></tr>
+    <tr><td>Checks</td><td class="ok">12 passed / 0 failed</td></tr>
+    <tr><td>Evidence JSON</td><td><code>car-rental-backend/backups/pilot-uat-2026-11-20T06-30-52-946Z.json</code></td></tr>
+    <tr><td>Evidence SHA-256</td><td><code>7ccaf892e6547119ba1708a2eda09cc46d7709b660c41e9ad1710a00b728fd2b</code></td></tr>
+    <tr><td>What it verifies</td><td>Branch tax/rate card/series/hours, quote pricing, work-order downtime, fuel/tyre costs, maintenance reconciliation, branch P&amp;L and consolidated totals.</td></tr>
+  </table>
+
+  <h2>3. Sign-off status</h2>
+  <table>
+    <tr><th>Role</th><th>Status</th><th>Action</th></tr>
+    <tr><td>Owner</td><td class="warn">Pending</td><td>Sign in at <code>/admin/pilot-uat</code>; record decision and comments.</td></tr>
+    <tr><td>Branch manager</td><td class="warn">Pending</td><td>Sign in at <code>/admin/pilot-uat</code>; record decision and comments.</td></tr>
+    <tr><td>Fleet manager</td><td class="warn">Pending</td><td>Sign in at <code>/admin/pilot-uat</code>; record decision and comments.</td></tr>
+    <tr><td>Finance</td><td class="warn">Pending</td><td>Sign in at <code>/admin/pilot-uat</code>; record decision and comments.</td></tr>
+    <tr><td>Support lead</td><td class="warn">Pending</td><td>Sign in at <code>/admin/pilot-uat</code>; record decision and comments.</td></tr>
+    <tr><td>Engineering</td><td class="ok">Technical UAT complete</td><td>20 Nov 2026; 12/12 checks and supporting API/UI suites.</td></tr>
+  </table>
+
+  <h2>4. Verification</h2>
+  <table>
+    <tr><th>Check</th><th>Result</th></tr>
+    <tr><td>Backend build</td><td class="ok">PASS</td></tr>
+    <tr><td>Backend unit suite</td><td class="ok">90/90 PASS</td></tr>
+    <tr><td>Broad API E2E</td><td class="ok">59/59 PASS</td></tr>
+    <tr><td>E6 API E2E</td><td class="ok">2/2 PASS — five distinct staff signers, owner-only enforcement, conditions, duplicate/one-person-per-role 409, rejection validation, platform/customer denial, revoke cleanup</td></tr>
+    <tr><td>Admin UI E2E</td><td class="ok">PASS — pilot UAT page, technical evidence, role progress</td></tr>
+    <tr><td>Frontend build</td><td class="ok">PASS</td></tr>
+    <tr><td><code>npm run verify:pilot-signoff</code></td><td class="warn">Expected FAIL — 0/5 approved, all five roles missing. Evidence: <code>backups/pilot-signoff-2026-11-20T07-00-28-995Z.json</code></td></tr>
+    <tr><td>Production gate validation</td><td class="ok">Rejects 0/5 evidence and stale/old evidence hashes; only accepts <code>gate=E6</code>, <code>ok=true</code>, 5/5 approved and no stale roles</td></tr>
+    <tr><td>Real human signatures</td><td class="warn">0/5 pending</td></tr>
+  </table>
+
+  <h2>5. How to close E6</h2>
+  <ol>
+    <li>Each named human signs in with their own account — do not share tokens or sign on someone else's behalf.</li>
+    <li>Open <code>/admin/pilot-uat</code>, choose the role, decision and comments; add conditions when approval is conditional.</li>
+    <li>Review the printed pack with the technical evidence hash and all five signatures.</li>
+    <li>Run <code>npm run verify:pilot-signoff</code>; it must report 5/5 approved with matching evidence hashes.</li>
+    <li>Set <code>PILOT_SIGNOFF_REF</code> to the resulting <code>backups/pilot-signoff-*.json</code>.</li>
+    <li>Only then run <code>PRODUCTION_GATE=1 npm run verify:production-gates</code>; E6 must pass with no invented signature.</li>
+  </ol>
+
+  <div class="footer">
+    E6 human pilot UAT sign-off - 20 Nov 2026. See <a href="PRODUCTION-PENDING-MASTER-2026-11-20.html">PRODUCTION-PENDING-MASTER-2026-11-20.html</a> for the authoritative production-pending register.
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase 6 — Hardening, Migration Rehearsal &amp; UAT Evidence</title>
+<style>
+  :root{--ink:#13201d;--soft:#4a5c57;--mute:#76867f;--line:#dce5e1;--bg:#f4f8f6;--brand:#0d6b57;--ok:#18794e;--warn:#a15c00;--danger:#b42318;--card:#fff;--tint:#eaf6f1}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:linear-gradient(135deg,#0a3d33,#0d6b57 60%,#15866d);color:#fff;padding:42px 28px 36px}.wrap{max-width:1180px;margin:0 auto}
+  h1{margin:0 0 8px;font-size:32px;line-height:1.2;letter-spacing:-.02em}h2{margin:34px 0 12px;font-size:22px}h3{margin:20px 0 8px;font-size:16px}p{margin:8px 0}
+  .sub{opacity:.92;max-width:940px}.pill{display:inline-block;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;margin:4px 6px 0 0}
+  main{max-width:1180px;margin:0 auto;padding:26px 22px 60px}.grid{display:grid;gap:16px}@media(min-width:900px){.grid.cols-2{grid-template-columns:1fr 1fr}.grid.cols-3{grid-template-columns:repeat(3,1fr)}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 1px 2px rgba(16,40,32,.04)}.card h3{margin-top:0}
+  .stat{font-size:30px;font-weight:800;letter-spacing:-.03em}.badge{display:inline-block;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:800}
+  .b-ok{background:#e6f5ec;color:#12633f}.b-warn{background:#fff3dd;color:#8a4e00}.b-danger{background:#ffe9e7;color:#9f1c12}.b-info{background:#e8f2ff;color:#1b4f9c}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#eef5f2;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#33564c}tr:last-child td{border-bottom:0}
+  code{background:#eef3f1;border:1px solid #dbe6e1;border-radius:5px;padding:1px 5px;font:13px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace}
+  ul{margin:8px 0;padding-left:20px}li{margin:4px 0}.callout{border-left:4px solid var(--brand);background:var(--tint);padding:12px 14px;border-radius:8px;margin:14px 0}.callout.warn{border-left-color:var(--warn);background:#fff7e8}.callout.danger{border-left-color:var(--danger);background:#fff0ee}
+  .muted{color:var(--mute)}.ok{color:var(--ok);font-weight:700}.warn{color:var(--warn);font-weight:700}.danger{color:var(--danger);font-weight:700}.footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+  .toc a{color:var(--brand);text-decoration:none;font-weight:600}.toc a:hover{text-decoration:underline}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Phase 6 delivered — Hardening, migration rehearsal and UAT evidence</h1>
+    <p class="sub">Security probes, branch/tenant isolation, load smoke, index audit, backup/restore/rollback rehearsal, runbooks, training and pilot rollout gates.</p>
+    <div>
+      <span class="pill">Backend 90/90 unit PASS</span>
+      <span class="pill">Frontend 11/11 unit PASS</span>
+      <span class="pill">Broad API E2E 59/59 PASS</span>
+      <span class="pill">Load smoke 0 errors</span>
+      <span class="pill">Index audit PASS</span>
+      <span class="pill">Restore + rollback PASS</span>
+      <span class="pill">Admin UI route test PASS</span>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="grid cols-3">
+    <div class="card"><div class="stat">59/59</div><div class="muted">broad API E2E tests across core, branch, tenant, role, fleet, bookings, reports and Phase 6 security</div></div>
+    <div class="card"><div class="stat">158</div><div class="muted">load-smoke requests at 8 concurrency with 0 errors and p95 1,470 ms</div></div>
+    <div class="card"><div class="stat">69</div><div class="muted">collections restored and verified in the backup/restore/rollback rehearsal (5,665 docs)</div></div>
+  </div>
+
+  <div class="card toc" style="margin-top:18px">
+    <strong>Contents</strong>
+    <p>
+      <a href="#scope">1. Scope delivered</a> ·
+      <a href="#security">2. Security probes</a> ·
+      <a href="#load">3. Load smoke</a> ·
+      <a href="#index">4. Index audit</a> ·
+      <a href="#backup">5. Backup/restore/rollback</a> ·
+      <a href="#uat">6. UAT &amp; training</a> ·
+      <a href="#evidence">7. Evidence</a> ·
+      <a href="#gaps">8. Remaining gaps</a>
+    </p>
+  </div>
+
+  <h2 id="scope">1. Scope delivered</h2>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>Security hardening</h3>
+      <ul>
+        <li>Branch/tenant IDOR probes on vehicles, fuel, maintenance, incidents, tyres and reports.</li>
+        <li>Compliance force-bypass probe.</li>
+        <li>Price-tamper probe.</li>
+        <li>Security headers verified on the API.</li>
+        <li>Two-tenant isolation for Phase 4/5 endpoints.</li>
+        <li>New compound indexes for bookings, drivers and audit logs.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Operational readiness</h3>
+      <ul>
+        <li>Dependency-free load smoke script with p50/p95/p99 and error-rate thresholds.</li>
+        <li>Index audit script with evidence JSON.</li>
+        <li>Backup/restore/rollback rehearsal script using a scratch database.</li>
+        <li>Admin/branch runbook.</li>
+        <li>Role-based training guide.</li>
+        <li>Pilot rollout and UAT plan with go/no-go gate.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 id="security">2. Security probes</h2>
+  <table>
+    <tr><th>Probe</th><th>Expected</th><th>Result</th></tr>
+    <tr><td>Branch manager requests another branch P&amp;L / vehicle P&amp;L</td><td>403</td><td class="ok">PASS</td></tr>
+    <tr><td>Branch manager requests another branch asset 360</td><td>403/404</td><td class="ok">PASS</td></tr>
+    <tr><td>Branch manager consolidated view</td><td>Only own branch or 403</td><td class="ok">PASS</td></tr>
+    <tr><td>Bus with missing compliance + forced booking</td><td>Rejected before creation</td><td class="ok">PASS</td></tr>
+    <tr><td>Client discount/price tampering</td><td>Server total remains authoritative</td><td class="ok">PASS</td></tr>
+    <tr><td>Two-tenant vehicle / asset-360 / fuel / plans / incidents / tyres</td><td>No leak; cross-write rejected</td><td class="ok">PASS</td></tr>
+    <tr><td>Security headers</td><td><code>nosniff</code> + CSP/frame protection</td><td class="ok">PASS</td></tr>
+  </table>
+  <div class="callout">
+    <strong>Index review fixes:</strong> added
+    <code>bookings {companyId, branchId, status, scheduledAt}</code>,
+    <code>drivers {companyId, branchId, status}</code>,
+    <code>drivers {companyId, branchIds, status}</code>,
+    and <code>auditlogs {companyId, branchId, at}</code>.
+  </div>
+
+  <h2 id="load">3. Load smoke</h2>
+  <table>
+    <tr><th>Metric</th><th>Result</th></tr>
+    <tr><td>Duration / concurrency</td><td>10 s / 8 workers</td></tr>
+    <tr><td>Requests / RPS</td><td>252 / 25.2</td></tr>
+    <tr><td>Status codes</td><td>252 × 200, 0 errors</td></tr>
+    <tr><td>p50 / p95 / p99</td><td>423.32 ms / 1,470.17 ms / 1,715.82 ms</td></tr>
+    <tr><td>Thresholds</td><td>p95 ≤ 1,500 ms; error rate ≤ 1%</td></tr>
+    <tr><td>Result</td><td class="ok">PASS</td></tr>
+  </table>
+  <p>Read paths exercised: vehicles, bookings, branch P&amp;L, consolidated dashboard, fleet-ops summary and availability dashboard.</p>
+
+  <h2 id="index">4. Index audit</h2>
+  <p>Required indexes verified for 11 collections: vehicles, bookings, drivers, maintenance orders, maintenance plans, fuel logs, tyres, incidents, telematics positions, expenses and audit logs.</p>
+  <pre><code>npm run audit:indexes
+[OK] vehicles: 3 required index(es) present
+[OK] bookings: 4 required index(es) present
+[OK] drivers: 3 required index(es) present
+...
+[OK] auditlogs: 3 required index(es) present</code></pre>
+  <p>Evidence JSON is written to <code>car-rental-backend/backups/index-audit-*.json</code>.</p>
+
+  <h2 id="backup">5. Backup / restore / rollback rehearsal</h2>
+  <ol>
+    <li>Copy every non-system collection + index from <code>car-rental</code> into a scratch DB.</li>
+    <li>Verify document counts and index sets.</li>
+    <li>Insert a simulated failed-migration probe into the scratch DB only.</li>
+    <li>Drop the damaged scratch DB and restore again from source.</li>
+    <li>Verify counts/indexes again, then drop the scratch DB.</li>
+  </ol>
+  <table>
+    <tr><th>Check</th><th>Result</th></tr>
+    <tr><td>Collections</td><td>67</td></tr>
+    <tr><td>Documents</td><td>5,665</td></tr>
+    <tr><td>First restore verification</td><td class="ok">PASS</td></tr>
+    <tr><td>Rollback restore verification</td><td class="ok">PASS</td></tr>
+    <tr><td>Source database mutated</td><td class="ok">No</td></tr>
+    <tr><td>Evidence</td><td><code>car-rental-backend/backups/rehearsal-2026-11-20T03-15-03-705Z.json</code></td></tr>
+  </table>
+  <div class="callout warn">
+    The rehearsal validates the backup/restore mechanism, not a production schema migration. A production restore still requires an approved change window and a fresh backup.
+  </div>
+
+  <h2 id="uat">6. UAT, runbooks and training</h2>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>Documents</h3>
+      <ul>
+        <li><code>RUNBOOK-ADMIN-BRANCH-2026-11-20.md</code> — daily/weekly/monthly operations, backup, incidents, escalation.</li>
+        <li><code>TRAINING-GUIDE-2026-11-20.md</code> — workspace, fleet, pricing, bookings, operations, reports, finance.</li>
+        <li><code>PILOT-ROLLOUT-PLAN-2026-11-20.md</code> — cohort, UAT scenarios, go/no-go, rollback, sign-off.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>UAT scenarios</h3>
+      <ul>
+        <li>Tenant/branch isolation.</li>
+        <li>Compliance bypass attempt.</li>
+        <li>Rate-card minimum/unit pricing.</li>
+        <li>Downtime block + release.</li>
+        <li>Car, bus, truck, JCB/crane booking flow.</li>
+        <li>Branch P&amp;L vs consolidated totals.</li>
+        <li>Scoped export + PII masking.</li>
+        <li>Load, index, backup/rollback.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 id="evidence">7. Evidence</h2>
+  <table>
+    <tr><th>Check</th><th>Command / file</th><th>Result</th></tr>
+    <tr><td>Backend build</td><td><code>npm run build</code></td><td class="ok">PASS</td></tr>
+    <tr><td>Backend unit</td><td><code>npx jest --silent</code></td><td class="ok">90/90</td></tr>
+    <tr><td>Frontend unit</td><td><code>npm test -- --run</code></td><td class="ok">11/11</td></tr>
+    <tr><td>Frontend type-check</td><td><code>npx tsc --noEmit</code></td><td class="ok">PASS</td></tr>
+    <tr><td>Frontend build</td><td><code>npm run build</code></td><td class="ok">PASS</td></tr>
+    <tr><td>Broad API E2E</td><td>core + branch + tenant + role + Phase 3/4/5/6</td><td class="ok">59/59</td></tr>
+    <tr><td>Admin UI route</td><td><code>e2e/ui-admin.spec.ts</code></td><td class="ok">PASS</td></tr>
+    <tr><td>Load smoke</td><td><code>npm run load:smoke</code></td><td class="ok">PASS</td></tr>
+    <tr><td>Index audit</td><td><code>npm run audit:indexes</code></td><td class="ok">PASS</td></tr>
+    <tr><td>Backup/restore/rollback</td><td><code>npm run rehearse:backup-restore</code></td><td class="ok">PASS</td></tr>
+  </table>
+
+  <h2 id="gaps">8. Remaining gaps / overall sign-off</h2>
+  <div class="callout danger">
+    <strong>Update: Phase 1 BranchConfig was closed after this Phase 6 report. See <code>PHASE-1-BRANCHCONFIG-STATUS-2026-11-20.html</code> and <code>PILOT-EXECUTION-REPORT-2026-11-20.html</code>. Overall production sign-off remains conditional on the non-code items below.</strong>
+  </div>
+  <ul>
+    <li><strong>Phase 1 BranchConfig: CLOSED.</strong> Branch-specific tax, default rate cards, invoice series, operating hours, asset-class allow-list, compliance overrides and parent inheritance are implemented and verified in the Phase 1 E2E and one-branch pilot.</li>
+    <li><strong>Real provider credentials</strong> (Razorpay live, SMS/email, telematics vendor) are not configured in this local/demo environment.</li>
+    <li><strong>DPDP/legal program</strong> (formal notice, consent ledger, retention schedule, DPO/grievance SLA, breach playbook) requires legal sign-off.</li>
+    <li><strong>Production observability</strong> (OpenTelemetry, error tracking, alert routing, on-call rota) is not provisioned here.</li>
+    <li><strong>Load smoke is a local read-path smoke</strong>, not a full production capacity test; run against staging with realistic data and write traffic.</li>
+    <li><strong>Backup rehearsal uses a scratch-copy mechanism</strong>; validate `mongodump`/`mongorestore` with the production provider and retention policy.</li>
+    <li><strong>Pilot UAT still needs human sign-off</strong> from owner, branch, fleet, finance and support leads using the pilot plan.</li>
+  </ul>
+
+  <h2>9. Recommendation</h2>
+  <p><strong>Recommended next step:</strong> close Phase 1 BranchConfig, then run the pilot UAT with one branch. Do not represent the platform as fully production-complete until Phase 1 and the legal/provider/observability items above are closed.</p>
+
+  <div class="footer">
+    Phase 6 status · 20 Nov 2026 · Evidence generated from backend/frontend builds, unit tests, 35 API E2E tests, load smoke, index audit and backup/restore/rollback rehearsal.
+  </div>
+</main>
+</body>
+</html>

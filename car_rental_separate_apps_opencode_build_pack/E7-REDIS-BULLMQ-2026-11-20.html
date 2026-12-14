@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E7 Redis and BullMQ production behaviour</title>
+<style>
+  :root{--ink:#13201d;--soft:#4a5c57;--mute:#76867f;--line:#dce5e1;--bg:#f4f8f6;--brand:#0d6b57;--ok:#18794e;--warn:#a15c00;--danger:#b42318;--card:#fff;--tint:#eaf6f1;--blue:#1f4f82}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:linear-gradient(135deg,#0a3d33,#0d6b57 60%,#15866d);color:#fff;padding:42px 28px 36px}.wrap{max-width:1180px;margin:0 auto}
+  h1{margin:0 0 8px;font-size:32px;line-height:1.2;letter-spacing:-.02em}h2{margin:34px 0 12px;font-size:22px}h3{margin:20px 0 8px;font-size:16px}p{margin:8px 0}
+  .sub{opacity:.94;max-width:1020px}.pill{display:inline-block;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;margin:4px 6px 0 0}
+  main{max-width:1180px;margin:0 auto;padding:26px 22px 60px}.grid{display:grid;gap:16px}@media(min-width:900px){.grid.cols-3{grid-template-columns:repeat(3,1fr)}.grid.cols-2{grid-template-columns:1fr 1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 1px 2px rgba(16,40,32,.04)}.card h3{margin-top:0}
+  .stat{font-size:30px;font-weight:800;letter-spacing:-.03em}.muted{color:var(--mute)}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#eef5f2;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:#33564c}tr:last-child td{border-bottom:0}
+  code{background:#eef3f1;border:1px solid #dbe6e1;border-radius:5px;padding:1px 5px;font:12.5px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;word-break:break-word}
+  ul,ol{margin:8px 0;padding-left:22px}li{margin:4px 0}.callout{border-left:4px solid var(--brand);background:var(--tint);padding:12px 14px;border-radius:8px;margin:14px 0}.callout.warn{border-left-color:var(--warn);background:#fff7e8}.callout.danger{border-left-color:var(--danger);background:#fff0ee}
+  .ok{color:var(--ok);font-weight:700}.warn{color:var(--warn);font-weight:700}.danger{color:var(--danger);font-weight:700}.footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>E7: Redis and BullMQ production behaviour</h1>
+    <p class="sub">The production path now uses BullMQ repeatable jobs and workers when Redis is available. A real Redis drill proved two workers process 20 jobs exactly once, and the running app registered all four recurring maintenance jobs and delivered a notification through the queue.</p>
+    <div>
+      <span class="pill">Redis 8.10.3 + BullMQ 6.7.8</span>
+      <span class="pill">20/20 jobs, 0 duplicates</span>
+      <span class="pill">2 workers, 10/10 distribution</span>
+      <span class="pill">Managed Redis failover: pending</span>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="grid cols-3">
+    <div class="card"><div class="stat">20/20</div><div class="muted">jobs processed exactly once</div></div>
+    <div class="card"><div class="stat">0</div><div class="muted">duplicate job executions</div></div>
+    <div class="card"><div class="stat">4</div><div class="muted">repeatable maintenance schedulers</div></div>
+  </div>
+
+  <h2>1. What changed</h2>
+  <table>
+    <tr><th>Area</th><th>Implementation</th></tr>
+    <tr>
+      <td><strong>BullMQ workers</strong></td>
+      <td>Added <code>bullmq@6.7.8</code>. <code>QueueService</code> starts a worker with concurrency 1 on every instance; BullMQ’s Redis lock ensures one worker processes each job.</td>
+    </tr>
+    <tr>
+      <td><strong>Repeatable jobs</strong></td>
+      <td>Four job schedulers replace the in-process timers when BullMQ is active: notification recovery (60s), tenant lifecycle (15m), no-show sweep (15m, also cleans expired pending availability rows) and document expiry (6h).</td>
+    </tr>
+    <tr>
+      <td><strong>Scheduler fallback</strong></td>
+      <td><code>SchedulerService</code> detects BullMQ and stays inactive; without Redis/BullMQ it keeps the documented in-process development fallback.</td>
+    </tr>
+    <tr>
+      <td><strong>Notification jobs</strong></td>
+      <td>Notifications are enqueued as BullMQ jobs with deterministic IDs, 5 attempts and exponential backoff. The worker calls <code>deliverQueued()</code>; the in-memory queue remains the development fallback.</td>
+    </tr>
+    <tr>
+      <td><strong>Readiness</strong></td>
+      <td><code>/health/ready</code> now includes a <code>queue</code> check. With <code>REQUIRE_REDIS=true</code> or in production, the check fails unless the BullMQ worker is running.</td>
+    </tr>
+    <tr>
+      <td><strong>Status endpoint</strong></td>
+      <td><code>GET /api/v1/health/queue</code> returns worker state, job counts and the registered repeatable schedulers (optionally protected by <code>METRICS_TOKEN</code>).</td>
+    </tr>
+    <tr>
+      <td><strong>Gate</strong></td>
+      <td><code>npm run verify:redis</code> writes E7 evidence. <code>verify:production-gates</code> validates <code>REDIS_BULLMQ_REF</code>, two-worker uniqueness and repeatables.</td>
+    </tr>
+  </table>
+
+  <h2>2. Drill results</h2>
+  <table>
+    <tr><th>Check</th><th>Result</th></tr>
+    <tr><td>Redis PING / SET / GET / DEL</td><td class="ok">PASS</td></tr>
+    <tr><td>Redis version</td><td class="ok">8.10.3</td></tr>
+    <tr><td>Workers</td><td class="ok">2</td></tr>
+    <tr><td>Jobs submitted</td><td class="ok">20</td></tr>
+    <tr><td>Unique job IDs processed</td><td class="ok">20 / 20</td></tr>
+    <tr><td>Duplicate executions</td><td class="ok">0</td></tr>
+    <tr><td>Worker distribution</td><td class="ok">worker1: 10, worker2: 10</td></tr>
+    <tr><td>Repeatable scheduler</td><td class="ok">Registered and read back</td></tr>
+    <tr><td>Duration</td><td>463 ms</td></tr>
+    <tr><td>Evidence</td><td><code>car-rental-backend/backups/redis-bullmq-2026-11-20T08-02-16-608Z.json</code></td></tr>
+  </table>
+
+  <h2>3. Running application evidence</h2>
+  <table>
+    <tr><th>Check</th><th>Result</th></tr>
+    <tr><td><code>/health/ready</code> Redis</td><td class="ok">PONG</td></tr>
+    <tr><td><code>/health/ready</code> queue</td><td class="ok">BullMQ worker active</td></tr>
+    <tr><td><code>/health/queue</code> schedulers</td><td class="ok">notification-recovery, tenant-lifecycle, no-show, document-expiry</td></tr>
+    <tr><td>Notification created through API</td><td class="ok">status <code>sent</code>, attempts <code>1</code></td></tr>
+    <tr><td>In-process scheduler</td><td class="ok">Inactive while BullMQ owns recurring jobs</td></tr>
+    <tr><td>Maintenance jobs completed</td><td class="ok">Observed 4+ completed jobs during startup</td></tr>
+  </table>
+
+  <h2>4. Commands</h2>
+  <pre><code># Real Redis + two-worker BullMQ drill
+REDIS_URL=redis://127.0.0.1:6379 npm run verify:redis
+
+# Production gate (after setting REDIS_BULLMQ_REF)
+REQUIRE_REDIS=true REDIS_VERIFIED=1 \
+  REDIS_BULLMQ_REF=backups/redis-bullmq-&lt;stamp&gt;.json \
+  PRODUCTION_GATE=1 npm run verify:production-gates</code></pre>
+
+  <h2>5. Remaining E7 production evidence</h2>
+  <ul>
+    <li>Run the same drill against the managed production Redis (Azure Cache for Redis or Upstash) with TLS and private networking.</li>
+    <li>Verify provider failover, persistence/AOF, eviction policy and reconnect behaviour after a forced failover.</li>
+    <li>Run two application instances against the managed Redis and confirm one worker owns each repeatable job.</li>
+    <li>Set <code>REQUIRE_REDIS=true</code>, <code>REDIS_VERIFIED=1</code> and <code>REDIS_BULLMQ_REF</code> only after that production drill.</li>
+  </ul>
+
+  <div class="callout warn">
+    <strong>Status:</strong> Redis/BullMQ code and local production-behaviour verification are complete. The managed Redis provider/failover evidence is still external, so E7 remains open for production go-live.
+  </div>
+
+  <div class="footer">
+    E7 Redis and BullMQ - 20 Nov 2026. See <a href="PRODUCTION-PENDING-MASTER-2026-11-20.html">PRODUCTION-PENDING-MASTER-2026-11-20.html</a> for the authoritative production-pending register.
+  </div>
+</main>
+</body>
+</html>
