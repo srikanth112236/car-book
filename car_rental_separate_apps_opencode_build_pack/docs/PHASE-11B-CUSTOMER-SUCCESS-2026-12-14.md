@@ -65,8 +65,9 @@ Closes M12 in `docs/PENDING-INTERNAL-BACKLOG-2026-12-14.md`.
 New tests:
 - `customer-success.spec.ts` — score bands, missing-data default, daily snapshot
   upsert, audience dedupe, churn capture, empty-audience rejection.
-- `api-customer-success.spec.ts` — create → recompute → at-risk queue → churn →
-  churned/win-back → invalid reason 400 → reactivate.
+- `api-customer-success.spec.ts` — create → recompute → at-risk queue → lifecycle
+  campaign dispatch → churn → churned/win-back → invalid reason 400 →
+  reactivate.
 - `ui-customer-success.spec.ts` — summary/queue/campaign controls render.
 
 ## Remaining

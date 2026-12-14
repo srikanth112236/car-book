@@ -32,6 +32,19 @@ test.describe('Customer success (M12)', () => {
     const summaryBefore = await apiGet(request, tenant.token, '/customers/success/summary');
     expect(summaryBefore.status).toBe(200);
 
+    const campaign = await apiPost(request, tenant.token, '/customers/success/campaign', {
+      segment: 'at-risk',
+      title: `E2E Win-back ${token}`,
+      subject: 'A reason to come back',
+      htmlContent: `<p>Hello {{customer_name}}, use {{discount_code}} for {{discount_value}} off.</p>`,
+      discountCode: `CS${token.replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(-8) || 'BACK10'}`,
+      discountType: 'percentage',
+      discountValue: 10,
+    });
+    expect(campaign.status, JSON.stringify(campaign.body).slice(0, 300)).toBeLessThan(400);
+    expect(campaign.body.segment).toBe('at-risk');
+    expect(Number(campaign.body.recipientCount)).toBeGreaterThanOrEqual(1);
+
     const churn = await apiPost(request, tenant.token, `/customers/${id}/churn`, {
       reason: 'price',
       note: 'E2E found a cheaper option',
