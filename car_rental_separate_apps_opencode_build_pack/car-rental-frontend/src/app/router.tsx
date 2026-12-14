@@ -26,6 +26,7 @@ const LeadDetailPage = lazy(() => import('@/features/leads/pages/LeadDetailPage'
 const FollowUpsPage = lazy(() => import('@/features/leads/pages/FollowUpsPage').then((m) => ({ default: m.FollowUpsPage })));
 const CustomerListPage = lazy(() => import('@/features/customers/pages/CustomerListPage').then((m) => ({ default: m.CustomerListPage })));
 const CustomerSuccessPage = lazy(() => import('@/features/customers/pages/CustomerSuccessPage').then((m) => ({ default: m.CustomerSuccessPage })));
+const ReviewModerationPage = lazy(() => import('@/features/customers/pages/ReviewModerationPage').then((m) => ({ default: m.ReviewModerationPage })));
 const CustomerDetailPage = lazy(() => import('@/features/customers/pages/CustomerDetailPage').then((m) => ({ default: m.CustomerDetailPage })));
 const BookingListPage = lazy(() => import('@/features/bookings/pages/BookingListPage').then((m) => ({ default: m.BookingListPage })));
 const BookingCreatePage = lazy(() => import('@/features/bookings/pages/BookingCreatePage').then((m) => ({ default: m.BookingCreatePage })));
@@ -551,6 +552,15 @@ export const router = createBrowserRouter(
           </RequirePermission>
         ),
         handle: { crumb: 'Customers' },
+      },
+      {
+        path: 'reviews',
+        element: (
+          <RequirePermission permission="customers.view">
+            <ReviewModerationPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Review moderation' },
       },
       {
         path: 'customers/success',

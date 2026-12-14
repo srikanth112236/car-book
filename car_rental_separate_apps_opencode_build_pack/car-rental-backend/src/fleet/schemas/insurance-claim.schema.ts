@@ -22,6 +22,8 @@ export class InsuranceClaim {
   @Prop() surveyedAt?: Date;
   @Prop() settledAt?: Date;
   @Prop() settlementRef?: string;
+  @Prop() settlementId?: string;
+  @Prop() settledAmount?: number;
   @Prop({ type: [Object], default: [] }) documents: Record<string, any>[];
   @Prop() notes?: string;
   @Prop() createdBy?: string;

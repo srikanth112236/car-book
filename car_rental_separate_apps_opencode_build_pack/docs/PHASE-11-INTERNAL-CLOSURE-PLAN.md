@@ -184,6 +184,9 @@ old version retained as historical.
 
 ## Phase E — fleet and finance operations
 
+**Status: DONE 14 Dec 2026.** Evidence:
+`docs/PHASE-11E-FLEET-FINANCE-OPS-2026-12-14.md`.
+
 - Preventive maintenance: daily scheduler calls `generateDueWorkOrders` per
   company with dedupe; test that re-running creates no duplicate work order.
 - Insurance claims: surveyor assignment, document pack, settlement posting

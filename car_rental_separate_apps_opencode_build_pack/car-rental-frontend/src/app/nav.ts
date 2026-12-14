@@ -57,6 +57,7 @@ export const ADMIN_NAV: NavItem[] = [
       { label: 'Pipeline', to: '/admin/leads/pipeline', icon: 'dot', permission: 'leads.view' },
       { label: 'Customers', to: '/admin/customers', icon: 'dot', permission: 'customers.view' },
       { label: 'Customer success', to: '/admin/customers/success', icon: 'dot', permission: 'customers.view' },
+      { label: 'Review moderation', to: '/admin/reviews', icon: 'dot', permission: 'customers.view' },
       { label: 'Follow-ups', to: '/admin/followups', icon: 'dot', permission: 'leads.view' },
     ],
   },

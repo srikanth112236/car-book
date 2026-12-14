@@ -221,6 +221,24 @@ export function ComplianceCenterPage() {
     } finally { setBusy(false); }
   };
 
+  const settleClaim = async (claim: any) => {
+    const approved = Number(
+      window.prompt('Approved settlement amount (INR)', String(claim.approvedAmount || claim.claimedAmount || 0)) || 0,
+    );
+    if (!approved || approved <= 0) return;
+    const reference = window.prompt('Insurer settlement reference (optional)', claim.settlementRef || '') || '';
+    try {
+      await api(`/insurance-claims/${claim._id}`, {
+        method: 'PATCH',
+        body: { status: 'settled', approvedAmount: approved, settlementRef: reference },
+      });
+      toast('Claim settled and posted to the insurance recovery ledger', 'ok');
+      await load();
+    } catch (err: any) {
+      toast(err?.message || 'Failed to settle claim', 'danger');
+    }
+  };
+
   const seedInspectionTemplates = async () => {
     setBusy(true);
     try {
@@ -571,7 +589,15 @@ export function ComplianceCenterPage() {
                 <Badge tone={c.status === 'settled' ? 'ok' : c.status === 'rejected' ? 'danger' : 'warn'}>
                   {CLAIM_STATUS[c.status] ?? 'In progress'}
                 </Badge>
+                {c.status === 'settled' && (
+                  <span className="ml-2 text-xs font-semibold text-emerald-700">
+                    settled ₹{Number(c.settledAmount || c.approvedAmount || 0).toLocaleString('en-IN')}
+                  </span>
+                )}
               </span>
+              {c.status !== 'settled' && c.status !== 'rejected' && (
+                <Button size="sm" variant="secondary" onClick={() => void settleClaim(c)}>Settle claim</Button>
+              )}
             </li>
           ))}
           {claims.length === 0 && <li className="text-ink-mute">No insurance claims recorded.</li>}

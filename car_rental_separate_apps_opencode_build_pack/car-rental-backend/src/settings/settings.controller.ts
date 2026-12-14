@@ -60,6 +60,17 @@ export class SettingsController {
     return this.integrations.createApiKey(u.companyId, u.email, body);
   }
 
+  @RequireFeature('apiWebhooks')
+  @RequirePermissions('settings.manage')
+  @Post('api-keys/:id/rotate')
+  rotateApiKey(
+    @CurrentUser() u: AuthUser,
+    @Param('id') id: string,
+    @Body() body: { graceHours?: number },
+  ) {
+    return this.integrations.rotateApiKey(u.companyId, u.email, id, body?.graceHours);
+  }
+
   @RequirePermissions('settings.manage')
   @Delete('api-keys/:id')
   revokeApiKey(@CurrentUser() u: AuthUser, @Param('id') id: string) {

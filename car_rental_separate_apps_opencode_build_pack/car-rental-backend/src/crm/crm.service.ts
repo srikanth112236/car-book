@@ -25,6 +25,7 @@ import { generateDefaultPassword } from '../common/utils/password.util';
 import { EventsService } from '../events/events.service';
 
 import { User, UserDocument } from '../users/schemas/user.schema';
+import { CustomerReview, CustomerReviewDocument } from '../portal/schemas/customer-review.schema';
 import * as bcrypt from 'bcryptjs';
 import { computeLeadScore } from './utils/lead-scoring.util';
 
@@ -49,6 +50,7 @@ export class CrmService {
     @InjectModel(User.name) private users: Model<UserDocument>,
     @InjectModel(Booking.name) private bookings: Model<BookingDocument>,
     @InjectModel(Payment.name) private payments: Model<PaymentDocument>,
+    @InjectModel(CustomerReview.name) private reviews: Model<CustomerReviewDocument>,
     private counters: CounterService,
     private events: EventsService,
     private quotas: QuotaService,
@@ -904,6 +906,65 @@ export class CrmService {
       );
     }
     return c;
+  }
+
+  async listReviews(user: AuthUser, q: any = {}) {
+    const filter: any = { companyId: user.companyId };
+    if (q.status) filter.status = String(q.status);
+    if (q.rating) filter.rating = Number(q.rating);
+    if (q.driverId) filter.driverId = String(q.driverId);
+    const rows: any[] = await this.reviews
+      .find(filter)
+      .sort({ createdAt: -1 })
+      .limit(Math.min(Number(q.limit) || 200, 500))
+      .lean();
+    const bookingIds = Array.from(new Set(rows.map((row) => String(row.bookingId)).filter(Boolean)));
+    const customerIds = Array.from(new Set(rows.map((row) => String(row.customerId)).filter(Boolean)));
+    const [bookings, customers] = await Promise.all([
+      bookingIds.length
+        ? this.bookings.find({ _id: { $in: bookingIds }, companyId: user.companyId }).select('bookingNumber').lean()
+        : [],
+      customerIds.length
+        ? this.customers
+            .find({ _id: { $in: customerIds }, companyId: user.companyId })
+            .select('name phone customerNumber')
+            .lean()
+        : [],
+    ]);
+    const bookingMap = new Map((bookings as any[]).map((row) => [String(row._id), row.bookingNumber]));
+    const customerMap = new Map((customers as any[]).map((row) => [String(row._id), row]));
+    return rows.map((row) => ({
+      ...row,
+      bookingNumber: bookingMap.get(String(row.bookingId)) || null,
+      customerName: customerMap.get(String(row.customerId))?.name || null,
+      customerNumber: customerMap.get(String(row.customerId))?.customerNumber || null,
+    }));
+  }
+
+  async updateReview(user: AuthUser, id: string, dto: any) {
+    const review: any = await this.reviews.findOne({ _id: id, companyId: user.companyId });
+    if (!review) throw new NotFoundException('Review not found');
+    if (dto?.status !== undefined) {
+      if (!['pending', 'published', 'rejected'].includes(String(dto.status))) {
+        throw new BadRequestException('Invalid review status');
+      }
+      review.status = dto.status;
+    }
+    if (dto?.staffResponse !== undefined) {
+      review.staffResponse = dto.staffResponse ? String(dto.staffResponse).slice(0, 2000) : undefined;
+    }
+    if (dto?.disputeStatus !== undefined) {
+      if (!['open', 'resolved', 'rejected'].includes(String(dto.disputeStatus))) {
+        throw new BadRequestException('Invalid dispute status');
+      }
+      review.driverDispute = {
+        ...(review.driverDispute || {}),
+        status: dto.disputeStatus,
+        ...(dto.disputeStatus !== 'open' ? { resolvedAt: new Date() } : {}),
+      };
+    }
+    await review.save();
+    return review;
   }
 
   async deleteCustomer(user: AuthUser, id: string) {

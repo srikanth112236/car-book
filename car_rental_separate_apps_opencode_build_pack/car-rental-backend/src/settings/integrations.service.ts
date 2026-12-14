@@ -78,8 +78,41 @@ export class IntegrationsService implements OnApplicationBootstrap {
 
   async listApiKeys(companyId: string) {
     return this.apiKeys.find({ companyId })
-      .select('name prefix scopes active createdBy lastUsedAt usageCount lastUsedIp lastUsedPath lastUsedMethod createdAt')
+      .select('name prefix scopes active createdBy lastUsedAt usageCount lastUsedIp lastUsedPath lastUsedMethod createdAt expiresAt rotatedFromId replacementId')
       .sort({ createdAt: -1 }).lean();
+  }
+
+  async rotateApiKey(companyId: string, actor: string, id: string, graceHours = 24) {
+    const old: any = await this.apiKeys.findOne({ _id: id, companyId, active: true });
+    if (!old) throw new NotFoundException('Active API key not found');
+    const raw = `wh_live_${crypto.randomBytes(24).toString('base64url')}`;
+    const prefix = raw.slice(0, 16);
+    const keyHash = crypto.createHash('sha256').update(raw).digest('hex');
+    const hours = Math.min(Math.max(Number(graceHours) || 24, 1), 168);
+    const expiresAt = new Date(Date.now() + hours * 3600_000);
+    const replacement = await this.apiKeys.create({
+      companyId,
+      name: old.name,
+      prefix,
+      keyHash,
+      scopes: old.scopes,
+      active: true,
+      createdBy: actor,
+      rotatedFromId: String(old._id),
+    });
+    old.expiresAt = expiresAt;
+    old.replacementId = String(replacement._id);
+    await old.save();
+    return {
+      id: String(replacement._id),
+      name: replacement.name,
+      prefix,
+      key: raw,
+      scopes: replacement.scopes,
+      replacesPrefix: old.prefix,
+      oldKeyExpiresAt: expiresAt,
+      graceHours: hours,
+    };
   }
 
   async revokeApiKey(companyId: string, id: string) {
@@ -95,7 +128,11 @@ export class IntegrationsService implements OnApplicationBootstrap {
   async authenticate(rawKey: string, meta?: { ip?: string; path?: string; method?: string }): Promise<any | null> {
     if (!rawKey) return null;
     const keyHash = crypto.createHash('sha256').update(String(rawKey)).digest('hex');
-    const doc = await this.apiKeys.findOne({ keyHash, active: true }).lean();
+    const doc = await this.apiKeys.findOne({
+      keyHash,
+      active: true,
+      $or: [{ expiresAt: { $exists: false } }, { expiresAt: null }, { expiresAt: { $gt: new Date() } }],
+    }).lean();
     if (!doc) return null;
     await this.apiKeys.updateOne(
       { _id: doc._id },

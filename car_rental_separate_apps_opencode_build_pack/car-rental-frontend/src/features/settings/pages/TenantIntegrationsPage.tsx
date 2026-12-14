@@ -137,13 +137,34 @@ export function TenantIntegrationsPage() {
   };
 
   const turnOffKey = async (key: any) => {
-    if (!window.confirm(`Turn off “${key.name}”? Any app using this key will stop working immediately.`)) return;
+    if (!window.confirm(`Turn off "${key.name}"? Any app using this key will stop working immediately.`)) return;
     try {
       await api(`/api-keys/${key._id}`, { method: 'DELETE' });
       toast('Access key turned off.', 'ok');
       await load();
     } catch (err: any) {
       toast(err?.message || 'We could not turn off this key.', 'danger');
+    }
+  };
+
+  const rotateKey = async (key: any) => {
+    const hours = Number(
+      window.prompt(
+        `Rotate "${key.name}"? The old key keeps working during the grace window.`,
+        '24',
+      ) || 0,
+    );
+    if (!hours || hours < 1) return;
+    try {
+      const res = await api<any>(`/api-keys/${key._id}/rotate`, {
+        method: 'POST',
+        body: { graceHours: hours },
+      });
+      setNewKey(res.key);
+      toast(`New key created. Old key expires ${new Date(res.oldKeyExpiresAt).toLocaleString()}.`, 'ok');
+      await load();
+    } catch (err: any) {
+      toast(err?.message || 'We could not rotate this key.', 'danger');
     }
   };
 
@@ -311,9 +332,19 @@ export function TenantIntegrationsPage() {
                     : 'Not used yet'}
                 </div>
                 {key.active && (
-                  <Button size="sm" variant="secondary" className="mt-2" onClick={() => void turnOffKey(key)}>
-                    Turn off
-                  </Button>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Button size="sm" variant="secondary" onClick={() => void rotateKey(key)}>
+                      Rotate with grace period
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={() => void turnOffKey(key)}>
+                      Turn off
+                    </Button>
+                  </div>
+                )}
+                {key.expiresAt && (
+                  <div className="mt-1 text-xs font-semibold text-amber-700">
+                    This key expires {new Date(key.expiresAt).toLocaleString()}
+                  </div>
                 )}
               </li>
             ))}

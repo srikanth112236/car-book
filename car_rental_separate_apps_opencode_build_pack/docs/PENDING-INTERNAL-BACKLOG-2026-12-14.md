@@ -74,8 +74,8 @@ frontend **13 files / 45 tests**, desktop Playwright **139/139**.
 | M8 | DPDP operations (admin side) | **Fixed 14 Dec** | Admin DSAR queue with SLA/owner/DPO, legal hold, erasure execution + audit, retention dry-run reports with legal-hold exclusion | Automated destructive retention deletion still needs owner sign-off |
 | B12/C6 | Inspection templates | **Fixed 14 Dec** | Full edit, required-item flags, class binding, version publish/supersede flow and historical versions | — |
 | C4 | Renewal tasks | **Fixed 14 Dec** | Owner assignment, status and due-date editing from the Compliance Center queue | — |
-| — | Preventive maintenance scheduler | `generateDueWorkOrders` API exists, dedupe exists | Daily scheduled job that calls it per company (currently manual) | 1 d |
-| — | API-key rotation / grace period | Scoped keys, usage telemetry, revoke-and-recreate | Rotate endpoint + grace window (old+new valid until cutover) + UI | 1 d |
+| - | Preventive maintenance scheduler | **Fixed 14 Dec** | Daily scheduler generates due work orders with plan/status dedupe and an audit row | — |
+| - | API-key rotation / grace period | **Fixed 14 Dec** | Rotate endpoint with 1–168h grace, old key expiry enforced on authenticate, UI shows the expiry and returns the new secret once | — |
 | B11 | Multi-leg / relay bookings | Single-leg tracking, multi-stop **route plan** (not legs) | Leg/relay model, transitions, per-leg tracking token, dispatch UI. **Product decision required first** | 5–8 d |
 
 ---
@@ -87,8 +87,8 @@ frontend **13 files / 45 tests**, desktop Playwright **139/139**.
 | M11 | Tenant cost governance | — | Cost tags per tenant/branch, metering, budgets, anomaly alerts, admin card | 3–5 d |
 | — | Accounting export | — | Tally/Zoho/ERP ledger export, mapping, reconciliation report | 4–6 d |
 | — | Payroll disbursement | Payroll ledger, allowance claims, approval, `paid` reference | Bank/payout provider execution, payslip accounting, reconciliation (provider-gated) | 3–5 d |
-| — | Insurance claims completion | Claim CRUD, surveyor/settlement fields | Surveyor assignment, document pack, settlement posting to finance, notification timeline | 2–3 d |
-| — | Review moderation UI | Review schema has `pending/published/rejected`, staff response, driver dispute | Admin moderation queue and dispute view | 1–2 d |
+| - | Insurance claims completion | **Fixed 14 Dec** | Surveyor/settlement fields, settled amount, dedicated `insurancesettlements` recovery ledger (idempotent by claim) and a settle action | — |
+| - | Review moderation UI | **Fixed 14 Dec** | Admin queue with publish/reject, staff response, driver-dispute resolution; only published reviews reach drivers | — |
 | — | Full UI translation + FX | Locale resolver, money formatting, i18n scaffold, INR-only payments | Page/string translation, FX conversion policy. **Owner decision required** | 2–3 w |
 | — | Mobile app parity | Expo app: login, trips list, profile only | Booking, payment, KYC/handover, chat, notifications, offline; store release (EAS account) | 4–6 w |
 | M9 | Release discipline | `release:check` script | Tag, protected main, CI deploy evidence, rollback drill | 1 d + ops |

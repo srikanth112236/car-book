@@ -186,6 +186,12 @@ export class FleetOpsController {
     return this.ops.updateInsuranceClaim(u, id, dto);
   }
 
+  @RequirePermissions('vehicles.view')
+  @Get('insurance-settlements')
+  listInsuranceSettlements(@CurrentUser() u: AuthUser, @Query() q: any) {
+    return this.ops.listInsuranceSettlements(u, q);
+  }
+
   // Vendors
   @RequirePermissions('vehicles.view')
   @Get('vendors')

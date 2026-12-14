@@ -20,6 +20,7 @@ import { PilotReconciliationService } from '../../pilot/pilot-reconciliation.ser
 import { CatalogueProjectionService } from '../../catalogue/catalogue-projection.service';
 import { CustomerSuccessService } from '../../crm/customer-success.service';
 import { PrivacyService } from '../../privacy/privacy.service';
+import { FleetOpsService } from '../../fleet/fleet-ops.service';
 
 /**
  * Lightweight in-process scheduler.
@@ -57,6 +58,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly catalogue: CatalogueProjectionService,
     private readonly customerSuccess: CustomerSuccessService,
     private readonly privacy: PrivacyService,
+    private readonly fleetOps: FleetOpsService,
     @Optional() @InjectConnection() private readonly conn?: Connection,
   ) {}
 
@@ -339,6 +341,8 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
         return this.remindContractRenewals();
       case 'privacy-retention':
         return this.runPrivacyRetention();
+      case 'maintenance-preventive':
+        return this.generatePreventiveWorkOrders();
       case 'audit-verify':
         return this.verifyAuditChains();
       case 'approval-reminders':
@@ -397,6 +401,19 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
         }
       }
     }).catch((e) => this.logger.warn(`Privacy retention sweep failed: ${e?.message ?? e}`));
+  }
+
+  private async generatePreventiveWorkOrders() {
+    await this.locked('fleet.preventive_maintenance', 23 * 3600_000, async () => {
+      for (const companyId of await this.companyIds()) {
+        const result = await this.fleetOps.generateDueWorkOrdersForCompany(companyId);
+        if (result.generated) {
+          this.logger.log(
+            `Preventive maintenance for ${companyId}: ${result.generated} work order(s), ${result.skipped} skipped`,
+          );
+        }
+      }
+    }).catch((e) => this.logger.warn(`Preventive maintenance sweep failed: ${e?.message ?? e}`));
   }
 
   private async snapshotRevenue() {    try {

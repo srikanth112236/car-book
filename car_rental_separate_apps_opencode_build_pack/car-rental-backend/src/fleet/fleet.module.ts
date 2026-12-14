@@ -36,6 +36,7 @@ import { TelematicsRule, TelematicsRuleSchema } from './schemas/telematics-rule.
 import { ComplianceAuditPack, ComplianceAuditPackSchema } from './schemas/compliance-audit-pack.schema';
 import { Upload, UploadSchema } from '../uploads/schemas/upload.schema';
 import { Expense, ExpenseSchema } from '../finance/schemas/expense.schema';
+import { InsuranceSettlement, InsuranceSettlementSchema } from '../finance/schemas/insurance-settlement.schema';
 import { AssetClassRegistryService } from './asset-class-registry.service';
 import { FleetComplianceService } from './fleet-compliance.service';
 import { Ride, RideSchema } from './schemas/ride.schema';
@@ -80,6 +81,7 @@ import { BookingStateModule } from '../bookings/booking-state.module';
       { name: Tyre.name, schema: TyreSchema },
       { name: VehicleIncident.name, schema: VehicleIncidentSchema },
       { name: InsuranceClaim.name, schema: InsuranceClaimSchema },
+      { name: InsuranceSettlement.name, schema: InsuranceSettlementSchema },
       { name: Vendor.name, schema: VendorSchema },
       { name: Part.name, schema: PartSchema },
       { name: PurchaseOrder.name, schema: PurchaseOrderSchema },

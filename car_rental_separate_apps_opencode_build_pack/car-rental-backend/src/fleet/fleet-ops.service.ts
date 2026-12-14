@@ -24,6 +24,10 @@ import { Geofence, GeofenceDocument } from './schemas/geofence.schema';
 import { TelematicsCommand, TelematicsCommandDocument } from './schemas/telematics-command.schema';
 import { TelematicsRule, TelematicsRuleDocument } from './schemas/telematics-rule.schema';
 import { Expense, ExpenseDocument } from '../finance/schemas/expense.schema';
+import {
+  InsuranceSettlement,
+  InsuranceSettlementDocument,
+} from '../finance/schemas/insurance-settlement.schema';
 import { AssetAllocationService } from '../common/allocation/asset-allocation.service';
 
 function num(value: any, fallback = 0) {
@@ -58,6 +62,7 @@ export class FleetOpsService {
     @InjectModel(TelematicsCommand.name) private telematicsCommands: Model<TelematicsCommandDocument>,
     @InjectModel(TelematicsRule.name) private telematicsRules: Model<TelematicsRuleDocument>,
     @InjectModel(Expense.name) private expenses: Model<ExpenseDocument>,
+    @InjectModel(InsuranceSettlement.name) private settlements: Model<InsuranceSettlementDocument>,
     private counters: CounterService,
     private auditLog: AuditLogService,
     private readonly allocations: AssetAllocationService,
@@ -362,6 +367,19 @@ export class FleetOpsService {
       generated += 1;
     }
     return { success: true, due: due.length, generated, skipped, workOrders: created };
+  }
+
+  async generateDueWorkOrdersForCompany(companyId: string) {
+    const user = {
+      sub: 'scheduler',
+      email: 'scheduler@system.local',
+      companyId,
+      branchIds: [],
+      allBranches: true,
+      roleIds: [],
+      permissions: [],
+    } as AuthUser;
+    return this.generateDueWorkOrders(user, {});
   }
 
   // ---- Work orders (global list) ----
@@ -920,6 +938,29 @@ export class FleetOpsService {
     if (dto?.approvedAmount !== undefined) claim.approvedAmount = num(dto.approvedAmount);
     if (dto?.surveyedAt !== undefined) claim.surveyedAt = dateOr(dto.surveyedAt);
     if (Array.isArray(dto?.documents)) claim.documents = dto.documents.slice(0, 30);
+    if (claim.status === 'settled' && Number(claim.approvedAmount) > 0) {
+      const settlement = await this.settlements.findOneAndUpdate(
+        { companyId: user.companyId, claimId: String(claim._id) },
+        {
+          $set: {
+            amount: Number(claim.approvedAmount),
+            reference: claim.settlementRef,
+          },
+          $setOnInsert: {
+            companyId: user.companyId,
+            branchId: claim.branchId,
+            claimId: String(claim._id),
+            claimNumber: claim.claimNumber,
+            vehicleId: claim.vehicleId,
+            receivedAt: claim.settledAt || new Date(),
+            createdBy: user.sub,
+          },
+        },
+        { new: true, upsert: true },
+      );
+      claim.settlementId = String(settlement._id);
+      claim.settledAmount = Number(claim.approvedAmount);
+    }
     await claim.save();
     await this.auditLog.write({
       companyId: user.companyId,
@@ -930,6 +971,12 @@ export class FleetOpsService {
       after: { status: claim.status, approvedAmount: claim.approvedAmount },
     });
     return claim;
+  }
+
+  async listInsuranceSettlements(user: AuthUser, q: any = {}) {
+    const filter: any = { companyId: user.companyId };
+    if (q.claimId) filter.claimId = String(q.claimId);
+    return this.settlements.find(filter).sort({ receivedAt: -1 }).limit(500).lean();
   }
 
   // ---- Vendors ----

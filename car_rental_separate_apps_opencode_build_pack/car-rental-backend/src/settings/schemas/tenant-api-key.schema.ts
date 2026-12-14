@@ -17,6 +17,10 @@ export class TenantApiKey {
   @Prop() lastUsedIp?: string;
   @Prop() lastUsedPath?: string;
   @Prop() lastUsedMethod?: string;
+  /** Rotation grace: the old key stays valid until this instant. */
+  @Prop() expiresAt?: Date;
+  @Prop() rotatedFromId?: string;
+  @Prop() replacementId?: string;
 }
 
 export const TenantApiKeySchema = SchemaFactory.createForClass(TenantApiKey);

@@ -102,6 +102,18 @@ export class CrmController {
     return this.crm.listCustomers(u, q);
   }
 
+  @RequirePermissions('customers.view')
+  @Get('reviews')
+  listReviews(@CurrentUser() u: AuthUser, @Query() q: any) {
+    return this.crm.listReviews(u, q);
+  }
+
+  @RequirePermissions('customers.edit')
+  @Patch('reviews/:id')
+  updateReview(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() dto: any) {
+    return this.crm.updateReview(u, id, dto);
+  }
+
   @ApiBearerAuth()
   @RequirePermissions('customers.view')
   @Get('customers/success/summary')
