@@ -86,6 +86,11 @@ async function api(pathname, options = {}) {
         model: 'Slot Race',
         categoryId: 'Sedan',
         branchId: String(branch._id),
+        compliance: {
+          rc: { number: registrationNumber, validTo: new Date(Date.now() + 365 * 86400000).toISOString() },
+          insurance: { policyNumber: `C2-INS-${token}`, validTo: new Date(Date.now() + 365 * 86400000).toISOString() },
+          puc: { number: `C2-PUC-${token}`, validTo: new Date(Date.now() + 180 * 86400000).toISOString() },
+        },
       }),
     });
     if (![200, 201].includes(vehicle.status)) {

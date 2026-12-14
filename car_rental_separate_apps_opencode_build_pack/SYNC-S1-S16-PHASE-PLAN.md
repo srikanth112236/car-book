@@ -15,7 +15,7 @@ _Work is ordered by dependency, not by S-number. Each phase ends with executable
 | S4 | Invoice vs payment vs deposit | **Fixed 13 Dec** (pipeline verified by tests) | **5** |
 | S1 | Six overlapping plan/catalogue models | **Fixed 13 Dec** (projection synced, pruned, scheduled) | **6** |
 | S16 | Local media transition | **Fixed 13 Dec (code: AV hook + retention); Azure/WORM infra pending** | **7** |
-| S11 | In-process scheduler/cache/metrics | Partial | **8** |
+| S11 | In-process scheduler/cache/metrics | **Fixed 14 Dec (code: cross-pod metrics + pod heartbeats); staging load pending** | **8** |
 | S14 | Timezone & currency | Partial | **9** |
 | S7, S8, S9, S10, S12, S13 | Already fixed | Fixed | **10** (re-verify + close) |
 
@@ -205,7 +205,7 @@ run `media:migrate:azure`, configure Blob lifecycle rules, immutable (WORM) cont
 
 ---
 
-## Phase 8 — Observability & scale (S11 + S10 load) · ~1 week
+## Phase 8 — Observability & scale (S11 + S10 load) · ~1 week · 🔶 code done 14 Dec 2026, staging load pending
 
 **Already in place:** BullMQ + Mongo job locks + Redis socket adapter; Prometheus metrics endpoint; k6 scripts.
 
@@ -216,6 +216,8 @@ run `media:migrate:azure`, configure Blob lifecycle rules, immutable (WORM) cont
 4. Counter service at scale test (> 1 M bookings) for S10.
 
 **Exit criteria:** load report with numbers; no unbounded retry loops when Redis is down; metrics visible per pod.
+
+**Result (14 Dec):** metrics now aggregate **request counters and latency histograms** across replicas through Redis (`metrics:http`, `metrics:duration`, `metrics:duration:buckets`) while every pod also exposes `car_rental_instance_*` series and a 10s heartbeat (`metrics:instances`). `/health/slo` returns the instance id, a cluster instance list and p95/error-rate SLO flags; `/health/metrics` keeps the cluster names and adds per-pod counters, cluster instance gauges and heartbeat ages. Documented scrape config, PromQL dashboards/alerts in `docs/PHASE8-OBSERVABILITY-SCALE-2026-12-14.md`. Cache invalidation already used Redis pub/sub for tenant/entitlement/role caches; added a unit test proving an unreachable Redis resolves without hanging (`retryStrategy: null`, no offline queue) while the TTL caches keep correctness, and documented the fallback. Local evidence: 10× read mix (80 VUs/60s) **1,673 req · 27.88 rps · p95 4,618ms · 0 errors** (single-pod saturation, staging replicas required); capacity mix **2,147 req · 35.78 rps · read p95 556ms · write p95 401ms · 0 errors**; counter scale **100,000 atomic increments from seq 1,000,000 to 1,100,000, unique+contiguous, p95 14.31ms, 0 errors**; same-slot race **201+400, slot created/released, assignment path passed**. Evidence stored in `backups/phase8-load-report-*.json` (`npm run phase8:report`). Remaining (external): multi-replica staging k6 10×/24h soak/100-slot, hosted dashboards and on-call.
 
 ---
 

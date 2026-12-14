@@ -101,8 +101,8 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
    * BullMQ creates its own blocking connections. Give it explicit options
    * instead of the shared cache client, which must keep short command retries.
    */
-  connectionOptions(): Record<string, any> {
-    const parsed = new URL(this.url);
+  connectionOptions(redisUrl?: string): Record<string, any> {
+    const parsed = new URL(redisUrl || this.url);
     const options: Record<string, any> = {
       host: parsed.hostname || 'localhost',
       port: Number(parsed.port || 6379),

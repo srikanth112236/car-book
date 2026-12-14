@@ -47,6 +47,8 @@
     "verify:production-gates": "node scripts/check-production-gates.js",
     "verify:provider-credentials": "node scripts/check-provider-credentials.js",
     "capacity:test": "node scripts/capacity-test.js",
+    "counter:scale": "node scripts/counter-scale-test.js",
+    "phase8:report": "node scripts/phase8-load-report.js",
     "seed:fleet-classes": "node scripts/seed-fleet-classes.js",
     "seed:rate-cards": "node scripts/seed-rate-cards.js",
     "audit:indexes": "node scripts/audit-indexes.js",
