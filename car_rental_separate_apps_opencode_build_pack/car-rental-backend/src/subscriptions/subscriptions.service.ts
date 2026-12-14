@@ -1,6 +1,6 @@
-import { Injectable, NotFoundException, BadRequestException, Optional } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ConflictException, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, isValidObjectId } from 'mongoose';
+import { Model, isValidObjectId, Types } from 'mongoose';
 import * as crypto from 'crypto';
 import { SubscriptionPlan, SubscriptionPlanDocument } from './schemas/subscription-plan.schema';
 import { CustomerSubscription, CustomerSubscriptionDocument } from './schemas/customer-subscription.schema';
@@ -9,6 +9,12 @@ import { Payment, PaymentDocument } from '../finance/schemas/payment.schema';
 import { CounterService } from '../common/utils/counter.service';
 import { RealtimeGateway } from '../notifications/realtime.gateway';
 import { NotificationsService } from '../notifications/notifications.service';
+import { EventsService } from '../events/events.service';
+import { AuthUser } from '../common/decorators/current-user.decorator';
+import { Customer, CustomerDocument } from '../crm/schemas/customer.schema';
+import { Discount, DiscountDocument } from '../finance/schemas/discount.schema';
+import { applyBranchFence, assertBranchAccess, assertResourceBranch } from '../common/utils/scope.util';
+import { AssetAllocationService } from '../common/allocation/asset-allocation.service';
 
 @Injectable()
 export class SubscriptionsService {
@@ -17,9 +23,13 @@ export class SubscriptionsService {
     @InjectModel(CustomerSubscription.name) private subModel: Model<CustomerSubscriptionDocument>,
     @InjectModel(Vehicle.name) private vehicleModel: Model<VehicleDocument>,
     @InjectModel(Payment.name) private paymentModel: Model<PaymentDocument>,
+    @InjectModel(Customer.name) private customerModel: Model<CustomerDocument>,
+    @InjectModel(Discount.name) private discounts: Model<DiscountDocument>,
     private readonly counters: CounterService,
     @Optional() private readonly realtimeGateway?: RealtimeGateway,
     @Optional() private readonly notificationsService?: NotificationsService,
+    private readonly events?: EventsService,
+    private readonly allocations?: AssetAllocationService,
   ) {}
 
   /**
@@ -31,13 +41,15 @@ export class SubscriptionsService {
     sub: CustomerSubscriptionDocument,
     plan: { name?: string; monthlyFee?: number; securityDeposit?: number },
     branchId?: string,
+    amountOverride?: number,
+    couponCode?: string,
   ): Promise<PaymentDocument | null> {
     try {
       const idempotencyKey = `caas-init-${String(sub._id)}`;
       const existing = await this.paymentModel.findOne({ companyId, idempotencyKey }).lean();
       if (existing) return existing as unknown as PaymentDocument;
       const paymentNumber = await this.counters.next(`payment:${companyId}`, 'PAY-', 6);
-      const amount = Number(plan?.monthlyFee || 0);
+      const amount = Number(amountOverride ?? plan?.monthlyFee ?? 0);
       const doc = new this.paymentModel({
         paymentNumber,
         companyId,
@@ -47,16 +59,93 @@ export class SubscriptionsService {
         currency: 'INR',
         method: 'subscription',
         provider: 'caas',
-        status: 'Pending',
+        status: amount > 0 ? 'Pending' : 'Paid',
+        paidAt: amount > 0 ? undefined : new Date(),
+        couponCode: couponCode ? couponCode.toUpperCase() : undefined,
         idempotencyKey,
-        notes: `CaaS first-cycle lease — ${(plan as any)?.name || 'plan'} | deposit ₹${Number((plan as any)?.securityDeposit || 0)} held | sub ${String(sub._id)}`,
+        notes: `CaaS first-cycle lease — ${(plan as any)?.name || 'plan'} | deposit ₹${Number((plan as any)?.securityDeposit || 0)} held | sub ${String(sub._id)}${couponCode ? ` | promo ${couponCode}` : ''}`,
         createdBy: 'system:caas',
       });
-      return await doc.save();
+      const saved = await doc.save();
+      if (couponCode) {
+        const now = new Date();
+        await this.discounts.updateOne(
+          {
+            companyId,
+            code: couponCode.toUpperCase(),
+            active: true,
+            $and: [
+              { $or: [{ validFrom: { $exists: false } }, { validFrom: null }, { validFrom: { $lte: now } }] },
+              { $or: [{ validTo: { $exists: false } }, { validTo: null }, { validTo: { $gte: now } }] },
+              {
+                $or: [
+                  { usageLimit: { $exists: false } },
+                  { usageLimit: null },
+                  { usageLimit: 0 },
+                  { $expr: { $lt: [{ $ifNull: ['$usedCount', 0] }, '$usageLimit'] } },
+                ],
+              },
+            ],
+          },
+          {
+            $inc: { usedCount: 1 },
+            ...((sub as any).customerId
+              ? { $addToSet: { usedByCustomerIds: String((sub as any).customerId) } }
+              : {}),
+          },
+        );
+      }
+      return saved;
     } catch {
       // Ledger write must never break subscription creation itself.
       return null;
     }
+  }
+
+  /** Validate a tenant coupon for the first subscription cycle. */
+  async validateSubscriptionPromo(companyId: string, code: string, planId: string, customerId?: string) {
+    const normalized = String(code || '').trim().toUpperCase();
+    const amount = await this.planAmount(companyId, planId);
+    if (!normalized) return { eligible: false, reason: 'Enter a promo code', code: '', discount: 0, finalFirstPayment: amount, monthlyFee: amount };
+    const d: any = await this.discounts.findOne({ companyId, code: normalized, active: true }).lean();
+    if (!d) return { eligible: false, reason: 'Invalid promo code', code: normalized, discount: 0, finalFirstPayment: amount, monthlyFee: amount };
+    const now = new Date();
+    if (d.validFrom && now < new Date(d.validFrom)) return { eligible: false, reason: 'Promo is not yet valid', code: normalized, discount: 0, finalFirstPayment: amount, monthlyFee: amount };
+    if (d.validTo && now > new Date(d.validTo)) return { eligible: false, reason: 'Promo has expired', code: normalized, discount: 0, finalFirstPayment: amount, monthlyFee: amount };
+    if (d.packageId || d.vehicleCategory) {
+      return { eligible: false, reason: 'This promo is for vehicle bookings, not subscription plans', code: normalized, discount: 0, finalFirstPayment: amount, monthlyFee: amount };
+    }
+    if (d.usageLimit && Number(d.usedCount || 0) >= Number(d.usageLimit)) return { eligible: false, reason: 'Promo usage limit reached', code: normalized, discount: 0, finalFirstPayment: amount, monthlyFee: amount };
+    if (d.minAmount && amount < Number(d.minAmount)) return { eligible: false, reason: `Minimum amount ${d.minAmount}`, code: normalized, discount: 0, finalFirstPayment: amount, monthlyFee: amount };
+    if (d.customerId && String(d.customerId) !== String(customerId || '')) return { eligible: false, reason: 'Promo is not valid for this customer', code: normalized, discount: 0, finalFirstPayment: amount, monthlyFee: amount };
+    if (customerId) {
+      const used = await this.paymentModel.countDocuments({
+        companyId,
+        customerId: String(customerId),
+        couponCode: normalized,
+        status: { $in: ['Paid', 'Pending', 'Partially Refunded'] },
+      });
+      if (used >= Number(d.perCustomerLimit ?? 1)) return { eligible: false, reason: 'Per-customer promo limit reached', code: normalized, discount: 0, finalFirstPayment: amount, monthlyFee: amount };
+    }
+    let discount = d.kind === 'percentage' ? (amount * Number(d.value)) / 100 : Number(d.value);
+    if (d.maxDiscount) discount = Math.min(discount, Number(d.maxDiscount));
+    discount = Math.round(Math.max(0, Math.min(discount, amount)) * 100) / 100;
+    return {
+      eligible: true,
+      reason: 'Promo applied to the first cycle',
+      code: normalized,
+      discount,
+      monthlyFee: amount,
+      finalFirstPayment: Math.round((amount - discount) * 100) / 100,
+      snapshot: { code: normalized, kind: d.kind, value: d.value, discount, appliedTo: 'first-cycle' },
+    };
+  }
+
+  private async planAmount(companyId: string, planId: string): Promise<number> {
+    let plan: any = null;
+    if (planId && isValidObjectId(planId)) plan = await this.planModel.findOne({ _id: planId, companyId }).lean();
+    if (!plan) plan = await this.planModel.findOne({ companyId, $or: [{ code: planId }, { name: planId }, { tier: planId }] }).lean();
+    return Number(plan?.monthlyFee || 0);
   }
 
   private async markLinkedPayment(
@@ -74,6 +163,18 @@ export class SubscriptionsService {
     }
   }
 
+  /** Every CaaS mutation broadcasts with its branchId so branch rooms stay live. */
+  private emitCaas(sub: any, event: string, extra: Record<string, any> = {}) {
+    if (!sub?.companyId) return;
+    this.events?.publish(`subscription.${event}`, String(sub.companyId), {
+      subscriptionId: String(sub._id),
+      customerId: sub.customerId,
+      customerPhone: sub.customerPhone,
+      branchId: sub.branchId,
+      ...extra,
+    });
+  }
+
   /** Phase 3: crypto-random 32-char QR with expiry; single-use enforced at verify. */
   private newQrPass(): { qrPassCode: string; qrExpiresAt: Date } {
     const qrPassCode = `CAAS-QR-${crypto.randomBytes(24).toString('base64url').slice(0, 32).toUpperCase().replace(/[^A-Z0-9]/g, 'X').slice(0, 32).padEnd(32, 'X')}`;
@@ -81,23 +182,120 @@ export class SubscriptionsService {
     return { qrPassCode, qrExpiresAt };
   }
 
+  private static readonly ACTIVE_BOOKING_STATUSES = [
+    'Pending', 'Confirmed', 'Driver Assigned', 'Driver Accepted',
+    'Driver Arrived', 'Ride Started', 'Ride In Progress',
+  ];
+
+  /**
+   * A CaaS lease and a rental booking must never own the same car at the same
+   * time. Vehicle status alone is not enough: it can be stale, and an active
+   * booking may not have updated it yet. Check both the subscription roster and
+   * the booking collection before assigning a vehicle for a lease period.
+   */
+  private async assertVehicleFreeForPeriod(
+    companyId: string,
+    vehicleId: string,
+    start: Date,
+    end: Date,
+    excludeSubscriptionId?: string,
+  ): Promise<void> {
+    const vehicle: any = await this.vehicleModel.findOne({ _id: vehicleId, companyId }).lean();
+    if (!vehicle) throw new NotFoundException('Vehicle not found');
+    if (['Maintenance', 'Inactive', 'Retired'].includes(String(vehicle.status))) {
+      throw new ConflictException(`Vehicle is ${vehicle.status} and cannot be leased`);
+    }
+
+    const activeSub = await this.subModel.findOne({
+      companyId,
+      currentVehicleId: String(vehicleId),
+      status: { $in: ['Active', 'PendingSwap', 'PendingConfirmation', 'PendingReturn'] },
+      ...(excludeSubscriptionId ? { _id: { $ne: excludeSubscriptionId } } : {}),
+    }).lean();
+    if (activeSub) {
+      throw new ConflictException('Vehicle is already assigned to another active subscription');
+    }
+
+    const rows: any[] = await this.subModel.db.collection('bookings').find({
+      companyId,
+      vehicleId: String(vehicleId),
+      status: { $in: SubscriptionsService.ACTIVE_BOOKING_STATUSES },
+      scheduledAt: { $lt: end },
+    }).limit(100).toArray();
+
+    const startMs = start.getTime();
+    const endMs = end.getTime();
+    const clash = rows.find((b) => {
+      const bookingStart = new Date(b.scheduledAt).getTime();
+      if (!Number.isFinite(bookingStart)) return false;
+      const hours = Number(b.estimatedHours ?? 4) || 4;
+      const bookingEnd = bookingStart + hours * 3600_000;
+      return bookingStart < endMs && bookingEnd > startMs;
+    });
+    if (clash) {
+      throw new ConflictException(
+        `Vehicle has an overlapping rental booking (${clash.bookingNumber || clash._id})`,
+      );
+    }
+  }
+
   /** Sync assigned CaaS vehicle status in global fleet inventory */
   private async syncVehicleStatus(companyId: string, vehicleRef?: string, status: 'Available' | 'Assigned' = 'Assigned') {
     if (!vehicleRef || !this.vehicleModel) return;
     try {
+      let vehicle: any = null;
       if (isValidObjectId(vehicleRef)) {
-        await this.vehicleModel.updateOne({ _id: vehicleRef, companyId }, { $set: { status } });
+        vehicle = await this.vehicleModel.findOne({ _id: vehicleRef, companyId }).select('_id status').lean();
       } else {
         const regMatch = vehicleRef.match(/\(([A-Z0-9-]+)\)/i);
         const reg = regMatch ? regMatch[1] : vehicleRef;
-        await this.vehicleModel.updateOne(
-          { companyId, $or: [{ registrationNumber: reg }, { registrationNumber: vehicleRef }] },
-          { $set: { status } },
-        );
+        vehicle = await this.vehicleModel
+          .findOne({ companyId, $or: [{ registrationNumber: reg }, { registrationNumber: vehicleRef }] })
+          .select('_id status')
+          .lean();
       }
+      if (!vehicle) return;
+
+      if (status === 'Available') {
+        // Never free an asset that still has an active rental or CaaS hold.
+        const activeBooking = await this.subModel.db.collection('bookings').countDocuments({
+          companyId,
+          vehicleId: String(vehicle._id),
+          status: { $in: SubscriptionsService.ACTIVE_BOOKING_STATUSES },
+        });
+        const activeSub = await this.subModel.countDocuments({
+          companyId,
+          currentVehicleId: String(vehicle._id),
+          status: { $in: ['Active', 'PendingSwap', 'PendingConfirmation', 'PendingReturn'] },
+        });
+        if (activeBooking > 0 || activeSub > 0) return;
+      }
+
+      if (this.allocations) {
+        // Status is derived from the allocation ledger (S3), not written here.
+        await this.allocations.refreshVehicleStatus(companyId, String(vehicle._id));
+        return;
+      }
+      await this.vehicleModel.updateOne({ _id: vehicle._id, companyId }, { $set: { status } });
     } catch {
       // Non-blocking sync
     }
+  }
+
+  private async reserveCaasAllocation(sub: any) {
+    if (!this.allocations || !sub?.currentVehicleId) return;
+    const start = sub.currentPeriodStart ? new Date(sub.currentPeriodStart) : new Date();
+    const end = sub.currentPeriodEnd ? new Date(sub.currentPeriodEnd) : new Date(start.getTime() + 30 * 86400000);
+    await this.allocations.reserve({
+      companyId: sub.companyId,
+      branchId: sub.branchId,
+      assetId: String(sub.currentVehicleId),
+      source: 'caas',
+      sourceId: String(sub._id),
+      startAt: start,
+      endAt: end,
+      metadata: { customerId: sub.customerId, status: sub.status },
+    });
   }
 
   async createPlan(companyId: string, dto: any): Promise<SubscriptionPlan> {
@@ -113,13 +311,27 @@ export class SubscriptionsService {
     return this.planModel.find({ companyId, isActive: true }).exec();
   }
 
-  async getAllPlansAdmin(companyId: string, branchId?: string): Promise<SubscriptionPlan[]> {
+  async getAllPlansAdmin(user: AuthUser, branchId?: string): Promise<SubscriptionPlan[]> {
+    const companyId = user.companyId;
     const filter: any = { companyId };
-    if (branchId && branchId !== 'all') filter.branchId = branchId;
+    if (branchId && branchId !== 'all') {
+      assertBranchAccess(user, branchId);
+      // Branch plans plus company-wide catalogue plans are visible.
+      filter.$or = [{ branchId }, { branchId: { $exists: false } }, { branchId: null }];
+    } else if (!user.allBranches) {
+      filter.$or = [
+        { branchId: { $in: user.branchIds ?? [] } },
+        { branchId: { $exists: false } },
+        { branchId: null },
+      ];
+    }
     const plans = await this.planModel.find(filter).exec();
     // Real subscriber counts — never assume 1.
+    const countMatch: any = { companyId, status: { $in: ['Active', 'PendingSwap', 'PendingConfirmation'] } };
+    if (branchId && branchId !== 'all') countMatch.branchId = branchId;
+    else applyBranchFence(countMatch, user);
     const counts = await this.subModel.aggregate([
-      { $match: { companyId, status: { $in: ['Active', 'PendingSwap', 'PendingConfirmation'] } } },
+      { $match: countMatch },
       { $group: { _id: '$planId', n: { $sum: 1 } } },
     ]);
     const byPlan = new Map(counts.map((c: any) => [String(c._id), c.n]));
@@ -135,6 +347,7 @@ export class SubscriptionsService {
     planId: string,
     initialVehicleId?: string,
     durationMonths: number = 1,
+    promoCode?: string,
   ): Promise<CustomerSubscription> {
     if (!companyId) throw new BadRequestException('companyId is required');
     if (!customerId) throw new BadRequestException('customerId is required');
@@ -160,10 +373,30 @@ export class SubscriptionsService {
       status: { $in: ['Active', 'PendingSwap', 'PendingConfirmation'] },
     });
 
+    const promo = promoCode
+      ? await this.validateSubscriptionPromo(companyId, promoCode, String(plan._id), customerId)
+      : null;
+    if (promoCode && subscription) {
+      throw new BadRequestException('Promo codes apply to a new subscription only');
+    }
+    if (promoCode && !promo?.eligible) {
+      throw new BadRequestException(promo?.reason || 'Promo code is not valid for this plan');
+    }
+
     const now = new Date();
     const periodEnd = new Date();
     periodEnd.setMonth(periodEnd.getMonth() + (durationMonths || 1));
     const { qrPassCode, qrExpiresAt } = this.newQrPass();
+
+    if (initialVehicleId && isValidObjectId(initialVehicleId)) {
+      await this.assertVehicleFreeForPeriod(
+        companyId,
+        initialVehicleId,
+        now,
+        periodEnd,
+        subscription ? String((subscription as any)._id) : undefined,
+      );
+    }
 
     if (subscription) {
       subscription.planId = plan._id.toString();
@@ -173,6 +406,10 @@ export class SubscriptionsService {
       subscription.status = 'Active';
       subscription.paymentStatus = 'submitted';
       subscription.currentPeriodEnd = periodEnd;
+      subscription.promoCode = promo?.eligible ? promo.code : undefined;
+      subscription.promoDiscount = promo?.eligible ? promo.discount : 0;
+      subscription.promoSnapshot = promo?.eligible ? promo.snapshot : undefined;
+      subscription.firstPaymentAmount = promo?.eligible ? promo.finalFirstPayment : plan.monthlyFee;
     } else {
       // Resolve the requested vehicle honestly — never invent one.
       let resolvedVehicleId: string | undefined;
@@ -190,6 +427,10 @@ export class SubscriptionsService {
         planId: plan._id.toString(),
         planName: plan.name,
         monthlyFee: plan.monthlyFee,
+        firstPaymentAmount: promo?.eligible ? promo.finalFirstPayment : plan.monthlyFee,
+        promoCode: promo?.eligible ? promo.code : undefined,
+        promoDiscount: promo?.eligible ? promo.discount : 0,
+        promoSnapshot: promo?.eligible ? promo.snapshot : undefined,
         status: 'Active',
         paymentStatus: 'submitted',
         currentVehicleId: resolvedVehicleId,
@@ -213,13 +454,39 @@ export class SubscriptionsService {
       });
     }
 
+    if (!(subscription as any).branchId) {
+      const customer: any = await this.subModel.db.collection('customers').findOne({
+        companyId,
+        _id: isValidObjectId(customerId) ? new Types.ObjectId(customerId) : undefined,
+      } as any);
+      const vehicle: any = initialVehicleId
+        ? await this.vehicleModel.findById(initialVehicleId).select('branchId').lean()
+        : null;
+      const fallbackBranch: any = await this.subModel.db.collection('branches').findOne(
+        { companyId, status: 'active', active: true },
+        { sort: { isDefault: -1, createdAt: 1 } },
+      );
+      const branchId = plan.branchId || vehicle?.branchId || customer?.branchId || (fallbackBranch && String(fallbackBranch._id));
+      if (branchId) (subscription as any).branchId = branchId;
+    }
+
     const saved = await subscription.save();
-    await this.recordInitialPayment(companyId, saved, plan, (saved as any).branchId);
+    this.emitCaas(saved, 'created', { planName: plan.name, qrPassCode, promoCode: promo?.code });
+    await this.recordInitialPayment(
+      companyId,
+      saved,
+      plan,
+      (saved as any).branchId,
+      promo?.eligible ? promo.finalFirstPayment : undefined,
+      promo?.eligible ? promo.code : undefined,
+    );
     await this.syncVehicleStatus(companyId, initialVehicleId || (saved as any).currentVehicleId, 'Assigned');
+    await this.reserveCaasAllocation(saved);
 
     if (this.notificationsService) {
       await this.notificationsService.notify(companyId, {
         event: 'subscription.created',
+        branchId: (saved as any).branchId,
         userId: customerId,
         customerId: customerId,
         title: '🎉 Subscription Request Sent!',
@@ -239,7 +506,7 @@ export class SubscriptionsService {
     return saved;
   }
 
-  async assignSubscriptionAdmin(companyId: string, dto: {
+  async assignSubscriptionAdmin(user: AuthUser, dto: {
     customerId: string;
     customerName?: string;
     customerPhone?: string;
@@ -250,6 +517,7 @@ export class SubscriptionsService {
     durationMonths: number;
     branchId?: string;
   }): Promise<CustomerSubscription> {
+    const companyId = user.companyId;
     if (!dto?.customerId) {
       throw new BadRequestException('customerId is required to assign a subscription');
     }
@@ -312,9 +580,32 @@ export class SubscriptionsService {
       }
     }
 
+    const customer: any = await this.subModel.db.collection('customers').findOne({
+      companyId,
+      _id: isValidObjectId(dto.customerId) ? new Types.ObjectId(dto.customerId) : undefined,
+    } as any);
+    const targetBranchId =
+      dto.branchId && dto.branchId !== 'all'
+        ? dto.branchId
+        : plan?.branchId ||
+          (resolvedVehicleId ? (await this.vehicleModel.findById(resolvedVehicleId).lean() as any)?.branchId : undefined) ||
+          customer?.branchId ||
+          (!user.allBranches ? user.branchIds?.[0] : undefined);
+    if (!targetBranchId) {
+      throw new BadRequestException('A branch is required to assign a subscription');
+    }
+    assertBranchAccess(user, targetBranchId);
+    if (customer?.branchId && String(customer.branchId) !== String(targetBranchId)) {
+      throw new BadRequestException('Customer belongs to another branch');
+    }
+
+    if (resolvedVehicleId) {
+      await this.assertVehicleFreeForPeriod(companyId, resolvedVehicleId, now, periodEnd);
+    }
+
     const subscription = new this.subModel({
       companyId,
-      ...(dto.branchId && dto.branchId !== 'all' ? { branchId: dto.branchId } : {}),
+      branchId: targetBranchId,
       customerId: dto.customerId,
       ...(dto.customerName ? { customerName: dto.customerName } : {}),
       ...(dto.customerPhone ? { customerPhone: dto.customerPhone } : {}),
@@ -349,13 +640,16 @@ export class SubscriptionsService {
     });
 
     const saved = await subscription.save();
+    this.emitCaas(saved, 'assigned', { planName: plan.name, vehicleName: vehName });
     await this.recordInitialPayment(companyId, saved, plan, (saved as any).branchId);
     await this.syncVehicleStatus(companyId, resolvedVehicleId || undefined, 'Assigned');
+    await this.reserveCaasAllocation(saved);
 
     // Persistent in-app notification in MongoDB
     if (this.notificationsService) {
       await this.notificationsService.notify(companyId, {
         event: 'subscription.assigned',
+        branchId: (saved as any).branchId,
         userId: dto.customerId,
         customerId: dto.customerId,
         title: '🎉 CaaS Subscription Assigned!',
@@ -395,6 +689,26 @@ export class SubscriptionsService {
     }
 
     return saved;
+  }
+
+  /**
+   * A customer JWT carries the user identity, while CaaS records are keyed by
+   * the Customer document. Resolve the customer record server-side; never
+   * trust a client-supplied customerId on customer endpoints.
+   */
+  async resolveCustomerIdForUser(user: AuthUser): Promise<string> {
+    if (String(user.role || '').toUpperCase() !== 'CUSTOMER') return String(user.sub);
+    const or: any[] = [];
+    if (user.email) or.push({ email: String(user.email).toLowerCase() });
+    if ((user as any).phone) or.push({ phone: String((user as any).phone) });
+    if (or.length) {
+      const customer = await this.customerModel
+        .findOne({ companyId: user.companyId, $or: or })
+        .select('_id')
+        .lean();
+      if (customer?._id) return String(customer._id);
+    }
+    return String(user.sub);
   }
 
   async getCustomerActiveSubscription(companyId: string, customerId: string): Promise<any> {
@@ -437,9 +751,15 @@ export class SubscriptionsService {
     };
   }
 
-  async getAllSubscriptionsAdmin(companyId: string, branchId?: string): Promise<any[]> {
+  async getAllSubscriptionsAdmin(user: AuthUser, branchId?: string): Promise<any[]> {
+    const companyId = user.companyId;
     const filter: any = { companyId };
-    if (branchId && branchId !== 'all') filter.branchId = branchId;
+    if (branchId && branchId !== 'all') {
+      assertBranchAccess(user, branchId);
+      filter.branchId = branchId;
+    } else {
+      applyBranchFence(filter, user);
+    }
     const subs = await this.subModel.find(filter).sort({ createdAt: -1 }).exec();
     return subs.map((sub: any) => ({
       _id: String(sub._id),
@@ -497,6 +817,7 @@ export class SubscriptionsService {
     sub.status = 'PendingSwap';
 
     const saved = await sub.save();
+    this.emitCaas(saved, 'swap_requested', { toVehicleId, notes });
 
     // Socket Emission to Admin Desktop
     if (this.realtimeGateway) {
@@ -519,12 +840,13 @@ export class SubscriptionsService {
   }
 
   async processSwapAdmin(
-    companyId: string,
+    user: AuthUser,
     subscriptionId: string,
     swapIndex: number,
     action: 'Approved' | 'Rejected',
     overrideVehicleId?: string,
   ): Promise<CustomerSubscription> {
+    const companyId = user.companyId;
     let sub: any = null;
     if (isValidObjectId(subscriptionId)) {
       sub = await this.subModel.findOne({ _id: subscriptionId, companyId });
@@ -540,6 +862,7 @@ export class SubscriptionsService {
     if (!sub) {
       throw new NotFoundException('Subscription record not found');
     }
+    assertResourceBranch(user, sub.branchId);
 
     const swapItem = sub.swapHistory[swapIndex];
     if (!swapItem) {
@@ -563,18 +886,32 @@ export class SubscriptionsService {
       if (vehicleInUse) {
         throw new BadRequestException(`Vehicle '${newVehicle}' is already assigned to another active subscription`);
       }
+      if (isValidObjectId(newVehicle)) {
+        await this.assertVehicleFreeForPeriod(
+          companyId,
+          newVehicle,
+          sub.currentPeriodStart ? new Date(sub.currentPeriodStart) : new Date(),
+          sub.currentPeriodEnd ? new Date(sub.currentPeriodEnd) : new Date(Date.now() + 30 * 86400000),
+          String(sub._id),
+        );
+      }
       const oldVehicle = sub.currentVehicleId || sub.currentVehicle;
       sub.currentVehicleId = newVehicle;
       sub.currentVehicle = newVehicle;
       sub.swapsUsedThisMonth += 1;
       sub.status = 'Active';
+      if (this.allocations) {
+        await this.allocations.release('caas', String(sub._id));
+      }
       await this.syncVehicleStatus(companyId, oldVehicle, 'Available');
       await this.syncVehicleStatus(companyId, newVehicle, 'Assigned');
+      await this.reserveCaasAllocation(sub);
     } else {
       sub.status = 'Active';
     }
 
     const saved = await sub.save();
+    this.emitCaas(saved, 'swap_processed', { action, currentVehicle: saved.currentVehicleId });
 
     // Socket Emission to Customer & Company
     if (this.realtimeGateway) {
@@ -604,12 +941,14 @@ export class SubscriptionsService {
     return saved;
   }
 
-  async verifyQrPass(companyId: string, qrPassCode: string): Promise<any> {
+  async verifyQrPass(user: AuthUser, qrPassCode: string): Promise<any> {
+    const companyId = user.companyId;
     // Phase 3: scoped, single-use, expiring QR lookup.
     const sub = await this.subModel.findOne({ companyId, qrPassCode }).exec();
     if (!sub) {
       throw new NotFoundException(`CaaS QR Pass code '${qrPassCode}' is invalid or expired.`);
     }
+    assertResourceBranch(user, (sub as any).branchId);
     if ((sub as any).qrExpiresAt && new Date((sub as any).qrExpiresAt).getTime() < Date.now()) {
       throw new NotFoundException(`CaaS QR Pass code '${qrPassCode}' is invalid or expired.`);
     }
@@ -636,13 +975,14 @@ export class SubscriptionsService {
     };
   }
 
-  async recordHandover(companyId: string, dto: {
+  async recordHandover(user: AuthUser, dto: {
     subscriptionId: string;
     odometerReading?: number;
     fuelLevel?: string;
     conciergeAgent?: string;
     notes?: string;
   }): Promise<any> {
+    const companyId = user.companyId;
     let sub: any = null;
     if (isValidObjectId(dto.subscriptionId)) {
       sub = await this.subModel.findOne({ _id: dto.subscriptionId, companyId });
@@ -659,14 +999,15 @@ export class SubscriptionsService {
     if (!sub) {
       throw new NotFoundException('Subscription record not found for handover');
     }
+    assertResourceBranch(user, sub.branchId);
 
     const handoverDetails = {
-      odometerReading: dto.odometerReading || 14250,
-      fuelLevel: dto.fuelLevel || '95%',
-      conciergeAgent: dto.conciergeAgent || 'Vikram Singh (Senior Concierge)',
+      odometerReading: dto.odometerReading ?? null,
+      fuelLevel: dto.fuelLevel ?? null,
+      conciergeAgent: dto.conciergeAgent || `${user.name || user.email || 'Staff'} (concierge)`,
       inspectionPassed: true,
       handedOverAt: new Date().toISOString(),
-      notes: dto.notes || 'Doorstep vehicle inspection and physical key handover completed.',
+      notes: dto.notes || '',
     };
 
     sub.agreementSummary = {
@@ -676,10 +1017,12 @@ export class SubscriptionsService {
     };
 
     const saved = await sub.save();
+    this.emitCaas(saved, 'handover_completed', { handoverDetails });
 
     if (this.notificationsService) {
       await this.notificationsService.notify(companyId, {
         event: 'subscription.handover_completed',
+        branchId: (saved as any).branchId,
         userId: sub.customerId,
         customerId: sub.customerId,
         title: '🔑 Vehicle Handover Completed!',
@@ -833,10 +1176,12 @@ export class SubscriptionsService {
     };
 
     const saved = await sub.save();
+    this.emitCaas(saved, 'return_requested', { returnQrPassCode });
 
     if (this.notificationsService) {
       await this.notificationsService.notify(companyId, {
         event: 'subscription.return_requested',
+        branchId: (saved as any).branchId,
         userId: customerId,
         customerId,
         title: '🔄 CaaS Vehicle Return Requested',
@@ -864,7 +1209,7 @@ export class SubscriptionsService {
   }
 
   async processReturnAdmin(
-    companyId: string,
+    user: AuthUser,
     dto: {
       subscriptionId: string;
       action: 'ApprovedFull' | 'ApprovedWithDamage' | 'Rejected';
@@ -875,6 +1220,7 @@ export class SubscriptionsService {
       notes?: string;
     },
   ): Promise<any> {
+    const companyId = user.companyId;
     let sub: any = null;
     if (isValidObjectId(dto.subscriptionId)) {
       sub = await this.subModel.findOne({ _id: dto.subscriptionId, companyId });
@@ -891,8 +1237,9 @@ export class SubscriptionsService {
     if (!sub) {
       throw new NotFoundException('Subscription record not found for return inspection');
     }
+    assertResourceBranch(user, sub.branchId);
 
-    const securityDeposit = sub.agreementSummary?.securityDeposit || 10000;
+    const securityDeposit = Number(sub.agreementSummary?.securityDeposit ?? 0);
     const damageCharges = dto.damageCharges || 0;
     const netRefund = Math.max(0, securityDeposit - damageCharges);
 
@@ -907,7 +1254,7 @@ export class SubscriptionsService {
     const returnInspectionDetails = {
       action: dto.action,
       processedAt: new Date().toISOString(),
-      returnOdometer: dto.returnOdometer || 15800,
+      returnOdometer: dto.returnOdometer ?? null,
       returnFuel: dto.returnFuel || '90%',
       securityDeposit,
       damageCharges,
@@ -923,8 +1270,12 @@ export class SubscriptionsService {
     };
 
     const saved = await sub.save();
+    this.emitCaas(saved, 'return_processed', { action: dto.action, damageCharges, netRefund });
 
     if (dto.action === 'ApprovedFull' || dto.action === 'ApprovedWithDamage') {
+      if (this.allocations) {
+        await this.allocations.release('caas', String(sub._id));
+      }
       const veh = sub.currentVehicleId || sub.currentVehicle;
       await this.syncVehicleStatus(companyId, veh, 'Available');
     }
@@ -972,10 +1323,12 @@ export class SubscriptionsService {
     };
   }
 
-  async clearPendingPayment(companyId: string, customerId: string): Promise<any> {
+  async clearPendingPayment(user: AuthUser, customerId: string): Promise<any> {
+    const companyId = user.companyId;
     const sub = await this.subModel
       .findOne({ companyId, customerId })
       .sort({ createdAt: -1 });
+    if (sub) assertResourceBranch(user, (sub as any).branchId);
 
     if (!sub) {
       throw new NotFoundException('No subscription found for this customer — nothing to clear');
@@ -1004,7 +1357,7 @@ export class SubscriptionsService {
   async submitPayment(companyId: string, customerId: string, dto: { subscriptionId?: string; method: 'cash' | 'upi' | 'razorpay'; transactionRef?: string; receiptUrl?: string; razorpayOrderId?: string; razorpayPaymentId?: string; razorpaySignature?: string }): Promise<any> {
     let sub: any = null;
     if (dto.subscriptionId && isValidObjectId(dto.subscriptionId)) {
-      sub = await this.subModel.findOne({ _id: dto.subscriptionId, companyId });
+      sub = await this.subModel.findOne({ _id: dto.subscriptionId, companyId, customerId });
     }
     if (!sub) {
       sub = await this.subModel.findOne({ companyId, customerId }).sort({ createdAt: -1 });
@@ -1062,7 +1415,8 @@ export class SubscriptionsService {
     };
   }
 
-  async approvePaymentAdmin(companyId: string, subscriptionId: string): Promise<any> {
+  async approvePaymentAdmin(user: AuthUser, subscriptionId: string): Promise<any> {
+    const companyId = user.companyId;
     // Phase 3: every branch scoped to companyId.
     let sub: any = null;
     if (isValidObjectId(subscriptionId)) {
@@ -1074,6 +1428,7 @@ export class SubscriptionsService {
     if (!sub) {
       throw new NotFoundException('Subscription not found');
     }
+    assertResourceBranch(user, sub.branchId);
 
     sub.paymentStatus = 'paid';
     if (!sub.paymentDetails) sub.paymentDetails = {};
@@ -1086,6 +1441,7 @@ export class SubscriptionsService {
     };
 
     const saved = await sub.save();
+    this.emitCaas(saved, 'payment_approved', { paymentStatus: saved.paymentStatus });
 
     // Finance ledger: receivable settles to Paid on admin approval.
     await this.markLinkedPayment(companyId, String(saved._id), {

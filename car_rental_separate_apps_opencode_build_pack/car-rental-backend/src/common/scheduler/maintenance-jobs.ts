@@ -1,0 +1,39 @@
+/**
+ * Single registry of recurring maintenance jobs.
+ *
+ * Both the in-process scheduler and the durable BullMQ scheduler read from
+ * this list. Startup parity compares the two so a production deploy can never
+ * silently drop a job again.
+ */
+export interface MaintenanceJob {
+  name: string;
+  every: number;
+  description: string;
+}
+
+export const MAINTENANCE_JOBS: MaintenanceJob[] = [
+  { name: 'notification-recovery', every: 60_000, description: 'Requeue pending notifications' },
+  { name: 'outbox', every: 30_000, description: 'Deliver tenant webhooks from the outbox' },
+  { name: 'catalogue-rebuild', every: 600_000, description: 'Rebuild the unified product catalogue projection' },
+  { name: 'finance-reconcile', every: 24 * 3600_000, description: 'Daily booking/payment/invoice reconciliation' },
+  { name: 'renewal-tasks', every: 24 * 3600_000, description: 'Compliance renewal task generation and escalation' },
+  { name: 'recurring-materialize', every: 24 * 3600_000, description: 'Materialise due recurring bookings' },
+  { name: 'incident-sla', every: 15 * 60_000, description: 'Escalate breached vehicle incidents' },
+  { name: 'tenant-lifecycle', every: 15 * 60_000, description: 'Trial/expiry lifecycle enforcement' },
+  { name: 'no-show', every: 15 * 60_000, description: 'Mark overdue pre-ride bookings as No Show' },
+  { name: 'document-expiry', every: 6 * 3600_000, description: 'Document and driver renewal alerts' },
+  { name: 'abandoned-bookings', every: 5 * 60_000, description: 'Cancel unpaid guest bookings and release assets' },
+  { name: 'asset-reconcile', every: 10 * 60_000, description: 'Release/reconcile booking assets and statuses' },
+  { name: 'pilot-reconcile', every: 24 * 3600_000, description: 'Daily pilot bookings/assets/slots reconciliation' },
+  { name: 'revenue-snapshot', every: 24 * 3600_000, description: 'Upsert the platform revenue snapshot' },
+  { name: 'audit-verify', every: 24 * 3600_000, description: 'Verify every tenant audit hash chain' },
+  { name: 'approval-reminders', every: 3600_000, description: 'Overdue approval reminders and escalation' },
+  { name: 'approval-digest', every: 24 * 3600_000, description: 'Daily approvals digest' },
+];
+
+export const MAINTENANCE_JOB_NAMES = MAINTENANCE_JOBS.map((job) => job.name);
+
+export function missingMaintenanceJobs(registered: string[]): string[] {
+  const present = new Set(registered.filter(Boolean));
+  return MAINTENANCE_JOB_NAMES.filter((name) => !present.has(name));
+}

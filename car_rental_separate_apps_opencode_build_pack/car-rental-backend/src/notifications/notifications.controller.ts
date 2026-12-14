@@ -8,6 +8,7 @@ import { RequirePermissions } from '../common/decorators/auth.decorators';
 
 @ApiTags('notifications')
 @ApiBearerAuth()
+@RequirePermissions('notifications.view')
 @Controller()
 export class NotificationsController {
   constructor(
@@ -17,40 +18,32 @@ export class NotificationsController {
 
   @Get('notifications')
   list(@CurrentUser() u: AuthUser, @Query() q: any) {
-    // Branch filter check: restricted users can only query their own branches.
-    const branchIds = Array.isArray(u.branchIds) ? u.branchIds.map(String) : [];
-    if (u.allBranches === false && q.branchId && !branchIds.includes(String(q.branchId))) {
-      return { success: true, data: [], unreadCount: 0, meta: { total: 0, page: 1, limit: 0, pages: 0 } };
-    }
-    if (u.allBranches === false && !q.branchId && branchIds.length > 0) {
-      q = { ...q, branchId: { $in: branchIds } };
-    }
-    return this.notifications.list(u.companyId, q);
+    return this.notifications.list(u, q);
   }
 
   @Post('notifications/:id/read')
   readPost(@CurrentUser() u: AuthUser, @Param('id') id: string) {
-    return this.notifications.markRead(u.companyId, id);
+    return this.notifications.markRead(u, id);
   }
 
   @Patch('notifications/:id/read')
   readPatch(@CurrentUser() u: AuthUser, @Param('id') id: string) {
-    return this.notifications.markRead(u.companyId, id);
+    return this.notifications.markRead(u, id);
   }
 
   @Post('notifications/read-all')
   readAllPost(@CurrentUser() u: AuthUser) {
-    return this.notifications.markAllRead(u.companyId, u.sub);
+    return this.notifications.markAllRead(u);
   }
 
   @Patch('notifications/read-all')
   readAllPatch(@CurrentUser() u: AuthUser) {
-    return this.notifications.markAllRead(u.companyId, u.sub);
+    return this.notifications.markAllRead(u);
   }
 
   @Delete('notifications/clear-read')
   clearRead(@CurrentUser() u: AuthUser) {
-    return this.notifications.clearRead(u.companyId);
+    return this.notifications.clearRead(u);
   }
 
   @RequirePermissions('notifications.manage')
@@ -71,6 +64,7 @@ export class NotificationsController {
       channel: b.channel ?? 'in-app',
       userId: b.userId,
       customerId: b.customerId,
+      to: b.to,
       title: String(b.title).slice(0, 200),
       body: String(b.body).slice(0, 1000),
       data: b.data,

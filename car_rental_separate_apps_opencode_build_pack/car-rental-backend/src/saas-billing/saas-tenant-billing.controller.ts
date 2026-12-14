@@ -1,8 +1,8 @@
-import { Body, Controller, Get, Headers, HttpCode, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { SaasTenantBillingService } from './saas-tenant-billing.service';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
-import { Public } from '../common/decorators/auth.decorators';
+import { Public, RequirePermissions } from '../common/decorators/auth.decorators';
 
 @ApiTags('saas-billing')
 @ApiBearerAuth()
@@ -13,13 +13,30 @@ export class SaasTenantBillingController {
   @Public()
   @Post('webhook')
   @HttpCode(200)
-  handleWebhook(@Body() payload: any, @Headers('x-razorpay-signature') signature?: string) {
-    return this.saasTenantBillingService.processRazorpayWebhook(payload, signature);
+  handleWebhook(
+    @Body() payload: any,
+    @Headers('x-razorpay-signature') signature?: string,
+    @Req() req?: any,
+  ) {
+    return this.saasTenantBillingService.processRazorpayWebhook(payload, signature, req?.rawBody);
   }
 
+  @RequirePermissions('settings.manage')
   @Get('my-subscription')
   getMySubscription(@CurrentUser() u: AuthUser) {
     return this.saasTenantBillingService.getMySubscription(u);
+  }
+
+  @RequirePermissions('settings.manage')
+  @Get('onboarding')
+  getOnboarding(@CurrentUser() u: AuthUser) {
+    return this.saasTenantBillingService.getOnboardingState(u);
+  }
+
+  @RequirePermissions('settings.manage')
+  @Patch('onboarding')
+  updateOnboarding(@CurrentUser() u: AuthUser, @Body() body: { step?: number; checklist?: Record<string, any> }) {
+    return this.saasTenantBillingService.updateOnboardingState(u, body);
   }
 
   @Get('plans')
@@ -27,12 +44,83 @@ export class SaasTenantBillingController {
     return this.saasTenantBillingService.getActivePlans();
   }
 
+  @RequirePermissions('settings.manage')
+  @Get('entitlements')
+  getEntitlements(@CurrentUser() u: AuthUser) {
+    return this.saasTenantBillingService.getEntitlements(u);
+  }
+
+  @RequirePermissions('settings.manage')
+  @Get('change-plan/preview')
+  previewPlanChange(
+    @CurrentUser() u: AuthUser,
+    @Query('planId') planId: string,
+    @Query('billingCycle') billingCycle: 'monthly' | 'yearly',
+  ) {
+    return this.saasTenantBillingService.previewPlanChange(u, planId, billingCycle === 'yearly' ? 'yearly' : 'monthly');
+  }
+
+  @RequirePermissions('settings.manage')
+  @Post('change-plan')
+  @HttpCode(200)
+  createChangeOrder(
+    @CurrentUser() u: AuthUser,
+    @Body() body: { planId: string; billingCycle: 'monthly' | 'yearly' },
+  ) {
+    return this.saasTenantBillingService.createChangeOrder(u, body.planId, body.billingCycle === 'yearly' ? 'yearly' : 'monthly');
+  }
+
+  @RequirePermissions('settings.manage')
+  @Get('change-orders')
+  listChangeOrders(@CurrentUser() u: AuthUser) {
+    return this.saasTenantBillingService.listChangeOrders(u);
+  }
+
+  @RequirePermissions('settings.manage')
+  @Post('change-orders/:id/apply')
+  @HttpCode(200)
+  applyChangeOrder(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.saasTenantBillingService.applyChangeOrder(u, id);
+  }
+
+  @RequirePermissions('settings.manage')
+  @Get('dunning')
+  listDunning(@CurrentUser() u: AuthUser) {
+    return this.saasTenantBillingService.listDunning(u);
+  }
+
+  @RequirePermissions('settings.manage')
+  @Post('dunning/attempt')
+  @HttpCode(200)
+  recordDunning(@CurrentUser() u: AuthUser, @Body() body: { reason?: string; invoiceId?: string }) {
+    return this.saasTenantBillingService.recordDunning(u, body?.reason || 'Payment failed', body?.invoiceId);
+  }
+
+  @RequirePermissions('settings.manage')
+  @Get('invoices')
+  getInvoices(@CurrentUser() u: AuthUser) {
+    return this.saasTenantBillingService.getInvoices(u);
+  }
+
+  @RequirePermissions('settings.manage')
+  @Get('invoices/:id')
+  getInvoice(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.saasTenantBillingService.getInvoice(u, id);
+  }
+
+  @Get('trial-config')
+  trialConfig() {
+    return this.saasTenantBillingService.trialConfig();
+  }
+
+  @RequirePermissions('settings.manage')
   @Post('initiate-trial-fee')
   @HttpCode(200)
   initiateTrialFee(@CurrentUser() u: AuthUser) {
     return this.saasTenantBillingService.initiateTrialFeeOrder(u);
   }
 
+  @RequirePermissions('settings.manage')
   @Post('verify-trial-fee')
   @HttpCode(200)
   verifyTrialFee(
@@ -42,6 +130,7 @@ export class SaasTenantBillingController {
     return this.saasTenantBillingService.verifyTrialFeePayment(u, body);
   }
 
+  @RequirePermissions('settings.manage')
   @Post('validate-promo')
   @HttpCode(200)
   validatePromo(
@@ -51,6 +140,7 @@ export class SaasTenantBillingController {
     return this.saasTenantBillingService.validatePromoCode(u, body.code, body.planId, body.billingCycle);
   }
 
+  @RequirePermissions('settings.manage')
   @Post('create-plan-checkout')
   @HttpCode(200)
   createPlanCheckout(
@@ -60,6 +150,7 @@ export class SaasTenantBillingController {
     return this.saasTenantBillingService.createPlanCheckoutOrder(u, body);
   }
 
+  @RequirePermissions('settings.manage')
   @Post('verify-plan-payment')
   @HttpCode(200)
   verifyPlanPayment(
@@ -69,12 +160,14 @@ export class SaasTenantBillingController {
     return this.saasTenantBillingService.verifyPlanPayment(u, body);
   }
 
+  @RequirePermissions('settings.manage')
   @Post('onboarding-complete')
   @HttpCode(200)
   completeOnboarding(@CurrentUser() u: AuthUser, @Body() body?: any) {
     return this.saasTenantBillingService.completeOnboarding(u, body);
   }
 
+  @RequirePermissions('settings.manage')
   @Post('check-lifecycle')
   @HttpCode(200)
   checkLifecycle(@CurrentUser() u: AuthUser) {

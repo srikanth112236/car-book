@@ -1,4 +1,4 @@
-import { IsOptional, IsString, MinLength } from 'class-validator';
+import { IsEmail, IsOptional, IsString, MinLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class LoginDto {
@@ -10,15 +10,35 @@ export class LoginDto {
   @IsOptional()
   @IsString()
   password?: string;
+
+  /** Required when the identity belongs to more than one business workspace. */
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  companyId?: string;
+}
+
+export class RegisterDto {
+  @ApiProperty() @IsString() @MinLength(2) name: string;
+  @ApiProperty() @IsEmail() email: string;
+  @ApiProperty() @IsString() phone: string;
+  @ApiProperty() @IsString() @MinLength(8) password: string;
+  @ApiProperty() @IsString() @MinLength(2) companyName: string;
+  @ApiProperty({ required: false }) @IsOptional() @IsString() website?: string;
+  @ApiProperty({ required: false }) @IsOptional() @IsString() turnstileToken?: string;
 }
 
 export class RefreshDto {
-  @ApiProperty() @IsString() refreshToken: string;
+  @ApiProperty({ required: false }) @IsOptional() @IsString() refreshToken?: string;
 }
 
 export class ChangePasswordDto {
   @ApiProperty() @IsString() currentPassword: string;
   @ApiProperty() @IsString() @MinLength(8) newPassword: string;
+}
+
+export class VerifyEmailDto {
+  @ApiProperty() @IsString() token: string;
 }
 
 export class ForgotPasswordDto {

@@ -8,6 +8,8 @@ import { NotificationsModule } from '../notifications/notifications.module';
 
 import { Vehicle, VehicleSchema } from '../fleet/schemas/vehicle.schema';
 import { Payment, PaymentSchema } from '../finance/schemas/payment.schema';
+import { Customer, CustomerSchema } from '../crm/schemas/customer.schema';
+import { Discount, DiscountSchema } from '../finance/schemas/discount.schema';
 import { CounterService } from '../common/utils/counter.service';
 
 @Module({
@@ -17,6 +19,8 @@ import { CounterService } from '../common/utils/counter.service';
       { name: CustomerSubscription.name, schema: CustomerSubscriptionSchema },
       { name: Vehicle.name, schema: VehicleSchema },
       { name: Payment.name, schema: PaymentSchema },
+      { name: Customer.name, schema: CustomerSchema },
+      { name: Discount.name, schema: DiscountSchema },
     ]),
     NotificationsModule,
   ],

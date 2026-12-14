@@ -134,6 +134,18 @@ async function runSeeder() {
     console.log(`  -> Activated tenant ${tenant.name} (${TARGET_COMPANY_ID})`);
   }
 
+  // Trial tenants have no paid plan yet: seed the legacy feature flag so the
+  // entitlement resolver has a source for multi-branch (matches DEFAULT_FLAGS
+  // in settings/schemas/feature-flag.schema.ts).
+  await db.collection('featureflags').updateOne(
+    { companyId: TARGET_COMPANY_ID, key: 'multiBranch' },
+    {
+      $set: { enabled: true, reason: 'seed default', updatedAt: new Date() },
+      $setOnInsert: { createdAt: new Date() },
+    },
+    { upsert: true }
+  );
+
   // -------------------------------------------------------------
   // 2. COMPANY SETTINGS
   // -------------------------------------------------------------
@@ -1044,6 +1056,7 @@ async function runSeeder() {
       _id: new mongoose.Types.ObjectId(),
       invoiceNumber: invNum,
       companyId: TARGET_COMPANY_ID,
+      branchId: bookingDocs[i % bookingDocs.length]?.branchId,
       customerId: cId,
       lineItems: [
         { description: 'Premium Vehicle Rental Service', hsnSac: '9966', rate: subtotal, qty: 1, amount: subtotal },

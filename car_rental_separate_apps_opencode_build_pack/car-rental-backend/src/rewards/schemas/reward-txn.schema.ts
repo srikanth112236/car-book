@@ -6,6 +6,7 @@ export type RewardTxnDocument = HydratedDocument<RewardTxn>;
 @Schema({ timestamps: { createdAt: true, updatedAt: false } })
 export class RewardTxn {
   @Prop({ required: true, index: true }) companyId: string;
+  @Prop({ index: true }) branchId?: string;
   @Prop({ required: true, index: true }) customerId: string;
   @Prop({
     required: true,

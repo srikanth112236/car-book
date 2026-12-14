@@ -20,7 +20,14 @@ export class User {
   @Prop({ default: 0 }) tokenVersion: number;
   @Prop({ default: 'all' }) activeBranchId?: string;
   @Prop({ default: 'TENANT_ADMIN' }) role?: string;
+  @Prop() driverId?: string;
+  @Prop() customerId?: string;
   @Prop({ default: false }) isPlatformSuperAdmin?: boolean;
+  @Prop({ default: true }) emailVerified?: boolean;
+  @Prop() emailVerificationTokenHash?: string;
+  @Prop() emailVerificationExpiresAt?: Date;
+  @Prop() inviteTokenHash?: string;
+  @Prop() inviteExpiresAt?: Date;
   @Prop({ default: false }) mustChangePassword?: boolean;
   @Prop({ default: false }) isTemporaryPassword?: boolean;
   @Prop() passwordChangedAt?: Date;
@@ -30,6 +37,12 @@ export class User {
   @Prop({ default: false }) isLocked: boolean;
   @Prop() lockedAt?: Date;
   @Prop({ default: false }) lockedBySuperAdminOnly: boolean;
+  // Multi-factor authentication (TOTP). Secrets are never returned by default.
+  @Prop({ default: false }) mfaEnabled?: boolean;
+  @Prop({ select: false }) mfaSecret?: string;
+  @Prop({ select: false }) mfaPendingSecret?: string;
+  @Prop({ type: [String], default: [], select: false }) mfaRecoveryCodeHashes?: string[];
+  @Prop() mfaEnabledAt?: Date;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

@@ -1,16 +1,23 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Req, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection } from 'mongoose';
+import { Request, Response } from 'express';
 import { Public } from '../common/decorators/auth.decorators';
-import { RedisService } from '../redis/redis.service';
+import { MetricsService } from '../common/metrics/metrics.service';
+import { RealtimeMetricsService } from '../common/metrics/realtime-metrics.service';
+import { ProductionReadinessService } from './production-readiness.service';
+import { QueueService } from '../common/queue/queue.service';
 
 @ApiTags('health')
 @Controller('health')
 export class HealthController {
   constructor(
     @InjectConnection() private conn: Connection,
-    private redis: RedisService,
+    private readiness: ProductionReadinessService,
+    private metrics: MetricsService,
+    private queue: QueueService,
+    private realtimeMetrics: RealtimeMetricsService,
   ) {}
 
   @Public()
@@ -21,16 +28,80 @@ export class HealthController {
 
   @Public()
   @Get('ready')
-  async ready() {
-    const mongo =
-      this.conn.readyState === 1 ? 'connected' : 'disconnected';
-    const redis = await this.redis.ping();
-    const allReady = mongo === 'connected';
-    return {
-      success: allReady,
-      mongo,
-      redis,
+  async ready(@Res({ passthrough: true }) res: Response) {
+    const result = await this.readiness.evaluate();
+    res.status(result.ready ? 200 : 503);
+    return result;
+  }
+
+  @Public()
+  @Get('metrics')
+  async metricsText(@Req() req: Request, @Res() res: Response) {
+    const requiredToken = String(process.env.METRICS_TOKEN || '').trim();
+    if (requiredToken && String(req.headers['x-metrics-token'] || '') !== requiredToken) {
+      return res.status(401).json({ message: 'Invalid metrics token' });
+    }
+    res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(await this.metrics.render());
+  }
+
+  @Public()
+  @Get('slo')
+  async slo(@Req() req: Request, @Res() res: Response) {
+    const requiredToken = String(process.env.METRICS_TOKEN || '').trim();
+    if (requiredToken && String(req.headers['x-metrics-token'] || '') !== requiredToken) {
+      return res.status(401).json({ message: 'Invalid metrics token' });
+    }
+    const snapshot = await this.metrics.snapshot();
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      ...snapshot,
+      ready: (await this.readiness.evaluate()).ready,
+      realtime: this.realtimeMetrics.snapshot(),
+    });
+  }
+
+  @Public()
+  @Get('realtime')
+  realtime(@Req() req: Request, @Res() res: Response) {
+    const requiredToken = String(process.env.METRICS_TOKEN || '').trim();
+    if (requiredToken && String(req.headers['x-metrics-token'] || '') !== requiredToken) {
+      return res.status(401).json({ message: 'Invalid metrics token' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json(this.realtimeMetrics.snapshot());
+  }
+
+  @Public()
+  @Get('release')
+  async release(@Req() req: Request, @Res() res: Response) {
+    const requiredToken = String(process.env.METRICS_TOKEN || '').trim();
+    if (requiredToken && String(req.headers['x-metrics-token'] || '') !== requiredToken) {
+      return res.status(401).json({ message: 'Invalid metrics token' });
+    }
+    const [readiness, slo] = await Promise.all([this.readiness.evaluate(), this.metrics.snapshot()]);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      version: process.env.APP_VERSION || '1.0.0',
+      commit: process.env.GIT_COMMIT || 'unknown',
+      environment: process.env.NODE_ENV || 'development',
+      ready: readiness.ready,
+      failedRequired: readiness.failedRequired,
+      warnings: readiness.warnings,
+      slo,
       timestamp: new Date().toISOString(),
-    };
+    });
+  }
+
+  @Public()
+  @Get('queue')
+  async queueStatus(@Req() req: Request, @Res() res: Response) {
+    const requiredToken = String(process.env.METRICS_TOKEN || '').trim();
+    if (requiredToken && String(req.headers['x-metrics-token'] || '') !== requiredToken) {
+      return res.status(401).json({ message: 'Invalid metrics token' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json(await this.queue.status());
   }
 }

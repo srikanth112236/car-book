@@ -1,44 +1,99 @@
 import { ForbiddenException, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types, isValidObjectId } from 'mongoose';
 import * as bcrypt from 'bcryptjs';
+import * as crypto from 'crypto';
 import { User, UserDocument } from './schemas/user.schema';
 import { Role, RoleDocument } from '../roles/schemas/role.schema';
+import { QuotaService } from '../common/utils/quota.service';
 import { CreateUserDto, UpdateUserDto } from './dto/user.dto';
 import { AuthUser } from '../common/decorators/current-user.decorator';
-import { assertSameCompany } from '../common/utils/scope.util';
+import { assertSameCompany, canAccessAnyBranch } from '../common/utils/scope.util';
 import { generateDefaultPassword } from '../common/utils/password.util';
+import { isPlatformRoleName } from '../common/auth/roles';
+import { EventsService } from '../events/events.service';
 
 @Injectable()
 export class UsersService {
   constructor(
     @InjectModel(User.name) private model: Model<UserDocument>,
     @InjectModel(Role.name) private roles: Model<RoleDocument>,
+    private quotas: QuotaService,
+    private events: EventsService,
   ) {}
 
   /** Resolve the display role label from assigned roles (avoids legacy TENANT_ADMIN default leaking to staff). */
   private async roleLabelFor(companyId: string, roleIds: string[]): Promise<string> {
-    if (!roleIds || roleIds.length === 0) return 'TENANT_ADMIN';
-    const roles: any[] = await this.roles.find({ _id: { $in: roleIds } }).lean();
+    if (!roleIds || roleIds.length === 0) return 'STAFF';
+    const roles: any[] = await this.roles.find({ _id: { $in: roleIds }, companyId }).lean();
     if (roles.some((r: any) => (r.permissions ?? []).includes('*') || r.name === 'Admin')) {
       return 'TENANT_ADMIN';
     }
-    if (roles.length > 0) return roles[0].name;
+    if (roles.length > 0) {
+      const name = String(roles[0].name || 'STAFF');
+      return isPlatformRoleName(name) ? 'STAFF' : name;
+    }
     return 'STAFF';
   }
 
-  async create(companyId: string, dto: CreateUserDto) {
+  private assertCanAssignRoles(actor: AuthUser, roles: any[]) {
+    const wildcard = actor.isPlatformSuperAdmin === true || (actor.permissions ?? []).includes('*');
+    if (wildcard) return;
+    const held = new Set(actor.permissions ?? []);
+    const escalated = roles.flatMap((r: any) =>
+      (r.permissions ?? []).filter((p: string) => p === '*' || !held.has(p)),
+    );
+    if (escalated.length) {
+      throw new ForbiddenException(
+        `Cannot assign a role with permission(s) you do not hold: ${[...new Set(escalated)].slice(0, 10).join(', ')}`,
+      );
+    }
+  }
+
+  private async revokeSessions(userId: string, companyId: string, reason: string) {
+    await this.model.updateOne({ _id: userId }, { $inc: { tokenVersion: 1 } });
+    this.events.publish('auth.sessions_revoked', companyId, { userId, reason });
+  }
+
+  private inviteLink(token: string): string {
+    const base = String(process.env.WEB_URL || 'http://localhost:5173').split(',')[0].trim();
+    return `${base}/accept-invite?token=${encodeURIComponent(token)}`;
+  }
+
+  async create(me: AuthUser, dto: CreateUserDto) {
+    const companyId = me.companyId;
+    await this.quotas.assertCanAdd(companyId, 'staff');
+    const roleIds = dto.roleIds ?? [];
+    if (roleIds.length === 0) {
+      throw new BadRequestException('Select at least one role for this user');
+    }
+    if (roleIds.some((id) => !isValidObjectId(id))) {
+      throw new BadRequestException('One or more roleIds are invalid');
+    }
+    const assignedRoles: any[] = await this.roles.find({
+      _id: { $in: roleIds },
+      companyId,
+      status: { $ne: 'deleted' },
+    }).lean();
+    if (assignedRoles.length !== roleIds.length) {
+      throw new BadRequestException('roleIds must belong to this company');
+    }
+    this.assertCanAssignRoles(me, assignedRoles);
+
+    const inviteToken = crypto.randomBytes(32).toString('hex');
+    const inviteTokenHash = crypto.createHash('sha256').update(inviteToken).digest('hex');
+    const inviteExpiresAt = new Date(Date.now() + 7 * 86400000);
     const rawPassword = (dto.password && dto.password.trim().length > 0)
       ? dto.password.trim()
-      : generateDefaultPassword(dto.name, dto.phone, dto.roleIds?.length ? 'STAFF' : 'ADMIN');
+      : generateDefaultPassword(dto.name, dto.phone, 'STAFF');
     const passwordHash = await bcrypt.hash(rawPassword, 10);
     const branchIds = dto.branchIds ?? (dto.branchId ? [dto.branchId] : []);
+    await this.validateBranchIds(companyId, branchIds);
     const allBranches = dto.allBranches ?? branchIds.length === 0;
     // A restricted member with zero branches would see nothing — reject it.
     if (!allBranches && branchIds.length === 0) {
       throw new BadRequestException('Select at least one branch, or grant all-branches access');
     }
-    const roleIds = dto.roleIds ?? [];
     const created = await this.model.create({
       companyId,
       name: dto.name,
@@ -52,14 +107,74 @@ export class UsersService {
       status: dto.status ?? 'active',
       mustChangePassword: true,
       isTemporaryPassword: true,
+      inviteTokenHash,
+      inviteExpiresAt,
     });
+    if (!allBranches && branchIds.length) {
+      await this.model.db.collection('branches').updateMany(
+        { companyId, _id: { $in: branchIds.map((b) => new Types.ObjectId(b)) } },
+        { $addToSet: { assignedStaffIds: String(created._id) } } as any,
+      );
+    }
     const obj = created.toObject() as any;
     delete obj.passwordHash;
+    delete obj.inviteTokenHash;
     obj.tempPassword = rawPassword;
+    obj.inviteToken = inviteToken;
+    obj.inviteUrl = this.inviteLink(inviteToken);
+    obj.inviteExpiresAt = inviteExpiresAt;
     return obj;
   }
 
-  async listSalesExecutives(companyId: string) {
+  async setBranchRoles(me: AuthUser, id: string, branchRoleIds: Record<string, string[]>) {
+    const target: any = await this.model.findOne({ _id: id, companyId: me.companyId }).select('email').lean();
+    if (!target) throw new NotFoundException('User not found');
+    const map: Record<string, string[]> = {};
+    for (const [branchId, roleIds] of Object.entries(branchRoleIds || {})) {
+      if (!isValidObjectId(branchId) || !Array.isArray(roleIds)) continue;
+      const valid = await this.roles.find({
+        _id: { $in: roleIds.filter((r) => isValidObjectId(r)) },
+        companyId: me.companyId,
+        status: { $ne: 'deleted' },
+      }).select('_id').lean();
+      map[branchId] = valid.map((r: any) => String(r._id));
+    }
+    await this.model.db.collection('workspacememberships').updateOne(
+      { userId: String(id), companyId: me.companyId },
+      { $set: { branchRoleIds: map, updatedAt: new Date() } },
+    );
+    return { success: true, userId: id, branchRoleIds: map };
+  }
+
+  async resendInvite(me: AuthUser, id: string) {
+    const user: any = await this.model.findOne({ _id: id, companyId: me.companyId, role: { $ne: 'CUSTOMER' } });
+    if (!user) throw new NotFoundException('Staff user not found');
+    if (user.status === 'inactive') throw new BadRequestException('Reactivate the user before inviting them');
+    const token = crypto.randomBytes(32).toString('hex');
+    user.inviteTokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    user.inviteExpiresAt = new Date(Date.now() + 7 * 86400000);
+    await user.save();
+    return {
+      success: true,
+      userId: String(user._id),
+      email: user.email,
+      inviteToken: token,
+      inviteUrl: this.inviteLink(token),
+      expiresAt: user.inviteExpiresAt,
+    };
+  }
+
+  async revokeInvite(me: AuthUser, id: string) {
+    const user: any = await this.model.findOne({ _id: id, companyId: me.companyId, role: { $ne: 'CUSTOMER' } });
+    if (!user) throw new NotFoundException('Staff user not found');
+    user.inviteTokenHash = undefined;
+    user.inviteExpiresAt = undefined;
+    await user.save();
+    return { success: true, userId: String(user._id), inviteRevoked: true };
+  }
+
+  async listSalesExecutives(user: AuthUser) {
+    const companyId = user.companyId;
     const roles = await this.roles
       .find({
         $or: [{ companyId }, { isGlobal: true }],
@@ -67,22 +182,27 @@ export class UsersService {
       })
       .lean();
     const roleIds = roles.map((r: any) => String(r._id));
-
+    const filter: any = {
+      companyId,
+      status: 'active',
+      role: { $ne: 'SALES_PARTNER' },
+      $or: [
+        { role: { $in: ['SALES_EXECUTIVE', 'Sales Executive', 'SALES_REP', 'Sales Representative'] } },
+        { roleIds: { $in: roleIds } },
+      ],
+    };
+    if (!user.allBranches) {
+      filter.$and = [{ $or: filter.$or }, { branchIds: { $in: user.branchIds ?? [] } }];
+      delete filter.$or;
+    }
     return this.model
-      .find({
-        companyId,
-        status: 'active',
-        role: { $ne: 'SALES_PARTNER' },
-        $or: [
-          { role: { $in: ['SALES_EXECUTIVE', 'Sales Executive', 'SALES_REP', 'Sales Representative'] } },
-          { roleIds: { $in: roleIds } },
-        ],
-      })
-      .select('_id name email phone role roleIds')
+      .find(filter)
+      .select('_id name email phone role roleIds branchIds allBranches')
       .lean();
   }
 
-  async list(companyId: string, page = 1, limit = 20, role?: string) {
+  async list(user: AuthUser, page = 1, limit = 20, role?: string) {
+    const companyId = user.companyId;
     const skip = (page - 1) * limit;
     const filter: any = { companyId };
     if (role) {
@@ -103,15 +223,43 @@ export class UsersService {
         filter.role = role;
       }
     }
+    if (!user.allBranches) {
+      filter.$and = [...(filter.$and ?? []), { branchIds: { $in: user.branchIds ?? [] } }];
+    }
     return Promise.all([
       this.model.find(filter).skip(skip).limit(limit).select('-passwordHash').lean(),
       this.model.countDocuments(filter),
     ]);
   }
 
-  async get(companyId: string, id: string) {
-    const u = await this.model.findOne({ _id: id, companyId }).select('-passwordHash').lean();
+  private assertUserBranch(me: AuthUser, target: any) {
+    if (me.allBranches) return;
+    if (String(target._id) === String(me.sub)) return;
+    if (!canAccessAnyBranch(me, target.branchIds ?? [])) {
+      throw new NotFoundException('User not found');
+    }
+  }
+
+  private async validateBranchIds(companyId: string, branchIds: string[]) {
+    if (!branchIds.length) return;
+    if (branchIds.some((id) => !isValidObjectId(id))) {
+      throw new BadRequestException('One or more branchIds are invalid');
+    }
+    const ids = branchIds.map((id) => new Types.ObjectId(id));
+    const valid = await this.model.db.collection('branches').countDocuments({
+      companyId,
+      _id: { $in: ids },
+      status: { $ne: 'deleted' },
+    });
+    if (valid !== branchIds.length) {
+      throw new BadRequestException('One or more branchIds are invalid for this company');
+    }
+  }
+
+  async get(me: AuthUser, id: string) {
+    const u = await this.model.findOne({ _id: id, companyId: me.companyId }).select('-passwordHash').lean();
     if (!u) throw new NotFoundException('User not found');
+    this.assertUserBranch(me, u);
     return u;
   }
 
@@ -119,6 +267,10 @@ export class UsersService {
     const existing: any = await this.model.findById(id).lean();
     if (!existing) throw new NotFoundException('User not found');
     assertSameCompany(me, existing.companyId);
+    this.assertUserBranch(me, existing);
+    if (dto.branchIds !== undefined) {
+      await this.validateBranchIds(existing.companyId, dto.branchIds);
+    }
     // Whitelist only name, phone, branchIds, allBranches, roleIds
     // (no status/allBranches/isPlatformSuperAdmin → status has its own route;
     // allBranches is handled with consistency rules below).
@@ -144,34 +296,46 @@ export class UsersService {
     }
     if (dto.roleIds !== undefined) {
       // Validate roleIds belong to same companyId
-      const roles: any[] = await this.roles.find({ _id: { $in: dto.roleIds } }).lean();
+      const roles: any[] = await this.roles.find({ _id: { $in: dto.roleIds }, companyId: existing.companyId }).lean();
       if (roles.length !== dto.roleIds.length) {
         throw new BadRequestException('One or more roleIds are invalid');
       }
-      for (const r of roles) {
-        if (r.companyId !== existing.companyId) {
-          throw new BadRequestException('roleIds must belong to the same company');
-        }
-      }
-      // Block self-promotion: cannot grant '*' to self unless superadmin
       const isSelf = String(me.sub) === String(id);
-      if (isSelf && !me.isPlatformSuperAdmin) {
-        const grantsWildcard = roles.some((r: any) => (r.permissions || []).includes('*'));
-        if (grantsWildcard) {
-          const myRoles: any[] = await this.roles.find({ _id: { $in: (me as any).roleIds ?? [] } }).lean();
-          const alreadyWildcard = myRoles.some((r: any) => (r.permissions || []).includes('*'));
-          if (!alreadyWildcard) {
-            throw new ForbiddenException('Cannot grant admin wildcard to self');
-          }
-        }
+      const actorWildcard =
+        me.isPlatformSuperAdmin === true || (me.permissions ?? []).includes('*');
+      if (isSelf && !actorWildcard) {
+        throw new ForbiddenException('You cannot change your own roles');
       }
+      this.assertCanAssignRoles(me, roles);
       safe.roleIds = dto.roleIds;
       // Keep the display label in sync so a staffer moved to custom roles
       // stops carrying the legacy TENANT_ADMIN marker.
       safe.role = await this.roleLabelFor(existing.companyId, dto.roleIds);
     }
     await this.model.updateOne({ _id: id }, { $set: safe });
-    return this.get(existing.companyId, id);
+    if (
+      dto.roleIds !== undefined ||
+      dto.branchIds !== undefined ||
+      dto.allBranches !== undefined
+    ) {
+      // Existing JWT claims and socket rooms are stale after an access change.
+      // Force a re-login/reconnect so the next request re-derives scope.
+      await this.revokeSessions(String(id), existing.companyId, 'access_changed');
+    }
+    if (safe.branchIds !== undefined || safe.allBranches !== undefined) {
+      // Keep branch.assignedStaffIds in sync with the authoritative user record.
+      await this.model.db.collection('branches').updateMany(
+        { companyId: existing.companyId },
+        { $pull: { assignedStaffIds: String(id) } } as any,
+      );
+      if (safe.allBranches !== true && Array.isArray(safe.branchIds) && safe.branchIds.length) {
+        await this.model.db.collection('branches').updateMany(
+          { companyId: existing.companyId, _id: { $in: safe.branchIds.map((b: string) => new Types.ObjectId(b)) } },
+          { $addToSet: { assignedStaffIds: String(id) } } as any,
+        );
+      }
+    }
+    return this.get(me, id);
   }
 
   async setStatus(me: AuthUser, id: string, status: string, transferToUserId?: string) {
@@ -222,7 +386,10 @@ export class UsersService {
     }
 
     await this.model.updateOne({ _id: id }, { $set: { status } });
-    return this.get(existing.companyId, id);
+    if (status !== 'active') {
+      await this.revokeSessions(String(id), existing.companyId, 'status_changed');
+    }
+    return this.get({ companyId: existing.companyId, allBranches: true } as any, id);
   }
 
   async unlockUser(me: AuthUser, id: string) {
@@ -280,6 +447,7 @@ export class UsersService {
       allBranches: true,
       branchIds: [],
       roleIds: [],
+      role: 'TENANT_ADMIN',
       status: 'active',
     });
   }
@@ -297,15 +465,16 @@ export class UsersService {
       allBranches: true,
       branchIds: [],
       roleIds: [],
+      role: 'DRIVER',
       status: 'active',
     });
   }
 
   async seedCustomer(
     companyId: string,
-    email = 'customer@company.local',
-    phone = '5555555555',
-    password = 'Customer@123',
+    email: string,
+    phone: string,
+    password: string,
     name = 'Valued Customer',
   ) {
     const existing = await this.model.findOne({
@@ -324,6 +493,7 @@ export class UsersService {
       allBranches: false,
       branchIds: [],
       roleIds: [],
+      role: 'CUSTOMER',
       status: 'active',
     });
   }
@@ -342,6 +512,7 @@ export class UsersService {
       allBranches: true,
       branchIds: [],
       roleIds: [],
+      role: companyId === 'platform_global' ? 'SUPERADMIN' : 'STAFF',
       status: 'active',
     });
   }

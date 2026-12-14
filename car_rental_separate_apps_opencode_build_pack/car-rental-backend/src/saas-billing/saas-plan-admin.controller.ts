@@ -22,6 +22,16 @@ export class SaasPlanAdminController {
     return this.saasPlanAdminService.listPlansAdmin();
   }
 
+  @Get('subscription-matrix')
+  subscriptionMatrix() {
+    return this.saasPlanAdminService.getSubscriptionMatrix();
+  }
+
+  @Post('subscription-matrix/apply-recommended')
+  applyRecommendedMatrix(@Body() body: { codes?: string[] }) {
+    return this.saasPlanAdminService.applyRecommendedMatrix(body?.codes);
+  }
+
   @Patch('saas-plans/:id')
   updatePlan(@Param('id') id: string, @Body() body: Record<string, any>) {
     return this.saasPlanAdminService.updatePlan(id, body);

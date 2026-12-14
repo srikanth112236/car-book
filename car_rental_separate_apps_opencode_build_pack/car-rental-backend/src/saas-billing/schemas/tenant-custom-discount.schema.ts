@@ -8,7 +8,7 @@ export class TenantCustomDiscount {
   @Prop({ required: true, lowercase: true, trim: true, index: true })
   adminEmail: string;
 
-  @Prop({ required: true, index: true })
+  @Prop({ required: true })
   companyId: string;
 
   @Prop({ min: 0, max: 100 })

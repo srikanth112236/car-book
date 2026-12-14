@@ -4,6 +4,7 @@ import { Throttle } from '@nestjs/throttler';
 import { AiService } from './ai.service';
 import { Public } from '../common/decorators/auth.decorators';
 import { RequirePermissions } from '../common/decorators/auth.decorators';
+import { RequireFeature } from '../common/decorators/feature.decorator';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 
 @ApiTags('ai')
@@ -41,6 +42,7 @@ export class AiController {
 
   @ApiBearerAuth()
   @RequirePermissions('ai.use')
+  @RequireFeature('dispatchDriverDuty')
   @Post('ai/optimize-dispatch')
   optimizeDispatch(@CurrentUser() u: AuthUser) {
     return this.ai.optimizeDriverShiftAndRoutes(u.companyId);

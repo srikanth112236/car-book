@@ -10,6 +10,11 @@ export class RentalPackage {
   @Prop() city?: string;
   @Prop({ required: true }) name: string;
   @Prop({ required: true }) vehicleCategory: string;
+  @Prop({ default: 'car' }) assetClass?: string;
+  @Prop({ default: 'hour', enum: ['hour', 'day', 'month', 'km', 'ton', 'lift'] }) rateUnit?: string;
+  @Prop({ default: 0 }) minUnits?: number;
+  @Prop({ default: 0 }) mobilisationFee?: number;
+  @Prop({ default: 0 }) securityDeposit?: number;
   @Prop({ index: true }) tripType?: string;
   @Prop({ required: true }) hours: number;
   @Prop({ required: true }) km: number;
@@ -18,6 +23,8 @@ export class RentalPackage {
   @Prop({ required: true }) extraHourRate: number;
   @Prop({ default: 0 }) driverAllowance: number;
   @Prop({ default: 0 }) driverPerDay: number;
+  @Prop({ default: 0 }) perStopFee: number;
+  @Prop({ default: 0 }) routeKmRate: number;
   @Prop() activeFrom?: Date;
   @Prop() activeTo?: Date;
   @Prop({ default: true }) active: boolean;

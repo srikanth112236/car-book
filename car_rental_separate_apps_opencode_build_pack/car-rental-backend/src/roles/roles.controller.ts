@@ -14,7 +14,7 @@ export class RolesController {
   @RequirePermissions('roles.manage')
   @Post()
   create(@CurrentUser() u: AuthUser, @Body() dto: CreateRoleDto) {
-    return this.roles.create(u.companyId, dto, u.sub);
+    return this.roles.create(u.companyId, dto, u.sub, u);
   }
 
   @RequirePermissions('roles.view')
@@ -32,7 +32,7 @@ export class RolesController {
   @RequirePermissions('roles.manage')
   @Patch(':id')
   update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() dto: UpdateRoleDto) {
-    return this.roles.update(u.companyId, id, dto, u.sub);
+    return this.roles.update(u.companyId, id, dto, u.sub, u);
   }
 
   @RequirePermissions('roles.manage')

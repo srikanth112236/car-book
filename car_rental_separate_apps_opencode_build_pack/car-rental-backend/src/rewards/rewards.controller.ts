@@ -47,7 +47,7 @@ export class RewardsController {
   @RequireFeature('referrals')
   @Get('referrals')
   list(@CurrentUser() u: AuthUser, @Query() q: any) {
-    return this.rewards.listReferrals(u.companyId, q);
+    return this.rewards.listReferrals(u, q);
   }
 
   @RequirePermissions('referrals.manage')

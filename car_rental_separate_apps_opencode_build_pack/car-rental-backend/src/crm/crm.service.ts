@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import * as crypto from 'crypto';
 import { Lead, LeadDocument } from './schemas/lead.schema';
 import { Customer, CustomerDocument } from './schemas/customer.schema';
 import { Booking, BookingDocument } from '../bookings/schemas/booking.schema';
@@ -9,8 +10,16 @@ import { LeadActivity, LeadActivityDocument } from './schemas/lead-activity.sche
 import { FollowUp, FollowUpDocument } from './schemas/followup.schema';
 import { CreateCustomerDto, CreateFollowUpDto, CreateLeadDto, PublicLeadDto, UpdateLeadDto } from './dto/crm.dto';
 import { AuthUser } from '../common/decorators/current-user.decorator';
-import { applyBranchFence, assertBranchAccess, assertSameCompany, toPaged } from '../common/utils/scope.util';
+import {
+  applyBranchFence,
+  assertBranchAccess,
+  assertResourceBranch,
+  assertSameCompany,
+  canAccessAnyBranch,
+  toPaged,
+} from '../common/utils/scope.util';
 import { CounterService } from '../common/utils/counter.service';
+import { QuotaService } from '../common/utils/quota.service';
 import { withTransaction } from '../common/utils/transaction.util';
 import { generateDefaultPassword } from '../common/utils/password.util';
 import { EventsService } from '../events/events.service';
@@ -42,7 +51,30 @@ export class CrmService {
     @InjectModel(Payment.name) private payments: Model<PaymentDocument>,
     private counters: CounterService,
     private events: EventsService,
+    private quotas: QuotaService,
   ) {}
+
+  private async linkCustomerToUser(companyId: string, customerId: any, phone?: string, email?: string) {
+    const or: any[] = [];
+    if (email) or.push({ email: String(email).toLowerCase() });
+    if (phone) or.push({ phone });
+    if (!or.length) return;
+    const user: any = await this.users
+      .findOne({ companyId, role: 'CUSTOMER', $or: or })
+      .select('_id')
+      .lean();
+    if (!user) return;
+    await Promise.all([
+      this.customers.updateOne(
+        { _id: customerId, companyId },
+        { $set: { userId: String(user._id) } },
+      ),
+      this.users.updateOne(
+        { _id: user._id, companyId },
+        { $set: { customerId: String(customerId) } },
+      ),
+    ]);
+  }
 
   private async log(companyId: string, leadId: string, type: string, message?: string, createdBy?: string, meta?: any) {
     return this.activities.create({ companyId, leadId, type, message, createdBy, meta });
@@ -57,14 +89,72 @@ export class CrmService {
     }
   }
 
+  private isSalesOnly(user: AuthUser) {
+    if (user.isTenantAdmin === true || (user.permissions || []).includes('*')) return false;
+    return /sales/i.test(String(user.role || '')) || user.role === 'SALES_EXECUTIVE';
+  }
+
+  private assertLeadOwnership(user: AuthUser, lead: any) {
+    if (!this.isSalesOnly(user)) return;
+    if (String(lead?.assignedUserId || '') !== String(user.sub)) {
+      throw new NotFoundException('Lead not found');
+    }
+  }
+
+  private assertFollowUpOwnership(user: AuthUser, followUp: any) {
+    if (!this.isSalesOnly(user)) return;
+    if (String(followUp?.assignedUserId || '') !== String(user.sub)) {
+      throw new NotFoundException('Follow-up not found');
+    }
+  }
+
+  private hasPermission(user: AuthUser, permission: string) {
+    return (
+      user.isTenantAdmin === true ||
+      (user.permissions || []).includes('*') ||
+      (user.permissions || []).includes(permission)
+    );
+  }
+
+  private canSeeCustomerKyc(user: AuthUser) {
+    return this.hasPermission(user, 'kyc.view');
+  }
+
+  private sanitizeCustomer(user: AuthUser, customer: any) {
+    if (!customer) return customer;
+    const out = { ...customer };
+    if (!this.canSeeCustomerKyc(user)) {
+      delete out.savedKyc;
+      delete out.kycDocuments;
+      delete out.aadhaarNumber;
+      delete out.panNumber;
+      delete out.passportNumber;
+    }
+    return out;
+  }
+
+  /** A deterministic branch for public/unassigned intake. */
+  private async defaultBranchId(companyId: string): Promise<string | undefined> {
+    try {
+      const branch: any = await this.leads.db.collection('branches').findOne(
+        { companyId, status: 'active', active: true },
+        { sort: { isDefault: -1, createdAt: 1 } },
+      );
+      return branch ? String(branch._id) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   // ---- Leads ----
   async createLead(user: AuthUser, dto: CreateLeadDto) {
+    await this.quotas.assertCanAdd(user.companyId, 'lead');
     const targetBranchId =
       dto.branchId && dto.branchId !== 'all'
         ? dto.branchId
         : !user.allBranches && user.branchIds?.length
           ? user.branchIds[0]
-          : undefined;
+          : await this.defaultBranchId(user.companyId);
     if (targetBranchId) assertBranchAccess(user, targetBranchId);
     const leadNumber = await this.counters.next(`lead:${user.companyId}`, 'LD-', 6);
 
@@ -97,7 +187,7 @@ export class CrmService {
     });
     await this.log(user.companyId, String(lead._id), 'created', `Lead ${leadNumber} created`, user.sub);
     this.events.publish('lead.created', user.companyId, {
-      leadId: String(lead._id), leadNumber, name: lead.name,
+      leadId: String(lead._id), leadNumber, branchId: lead.branchId, name: lead.name,
       assignedUserId: lead.assignedUserId, summary: `New lead ${leadNumber} (${lead.name})`,
     });
     return lead;
@@ -138,6 +228,9 @@ export class CrmService {
       filter.branchId = q.branchId;
     } else {
       applyBranchFence(filter, user);
+    }
+    if (this.isSalesOnly(user)) {
+      filter.$and = [...(filter.$and || []), { assignedUserId: String(user.sub) }];
     }
     const sort: any = q.sortBy === 'score' ? { score: -1, createdAt: -1 } : { createdAt: -1 };
     const [items, total] = await Promise.all([
@@ -193,12 +286,26 @@ export class CrmService {
           { roleIds: { $in: roleIds } },
         ],
       })
-      .select('_id name email phone role')
+      .select('_id name email phone role branchIds allBranches')
       .lean();
 
     if (!salesExecutives.length) {
       throw new BadRequestException('No active Sales Executives found in company to assign leads to');
     }
+    const accessibleExecutives = user.allBranches
+      ? salesExecutives
+      : salesExecutives.filter(
+          (se: any) =>
+            se.allBranches ||
+            (se.branchIds ?? []).some((id: string) => (user.branchIds ?? []).includes(String(id))),
+        );
+    if (!accessibleExecutives.length) {
+      throw new BadRequestException('No active Sales Executives found in your assigned branch(es)');
+    }
+    const execCanTakeLead = (exec: any, lead: any) =>
+      Boolean(exec.allBranches) ||
+      !lead.branchId ||
+      (exec.branchIds ?? []).map(String).includes(String(lead.branchId));
 
     // 2. Identify leads to be assigned
     let targetLeads: any[] = [];
@@ -207,6 +314,10 @@ export class CrmService {
         _id: { $in: dto.leadIds },
         companyId: user.companyId,
       });
+      targetLeads = targetLeads.filter((lead: any) => canAccessAnyBranch(user, [lead.branchId]));
+      if (targetLeads.length !== dto.leadIds.length) {
+        throw new BadRequestException('One or more selected leads are outside your branch access');
+      }
     } else if (dto.unassignedOnly) {
       const filter: any = {
         companyId: user.companyId,
@@ -219,6 +330,7 @@ export class CrmService {
       if (dto.status && dto.status !== 'all' && dto.status !== 'ALL') {
         filter.status = dto.status;
       }
+      applyBranchFence(filter, user);
       targetLeads = await this.leads.find(filter).limit(150);
     }
 
@@ -234,18 +346,22 @@ export class CrmService {
       if (!dto.assignedUserId) {
         throw new BadRequestException('assignedUserId is required for specific assignment mode');
       }
-      const targetExec = salesExecutives.find((se) => String(se._id) === String(dto.assignedUserId));
+      const targetExec = accessibleExecutives.find((se) => String(se._id) === String(dto.assignedUserId));
       if (!targetExec) {
-        throw new BadRequestException('Selected target user is not a valid active Sales Executive');
+        throw new BadRequestException('Selected target user is not a valid active Sales Executive in your branch scope');
       }
 
       for (const lead of targetLeads) {
+        if (!execCanTakeLead(targetExec, lead)) {
+          throw new BadRequestException(`Sales Executive ${targetExec.name} is not assigned to lead branch ${lead.branchId || 'unassigned'}`);
+        }
         lead.assignedUserId = String(targetExec._id);
         await lead.save();
         await this.log(user.companyId, String(lead._id), 'assigned', `Batch assigned to ${targetExec.name} (${targetExec.email})`, user.sub);
         this.events.publish('lead.assigned', user.companyId, {
           leadId: String(lead._id),
           leadNumber: lead.leadNumber,
+          branchId: lead.branchId,
           assignedUserId: String(targetExec._id),
           summary: `Lead ${lead.leadNumber} assigned to ${targetExec.name}`,
         });
@@ -258,20 +374,25 @@ export class CrmService {
       }
     } else {
       // round-robin or random distribution
-      const execList = [...salesExecutives];
+      const execList = [...accessibleExecutives];
       if (mode === 'random') {
         execList.sort(() => Math.random() - 0.5);
       }
 
       for (let i = 0; i < targetLeads.length; i++) {
         const lead = targetLeads[i];
-        const exec = execList[i % execList.length];
+        const eligible = execList.filter((exec) => execCanTakeLead(exec, lead));
+        if (!eligible.length) {
+          throw new BadRequestException(`No Sales Executive is assigned to lead branch ${lead.branchId || 'unassigned'}`);
+        }
+        const exec = eligible[i % eligible.length];
         lead.assignedUserId = String(exec._id);
         await lead.save();
         await this.log(user.companyId, String(lead._id), 'assigned', `Auto-assigned (${mode}) to ${exec.name} (${exec.email})`, user.sub);
         this.events.publish('lead.assigned', user.companyId, {
           leadId: String(lead._id),
           leadNumber: lead.leadNumber,
+          branchId: lead.branchId,
           assignedUserId: String(exec._id),
           summary: `Lead ${lead.leadNumber} auto-assigned to ${exec.name}`,
         });
@@ -297,6 +418,7 @@ export class CrmService {
     if (!lead) throw new NotFoundException('Lead not found');
     assertSameCompany(user, lead.companyId);
     assertBranchAccess(user, lead.branchId);
+    this.assertLeadOwnership(user, lead);
     let assignedUser: any = null;
     if (lead.assignedUserId) {
       assignedUser = await this.users.findById(lead.assignedUserId).select('_id name email phone role').lean();
@@ -320,6 +442,11 @@ export class CrmService {
     const lead: any = await this.leads.findById(id);
     if (!lead) throw new NotFoundException('Lead not found');
     assertSameCompany(user, lead.companyId);
+    assertResourceBranch(user, lead.branchId);
+    this.assertLeadOwnership(user, lead);
+    if (dto.branchId && dto.branchId !== 'all' && String(dto.branchId) !== String(lead.branchId)) {
+      assertBranchAccess(user, dto.branchId);
+    }
     const oldStatus = lead.status;
     if (dto.status && dto.status !== lead.status) {
       const allowed = TRANSITIONS[lead.status] ?? [];
@@ -347,6 +474,7 @@ export class CrmService {
       this.events.publish('lead.status_changed', user.companyId, {
         leadId: id,
         leadNumber: lead.leadNumber,
+        branchId: lead.branchId,
         assignedUserId: lead.assignedUserId,
         status: dto.status,
         summary: `Lead ${lead.leadNumber} status changed to ${dto.status}`,
@@ -359,12 +487,20 @@ export class CrmService {
     const lead: any = await this.leads.findById(id);
     if (!lead) throw new NotFoundException('Lead not found');
     assertSameCompany(user, lead.companyId);
+    assertResourceBranch(user, lead.branchId);
     // Target user must exist in the same company and be active.
     const target: any = await this.users.findById(assignedUserId).lean();
     if (!target) throw new NotFoundException('Target user not found');
     assertSameCompany(user, target.companyId);
     if (target.status !== 'active') {
       throw new BadRequestException('Target user is not active');
+    }
+    const targetBranchOk =
+      target.allBranches ||
+      !lead.branchId ||
+      (target.branchIds ?? []).map(String).includes(String(lead.branchId));
+    if (!targetBranchOk) {
+      throw new BadRequestException('Sales Executive is not assigned to this lead branch');
     }
 
     // Verify target user is a sales executive
@@ -399,6 +535,7 @@ export class CrmService {
     this.events.publish('lead.assigned', user.companyId, {
       leadId: id,
       leadNumber: lead.leadNumber,
+      branchId: lead.branchId,
       assignedUserId,
       summary: `Lead ${lead.leadNumber} assigned to ${target.name}`,
     });
@@ -412,6 +549,7 @@ export class CrmService {
     const lead = await this.leads.findById(id);
     if (!lead) throw new NotFoundException('Lead not found');
     assertSameCompany(user, (lead as any).companyId);
+    assertResourceBranch(user, (lead as any).branchId);
     await this.log(user.companyId, id, 'note', note, user.sub);
 
     this.events.publish('lead.note_added', user.companyId, {
@@ -430,6 +568,7 @@ export class CrmService {
       const lead: any = session ? await query.session(session) : await query;
       if (!lead) throw new NotFoundException('Lead not found');
       assertSameCompany(user, lead.companyId);
+      assertResourceBranch(user, lead.branchId);
       if (lead.companyId === 'company_default') {
         lead.companyId = user.companyId;
       }
@@ -448,6 +587,8 @@ export class CrmService {
 
       // Check if a customer with the same phone already exists in this company
       if (cleanPhone) {
+        // Customer identity is company-wide; bookings and leads keep their own
+        // branch. This prevents duplicate customer records for the same phone.
         const matchingCustomer: any = await this.customers.findOne({
           companyId: user.companyId,
           phone: cleanPhone,
@@ -497,6 +638,10 @@ export class CrmService {
           : `${cleanPhone.replace(/\D/g, '')}@customer.local`;
       const tempPassword = generateDefaultPassword(lead.name, lead.phone, 'CUSTOMER');
       const passwordHash = await bcrypt.hash(tempPassword, 10);
+      const customerRole: any = await this.users.db.collection('roles').findOne({
+        companyId: user.companyId,
+        name: 'Customer',
+      });
 
       try {
         await this.users.updateOne(
@@ -509,6 +654,7 @@ export class CrmService {
               phone: cleanPhone,
               passwordHash,
               role: 'CUSTOMER',
+              roleIds: customerRole ? [String(customerRole._id)] : [],
               status: 'active',
               allBranches: true,
               mustChangePassword: true,
@@ -521,6 +667,7 @@ export class CrmService {
       }
 
       const custObj = customer.toObject ? customer.toObject() : customer;
+      await this.linkCustomerToUser(user.companyId, customer._id, cleanPhone, email);
       return {
         ...custObj,
         customer: custObj,
@@ -531,13 +678,24 @@ export class CrmService {
 
   // ---- Customers ----
   async createCustomer(user: AuthUser, dto: CreateCustomerDto) {
+    await this.quotas.assertCanAdd(user.companyId, 'customer');
     const targetBranchId =
       dto.branchId && dto.branchId !== 'all'
         ? dto.branchId
         : !user.allBranches && user.branchIds?.length
           ? user.branchIds[0]
-          : undefined;
+          : await this.defaultBranchId(user.companyId);
     if (targetBranchId) assertBranchAccess(user, targetBranchId);
+    const duplicate = await this.customers.findOne({
+      companyId: user.companyId,
+      $or: [
+        { phone: dto.phone },
+        ...(dto.email ? [{ email: dto.email.trim().toLowerCase() }] : []),
+      ],
+    }).lean();
+    if (duplicate) {
+      throw new BadRequestException(`A customer with this phone/email already exists (${(duplicate as any).customerNumber})`);
+    }
     const customerNumber = await this.counters.next(`customer:${user.companyId}`, 'CU-', 6);
     const customer = await this.customers.create({
       companyId: user.companyId,
@@ -553,6 +711,10 @@ export class CrmService {
     const email = dto.email && dto.email.trim() ? dto.email.trim().toLowerCase() : `${cleanPhone.replace(/\D/g, '')}@customer.local`;
     const tempPassword = generateDefaultPassword(dto.name, dto.phone, 'CUSTOMER');
     const passwordHash = await bcrypt.hash(tempPassword, 10);
+    const customerRole: any = await this.users.db.collection('roles').findOne({
+      companyId: user.companyId,
+      name: 'Customer',
+    });
 
     try {
       await this.users.updateOne(
@@ -565,9 +727,11 @@ export class CrmService {
             phone: cleanPhone,
             passwordHash,
             role: 'CUSTOMER',
+            roleIds: customerRole ? [String(customerRole._id)] : [],
             status: 'active',
             allBranches: true,
-            mustChangePassword: false,
+            mustChangePassword: true,
+            isTemporaryPassword: true,
           },
         },
         { upsert: true },
@@ -576,18 +740,54 @@ export class CrmService {
       console.warn('Customer user auto-sync notice:', err);
     }
 
-    return customer;
+    const portalInviteUrl = await this.issuePortalInvite(user.companyId, email);
+    await this.linkCustomerToUser(user.companyId, customer._id, cleanPhone, email);
+    const out: any = customer.toObject ? customer.toObject() : customer;
+    out.portalInviteUrl = portalInviteUrl;
+    return out;
+  }
+
+  /** One-time portal activation link for a customer account. */
+  private async issuePortalInvite(companyId: string, email: string): Promise<string | undefined> {
+    try {
+      const account: any = await this.users
+        .findOne({ companyId, email: String(email).toLowerCase(), role: 'CUSTOMER' })
+        .select('_id')
+        .lean();
+      if (!account) return undefined;
+      const token = crypto.randomBytes(32).toString('hex');
+      const hash = crypto.createHash('sha256').update(token).digest('hex');
+      await this.users.updateOne(
+        { _id: account._id, companyId },
+        {
+          $set: {
+            inviteTokenHash: hash,
+            inviteExpiresAt: new Date(Date.now() + 7 * 24 * 3600 * 1000),
+            mustChangePassword: true,
+          },
+        },
+      );
+      const base = (process.env.WEB_URL || 'http://localhost:5173').split(',')[0].trim();
+      return `${base}/accept-invite?token=${token}`;
+    } catch {
+      return undefined;
+    }
   }
 
   async listCustomers(user: AuthUser, q: any) {
     const page = parseInt(q.page ?? '1', 10) || 1;
     const limit = Math.min(parseInt(q.limit ?? '20', 10) || 20, 100);
     const filter: any = { companyId: user.companyId };
-    if (q.search) filter.$or = [
-      { name: new RegExp(q.search, 'i') },
-      { phone: new RegExp(q.search, 'i') },
-      { customerNumber: new RegExp(q.search, 'i') },
-    ];
+    if (q.search) {
+      // Escape user input: unescaped regex allows ReDoS and query injection.
+      const term = String(q.search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').slice(0, 100);
+      const rx = new RegExp(term, 'i');
+      filter.$or = [
+        { name: rx },
+        { phone: rx },
+        { customerNumber: rx },
+      ];
+    }
     if (q.branchId && q.branchId !== 'all') {
       assertBranchAccess(user, q.branchId);
       filter.branchId = q.branchId;
@@ -598,21 +798,92 @@ export class CrmService {
       this.customers.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
       this.customers.countDocuments(filter),
     ]);
-    return toPaged(items, total, page, limit);
+    return toPaged(items.map((c: any) => this.sanitizeCustomer(user, c)), total, page, limit);
   }
 
   async getCustomer(user: AuthUser, id: string) {
     const c: any = await this.customers.findById(id).lean();
     if (!c) throw new NotFoundException('Customer not found');
     assertSameCompany(user, c.companyId);
-    const leads = await this.leads.find({ customerId: id }).lean();
-    return { ...c, leads };
+    assertResourceBranch(user, c.branchId);
+    const leadFilter: any = { companyId: user.companyId, customerId: id };
+    applyBranchFence(leadFilter, user);
+    if (this.isSalesOnly(user)) leadFilter.assignedUserId = String(user.sub);
+    const db = this.customers.db;
+    const canSeeFinance = this.hasPermission(user, 'payments.view') || this.hasPermission(user, 'invoices.view');
+    const canSeeInspections = this.hasPermission(user, 'inspection.view');
+    const bookingFilter: any = { companyId: user.companyId, customerId: id };
+    if (!user.allBranches && user.branchIds?.length) bookingFilter.branchId = { $in: user.branchIds };
+    const [leads, bookings, payments, invoices, inspections] = await Promise.all([
+      this.leads.find(leadFilter).lean(),
+      db.collection('bookings')
+        .find(bookingFilter, {
+          projection: {
+            bookingNumber: 1, status: 1, scheduledAt: 1, branchId: 1,
+            pricingSnapshot: 1, paymentSummary: 1, trip: 1, createdAt: 1,
+          },
+        })
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .toArray(),
+      canSeeFinance
+        ? db.collection('payments')
+            .find({ companyId: user.companyId, customerId: id }, {
+              projection: { paymentNumber: 1, amount: 1, method: 1, status: 1, bookingId: 1, paidAt: 1, createdAt: 1 },
+            })
+            .sort({ createdAt: -1 })
+            .limit(100)
+            .toArray()
+        : [],
+      canSeeFinance
+        ? db.collection('invoices')
+            .find({ companyId: user.companyId, customerId: id }, {
+              projection: { invoiceNumber: 1, total: 1, status: 1, bookingId: 1, dueDate: 1, createdAt: 1 },
+            })
+            .sort({ createdAt: -1 })
+            .limit(100)
+            .toArray()
+        : [],
+      canSeeInspections
+        ? db.collection('inspections')
+            .find({ companyId: user.companyId, customerId: id }, {
+              projection: {
+                bookingId: 1, type: 1, status: 1, templateVersion: 1,
+                odometer: 1, fuelLevel: 1, damageClaim: 1, dispute: 1, createdAt: 1,
+              },
+            })
+            .sort({ createdAt: -1 })
+            .limit(100)
+            .toArray()
+        : [],
+    ]);
+    const timeline = [
+      ...bookings.map((b: any) => ({ at: b.createdAt, type: 'booking', title: `Booking ${b.bookingNumber}`, status: b.status, id: String(b._id) })),
+      ...payments.map((p: any) => ({ at: p.createdAt, type: 'payment', title: `Payment ${p.paymentNumber}`, status: p.status, amount: p.amount, id: String(p._id) })),
+      ...invoices.map((i: any) => ({ at: i.createdAt, type: 'invoice', title: `Invoice ${i.invoiceNumber}`, status: i.status, id: String(i._id) })),
+      ...inspections.map((i: any) => ({ at: i.createdAt, type: 'inspection', title: `${i.type} inspection`, status: i.status, id: String(i._id) })),
+    ].sort((a: any, b: any) => new Date(b.at).getTime() - new Date(a.at).getTime());
+    return {
+      ...this.sanitizeCustomer(user, c),
+      leads,
+      bookings,
+      payments,
+      invoices,
+      inspections,
+      timeline,
+    };
   }
 
   async updateCustomer(user: AuthUser, id: string, dto: Partial<CreateCustomerDto>) {
     const c: any = await this.customers.findById(id);
     if (!c) throw new NotFoundException('Customer not found');
     assertSameCompany(user, c.companyId);
+    assertResourceBranch(user, c.branchId);
+    if (dto.branchId && dto.branchId !== 'all' && String(dto.branchId) !== String(c.branchId)) {
+      assertBranchAccess(user, dto.branchId);
+    }
+    const oldPhone = c.phone;
+    const oldEmail = c.email;
     Object.assign(c, dto);
     await c.save();
 
@@ -620,7 +891,15 @@ export class CrmService {
       const cleanPhone = c.phone ? c.phone.trim() : '';
       const email = c.email ? c.email.trim().toLowerCase() : `${cleanPhone.replace(/\D/g, '')}@customer.local`;
       await this.users.updateOne(
-        { companyId: user.companyId, $or: [{ phone: c.phone }, { email: c.email }] },
+        {
+          companyId: user.companyId,
+          $or: [
+            ...(oldPhone ? [{ phone: oldPhone }] : []),
+            ...(oldEmail ? [{ email: oldEmail }] : []),
+            { phone: cleanPhone },
+            { email },
+          ],
+        },
         { $set: { name: c.name, phone: cleanPhone, email } },
       );
     }
@@ -631,6 +910,7 @@ export class CrmService {
     const c: any = await this.customers.findById(id);
     if (!c) throw new NotFoundException('Customer not found');
     assertSameCompany(user, c.companyId);
+    assertResourceBranch(user, c.branchId);
     const [bookingRefs, paymentRefs] = await Promise.all([
       this.bookings.countDocuments({ customerId: id }),
       this.payments.countDocuments({ customerId: id }),
@@ -640,9 +920,21 @@ export class CrmService {
         `Cannot delete customer: referenced by ${bookingRefs} booking(s) and ${paymentRefs} payment(s)`,
       );
     }
-    // Soft-delete + cleanup user link
+    // Soft-delete + deactivate the linked portal login so a deleted customer
+    // cannot keep accessing the customer portal.
     c.status = 'deleted';
     await c.save();
+    await this.users.updateMany(
+      {
+        companyId: user.companyId,
+        role: 'CUSTOMER',
+        $or: [
+          ...(c.phone ? [{ phone: c.phone }] : []),
+          ...(c.email ? [{ email: c.email }] : []),
+        ],
+      },
+      { $set: { status: 'inactive' } },
+    );
     return { success: true };
   }
 
@@ -651,8 +943,11 @@ export class CrmService {
     const lead: any = await this.leads.findById(dto.leadId).lean();
     if (!lead) throw new NotFoundException('Lead not found');
     assertSameCompany(user, lead.companyId);
+    assertResourceBranch(user, lead.branchId);
+    this.assertLeadOwnership(user, lead);
     const fu = await this.followups.create({
       companyId: user.companyId,
+      branchId: lead.branchId,
       leadId: dto.leadId,
       customerId: lead.customerId,
       assignedUserId: dto.assignedUserId ?? lead.assignedUserId,
@@ -673,6 +968,15 @@ export class CrmService {
     if (q.leadIds) {
       const ids = Array.isArray(q.leadIds) ? q.leadIds : String(q.leadIds).split(',').map((s: string) => s.trim()).filter(Boolean);
       filter.leadId = { $in: ids };
+    }
+    if (q.branchId && q.branchId !== 'all') {
+      assertBranchAccess(user, q.branchId);
+      filter.branchId = q.branchId;
+    } else {
+      applyBranchFence(filter, user);
+    }
+    if (this.isSalesOnly(user)) {
+      filter.assignedUserId = String(user.sub);
     }
     const items: any[] = await this.followups.find(filter).sort({ dueAt: 1 }).limit(100).lean();
     if (!items.length) return items;
@@ -697,6 +1001,8 @@ export class CrmService {
     const fu: any = await this.followups.findById(id);
     if (!fu) throw new NotFoundException('Follow-up not found');
     assertSameCompany(user, fu.companyId);
+    assertResourceBranch(user, fu.branchId);
+    this.assertFollowUpOwnership(user, fu);
     if (fu.status === 'rescheduled' || fu.status === 'cancelled') {
       throw new BadRequestException(`Follow-up is already ${fu.status}`);
     }
@@ -738,6 +1044,7 @@ export class CrmService {
       if (dto.nextDueAt && !isReapply) {
         const next = await this.followups.create({
           companyId: user.companyId,
+          branchId: fu.branchId || lead.branchId,
           leadId: String(lead._id),
           customerId: lead.customerId,
           assignedUserId: fu.assignedUserId ?? lead.assignedUserId,
@@ -770,6 +1077,7 @@ export class CrmService {
         this.events.publish('lead.status_changed', user.companyId, {
           leadId: String(lead._id),
           leadNumber: lead.leadNumber,
+          branchId: lead.branchId,
           assignedUserId: lead.assignedUserId,
           status: dto.moveToStatus,
           summary: `Lead ${lead.leadNumber} moved to ${dto.moveToStatus} from follow-up`,
@@ -778,6 +1086,7 @@ export class CrmService {
       this.events.publish('lead.followup_completed', user.companyId, {
         leadId: String(lead._id),
         leadNumber: lead.leadNumber,
+        branchId: lead.branchId,
         assignedUserId: lead.assignedUserId ?? fu.assignedUserId,
         outcome: dto.outcome ?? null,
         summary: `Follow-up done for ${lead.leadNumber}${outcomeLabel}`,
@@ -790,6 +1099,8 @@ export class CrmService {
     const fu: any = await this.followups.findById(id);
     if (!fu) throw new NotFoundException('Follow-up not found');
     assertSameCompany(user, fu.companyId);
+    assertResourceBranch(user, fu.branchId);
+    this.assertFollowUpOwnership(user, fu);
     if (fu.status !== 'pending') {
       throw new BadRequestException(`Only pending follow-ups can be rescheduled (current: ${fu.status})`);
     }
@@ -797,6 +1108,7 @@ export class CrmService {
     await fu.save();
     const next = await this.followups.create({
       companyId: user.companyId,
+      branchId: fu.branchId,
       leadId: fu.leadId,
       customerId: fu.customerId,
       assignedUserId: fu.assignedUserId,
@@ -816,6 +1128,8 @@ export class CrmService {
     const fu: any = await this.followups.findById(id);
     if (!fu) throw new NotFoundException('Follow-up not found');
     assertSameCompany(user, fu.companyId);
+    assertResourceBranch(user, fu.branchId);
+    this.assertFollowUpOwnership(user, fu);
     if (fu.status !== 'pending') {
       throw new BadRequestException(`Only pending follow-ups can be cancelled (current: ${fu.status})`);
     }
@@ -839,8 +1153,11 @@ export class CrmService {
    * Communication board: pending follow-ups joined with lead snapshots + attempt counts + day buckets.
    */
   async followUpBoard(user: AuthUser) {
+    const boardFilter: any = { companyId: user.companyId, status: 'pending' };
+    applyBranchFence(boardFilter, user);
+    if (this.isSalesOnly(user)) boardFilter.assignedUserId = String(user.sub);
     const pending: any[] = await this.followups
-      .find({ companyId: user.companyId, status: 'pending' })
+      .find(boardFilter)
       .sort({ dueAt: 1 })
       .limit(200)
       .lean();
@@ -861,11 +1178,13 @@ export class CrmService {
     startOfToday.setHours(0, 0, 0, 0);
     const startOfTomorrow = new Date(startOfToday.getTime() + 24 * 3600 * 1000);
 
-    const completedToday = await this.followups.countDocuments({
+    const completedFilter: any = {
       companyId: user.companyId,
       status: 'completed',
       completedAt: { $gte: startOfToday },
-    });
+    };
+    applyBranchFence(completedFilter, user);
+    const completedToday = await this.followups.countDocuments(completedFilter);
 
     const items = pending.map((f: any) => {
       const lead: any = leadById.get(String(f.leadId)) ?? null;
@@ -909,6 +1228,7 @@ export class CrmService {
   // ---- Public website lead (no auth, API key + rate limit handled at controller/guard level) ----
   async publicCreateLead(companyId: string, dto: PublicLeadDto, apiKeyOk: boolean) {
     if (!apiKeyOk) throw new ForbiddenException('Invalid API key');
+    if (companyId) await this.quotas.assertCanAdd(companyId, 'lead');
 
     // Phase 5 harden: strict phone + date validation; server always ignores client estimatedValue.
     const digits = (dto.phone || '').replace(/\D/g, '').slice(-10);
@@ -952,16 +1272,19 @@ export class CrmService {
       extraNotes.push(`Return Date: ${rd}`);
     }
     if (dto.pickupTime) extraNotes.push(`Pickup Time: ${dto.pickupTime}`);
+    if (dto.vehicleModel) extraNotes.push(`Specific vehicle: ${dto.vehicleModel}`);
     if (dto.notes) extraNotes.push(dto.notes);
 
     const scoringRules = await this.getLeadScoringRules(effectiveCompanyId);
     const scoreResult = computeLeadScore({ ...dto, status: 'New', priority: 'medium' }, scoringRules);
+    const intakeBranchId = await this.defaultBranchId(effectiveCompanyId);
 
     const lead = await this.leads.create({
       companyId: effectiveCompanyId,
+      branchId: intakeBranchId,
       customerId: existingCustomer ? String(existingCustomer._id) : undefined,
       leadNumber,
-      source: 'company website API',
+      source: dto.source ? `website:${dto.source}` : 'company website API',
       name: dto.name,
       phone: dto.phone,
       email: dto.email,
@@ -971,13 +1294,14 @@ export class CrmService {
       pickupTime: dto.pickupTime,
       passengers: dto.passengers,
       vehicleCategory: dto.vehicleCategory,
+      vehicleModel: dto.vehicleModel,
       tripType: dto.tripType,
-      // Phase 5 harden: server recomputes pricing — never trust client estimatedValue.
+      // Phase 5 harden: server recomputes pricing - never trust client estimatedValue.
       estimatedValue: 0,
       notes: extraNotes.length > 0 ? extraNotes.join('\n') : undefined,
       status: 'New',
       priority: 'medium',
-      tags: ['Website Quote'],
+      tags: ['Website Quote', ...(dto.vehicleModel ? [`Vehicle: ${dto.vehicleModel}`] : [])],
       score: scoreResult.score,
       scoreGrade: scoreResult.scoreGrade,
       scoreBreakdown: scoreResult.breakdown,
@@ -991,6 +1315,7 @@ export class CrmService {
     this.events.publish('lead.created', effectiveCompanyId, {
       leadId: String(lead._id),
       leadNumber,
+      branchId: lead.branchId,
       name: lead.name,
       summary: `New website quote ${leadNumber} (${lead.name}) - ${dto.tripType || 'Trip'}${routeText ? `: ${routeText}` : ''}`,
     });

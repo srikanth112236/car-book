@@ -6,6 +6,7 @@ export type FollowUpDocument = HydratedDocument<FollowUp>;
 @Schema({ timestamps: true })
 export class FollowUp {
   @Prop({ required: true, index: true }) companyId: string;
+  @Prop({ index: true }) branchId?: string;
   @Prop({ required: true }) leadId: string;
   @Prop() customerId?: string;
   @Prop() assignedUserId?: string;

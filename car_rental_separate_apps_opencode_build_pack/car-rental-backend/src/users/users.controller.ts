@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { UsersService } from './users.service';
 import { CreateUserDto, UpdateUserDto } from './dto/user.dto';
@@ -15,7 +15,7 @@ export class UsersController {
   @RequirePermissions('users.manage')
   @Post()
   create(@CurrentUser() u: AuthUser, @Body() dto: CreateUserDto) {
-    return this.users.create(u.companyId, dto);
+    return this.users.create(u, dto);
   }
 
   @RequirePermissions('users.view')
@@ -28,7 +28,7 @@ export class UsersController {
   ) {
     const p = parseInt(page, 10) || 1;
     const l = Math.min(parseInt(limit, 10) || 20, 100);
-    const [items, total] = await this.users.list(u.companyId, p, l, role);
+    const [items, total] = await this.users.list(u, p, l, role);
     return toPaged(items, total, p, l);
   }
 
@@ -43,14 +43,14 @@ export class UsersController {
     if (!hasAccess) {
       throw new ForbiddenException('Missing permission to view sales executives');
     }
-    const list = await this.users.listSalesExecutives(u.companyId);
+    const list = await this.users.listSalesExecutives(u);
     return { success: true, data: list };
   }
 
   @RequirePermissions('users.view')
   @Get(':id')
   get(@CurrentUser() u: AuthUser, @Param('id') id: string) {
-    return this.users.get(u.companyId, id);
+    return this.users.get(u, id);
   }
 
   @Patch('me/active-branch')
@@ -62,6 +62,28 @@ export class UsersController {
   @Patch(':id')
   update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() dto: UpdateUserDto) {
     return this.users.update(u, id, dto);
+  }
+
+  @RequirePermissions('users.manage')
+  @Patch(':id/branch-roles')
+  setBranchRoles(
+    @CurrentUser() u: AuthUser,
+    @Param('id') id: string,
+    @Body() body: { branchRoleIds: Record<string, string[]> },
+  ) {
+    return this.users.setBranchRoles(u, id, body?.branchRoleIds || {});
+  }
+
+  @RequirePermissions('users.manage')
+  @Post(':id/invite/resend')
+  resendInvite(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.users.resendInvite(u, id);
+  }
+
+  @RequirePermissions('users.manage')
+  @Delete(':id/invite')
+  revokeInvite(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.users.revokeInvite(u, id);
   }
 
   @RequirePermissions('users.manage')

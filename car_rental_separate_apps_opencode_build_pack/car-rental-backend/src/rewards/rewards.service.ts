@@ -10,7 +10,7 @@ import { Booking, BookingDocument } from '../bookings/schemas/booking.schema';
 import { Customer, CustomerDocument } from '../crm/schemas/customer.schema';
 import { AdjustPointsDto, ApplyReferralDto, EarnPointsDto, RedeemPointsDto } from './dto/rewards.dto';
 import { AuthUser } from '../common/decorators/current-user.decorator';
-import { assertSameCompany } from '../common/utils/scope.util';
+import { applyBranchFence, assertBranchAccess, assertSameCompany } from '../common/utils/scope.util';
 import { EventsService } from '../events/events.service';
 import { AuditLogService } from '../common/audit/audit-log.service';
 
@@ -74,8 +74,13 @@ export class RewardsService {
     const acc = await this.account(companyId, customerId);
     const after = acc.currentBalance + points;
     if (after < 0) throw new BadRequestException('Insufficient reward balance');
+    let branchId = opts.branchId;
+    if (!branchId) {
+      const customer: any = await this.customers.findOne({ companyId, _id: customerId }).select('branchId').lean();
+      branchId = customer?.branchId;
+    }
     const txn = await this.txns.create({
-      companyId, customerId, type, points, balanceAfter: after,
+      companyId, branchId, customerId, type, points, balanceAfter: after,
       bookingId: opts.bookingId, referralId: opts.referralId,
       expiresAt: opts.expiresAt, description: opts.description,
       actor: opts.actor, idempotencyKey: opts.idempotencyKey,
@@ -109,6 +114,9 @@ export class RewardsService {
     const expiryDays = cfg.expiryDays ?? 365;
     const txn = await this.mutate(user.companyId, dto.customerId, 'ride_earned', points, {
       bookingId: dto.bookingId,
+      branchId: dto.bookingId
+        ? (await this.bookings.findById(dto.bookingId).select('branchId').lean() as any)?.branchId
+        : undefined,
       expiresAt: new Date(Date.now() + expiryDays * 86400000),
       description: `Earned on booking spend ${dto.amount}`,
       actor: user.sub,
@@ -121,6 +129,27 @@ export class RewardsService {
   }
 
   // ---- Redeem (validated: balance, max %, idempotent) ----
+  async previewRedeem(companyId: string, points: number, bookingTotal: number) {
+    const cfg = await this.config(companyId);
+    if (!Number.isFinite(points) || points <= 0 || points % (cfg.redemptionUnit ?? 1) !== 0) {
+      throw new BadRequestException(`Points must be a positive multiple of ${cfg.redemptionUnit ?? 1}`);
+    }
+    const value = points * (cfg.valuePerUnit ?? 0.5);
+    const maxPct = cfg.maxRedemptionPct ?? 30;
+    const maxValue = (bookingTotal * maxPct) / 100;
+    if (value - maxValue > 0.009) {
+      throw new BadRequestException(`Redemption capped at ${maxPct}% of booking (${maxValue})`);
+    }
+    return {
+      points,
+      value,
+      maxPercent: maxPct,
+      maxValue,
+      maxPoints: Math.floor(maxValue / (cfg.valuePerUnit ?? 0.5)),
+      valuePerUnit: cfg.valuePerUnit ?? 0.5,
+    };
+  }
+
   async redeem(user: AuthUser, dto: RedeemPointsDto) {
     const cfg = await this.config(user.companyId);
     if (dto.points <= 0 || dto.points % (cfg.redemptionUnit ?? 1) !== 0) {
@@ -133,6 +162,9 @@ export class RewardsService {
     }
     const txn: any = await this.mutate(user.companyId, dto.customerId, 'redeemed', -dto.points, {
       bookingId: dto.bookingId,
+      branchId: dto.bookingId
+        ? (await this.bookings.findById(dto.bookingId).select('branchId').lean() as any)?.branchId
+        : undefined,
       description: `Redeemed ${dto.points} pts = ${value} off booking`,
       actor: user.sub,
       idempotencyKey: dto.idempotencyKey,
@@ -187,7 +219,9 @@ export class RewardsService {
 
   async adjust(user: AuthUser, dto: AdjustPointsDto) {
     const txn = await this.mutate(user.companyId, dto.customerId, 'manual_adjustment', dto.points, {
-      description: dto.description ?? 'Manual adjustment', actor: user.sub,
+      description: dto.description ?? 'Manual adjustment',
+      actor: user.sub,
+      branchId: !user.allBranches ? user.branchIds?.[0] : undefined,
     });
     await this.auditLog.write({ companyId: user.companyId, actorId: user.sub, action: 'rewards.adjust', entity: 'reward', entityId: dto.customerId, after: { points: dto.points, description: dto.description } });
     return txn;
@@ -269,7 +303,7 @@ export class RewardsService {
       if (count >= cfg.maxPerReferrer) throw new BadRequestException('Referrer limit reached');
     }
     return this.referrals.create({
-      companyId, referrerCustomerId: String(referrer._id), code: dto.code,
+      companyId, branchId: referrer.branchId, referrerCustomerId: String(referrer._id), code: dto.code,
       referredCustomerId: dto.referredCustomerId, status: 'SignedUp',
       meta: { appliedBy: actor },
     });
@@ -327,8 +361,15 @@ export class RewardsService {
     return r;
   }
 
-  listReferrals(companyId: string, q: any) {
+  listReferrals(user: AuthUser, q: any) {
+    const companyId = user.companyId;
     const filter: any = { companyId };
+    if (q.branchId && q.branchId !== 'all') {
+      assertBranchAccess(user, q.branchId);
+      filter.branchId = q.branchId;
+    } else {
+      applyBranchFence(filter, user);
+    }
     if (q.status) filter.status = q.status;
     if (q.code) filter.code = q.code;
     return this.referrals.find(filter).sort({ createdAt: -1 }).limit(100).lean();

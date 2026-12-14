@@ -6,6 +6,7 @@ export type ReferralDocument = HydratedDocument<Referral>;
 @Schema({ timestamps: true })
 export class Referral {
   @Prop({ required: true, index: true }) companyId: string;
+  @Prop({ index: true }) branchId?: string;
   @Prop({ required: true }) referrerCustomerId: string;
   @Prop({ required: true }) code: string;
   @Prop() referredCustomerId?: string;

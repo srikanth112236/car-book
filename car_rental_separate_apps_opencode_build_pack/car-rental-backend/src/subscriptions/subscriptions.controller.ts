@@ -4,6 +4,7 @@ import {
   Post,
   Body,
   Query,
+  HttpCode,
   UnauthorizedException,
   BadRequestException,
 } from '@nestjs/common';
@@ -26,37 +27,59 @@ export class SubscriptionsController {
   @Get('my-subscription')
   async getMySubscription(@CurrentUser() u: AuthUser) {
     if (!u?.companyId || !u?.sub) throw new UnauthorizedException('Authentication required');
-    return this.subscriptionsService.getCustomerActiveSubscription(u.companyId, u.sub);
+    const customerId = await this.subscriptionsService.resolveCustomerIdForUser(u);
+    return this.subscriptionsService.getCustomerActiveSubscription(u.companyId, customerId);
   }
 
   // Customer: View CaaS Lease Agreement & Invoice
   @Get('agreement')
   async getAgreement(@CurrentUser() u: AuthUser) {
     if (!u?.companyId || !u?.sub) throw new UnauthorizedException('Authentication required');
-    return this.subscriptionsService.getCaasAgreement(u.companyId, u.sub);
+    const customerId = await this.subscriptionsService.resolveCustomerIdForUser(u);
+    return this.subscriptionsService.getCaasAgreement(u.companyId, customerId);
   }
 
   // Customer: eSign CaaS Lease Agreement
   @Post('esign')
   async esignAgreement(@CurrentUser() u: AuthUser, @Body() body: { signatureHash?: string }) {
     if (!u?.companyId || !u?.sub) throw new UnauthorizedException('Authentication required');
-    return this.subscriptionsService.esignCaasAgreement(u.companyId, u.sub, body.signatureHash || '');
+    const customerId = await this.subscriptionsService.resolveCustomerIdForUser(u);
+    return this.subscriptionsService.esignCaasAgreement(u.companyId, customerId, body.signatureHash || '');
   }
 
   // Customer: Subscribe to a plan
   @Post('subscribe')
   async subscribe(
     @CurrentUser() u: AuthUser,
-    @Body() body: { planId: string; initialVehicleId?: string; durationMonths?: number },
+    @Body() body: { planId: string; initialVehicleId?: string; durationMonths?: number; promoCode?: string },
   ) {
     if (!u?.companyId || !u?.sub) throw new UnauthorizedException('Authentication required');
     if (!body?.planId) throw new BadRequestException('planId is required');
+    const customerId = await this.subscriptionsService.resolveCustomerIdForUser(u);
     return this.subscriptionsService.subscribeCustomer(
       u.companyId,
-      u.sub,
+      customerId,
       body.planId,
       body.initialVehicleId,
       body.durationMonths || 1,
+      body.promoCode,
+    );
+  }
+
+  @Post('validate-promo')
+  @HttpCode(200)
+  async validatePromo(
+    @CurrentUser() u: AuthUser,
+    @Body() body: { code: string; planId: string },
+  ) {
+    if (!u?.companyId) throw new UnauthorizedException('Authentication required');
+    if (!body?.code || !body?.planId) throw new BadRequestException('code and planId are required');
+    const customerId = await this.subscriptionsService.resolveCustomerIdForUser(u).catch(() => undefined);
+    return this.subscriptionsService.validateSubscriptionPromo(
+      u.companyId,
+      body.code,
+      body.planId,
+      customerId ? String(customerId) : undefined,
     );
   }
 
@@ -65,7 +88,8 @@ export class SubscriptionsController {
   async requestSwap(@CurrentUser() u: AuthUser, @Body() body: { toVehicleId: string; notes?: string }) {
     if (!u?.companyId || !u?.sub) throw new UnauthorizedException('Authentication required');
     if (!body?.toVehicleId) throw new BadRequestException('toVehicleId is required');
-    return this.subscriptionsService.requestVehicleSwap(u.companyId, u.sub, body.toVehicleId, body.notes);
+    const customerId = await this.subscriptionsService.resolveCustomerIdForUser(u);
+    return this.subscriptionsService.requestVehicleSwap(u.companyId, customerId, body.toVehicleId, body.notes);
   }
 
   // Staff: Verify QR Pass for CaaS Pickup / Handover
@@ -74,7 +98,7 @@ export class SubscriptionsController {
   async verifyQrPass(@CurrentUser() u: AuthUser, @Body() body: { qrPassCode: string }) {
     if (!u?.companyId) throw new UnauthorizedException('Authentication required');
     if (!body?.qrPassCode) throw new BadRequestException('qrPassCode is required');
-    return this.subscriptionsService.verifyQrPass(u.companyId, body.qrPassCode);
+    return this.subscriptionsService.verifyQrPass(u, body.qrPassCode);
   }
 
   // Admin: View all plans (including inactive)
@@ -82,7 +106,7 @@ export class SubscriptionsController {
   @RequirePermissions('payments.view')
   async getAdminPlans(@CurrentUser() u: AuthUser, @Query('branchId') branchId?: string) {
     if (!u?.companyId) throw new UnauthorizedException('Authentication required');
-    return this.subscriptionsService.getAllPlansAdmin(u.companyId, branchId);
+    return this.subscriptionsService.getAllPlansAdmin(u, branchId);
   }
 
   // Admin: Create subscription plan
@@ -98,7 +122,7 @@ export class SubscriptionsController {
   @RequirePermissions('payments.view')
   async getAdminSubscriptions(@CurrentUser() u: AuthUser, @Query('branchId') branchId?: string) {
     if (!u?.companyId) throw new UnauthorizedException('Authentication required');
-    return this.subscriptionsService.getAllSubscriptionsAdmin(u.companyId, branchId);
+    return this.subscriptionsService.getAllSubscriptionsAdmin(u, branchId);
   }
 
   // Admin: Directly Assign Subscription to Customer
@@ -109,7 +133,7 @@ export class SubscriptionsController {
     @Body() dto: { customerId: string; planId: string; vehicleId?: string; durationMonths: number; branchId?: string },
   ) {
     if (!u?.companyId) throw new UnauthorizedException('Authentication required');
-    const sub = await this.subscriptionsService.assignSubscriptionAdmin(u.companyId, dto);
+    const sub = await this.subscriptionsService.assignSubscriptionAdmin(u, dto);
     return {
       success: true,
       subscription: sub,
@@ -125,7 +149,7 @@ export class SubscriptionsController {
   ) {
     if (!u?.companyId) throw new UnauthorizedException('Authentication required');
     return this.subscriptionsService.processSwapAdmin(
-      u.companyId,
+      u,
       body.subscriptionId,
       body.swapIndex,
       body.action,
@@ -141,14 +165,15 @@ export class SubscriptionsController {
     @Body() body: { subscriptionId: string; odometerReading?: number; fuelLevel?: string; conciergeAgent?: string; notes?: string },
   ) {
     if (!u?.companyId) throw new UnauthorizedException('Authentication required');
-    return this.subscriptionsService.recordHandover(u.companyId, body);
+    return this.subscriptionsService.recordHandover(u, body);
   }
 
   // Customer: Request Vehicle Return & CaaS Lease Closure
   @Post('request-return')
   async requestReturn(@CurrentUser() u: AuthUser, @Body() body: { notes?: string }) {
     if (!u?.companyId || !u?.sub) throw new UnauthorizedException('Authentication required');
-    return this.subscriptionsService.requestReturnVehicle(u.companyId, u.sub, body.notes);
+    const customerId = await this.subscriptionsService.resolveCustomerIdForUser(u);
+    return this.subscriptionsService.requestReturnVehicle(u.companyId, customerId, body.notes);
   }
 
   // Admin: Clear Pending Payment & Settle Invoice
@@ -160,7 +185,7 @@ export class SubscriptionsController {
   ) {
     if (!u?.companyId) throw new UnauthorizedException('Authentication required');
     const targetCustomer = body?.customerId || u.sub;
-    return this.subscriptionsService.clearPendingPayment(u.companyId, targetCustomer);
+    return this.subscriptionsService.clearPendingPayment(u, targetCustomer);
   }
 
   // Customer: Submit payment (cash / upi / razorpay — razorpay needs server verification)
@@ -170,7 +195,8 @@ export class SubscriptionsController {
     @Body() body: { subscriptionId?: string; method: 'cash' | 'upi' | 'razorpay'; transactionRef?: string; receiptUrl?: string },
   ) {
     if (!u?.companyId || !u?.sub) throw new UnauthorizedException('Authentication required');
-    return this.subscriptionsService.submitPayment(u.companyId, u.sub, body);
+    const customerId = await this.subscriptionsService.resolveCustomerIdForUser(u);
+    return this.subscriptionsService.submitPayment(u.companyId, customerId, body);
   }
 
   // Admin: Approve subscription payment
@@ -181,7 +207,7 @@ export class SubscriptionsController {
     @Body() body: { subscriptionId: string },
   ) {
     if (!u?.companyId) throw new UnauthorizedException('Authentication required');
-    return this.subscriptionsService.approvePaymentAdmin(u.companyId, body.subscriptionId);
+    return this.subscriptionsService.approvePaymentAdmin(u, body.subscriptionId);
   }
 
   // Admin: Process Vehicle Return & Damage Inspection
@@ -201,6 +227,6 @@ export class SubscriptionsController {
     },
   ) {
     if (!u?.companyId) throw new UnauthorizedException('Authentication required');
-    return this.subscriptionsService.processReturnAdmin(u.companyId, body);
+    return this.subscriptionsService.processReturnAdmin(u, body);
   }
 }

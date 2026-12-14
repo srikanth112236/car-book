@@ -1,11 +1,14 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { FEATURE_KEY } from '../decorators/feature.decorator';
-import { SettingsService } from '../../settings/settings.service';
+import { QuotaService } from '../utils/quota.service';
 
 @Injectable()
 export class FeatureGuard implements CanActivate {
-  constructor(private reflector: Reflector, private settings: SettingsService) {}
+  constructor(
+    private reflector: Reflector,
+    private quotas: QuotaService,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const flag = this.reflector.getAllAndOverride<string>(FEATURE_KEY, [
@@ -16,8 +19,10 @@ export class FeatureGuard implements CanActivate {
     const req = context.switchToHttp().getRequest();
     const companyId = req.user?.companyId;
     if (!companyId) throw new ForbiddenException('No company scope');
-    const on = await this.settings.isEnabled(companyId, flag);
-    if (!on) throw new ForbiddenException(`Feature '${flag}' is disabled`);
+    // One resolver for plan, tenant override, branch override and legacy flag.
+    const branchId = req.user?.activeBranchId || req.headers?.['x-branch-id'] || req.user?.branchIds?.[0];
+    const on = await this.quotas.resolveFeature(companyId, flag, branchId ? String(branchId) : undefined);
+    if (!on) throw new ForbiddenException(`Feature '${flag}' is disabled on this plan`);
     return true;
   }
 }

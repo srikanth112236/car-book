@@ -6,6 +6,7 @@ import { LeadExtraction } from './ai.provider';
 import { Booking, BookingDocument } from '../bookings/schemas/booking.schema';
 import { Driver, DriverDocument } from '../fleet/schemas/driver.schema';
 import { Vehicle, VehicleDocument } from '../fleet/schemas/vehicle.schema';
+import { AssetAllocationService } from '../common/allocation/asset-allocation.service';
 
 /**
  * AI assists the CRM & Operations; it never authorizes refunds or breaking security rules.
@@ -19,6 +20,7 @@ export class AiService {
     @InjectModel(Booking.name) private bookingModel: Model<BookingDocument>,
     @InjectModel(Driver.name) private driverModel: Model<DriverDocument>,
     @InjectModel(Vehicle.name) private vehicleModel: Model<VehicleDocument>,
+    private readonly allocations: AssetAllocationService,
   ) {}
 
   status() {
@@ -166,7 +168,23 @@ export class AiService {
         // Phase 3: scope driver/vehicle updates to the same company.
         await this.driverModel.updateOne({ _id: item.driverId, companyId }, { $set: { status: 'Assigned' } });
         if (item.vehicleId) {
-          await this.vehicleModel.updateOne({ _id: item.vehicleId, companyId }, { $set: { status: 'Assigned' } });
+          // Book through the allocation ledger (S2/S3) instead of writing the
+          // vehicle status directly; reserve() also refreshes the status.
+          const startAt = updated.scheduledAt ? new Date(updated.scheduledAt) : new Date();
+          const hours = Number(updated.estimatedHours ?? 4) || 4;
+          await this.allocations
+            .reserve({
+              companyId,
+              branchId: updated.branchId,
+              assetId: String(item.vehicleId),
+              source: 'booking',
+              sourceId: String(updated._id),
+              startAt,
+              endAt: new Date(startAt.getTime() + hours * 3600_000),
+              metadata: { bookingNumber: updated.bookingNumber, status: updated.status, source: 'ai-dispatch' },
+            })
+            .catch(() => undefined);
+          await this.allocations.refreshVehicleStatus(companyId, String(item.vehicleId)).catch(() => undefined);
         }
         results.push(updated);
       }

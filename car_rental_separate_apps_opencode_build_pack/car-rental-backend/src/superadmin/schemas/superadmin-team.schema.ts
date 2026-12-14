@@ -19,10 +19,40 @@ export class SuperadminTeam {
   @Prop({ type: [String], default: [] })
   referredTenantIds: string[]; // List of tenant Mongo IDs referred by this person
 
+  @Prop({ type: [String], default: [] })
+  assignedTenantIds: string[]; // Support engineers: tenants whose tickets they may access
+
   @Prop({ default: 'active', enum: ['active', 'inactive'] })
   status: string;
 
   @Prop() phone?: string;
+  @Prop({ default: 'pending', enum: ['pending', 'verified', 'rejected'] }) kycStatus?: string;
+  @Prop() kycDocumentRef?: string;
+  @Prop() kycSubmittedAt?: Date;
+  @Prop() kycVerifiedAt?: Date;
+  @Prop() kycVerifiedBy?: string;
+  @Prop({ default: 90, min: 0 }) clawbackDays?: number;
+  @Prop() payoutMethod?: string;
+  @Prop() payoutDetails?: string;
+  @Prop() payoutBankAccount?: string;
+  @Prop() payoutUpiId?: string;
+  @Prop() payoutAccountName?: string;
+  @Prop() payoutIfsc?: string;
+  @Prop({ default: 'bronze', enum: ['bronze', 'silver', 'gold', 'platinum'] }) partnerTier?: string;
+  @Prop({ default: 0 }) clawbackTotal?: number;
+  @Prop({
+    type: [
+      {
+        amount: Number,
+        reason: String,
+        referralTenantId: String,
+        recordedBy: String,
+        recordedAt: Date,
+      },
+    ],
+    default: [],
+  })
+  clawbackRecords?: Record<string, any>[];
 
   @Prop({ uppercase: true, trim: true })
   promoCode?: string;

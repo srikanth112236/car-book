@@ -1,6 +1,12 @@
 import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { timingSafeEqual } from 'crypto';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { createHmac, timingSafeEqual } from 'crypto';
+import { CrmService } from '../crm/crm.service';
+import { AuthUser } from '../common/decorators/current-user.decorator';
+import { MetaConnection, MetaConnectionDocument } from './schemas/meta-connection.schema';
+import { MetaLeadEvent, MetaLeadEventDocument } from './schemas/meta-lead-event.schema';
 
 interface WebhookReceiveOptions {
   /** Raw request bytes captured by the JSON parser verify callback (for future X-Hub-Signature-256 checks). */
@@ -23,7 +29,12 @@ interface WebhookReceiveOptions {
 export class MetaWebhookService {
   private readonly logger = new Logger(MetaWebhookService.name);
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    @InjectModel(MetaConnection.name) private readonly connections: Model<MetaConnectionDocument>,
+    @InjectModel(MetaLeadEvent.name) private readonly leadEvents: Model<MetaLeadEventDocument>,
+    private readonly crm: CrmService,
+  ) {}
 
   /**
    * Meta webhook verification (GET /webhook).
@@ -69,11 +80,13 @@ export class MetaWebhookService {
    * Validates structure, dispatches to safe structured handlers, and returns
    * quickly with { success: true } so Meta does not retry on slow processing.
    */
-  handleEvent(payload: any, opts: WebhookReceiveOptions = {}): { success: boolean; ignored?: boolean; message?: string } {
-    // Future: webhook signature validation (X-Hub-Signature-256 over opts.rawBody
-    // with the Meta App Secret). Hook is ready — opts.rawBody is preserved in
-    // main.ts for /webhook requests. Not enforced yet.
-    this.noteSignatureHook(opts);
+  async handleEvent(payload: any, opts: WebhookReceiveOptions = {}): Promise<{ success: boolean; ignored?: boolean; message?: string }> {
+    // Verify Meta's X-Hub-Signature-256 before processing anything. Fail closed
+    // in production when META_APP_SECRET is not configured.
+    if (!this.verifySignature(opts.rawBody, opts.signature)) {
+      this.logger.warn('Meta webhook rejected: invalid or missing signature');
+      throw new ForbiddenException('Invalid webhook signature');
+    }
 
     if (!payload || typeof payload !== 'object') {
       this.logger.warn('Meta webhook: ignored non-object payload');
@@ -87,43 +100,124 @@ export class MetaWebhookService {
     this.logger.log(`Meta webhook received: object=${objectType} entries=${entries.length}`);
 
     if (objectType === 'page') {
-      this.handlePageEvent(payload, entries);
+      await this.handlePageEvent(payload, entries);
     } else if (objectType === 'whatsapp_business_account') {
       this.handleWhatsappEvent(entries);
     } else {
       this.logger.log(`Meta webhook: no handler for object=${objectType}; acknowledged`);
     }
 
-    // Future extension points (not implemented yet):
-    // - idempotency/deduplication: persist a key such as leadgenId/message ID
-    //   (e.g. Redis via RedisModule) and skip already-processed events.
-    // - asynchronous processing/queueing: hand structured leadgen items to a
-    //   queue/worker (e.g. via EventsModule) instead of awaiting CRM work here.
-    // - tenant resolution: map trusted Meta asset IDs (page/form/WABA IDs) to a
-    //   company via the MetaConnection/company mapping. Never trust
-    //   company_id/branch_id from the webhook request.
     return { success: true };
   }
 
-  /** Structured handling for future Page `leadgen` events (logs IDs, no CRM writes yet). */
-  private handlePageEvent(_payload: any, entries: any[]): void {
+  private async handlePageEvent(_payload: any, entries: any[]): Promise<void> {
     let leadgenCount = 0;
     for (const entry of entries) {
-      const pageId = typeof entry?.id === 'string' ? entry.id : 'unknown';
+      const pageId = typeof entry?.id === 'string' ? entry.id : '';
       const changes = Array.isArray(entry?.changes) ? entry.changes : [];
       for (const change of changes) {
         if (change?.field !== 'leadgen') continue;
         leadgenCount += 1;
-        // Safe identifiers only (page/form/lead IDs + timestamp). No tokens.
         const value = change?.value ?? {};
-        this.logger.log(
-          `Meta leadgen event: pageId=${pageId} formId=${String(value?.form_id ?? 'unknown')} leadgenId=${String(value?.leadgen_id ?? 'unknown')} createdTime=${String(value?.created_time ?? entry?.time ?? 'unknown')}`,
-        );
-        // Future: enqueue { pageId, formId, leadgenId, createdTime } for async
-        // lead retrieval + CRM creation. NOT implemented in this task.
+        const leadgenId = String(value?.leadgen_id || '');
+        const formId = value?.form_id ? String(value.form_id) : undefined;
+        if (!leadgenId) continue;
+        await this.processLeadgen({ pageId, formId, leadgenId, value });
       }
     }
     this.logger.log(`Meta webhook page event: entries=${entries.length} leadgenChanges=${leadgenCount}`);
+  }
+
+  private async processLeadgen(input: { pageId: string; formId?: string; leadgenId: string; value: any }) {
+    const existing = await this.leadEvents.findOne({ leadgenId: input.leadgenId }).lean();
+    if (existing) return;
+    const connection: any = input.formId
+      ? await this.connections.findOne({ pageId: input.pageId, formId: input.formId, active: true }).lean()
+      : await this.connections.findOne({ pageId: input.pageId, active: true }).lean();
+    if (!connection) {
+      await this.leadEvents.create({
+        leadgenId: input.leadgenId,
+        pageId: input.pageId,
+        formId: input.formId,
+        status: 'unmapped',
+        payload: input.value,
+        error: 'No Meta page/form mapping for this tenant',
+      });
+      return;
+    }
+    const token = String(process.env.META_ACCESS_TOKEN || '').trim();
+    if (!token) {
+      await this.leadEvents.create({
+        leadgenId: input.leadgenId,
+        companyId: connection.companyId,
+        pageId: input.pageId,
+        formId: input.formId,
+        status: 'pending_token',
+        payload: input.value,
+        error: 'META_ACCESS_TOKEN is not configured',
+      });
+      return;
+    }
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7000);
+      const res = await fetch(
+        `https://graph.facebook.com/v20.0/${encodeURIComponent(input.leadgenId)}?fields=field_data,created_time&access_token=${encodeURIComponent(token)}`,
+        { signal: controller.signal },
+      );
+      clearTimeout(timer);
+      if (!res.ok) throw new Error(`Meta lead fetch failed (${res.status})`);
+      const body: any = await res.json();
+      const fields: Record<string, string> = {};
+      for (const item of Array.isArray(body?.field_data) ? body.field_data : []) {
+        const key = String(item?.name || '');
+        const value = Array.isArray(item?.values) ? String(item.values[0] ?? '') : '';
+        if (key) fields[key] = value;
+      }
+      const name = fields.full_name || fields.name || fields.first_name || 'Meta lead';
+      const phone = (fields.phone_number || fields.phone || '').replace(/\D/g, '').slice(-10);
+      if (!phone || !/^[6-9]\d{9}$/.test(phone)) throw new Error('Meta lead has no valid Indian phone number');
+      const system: AuthUser = {
+        sub: 'system:meta-webhook',
+        email: 'meta@system.local',
+        role: 'SYSTEM',
+        companyId: connection.companyId,
+        branchIds: [],
+        allBranches: true,
+        permissions: ['leads.create'],
+        isTenantAdmin: true,
+      } as AuthUser;
+      const lead: any = await this.crm.createLead(system, {
+        name,
+        phone,
+        email: fields.email,
+        source: 'meta',
+        notes: `Meta leadgen ${input.leadgenId} / page ${input.pageId} / form ${input.formId || 'n/a'}`,
+        tags: ['meta'],
+      } as any);
+      await this.leadEvents.create({
+        leadgenId: input.leadgenId,
+        companyId: connection.companyId,
+        pageId: input.pageId,
+        formId: input.formId,
+        status: 'created',
+        leadId: String(lead._id),
+        payload: input.value,
+        processedAt: new Date(),
+      });
+    } catch (err: any) {
+      await this.leadEvents.create({
+        leadgenId: input.leadgenId,
+        companyId: connection.companyId,
+        pageId: input.pageId,
+        formId: input.formId,
+        status: 'failed',
+        error: String(err?.message || 'Meta lead processing failed').slice(0, 500),
+        payload: input.value,
+        processedAt: new Date(),
+      }).catch(() => null);
+    }
   }
 
   /** Placeholder for future WhatsApp Business Account webhooks (acknowledge only). */
@@ -132,12 +226,27 @@ export class MetaWebhookService {
     // Future: handle WABA message/status payloads here.
   }
 
+  /** Verifies X-Hub-Signature-256 over the raw request bytes. */
+  private verifySignature(rawBody?: Buffer, signature?: string): boolean {
+    const secret = (process.env.META_APP_SECRET || '').trim();
+    if (!secret) {
+      // No app secret configured: allow only in non-production (local testing).
+      return process.env.NODE_ENV !== 'production';
+    }
+    if (!rawBody || !signature) return false;
+    const clean = signature.startsWith('sha256=') ? signature.slice(7) : signature;
+    const expected = createHmac('sha256', secret).update(rawBody).digest('hex');
+    try {
+      return clean.length === expected.length && timingSafeEqual(Buffer.from(clean), Buffer.from(expected));
+    } catch {
+      return false;
+    }
+  }
+
   /** Documents the future signature-validation hook without logging secrets. */
   private noteSignatureHook(opts: WebhookReceiveOptions): void {
     if (opts.signature && !opts.rawBody) {
-      this.logger.warn('Meta webhook: signature header present but rawBody unavailable; skipping validation (hook ready)');
+      this.logger.warn('Meta webhook: signature header present but rawBody unavailable');
     }
-    // Future: compute HMAC-SHA256(opts.rawBody, META_APP_SECRET) and compare
-    // against opts.signature with timingSafeEqual. Never log either value.
   }
 }

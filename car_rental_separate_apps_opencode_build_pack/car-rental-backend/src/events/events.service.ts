@@ -1,6 +1,8 @@
 import { Injectable, Logger, Optional, Inject, forwardRef } from '@nestjs/common';
 import { EventEmitter } from 'events';
 import { RealtimeGateway } from '../notifications/realtime.gateway';
+import { OutboxService } from '../common/outbox/outbox.service';
+import { RealtimeMetricsService } from '../common/metrics/realtime-metrics.service';
 
 export interface DomainEvent {
   /** Unique id for idempotent handling */
@@ -34,7 +36,9 @@ export class EventsService {
   private readonly logger = new Logger(EventsService.name);
 
   constructor(
-    @Optional() @Inject(forwardRef(() => RealtimeGateway)) private readonly realtimeGateway?: RealtimeGateway
+    @Optional() @Inject(forwardRef(() => RealtimeGateway)) private readonly realtimeGateway?: RealtimeGateway,
+    @Optional() private readonly outbox?: OutboxService,
+    @Optional() private readonly realtimeMetrics?: RealtimeMetricsService,
   ) {
     this.emitter.setMaxListeners(50);
   }
@@ -51,6 +55,10 @@ export class EventsService {
       if (first) this.seen.delete(first);
     }
     this.logger.debug(`event ${event.type} ${event.id}`);
+    this.realtimeMetrics?.recordEmit();
+    // Persistent outbox for replay/reconciliation. Delivery remains in-process
+    // today; workers can consume pending rows without changing publishers.
+    void this.outbox?.enqueue(event);
     this.emitter.emit(event.type, event);
     this.emitter.emit('*', event);
 
@@ -60,13 +68,27 @@ export class EventsService {
         if (companyId) {
           this.realtimeGateway.emitToCompany(companyId, event.type, event);
         }
+        if (payload.branchId) {
+          this.realtimeGateway.emitToBranch(String(payload.branchId), event.type, event);
+        }
         // Broadcast to SuperAdmin
         this.realtimeGateway.emitToSuperadmin(event.type, event);
         // Broadcast to Support
         if (type.startsWith('ticket') || type.startsWith('system')) {
           this.realtimeGateway.emitToSupport(event.type, event);
         }
-        // Broadcast to Customer if phone is present in payload
+        // Broadcast to Driver if driverId is present in payload
+        if (payload.driverId) {
+          this.realtimeGateway.emitToDriver(String(payload.driverId), event.type, event);
+        }
+        if (payload.driverUserId) {
+          this.realtimeGateway.emitToUser(String(payload.driverUserId), event.type, event);
+        }
+        // Broadcast to Customer by stable id, with a phone-room fallback for
+        // legacy events that only carry a phone number.
+        if (payload.customerId) {
+          this.realtimeGateway.emitToCustomerId(String(payload.customerId), event.type, event);
+        }
         if (payload.customerPhone || payload.phone) {
           this.realtimeGateway.emitToCustomer(payload.customerPhone || payload.phone, event.type, event);
         }

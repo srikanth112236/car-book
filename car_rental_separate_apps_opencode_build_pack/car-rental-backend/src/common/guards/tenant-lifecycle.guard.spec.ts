@@ -1,0 +1,68 @@
+import { ForbiddenException } from '@nestjs/common';
+import { TenantLifecycleGuard } from './tenant-lifecycle.guard';
+import { TenantLifecycleService } from '../lifecycle/tenant-lifecycle.service';
+
+function makeGuard(tenant: any) {
+  const tenants = {
+    findOne: () => ({ lean: async () => tenant }),
+  };
+  const platform = {
+    findOne: () => ({
+      lean: async () => ({
+        gracePeriodDays: 3,
+        whitelistedRoutes: ['/saas', '/auth', '/settings/export', '/users/profile', '/users/me'],
+      }),
+    }),
+  };
+  return new TenantLifecycleGuard(
+    { getAllAndOverride: () => false } as any,
+    new TenantLifecycleService(tenants as any, platform as any),
+  );
+}
+
+function ctx(path: string, method: string, url: string, user: any): any {
+  return {
+    getHandler: () => ({ name: 'x' }),
+    getClass: () => ({ name: 'XController' }),
+    switchToHttp: () => ({
+      getRequest: () => ({ path, method, url, originalUrl: url, user }),
+    }),
+  };
+}
+
+describe('TenantLifecycleGuard path handling', () => {
+  it('does not let a query string whitelist a pending-payment tenant', async () => {
+    const guard = makeGuard({ companyId: 'c1', status: 'trial_pending_payment' });
+    await expect(
+      guard.canActivate(ctx('/api/v1/bookings', 'POST', '/api/v1/bookings?next=/saas', {
+        companyId: 'c1', role: 'TENANT_ADMIN',
+      })),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('blocks writes for a frozen tenant even with a whitelisted query string', async () => {
+    const guard = makeGuard({
+      companyId: 'c1',
+      status: 'frozen',
+      trialExpiresAt: new Date(Date.now() - 86400000),
+    });
+    await expect(
+      guard.canActivate(ctx('/api/v1/bookings', 'POST', '/api/v1/bookings?next=/saas', {
+        companyId: 'c1', role: 'TENANT_ADMIN',
+      })),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('allows a read in freeze mode', async () => {
+    const guard = makeGuard({
+      companyId: 'c1',
+      status: 'frozen',
+      trialExpiresAt: new Date(Date.now() - 86400000),
+    });
+    await expect(
+      guard.canActivate(ctx('/api/v1/bookings', 'GET', '/api/v1/bookings', {
+        companyId: 'c1', role: 'TENANT_ADMIN',
+      })),
+    ).resolves.toBe(true);
+  });
+});

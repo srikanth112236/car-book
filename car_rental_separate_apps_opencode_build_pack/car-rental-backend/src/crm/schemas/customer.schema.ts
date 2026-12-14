@@ -1,11 +1,14 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
+import { fieldEncryptionPlugin } from '../../common/security/field-encryption';
 
 export type CustomerDocument = HydratedDocument<Customer>;
 
 @Schema({ timestamps: true })
 export class Customer {
   @Prop({ required: true, index: true }) companyId: string;
+  /** Explicit link to the login account. Phone/email are fallbacks for legacy rows. */
+  @Prop({ index: true }) userId?: string;
   @Prop({ index: true }) branchId?: string;
   @Prop() city?: string;
   @Prop({ required: true }) customerNumber: string;
@@ -23,10 +26,12 @@ export class Customer {
   @Prop({ type: Object }) corporateGst?: Record<string, any>;
   @Prop({ type: Object }) emergencyContact?: Record<string, any>;
   @Prop({ type: Object }) savedKyc?: Record<string, any>;
+  @Prop({ type: [Object], default: [] }) savedPaymentMethods?: Array<Record<string, any>>;
   @Prop({ default: true }) dpdpConsentGiven?: boolean;
   @Prop({ default: () => new Date() }) dpdpConsentAt?: Date;
 }
 
 export const CustomerSchema = SchemaFactory.createForClass(Customer);
+CustomerSchema.plugin(fieldEncryptionPlugin, { objectFields: ['savedKyc'] });
 CustomerSchema.index({ companyId: 1, phone: 1 });
 CustomerSchema.index({ companyId: 1, customerNumber: 1 }, { unique: true });

@@ -1,15 +1,19 @@
-import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { AuthUser } from '../common/decorators/current-user.decorator';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import { Connection, Model } from 'mongoose';
+import { RedisService } from '../redis/redis.service';
 import * as bcrypt from 'bcryptjs';
+import * as crypto from 'crypto';
 import { Tenant, TenantDocument } from '../tenants/schemas/tenant.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { EmailCredentialsService } from '../notifications/email-credentials.service';
 import { Role, RoleDocument } from '../roles/schemas/role.schema';
 import { SaaSPlan, SaaSPlanDocument } from '../saas-billing/schemas/saas-plan.schema';
 import { SaasSubscriptionPayment, SaasSubscriptionPaymentDocument } from '../saas-billing/schemas/saas-subscription-payment.schema';
+import { SaasWebhookEvent, SaasWebhookEventDocument } from '../saas-billing/schemas/saas-webhook-event.schema';
 
 import { Branch, BranchDocument } from '../settings/schemas/branch.schema';
 
@@ -28,7 +32,19 @@ import { RolesService } from '../roles/roles.service';
 import { CounterService } from '../common/utils/counter.service';
 import { generateDefaultPassword } from '../common/utils/password.util';
 import { PlatformSettings, PlatformSettingsDocument } from './schemas/platform-settings.schema';
+import { DltTemplate, DltTemplateDocument } from './schemas/dlt-template.schema';
+import { KnowledgeArticle, KnowledgeArticleDocument } from './schemas/knowledge-article.schema';
 import { ALL_PERMISSIONS } from '../roles/dto/role.dto';
+import { Upload, UploadDocument } from '../uploads/schemas/upload.schema';
+import { StorageProvider, assertMagicBytes } from '../uploads/storage.provider';
+import { invalidateTenantCache } from '../common/security/tenant-cache';
+import { WorkspaceMembership, WorkspaceMembershipDocument } from '../auth/schemas/workspace-membership.schema';
+import { SaasTenantBillingService } from '../saas-billing/saas-tenant-billing.service';
+import { AccountsService } from '../accounts/accounts.service';
+import { AuditLogService } from '../common/audit/audit-log.service';
+import { MetricsService } from '../common/metrics/metrics.service';
+import { hostname } from 'os';
+import { RevenueSnapshot, RevenueSnapshotDocument } from './schemas/revenue-snapshot.schema';
 
 @Injectable()
 export class SuperadminService implements OnModuleInit {
@@ -38,6 +54,7 @@ export class SuperadminService implements OnModuleInit {
     @InjectModel(Role.name) private roles: Model<RoleDocument>,
     @InjectModel(SaaSPlan.name) private plans: Model<SaaSPlanDocument>,
     @InjectModel(SaasSubscriptionPayment.name) private payments: Model<SaasSubscriptionPaymentDocument>,
+    @InjectModel(SaasWebhookEvent.name) private webhookEvents: Model<SaasWebhookEventDocument>,
     @InjectModel(Branch.name) private branchModel: Model<BranchDocument>,
     @InjectModel(LoginAudit.name) private audits: Model<LoginAuditDocument>,
     @InjectModel(AppNotification.name) private notifications: Model<NotificationDocument>,
@@ -51,11 +68,23 @@ export class SuperadminService implements OnModuleInit {
     @InjectModel(PlatformOffer.name) private offerModel: Model<PlatformOfferDocument>,
     @InjectModel(TenantCustomDiscount.name) private discountModel: Model<TenantCustomDiscountDocument>,
     @InjectModel(PlatformSettings.name) private platformSettingsModel: Model<PlatformSettingsDocument>,
+    @InjectModel(DltTemplate.name) private dltTemplates: Model<DltTemplateDocument>,
+    @InjectModel(KnowledgeArticle.name) private knowledgeArticles: Model<KnowledgeArticleDocument>,
+    @InjectModel(Upload.name) private uploads: Model<UploadDocument>,
+    @InjectModel(WorkspaceMembership.name) private memberships: Model<WorkspaceMembershipDocument>,
+    @InjectModel(RevenueSnapshot.name) private revenueSnapshots: Model<RevenueSnapshotDocument>,
+    private storage: StorageProvider,
     private emailCredentials: EmailCredentialsService,
     private jwt: JwtService,
     private config: ConfigService,
     private rolesService: RolesService,
     private counters: CounterService,
+    @InjectConnection() private readonly conn: Connection,
+    private readonly redis: RedisService,
+    private readonly saasBilling: SaasTenantBillingService,
+    private readonly accounts: AccountsService,
+    private readonly auditLog: AuditLogService,
+    private readonly metrics: MetricsService,
   ) {}
 
   async onModuleInit() {
@@ -69,23 +98,111 @@ export class SuperadminService implements OnModuleInit {
   /**
    * SuperAdmin creates a new Tenant Admin Account
    */
+  private async assertPublicRegistrationAllowed(dto: { website?: string; turnstileToken?: string }) {
+    if (dto.website && String(dto.website).trim()) {
+      throw new BadRequestException('Registration could not be completed');
+    }
+    const secret = process.env.TURNSTILE_SECRET;
+    if (!secret) return;
+    if (!dto.turnstileToken) {
+      throw new BadRequestException('Bot verification is required');
+    }
+    try {
+      const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ secret, response: dto.turnstileToken }).toString(),
+      });
+      const result: any = await response.json();
+      if (!result?.success) throw new Error('turnstile failed');
+    } catch {
+      throw new BadRequestException('Bot verification failed');
+    }
+  }
+
+  async registerTenant(dto: {
+    name: string;
+    email: string;
+    phone: string;
+    password: string;
+    companyName: string;
+    website?: string;
+    turnstileToken?: string;
+  }) {
+    await this.assertPublicRegistrationAllowed(dto);
+    const email = (dto.email || '').trim().toLowerCase();
+    const existing: any = await this.users.findOne({ email }).select('+passwordHash');
+    let existingUserId: string | undefined;
+    if (existing) {
+      // Existing identity → add a new business workspace, but only after proving
+      // ownership of the account with the current password.
+      const ok = dto.password ? await bcrypt.compare(dto.password, existing.passwordHash) : false;
+      if (!ok) {
+        throw new BadRequestException(`A user with email '${email}' already exists. Sign in with that account to add another business.`);
+      }
+      existingUserId = String(existing._id);
+    }
+    const result: any = await this.createTenantAndAdmin({
+      name: dto.companyName,
+      adminEmail: dto.email,
+      adminName: dto.name,
+      adminPhone: dto.phone,
+      adminPassword: dto.password,
+      locationAccessMode: 'single',
+      locationLimit: 1,
+    }, existingUserId);
+    if (process.env.AUTH_REQUIRE_EMAIL_VERIFICATION === 'true' && result?.adminUser?.id) {
+      const token = crypto.randomBytes(32).toString('hex');
+      const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+      await this.users.updateOne(
+        { _id: result.adminUser.id },
+        {
+          $set: {
+            emailVerified: false,
+            emailVerificationTokenHash: tokenHash,
+            emailVerificationExpiresAt: new Date(Date.now() + 24 * 3600 * 1000),
+          },
+        },
+      );
+      const baseUrl = process.env.WEB_URL || 'http://localhost:5174';
+      await this.emailCredentials.sendEmailVerification(
+        dto.email,
+        dto.name,
+        `${baseUrl.split(',')[0].trim()}/verify-email?token=${token}`,
+      );
+      return { ...result, verificationRequired: true };
+    }
+    return result;
+  }
+
   async createTenantAndAdmin(dto: {
     name: string;
     adminEmail: string;
     adminName: string;
     adminPhone: string;
+    adminPassword?: string;
     planCode?: string;
     locationAccessMode?: 'single' | 'multi';
     locationLimit?: number;
     referralPromoCode?: string;
     partnerId?: string;
-  }) {
+  }, existingUserId?: string) {
     const email = (dto.adminEmail || '').trim().toLowerCase();
     if (!email) throw new BadRequestException('Admin email is required');
 
-    const existingUser = await this.users.findOne({ email });
-    if (existingUser) {
+    const existingUser: any = await this.users.findOne({ email }).select('+passwordHash');
+    if (
+      existingUser &&
+      (existingUser.isPlatformSuperAdmin ||
+        ['SUPERADMIN', 'SUPPORT_ENGINEER'].includes(String(existingUser.role || '').toUpperCase()))
+    ) {
+      throw new BadRequestException('Platform Console staff cannot be assigned as a tenant admin');
+    }
+    if (existingUser && !existingUserId) {
       throw new BadRequestException(`A user with email '${email}' already exists`);
+    }
+    if (existingUserId && (!existingUser || String(existingUser._id) !== String(existingUserId))) {
+      throw new BadRequestException('Existing account could not be resolved');
     }
 
     const slug = dto.name
@@ -111,22 +228,33 @@ export class SuperadminService implements OnModuleInit {
     }
 
     const companyId = `comp_${slug}_${Date.now().toString(36)}`;
-    const tempPassword = generateDefaultPassword(dto.adminName || dto.name, dto.adminPhone, 'TENANT_ADMIN');
+    const tempPassword = dto.adminPassword || generateDefaultPassword(dto.adminName || dto.name, dto.adminPhone, 'TENANT_ADMIN');
     const passwordHash = await bcrypt.hash(tempPassword, 10);
+    const mustChangePassword = !dto.adminPassword;
 
-    // Create Admin User
-    const adminUser = await this.users.create({
-      companyId,
-      name: dto.adminName || dto.name,
+    // Create the admin identity, or reuse an existing identity when the same
+    // client is adding a second business.
+    let adminUser: any = existingUser;
+    if (!adminUser) {
+      adminUser = await this.users.create({
+        companyId,
+        name: dto.adminName || dto.name,
+        email,
+        phone: dto.adminPhone || '0000000000',
+        passwordHash,
+        status: 'active',
+        allBranches: true,
+        roleIds: [],
+        mustChangePassword,
+        isTemporaryPassword: mustChangePassword,
+      });
+    }
+
+    const accountId = await this.accounts.ensureForOwner(
+      String(adminUser._id),
+      dto.name,
       email,
-      phone: dto.adminPhone || '0000000000',
-      passwordHash,
-      status: 'active',
-      allBranches: true,
-      roleIds: [],
-      mustChangePassword: true,
-      isTemporaryPassword: true,
-    });
+    );
 
     // Lookup SaaS Plan if planCode provided, otherwise match by mode & limit
     let plan = dto.planCode ? await this.plans.findOne({ code: dto.planCode }) : null;
@@ -149,6 +277,7 @@ export class SuperadminService implements OnModuleInit {
       name: dto.name,
       slug,
       companyId,
+      accountId,
       adminEmail: email,
       adminUserId: String(adminUser._id),
       status: 'trial_pending_payment',
@@ -188,27 +317,55 @@ export class SuperadminService implements OnModuleInit {
     await this.rolesService.ensureCustomerRole(companyId);
     await this.rolesService.ensureBranchManagerRole(companyId);
     await this.rolesService.ensureAccountantRole(companyId);
+    await this.rolesService.ensureFleetManagerRole(companyId);
+    await this.rolesService.ensureBookingAgentRole(companyId);
+    await this.rolesService.ensureSalesExecutiveRole(companyId);
+    await this.rolesService.ensureDispatcherRole(companyId);
+    await this.rolesService.ensureBillingManagerRole(companyId);
 
-    await this.users.updateOne(
-      { _id: adminUser._id },
-      { $set: { roleIds: [String(adminRole._id)], allBranches: true, role: 'TENANT_ADMIN' } },
+    if (!existingUser) {
+      await this.users.updateOne(
+        { _id: adminUser._id },
+        { $set: { roleIds: [String(adminRole._id)], allBranches: true, role: 'TENANT_ADMIN' } },
+      );
+    }
+
+    // Membership is the source of truth for workspace access and permissions.
+    await this.memberships.updateOne(
+      { userId: String(adminUser._id), companyId },
+      {
+        $set: {
+          accountId,
+          roleIds: [String(adminRole._id)],
+          branchIds: [],
+          allBranches: true,
+          isOwner: true,
+          status: 'active',
+        },
+      },
+      { upsert: true },
     );
 
-    // Dispatch email credentials
-    await this.emailCredentials.sendAdminCredentials(email, dto.adminName, dto.name, tempPassword);
+    // Dispatch email credentials when the account was created with a generated
+    // password. Self-service signup already knows its chosen password.
+    if (mustChangePassword && !existingUser) {
+      await this.emailCredentials.sendAdminCredentials(email, dto.adminName, dto.name, tempPassword);
+    }
 
     return {
       success: true,
-      message: `Tenant '${dto.name}' created successfully. Login credentials sent to ${email}.`,
+      message: existingUser
+        ? `Business '${dto.name}' added to ${email}. Switch workspace to open it.`
+        : `Tenant '${dto.name}' created successfully. Login credentials sent to ${email}.`,
       tenant,
       adminUser: {
         id: String(adminUser._id),
         email: adminUser.email,
         name: adminUser.name,
-        companyId: adminUser.companyId,
+        companyId,
       },
       // Phase 5 harden: returned once at creation; never persisted.
-      tempPassword,
+      tempPassword: existingUser ? undefined : tempPassword,
       referredByPartner: partnerDoc ? { name: partnerDoc.name, promoCode: partnerDoc.promoCode } : null,
     };
   }
@@ -294,6 +451,7 @@ export class SuperadminService implements OnModuleInit {
 
     tenant.status = 'active';
     tenant.trialFeePaid = true;
+    invalidateTenantCache(tenant.companyId);
     if (planId) {
       tenant.currentPlanId = planId;
       const plan = await this.plans.findById(planId);
@@ -402,11 +560,21 @@ export class SuperadminService implements OnModuleInit {
 
     const companyId = tenant.companyId;
 
-    // Global / system collections that are not scoped to a single tenant's operational data
+    // 1. Delete private files from disk before removing their DB records.
+    try {
+      const files: any[] = await this.uploads.find({ companyId }).select('fileRef').lean();
+      for (const f of files) {
+        if (f?.fileRef) await this.storage.deleteFile(String(f.fileRef));
+      }
+    } catch {
+      // Storage purge is best-effort; the deletion is still recorded below.
+    }
+
+    // Global / system collections that are not scoped to a single tenant's operational data.
+    // Security records are retained in redacted form (statutory audit trail) instead of deleted.
     const globalCollections = new Set([
       'tenants',
       'saasplans',
-      'saassubscriptionpayments',
       'superadminteams',
       'settlements',
       'platformoffers',
@@ -414,14 +582,32 @@ export class SuperadminService implements OnModuleInit {
       'system.views',
       'system.profile',
     ]);
+    const retainedAuditCollections = new Set(['auditlogs', 'loginaudits', 'consentrecords']);
 
     try {
       const db = (this.tenants as any).db;
       const allCols: any[] = typeof db?.collections === 'function' ? await db.collections() : Object.values(db?.collections || {});
       const deletePromises = (allCols || [])
         .filter((c: any) => c?.collectionName && !globalCollections.has(String(c.collectionName).toLowerCase()))
+        .filter((c: any) => !retainedAuditCollections.has(String(c.collectionName).toLowerCase()))
         .map((c: any) => c.deleteMany({ companyId }).catch(() => null));
       await Promise.all(deletePromises);
+
+      // Retain the security trail but remove direct identifiers.
+      await Promise.all([
+        db.collection('auditlogs').updateMany(
+          { companyId },
+          { $set: { actorId: 'purged', before: null, after: null } },
+        ).catch(() => null),
+        db.collection('loginaudits').updateMany(
+          { companyId },
+          { $set: { email: 'purged', userId: 'purged', ip: null, userAgent: null, reason: 'tenant purged' } },
+        ).catch(() => null),
+        db.collection('consentrecords').updateMany(
+          { companyId },
+          { $set: { consentId: 'purged', ip: null, userAgent: null } },
+        ).catch(() => null),
+      ]);
     } catch {
       // Fallback explicit collection cleanup
       await Promise.all([
@@ -434,11 +620,13 @@ export class SuperadminService implements OnModuleInit {
         this.notifications.deleteMany({ companyId }),
         this.ticketModel.deleteMany({ companyId }),
         this.discountModel.deleteMany({ companyId }),
+        this.uploads.deleteMany({ companyId }),
       ]);
     }
 
     // Finally delete the tenant record itself
     await this.tenants.deleteOne({ _id: tenantId });
+    invalidateTenantCache(companyId);
 
     return { success: true, message: `Tenant account '${tenant.name}' and all associated tenant data purged completely.` };
   }
@@ -460,6 +648,7 @@ export class SuperadminService implements OnModuleInit {
     }
     tenant.status = effectiveStatus;
     await tenant.save();
+    invalidateTenantCache(tenant.companyId);
 
     // Suspend / reactivate ALL users of the company
     if (effectiveStatus === 'suspended') {
@@ -484,20 +673,52 @@ export class SuperadminService implements OnModuleInit {
     const multiLocationCount = await this.tenants.countDocuments({ locationAccessMode: 'multi' });
     const totalAdmins = await this.users.countDocuments();
 
-    // Financial BI Metrics & Aggregated Platform Fleet Stats
-    const activePaidCount = await this.tenants.countDocuments({ status: 'active' });
-    const mrr = activePaidCount * 4999 + pendingTrialTenants * 11;
+    // Financial BI Metrics are ledger/plan-derived, never a fabricated ARPU.
+    const paidTenants: any[] = await this.tenants
+      .find({ status: 'active' })
+      .select('currentPlanId')
+      .lean();
+    const planRows: any[] = await this.plans.find().select('priceMonthlyINR code').lean();
+    const planPrice = new Map(planRows.map((p) => [String(p._id), Number(p.priceMonthlyINR) || 0]));
+    const planPriceByCode = new Map(planRows.map((p) => [String(p.code), Number(p.priceMonthlyINR) || 0]));
+    const activePaidCount = paidTenants.length;
+    const mrr = paidTenants.reduce(
+      (sum, t) => sum + (planPrice.get(String(t.currentPlanId)) ?? planPriceByCode.get(String(t.currentPlanId)) ?? 0),
+      0,
+    );
     const arr = mrr * 12;
     const arpu = activePaidCount > 0 ? Math.round(mrr / activePaidCount) : 0;
     const churnRate = totalTenants > 0 ? Number(((suspendedTenants / totalTenants) * 100).toFixed(1)) : 0;
+    const activeTrialCount = await this.tenants.countDocuments({ status: 'trial_active' });
+    const convertedTrialCount = await this.tenants.countDocuments({
+      status: 'active',
+      trialFeePaid: true,
+    });
+    const trialBase = activeTrialCount + convertedTrialCount;
+    const trialConversionRate = trialBase > 0
+      ? Number(((convertedTrialCount / trialBase) * 100).toFixed(1))
+      : 0;
+    const pastDueCount = await this.tenants.countDocuments({ status: 'past_due' });
     const totalVehicles = await this.vehicles.countDocuments();
 
-    const bookingsList = await this.bookings.find().lean();
-    const totalGmv = bookingsList.reduce((acc, b: any) => acc + (b.pricingSnapshot?.totalAmountINR || b.totalPrice || 0), 0);
+    const gmvAgg: any[] = await this.bookings.aggregate([
+      {
+        $group: {
+          _id: null,
+          total: {
+            $sum: {
+              $ifNull: ['$pricingSnapshot.total', { $ifNull: ['$totalPrice', 0] }],
+            },
+          },
+        },
+      },
+    ]);
+    const totalGmv = Number(gmvAgg?.[0]?.total ?? 0);
 
     return {
       totalTenants,
       activeTenants,
+      activePaidTenants: activePaidCount,
       pendingTrialTenants,
       suspendedTenants,
       singleLocationCount,
@@ -507,14 +728,198 @@ export class SuperadminService implements OnModuleInit {
       arr,
       arpu,
       churnRate,
+      activeTrialCount,
+      convertedTrialCount,
+      trialConversionRate,
+      pastDueCount,
       totalVehicles,
       totalGmv,
     };
   }
 
   /**
+   * Persist a monthly revenue snapshot. Churn is calculated against the
+   * previous snapshot's active tenant IDs, so it is period-based rather than
+   * a lifetime suspended/active ratio.
+   */
+  async generateRevenueSnapshot(period?: string, generatedBy?: string) {
+    const selectedPeriod =
+      period && /^\d{4}-\d{2}$/.test(String(period))
+        ? String(period)
+        : new Date().toISOString().slice(0, 7);
+    const metrics: any = await this.getAnalytics();
+    const activeTenantIds = (
+      await this.tenants
+        .find({ status: { $in: ['active', 'trial_active'] } })
+        .select('_id')
+        .lean()
+    ).map((t: any) => String(t._id));
+    const previous: any = await this.revenueSnapshots
+      .findOne({ period: { $lt: selectedPeriod } })
+      .select('+activeTenantIds')
+      .sort({ period: -1 })
+      .lean();
+    const previousActive = new Set<string>((previous?.activeTenantIds || []).map(String));
+    const currentActive = new Set<string>(activeTenantIds);
+    const churnedTenants = previous ? [...previousActive].filter((id) => !currentActive.has(id)).length : 0;
+    const newTenants = previous ? [...currentActive].filter((id) => !previousActive.has(id)).length : 0;
+    const churnRate = previousActive.size
+      ? Math.round((churnedTenants / previousActive.size) * 10000) / 100
+      : 0;
+    return this.revenueSnapshots.findOneAndUpdate(
+      { period: selectedPeriod },
+      {
+        $set: {
+          period: selectedPeriod,
+          currency: 'INR',
+          mrr: Number(metrics.mrr || 0),
+          arr: Number(metrics.arr || 0),
+          arpu: Number(metrics.arpu || 0),
+          activeTenants: Number(metrics.activeTenants || 0),
+          activePaidTenants: Number(metrics.activePaidTenants || 0),
+          activeTrialTenants: Number(metrics.activeTrialCount || 0),
+          suspendedTenants: Number(metrics.suspendedTenants || 0),
+          newTenants,
+          churnedTenants,
+          churnRate,
+          trialConversionRate: Number(metrics.trialConversionRate || 0),
+          totalGmv: Number(metrics.totalGmv || 0),
+          activeTenantIds,
+          generatedBy,
+          generatedAt: new Date(),
+        },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+  }
+
+  async listRevenueSnapshots(limit = 24) {
+    const take = Math.max(1, Math.min(60, Number(limit) || 24));
+    const data = await this.revenueSnapshots
+      .find()
+      .select('-activeTenantIds')
+      .sort({ period: -1 })
+      .limit(take)
+      .lean();
+    return { data, latest: data[0] || null, previous: data[1] || null };
+  }
+
+  /**
    * Detailed Subscription Analytics Roster & Best Plan Identifier
    */
+  listPlatformInvoices(limit = 100) {
+    return this.saasBilling.listPlatformInvoices(limit);
+  }
+
+  listPlatformDunning(limit = 100) {
+    return this.saasBilling.listPlatformDunning(limit);
+  }
+
+  listPlatformChangeOrders(limit = 100) {
+    return this.saasBilling.listPlatformChangeOrders(limit);
+  }
+
+  listPlatformPayments(limit = 100) {
+    return this.payments
+      .find()
+      .sort({ createdAt: -1 })
+      .limit(Math.min(Number(limit) || 100, 300))
+      .lean();
+  }
+
+  async getPlatformBillingPlans() {
+    return this.plans.find({ active: { $ne: false } }).sort({ priceMonthlyINR: 1 }).lean();
+  }
+
+  async getTenantBillingInvoice(tenantId: string, invoiceId: string) {
+    const tenant = await this.resolveTenant(tenantId);
+    return this.saasBilling.getInvoice(
+      { companyId: tenant.companyId, email: 'platform-billing' } as AuthUser,
+      invoiceId,
+    );
+  }
+
+  async markTenantInvoicePaid(tenantId: string, invoiceId: string, reference: string | undefined, actor?: AuthUser) {
+    const tenant = await this.resolveTenant(tenantId);
+    const invoice: any = await this.saasBilling.markInvoicePaid(tenant.companyId, invoiceId, reference);
+    await this.auditLog.write({
+      companyId: tenant.companyId,
+      actorId: actor?.sub,
+      action: 'billing.invoice.mark_paid',
+      entity: 'saas_invoice',
+      entityId: String(invoice._id),
+      after: { invoiceNumber: invoice.invoiceNumber, reference, status: invoice.status },
+    });
+    return invoice;
+  }
+
+  async retryTenantDunning(tenantId: string, invoiceId: string | undefined, reason: string | undefined, actor?: AuthUser) {
+    const tenant = await this.resolveTenant(tenantId);
+    const attempt: any = await this.saasBilling.recordDunning(
+      { companyId: tenant.companyId, email: actor?.email || 'platform-billing' } as AuthUser,
+      reason || 'Manual retry from billing operations',
+      invoiceId,
+    );
+    await this.auditLog.write({
+      companyId: tenant.companyId,
+      actorId: actor?.sub,
+      action: 'billing.dunning.retry',
+      entity: 'saas_dunning_attempt',
+      entityId: String(attempt._id),
+      after: { invoiceId, reason, attemptNo: attempt.attemptNo },
+    });
+    return attempt;
+  }
+
+  async previewTenantPlanChange(tenantId: string, planId: string, billingCycle: 'monthly' | 'yearly' = 'monthly') {
+    const tenant = await this.resolveTenant(tenantId);
+    return this.saasBilling.previewPlanChange(
+      { companyId: tenant.companyId, email: 'platform-billing' } as AuthUser,
+      planId,
+      billingCycle,
+    );
+  }
+
+  async createTenantChangeOrder(
+    tenantId: string,
+    planId: string,
+    billingCycle: 'monthly' | 'yearly' = 'monthly',
+    actor?: AuthUser,
+  ) {
+    const tenant = await this.resolveTenant(tenantId);
+    const order: any = await this.saasBilling.createChangeOrder(
+      { companyId: tenant.companyId, email: actor?.email || 'platform-billing' } as AuthUser,
+      planId,
+      billingCycle,
+    );
+    await this.auditLog.write({
+      companyId: tenant.companyId,
+      actorId: actor?.sub,
+      action: 'billing.change_order.created',
+      entity: 'saas_change_order',
+      entityId: String(order._id),
+      after: { planId, billingCycle, status: order.status, amountDueINR: order.amountDueINR },
+    });
+    return order;
+  }
+
+  async applyTenantChangeOrder(tenantId: string, orderId: string, actor?: AuthUser) {
+    const tenant = await this.resolveTenant(tenantId);
+    const result: any = await this.saasBilling.applyChangeOrder(
+      { companyId: tenant.companyId, email: actor?.email || 'platform-billing' } as AuthUser,
+      orderId,
+    );
+    await this.auditLog.write({
+      companyId: tenant.companyId,
+      actorId: actor?.sub,
+      action: 'billing.change_order.applied',
+      entity: 'saas_change_order',
+      entityId: orderId,
+      after: { applied: result?.applied !== false, planId: result?.order?.toPlanId },
+    });
+    return result;
+  }
+
   async getSubscriptionRoster() {
     const tenantsList = await this.tenants.find().sort({ createdAt: -1 }).lean();
     const plansList = await this.plans.find().lean();
@@ -535,7 +940,7 @@ export class SuperadminService implements OnModuleInit {
       totalSubscribers++;
       const isTrial = t.status === 'trial_pending_payment' || t.status === 'trial_active';
       const isPaid = t.status === 'active';
-      const isExpired = t.status === 'suspended' || t.status === 'expired';
+      const isExpired = ['suspended', 'expired', 'frozen', 'trial_expired', 'expired_wiped'].includes(String(t.status));
 
       if (isTrial) freeTrialTenants++;
       if (isPaid) activePaidTenants++;
@@ -668,19 +1073,25 @@ export class SuperadminService implements OnModuleInit {
    */
   async getSystemHealth() {
     const mem = process.memoryUsage();
+    const mongoOk = this.conn.readyState === 1;
+    const redisPing = await this.redis.ping();
+    const redisOk = redisPing === 'PONG' || this.redis.ready;
+    const slo = await this.metrics.snapshot();
     return {
-      status: 'healthy',
+      status: mongoOk && redisOk ? 'healthy' : 'degraded',
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
+      instance: { pid: process.pid, hostname: hostname() },
       nodeVersion: process.version,
+      slo,
       memoryUsage: {
         rssMb: Math.round(mem.rss / (1024 * 1024)),
         heapTotalMb: Math.round(mem.heapTotal / (1024 * 1024)),
         heapUsedMb: Math.round(mem.heapUsed / (1024 * 1024)),
       },
       environment: process.env.NODE_ENV ?? 'development',
-      mongodb: { status: 'connected' },
-      redis: { status: 'active' },
+      mongodb: { status: mongoOk ? 'connected' : 'disconnected' },
+      redis: { status: redisOk ? 'active' : redisPing === 'disabled' ? 'disabled' : 'unreachable' },
     };
   }
 
@@ -707,6 +1118,7 @@ export class SuperadminService implements OnModuleInit {
     if (tenant.status === 'suspended') {
       tenant.status = 'active';
       await tenant.save();
+      invalidateTenantCache(tenant.companyId);
     }
 
     return { success: true, message: `Admin account for ${tenant.name} unlocked successfully.` };
@@ -734,11 +1146,71 @@ export class SuperadminService implements OnModuleInit {
   /**
    * Support Impersonation Mode (Generates support token for SuperAdmin to view tenant console)
    */
-  async impersonateTenantAdmin(tenantId: string) {
-    const tenant = await this.tenants.findById(tenantId);
+  async getTenant360(tenantId: string) {
+    const tenant: any = await this.resolveTenant(tenantId);
+    if (!tenant) throw new NotFoundException('Tenant not found');
+    const companyId = tenant.companyId;
+    const user = { companyId } as AuthUser;
+    const [entitlements, invoices, tickets, contracts, saasPayments, audits, counts, memberships] = await Promise.all([
+      this.saasBilling.getEntitlements(user).catch(() => null),
+      this.saasBilling.getInvoices(user).catch(() => []),
+      this.ticketModel.find({ companyId }).sort({ createdAt: -1 }).limit(10).lean(),
+      this.contractModel.find({ companyId }).sort({ createdAt: -1 }).limit(10).lean(),
+      this.payments.find({ companyId }).sort({ createdAt: -1 }).limit(10).lean(),
+      this.audits.find({ companyId }).sort({ createdAt: -1 }).limit(20).lean(),
+      Promise.all([
+        this.branchModel.countDocuments({ companyId, status: { $ne: 'deleted' } }),
+        this.vehicles.countDocuments({ companyId }),
+        this.bookings.countDocuments({ companyId }),
+        this.customerModel.countDocuments({ companyId }),
+        this.users.countDocuments({ companyId, status: 'active' }),
+      ]),
+      this.memberships.find({ companyId, status: 'active' }).select('userId roleIds branchIds allBranches isOwner').limit(50).lean(),
+    ]);
+    return {
+      tenant,
+      plan: entitlements?.plan || null,
+      limits: entitlements?.limits || {},
+      usage: entitlements?.usage || {},
+      features: entitlements?.features || {},
+      invoices,
+      saasPayments,
+      tickets,
+      contracts,
+      audits,
+      memberships,
+      counts: {
+        branches: counts[0],
+        vehicles: counts[1],
+        bookings: counts[2],
+        customers: counts[3],
+        activeUsers: counts[4],
+      },
+    };
+  }
+
+  async impersonateTenantAdmin(tenantId: string, actor?: AuthUser, options: { reason?: string; minutes?: number } = {}) {
+    const reason = String(options?.reason || '').trim();
+    if (reason.length < 5) throw new BadRequestException('An explicit impersonation reason (min 5 chars) is required');
+    const minutes = Math.max(5, Math.min(60, Number(options?.minutes) || 10));
+    const isValidId = /^[a-f0-9]{24}$/i.test(String(tenantId || ''));
+    const tenant: any = isValidId
+      ? await this.tenants.findById(tenantId)
+      : await this.tenants.findOne({ companyId: tenantId });
     if (!tenant) throw new NotFoundException('Tenant not found');
 
-    const adminUser = await this.users.findOne({ companyId: tenant.companyId }).select('+passwordHash');
+    // Always impersonate the tenant owner — never "the first user in the tenant"
+    // (which could be a driver or a customer).
+    let adminUser: any = null;
+    if (tenant.adminUserId && /^[a-f0-9]{24}$/i.test(String(tenant.adminUserId))) {
+      adminUser = await this.users.findById(tenant.adminUserId).select('+passwordHash');
+    }
+    if (!adminUser) {
+      adminUser = await this.users.findOne({
+        companyId: tenant.companyId,
+        $or: [{ role: 'TENANT_ADMIN' }, { email: tenant.adminEmail }],
+      }).select('+passwordHash');
+    }
     if (!adminUser) throw new NotFoundException(`Admin user for company '${tenant.name}' not found`);
 
     const secret = this.config.get<string>('app.jwtAccessSecret') || this.config.get<string>('JWT_SECRET');
@@ -748,24 +1220,32 @@ export class SuperadminService implements OnModuleInit {
         sub: String(adminUser._id),
         email: adminUser.email,
         companyId: adminUser.companyId,
+        permissions: ['*'],
+        isTenantAdmin: true,
         impersonated: true,
+        impersonatedBy: actor?.sub ? String(actor.sub) : undefined,
+        impersonationReason: reason,
+        impersonationExpiresAt: new Date(Date.now() + minutes * 60_000).toISOString(),
+        tv: adminUser.tokenVersion ?? 0,
         aud: 'impersonate',
       },
-      { secret, expiresIn: '15m' },
+      { secret, expiresIn: `${minutes}m` },
     );
 
     await this.audits.create({
       companyId: tenant.companyId,
       userId: String(adminUser._id),
       email: adminUser.email,
-      ip: '127.0.0.1',
-      userAgent: 'SuperAdmin Support Console',
+      ip: 'support-console',
+      userAgent: `Support impersonation by ${actor?.email ?? 'unknown'}`,
       success: true,
-      reason: `SuperAdmin Support Session Impersonating '${tenant.name}'`,
+      reason: `Support session for '${tenant.name}' opened by ${actor?.email ?? 'unknown'} (${actor?.sub ?? '-'}): ${reason}`,
     });
 
     return {
       accessToken,
+      expiresAt: new Date(Date.now() + minutes * 60_000).toISOString(),
+      reason,
       user: {
         id: adminUser._id,
         email: adminUser.email,
@@ -774,6 +1254,7 @@ export class SuperadminService implements OnModuleInit {
         companyName: tenant.name,
         role: adminUser.role || 'TENANT_ADMIN',
         isImpersonated: true,
+        impersonatedBy: actor?.sub ? String(actor.sub) : undefined,
       },
     };
   }
@@ -782,138 +1263,185 @@ export class SuperadminService implements OnModuleInit {
    * B2B SaaS Tax Invoice Generator for Tenant Subscription Payments (SAC Code 998313)
    */
   async generateSaaSInvoice(tenantId: string) {
-    const tenant = await this.tenants.findById(tenantId);
+    return this.saasBilling.getOrCreateInvoiceForTenant(tenantId);
+  }
+
+  private async resolveTenant(tenantId: string): Promise<any> {
+    const tenant = /^[a-f0-9]{24}$/i.test(String(tenantId))
+      ? await this.tenants.findById(tenantId)
+      : await this.tenants.findOne({ companyId: tenantId });
     if (!tenant) throw new NotFoundException('Tenant not found');
+    return tenant;
+  }
 
-    const plan = (await this.plans.findOne({ code: tenant.currentPlanId })) ||
-      (await this.plans.findOne({ code: 'starter_single' }));
+  async getTenantEntitlements(tenantId: string) {
+    const tenant = await this.resolveTenant(tenantId);
+    return this.saasBilling.getEntitlements({ companyId: tenant.companyId } as AuthUser);
+  }
 
-    const baseAmount = plan ? plan.priceMonthlyINR : 2099;
-    const cgst = Math.round(baseAmount * 0.09);
-    const sgst = Math.round(baseAmount * 0.09);
-    const totalAmount = baseAmount + cgst + sgst;
+  async updateTenantEntitlements(
+    tenantId: string,
+    body: { limitOverrides?: Record<string, number | null>; featureOverrides?: Record<string, boolean | null> },
+  ) {
+    const tenant = await this.resolveTenant(tenantId);
+    const limits: Record<string, number> = { ...(tenant.limitOverrides || {}) };
+    const features: Record<string, boolean> = { ...(tenant.featureOverrides || {}) };
 
+    for (const [key, value] of Object.entries(body?.limitOverrides || {})) {
+      if (value === null || value === undefined) delete limits[key];
+      else if (Number.isFinite(Number(value)) && Number(value) >= 0) limits[key] = Number(value);
+    }
+    for (const [key, value] of Object.entries(body?.featureOverrides || {})) {
+      if (value === null || value === undefined) delete features[key];
+      else features[key] = Boolean(value);
+    }
+
+    tenant.limitOverrides = limits;
+    tenant.featureOverrides = features;
+    await tenant.save();
+    invalidateTenantCache(tenant.companyId);
     return {
-      invoiceNumber: `INV-SAAS-${tenant.companyId.slice(-4)}-${Date.now().toString().slice(-4)}`,
-      issueDate: new Date().toISOString(),
-      dueDate: new Date(Date.now() + 14 * 86400000).toISOString(),
-      sacCode: '998313', // IT SaaS Subscription Services
-      vendor: {
-        companyName: 'VedaSynk Applications India Pvt Ltd',
-        address: 'BKC Business Hub, Bandra East, Mumbai, MH 400051',
-        gstin: '27AAACV1234F1Z9',
-        supportEmail: 'support@vedasynk.com',
-      },
-      customer: {
-        companyName: tenant.name,
-        adminEmail: tenant.adminEmail,
-        companyId: tenant.companyId,
-        gstin: '27ABCDE5678F2Z4',
-      },
-      lineItems: [
-        {
-          description: `SaaS Subscription Plan: ${plan ? plan.name : 'Starter Single'} (${tenant.locationAccessMode} location)`,
-          baseAmount,
-          cgst,
-          sgst,
-          totalAmount,
-        },
-      ],
-      pricingSummary: {
-        subtotal: baseAmount,
-        cgst9Percent: cgst,
-        sgst9Percent: sgst,
-        grandTotal: totalAmount,
-        currency: 'INR (₹)',
-      },
-      paymentStatus: tenant.status === 'active' ? 'PAID' : 'PENDING',
+      success: true,
+      companyId: tenant.companyId,
+      limitOverrides: limits,
+      featureOverrides: features,
     };
+  }
+
+  async issueTenantCreditNote(
+    tenantId: string,
+    invoiceId: string,
+    amount?: number,
+    reason?: string,
+    actor?: AuthUser,
+  ) {
+    const tenant = await this.resolveTenant(tenantId);
+    const note: any = await this.saasBilling.issueCreditNote(
+      { companyId: tenant.companyId, email: actor?.email || 'platform-billing' } as AuthUser,
+      invoiceId,
+      amount,
+      reason,
+      tenant.companyId,
+    );
+    await this.auditLog.write({
+      companyId: tenant.companyId,
+      actorId: actor?.sub,
+      action: 'billing.credit_note.issued',
+      entity: 'saas_credit_note',
+      entityId: String(note._id),
+      after: { invoiceId, amount: note.amount, reason: note.reason },
+    });
+    return note;
   }
 
   /**
    * Razorpay Subscription Webhook Event Audit Log & Auto-Retry Engine
    */
   async getWebhookLogs() {
-    return [
-      {
-        id: 'wh_evt_001',
-        event: 'subscription.charged',
-        companyId: 'COMP-101',
-        amount: 2099,
-        status: 'processed',
-        attempts: 1,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 'wh_evt_002',
-        event: 'payment.failed',
-        companyId: 'COMP-102',
-        amount: 7999,
-        status: 'failed',
-        attempts: 3,
-        lastError: 'Bank Mandate Timeout',
-        createdAt: new Date(Date.now() - 3600000).toISOString(),
-      },
-      {
-        id: 'wh_evt_003',
-        event: 'subscription.halted',
-        companyId: 'COMP-103',
-        amount: 2099,
-        status: 'pending_retry',
-        attempts: 2,
-        lastError: 'Card Expired',
-        createdAt: new Date(Date.now() - 86400000).toISOString(),
-      },
-    ];
+    const rows: any[] = await this.webhookEvents.find().sort({ createdAt: -1 }).limit(100).lean();
+    return rows.map((row) => ({
+      id: String(row._id),
+      event: row.event,
+      companyId: row.companyId,
+      amount: Number(row.payload?.payload?.payment?.entity?.amount || 0) / 100,
+      status: row.status,
+      attempts: row.attempts ?? 0,
+      lastError: row.error,
+      createdAt: row.createdAt,
+    }));
   }
 
   async retryWebhook(logId: string) {
-    return {
-      success: true,
-      message: `Webhook event '${logId}' re-dispatched successfully to tenant endpoint. Status updated to 'retried'.`,
-    };
+    const event = await this.webhookEvents.findByIdAndUpdate(
+      logId,
+      { $set: { status: 'retry_requested', error: undefined }, $inc: { attempts: 1 } },
+      { new: true },
+    );
+    if (!event) throw new NotFoundException(`Webhook event '${logId}' not found`);
+    return { success: true, message: 'Webhook event queued for retry', event };
   }
 
   /**
    * Modular Feature Flag Matrix per SaaS Plan Tier
    */
   async getFeatureMatrix() {
-    return [
-      { code: 'starter_single', name: 'Starter Single-Location', features: { aiDispatcher: false, fastagTolls: true, telematicsObd: false, chauffeurDuty: true, selfDriveKyc: false, b2bInvoice: true } },
-      { code: 'pro_multi', name: 'Pro Multi-Location', features: { aiDispatcher: true, fastagTolls: true, telematicsObd: true, chauffeurDuty: true, selfDriveKyc: true, b2bInvoice: true } },
-      { code: 'gold_multi', name: 'Gold Multi-Location', features: { aiDispatcher: true, fastagTolls: true, telematicsObd: true, chauffeurDuty: true, selfDriveKyc: true, b2bInvoice: true } },
-      { code: 'enterprise_unlimited', name: 'Enterprise Unlimited', features: { aiDispatcher: true, fastagTolls: true, telematicsObd: true, chauffeurDuty: true, selfDriveKyc: true, b2bInvoice: true } },
-    ];
+    const { SUBSCRIPTION_FEATURES } = await import('../saas-billing/saas-plan-admin.service');
+    const defaults: Record<string, boolean> = Object.fromEntries(
+      SUBSCRIPTION_FEATURES.map((feature) => [feature.key, false]),
+    );
+    const plans = await this.plans.find().sort({ priceMonthlyINR: 1 }).lean();
+    return plans.map((plan: any) => ({
+      code: plan.code,
+      name: plan.name,
+      features: { ...defaults, ...(plan.featureMatrix ?? {}) },
+    }));
   }
 
   async updateFeatureMatrix(planCode: string, features: any) {
-    return { success: true, planCode, features, message: `Feature matrix updated for plan tier '${planCode}'.` };
+    const { SUBSCRIPTION_FEATURES } = await import('../saas-billing/saas-plan-admin.service');
+    const matrix: Record<string, boolean> = {};
+    for (const feature of SUBSCRIPTION_FEATURES) {
+      matrix[feature.key] = Boolean(features?.[feature.key]);
+    }
+    const plan = await this.plans.findOneAndUpdate(
+      { code: planCode },
+      { $set: { featureMatrix: matrix }, $inc: { version: 1 } },
+      { new: true },
+    );
+    if (!plan) throw new NotFoundException(`SaaS plan '${planCode}' not found`);
+    return { success: true, planCode, features: plan.featureMatrix ?? {}, message: `Feature matrix updated for plan tier '${planCode}'.` };
   }
 
   /**
    * Platform Communication Gateway Health (DLT SMS & Meta WhatsApp API)
    */
   async getGatewayHealth() {
+    const smsConfigured = Boolean(
+      (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER) ||
+      process.env.SMS_WEBHOOK_URL,
+    );
+    const whatsappConfigured = Boolean(
+      (process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) ||
+      process.env.WHATSAPP_WEBHOOK_URL,
+    );
+    const emailConfigured = Boolean(
+      process.env.RESEND_API_KEY || process.env.SENDGRID_API_KEY || process.env.EMAIL_WEBHOOK_URL,
+    );
+    const pushConfigured = Boolean(process.env.PUSH_KEY || process.env.PUSH_WEBHOOK_URL);
+    const status = (ok: boolean) => (ok ? 'CONFIGURED' : 'NOT_CONFIGURED');
     return {
       dltSms: {
-        provider: 'MSG91 / Fast2SMS',
-        status: 'APPROVED',
-        dltEntityId: '1401550000000123',
-        creditsRemaining: 14250,
-        senderHeader: 'VDASNK',
+        provider: process.env.SMS_WEBHOOK_URL ? 'SMS Webhook' : 'Twilio',
+        status: status(smsConfigured),
+        configured: smsConfigured,
+        fromNumberConfigured: Boolean(process.env.TWILIO_FROM_NUMBER),
       },
       whatsApp: {
-        provider: 'Meta WhatsApp Business Cloud API',
-        status: 'CONNECTED',
-        latencyMs: 118,
-        phoneNumberId: '+919876543210',
-        activeTemplates: 12,
+        provider: process.env.WHATSAPP_WEBHOOK_URL ? 'WhatsApp Webhook' : 'Meta WhatsApp Cloud API',
+        status: status(whatsappConfigured),
+        configured: whatsappConfigured,
+        phoneNumberIdConfigured: Boolean(process.env.WHATSAPP_PHONE_NUMBER_ID),
       },
       emailSmtp: {
-        provider: 'SendGrid / AWS SES',
-        status: 'OPERATIONAL',
-        dailyQuotaUsed: '120 / 50,000',
+        provider: process.env.RESEND_API_KEY ? 'Resend' : process.env.SENDGRID_API_KEY ? 'SendGrid' : process.env.EMAIL_WEBHOOK_URL ? 'Email Webhook' : 'None',
+        status: status(emailConfigured),
+        configured: emailConfigured,
       },
+      push: {
+        provider: process.env.PUSH_WEBHOOK_URL ? 'Push Webhook' : 'Expo Push',
+        status: status(pushConfigured),
+        configured: pushConfigured,
+      },
+      turnstile: {
+        status: status(Boolean(process.env.TURNSTILE_SECRET)),
+        configured: Boolean(process.env.TURNSTILE_SECRET),
+      },
+      razorpay: {
+        status: status(Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET)),
+        configured: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
+      },
+      database: { status: 'CONNECTED' },
+      generatedAt: new Date().toISOString(),
     };
   }
 
@@ -935,7 +1463,12 @@ export class SuperadminService implements OnModuleInit {
     const allTenants = await this.tenants.find().lean();
     const tenantMap = new Map(allTenants.map((t) => [String(t._id), t]));
     const plansList = await this.plans.find().lean();
-    const planMap = new Map(plansList.map((p) => [p.code, p]));
+    const planMap = new Map(
+      plansList.flatMap((plan) => [
+        [String(plan._id), plan] as [string, any],
+        [plan.code, plan] as [string, any],
+      ]),
+    );
 
     return Promise.all(
       teamList.map(async (member) => {
@@ -951,10 +1484,8 @@ export class SuperadminService implements OnModuleInit {
           const isTenantActive = tenant.status === 'active';
           const isTrial = tenant.status === 'trial_pending_payment' || tenant.status === 'trial_active' || tenant.status === 'trial_expired';
 
-          let planPrice = 2099;
-          if (tenant.currentPlanId && planMap.get(tenant.currentPlanId)) {
-            planPrice = planMap.get(tenant.currentPlanId)!.priceMonthlyINR;
-          }
+          const plan = planMap.get(String(tenant.currentPlanId || ''));
+          const planPrice = Number(plan?.priceMonthlyINR ?? 0);
 
           let calculatedCommission = 0;
           let statusNote = 'In Free Trial (₹0 Comm)';
@@ -965,7 +1496,7 @@ export class SuperadminService implements OnModuleInit {
               ? Math.round(planPrice * (member.commissionValue / 100))
               : member.commissionValue;
             totalActiveCommissionINR += calculatedCommission;
-            statusNote = 'Active Paid (10% Share Earned)';
+            statusNote = `Active Paid (${member.commissionType === 'percentage' ? `${member.commissionValue}%` : `₹${member.commissionValue}`} share earned)`;
           } else if (isTrial) {
             freeTrialCount++;
             statusNote = 'In Free Trial (₹0 Comm)';
@@ -984,7 +1515,12 @@ export class SuperadminService implements OnModuleInit {
             locationLimit: tenant.locationLimit || 1,
             isCommissionActive: isTenantActive,
             isTrial,
+            planId: plan ? String(plan._id) : null,
+            planCode: plan?.code || null,
+            planName: plan?.name || 'Unassigned plan',
             monthlyPlanPrice: planPrice,
+            commissionType: member.commissionType,
+            commissionValue: member.commissionValue,
             monthlyCommissionEarned: calculatedCommission,
             statusNote,
           };
@@ -1008,33 +1544,749 @@ export class SuperadminService implements OnModuleInit {
   }
 
   async createSuperadminTeamMember(body: any) {
-    const existing = await this.teamModel.findOne({ email: body.email.toLowerCase().trim() });
+    const email = (body.email || '').toLowerCase().trim();
+    if (!email) throw new BadRequestException('Team member email is required');
+    const existing = await this.teamModel.findOne({ email });
     if (existing) throw new BadRequestException('Team member email already registered');
+    const existingUser = await this.users.findOne({ email }).lean();
+    if (existingUser) throw new BadRequestException('A login already exists for this email');
 
-    const promoCode = body.promoCode ? body.promoCode.trim().toUpperCase() : `${body.name.split(' ')[0].toUpperCase()}10`;
+    const role = body.role || 'SALES_PARTNER';
+    if (!['SUPERADMIN', 'SUPPORT_ENGINEER', 'BILLING_MANAGER', 'SALES_PARTNER'].includes(role)) {
+      throw new BadRequestException('Invalid platform team role');
+    }
+    const promoCode = body.promoCode ? body.promoCode.trim().toUpperCase() : `${String(body.name || 'Partner').split(' ')[0].toUpperCase()}10`;
+    const tempPassword = body.password || generateDefaultPassword(body.name || role, body.phone || '0000000000', 'STAFF');
+    const passwordHash = await bcrypt.hash(tempPassword, 10);
 
     const member = await this.teamModel.create({
       name: body.name,
-      email: body.email.toLowerCase().trim(),
-      role: body.role || 'SALES_PARTNER',
+      email,
+      role,
       promoCode,
       commissionType: body.commissionType || 'percentage',
       commissionValue: Number(body.commissionValue) || 10,
       status: 'active',
       phone: body.phone,
+      assignedTenantIds: Array.isArray(body.assignedTenantIds) ? body.assignedTenantIds.map(String) : [],
     });
+
+    await this.users.create({
+      companyId: 'platform_global',
+      name: body.name,
+      email,
+      phone: body.phone || '0000000000',
+      passwordHash,
+      status: 'active',
+      allBranches: true,
+      branchIds: [],
+      roleIds: [],
+      role,
+      mustChangePassword: true,
+      isTemporaryPassword: true,
+    });
+
+    return {
+      ...member.toObject(),
+      credentials: {
+        email,
+        temporaryPassword: tempPassword,
+        mustChangePassword: true,
+      },
+    };
+  }
+
+  async activateTeamMember(id: string) {
+    const member: any = await this.teamModel.findById(id);
+    if (!member) throw new NotFoundException('Team member not found');
+    const email = String(member.email || '').toLowerCase().trim();
+    if (!email) throw new BadRequestException('Team member email is required');
+    let temporaryPassword: string | undefined;
+    const existingUser: any = await this.users.findOne({ companyId: 'platform_global', email }).lean();
+    if (!existingUser) {
+      temporaryPassword = generateDefaultPassword(member.name || member.role, member.phone || '0000000000', 'STAFF');
+      const passwordHash = await bcrypt.hash(temporaryPassword, 10);
+      await this.users.create({
+        companyId: 'platform_global',
+        name: member.name,
+        email,
+        phone: member.phone || '0000000000',
+        passwordHash,
+        status: 'active',
+        allBranches: true,
+        branchIds: [],
+        roleIds: [],
+        role: member.role,
+        isPlatformSuperAdmin: member.role === 'SUPERADMIN',
+        mustChangePassword: true,
+        isTemporaryPassword: true,
+      });
+    }
+    member.status = 'active';
+    await member.save();
+    if (temporaryPassword) {
+      await this.emailCredentials.sendPartnerApproved(email, member.name, temporaryPassword);
+    }
+    return {
+      success: true,
+      member,
+      ...(temporaryPassword
+        ? { credentials: { email, temporaryPassword, mustChangePassword: true } }
+        : {}),
+    };
+  }
+
+  async updatePartnerCompliance(
+    id: string,
+    body: { kycStatus?: string; kycDocumentRef?: string; clawbackDays?: number; payoutMethod?: string; payoutDetails?: string; partnerTier?: string },
+    actorEmail?: string,
+  ) {
+    const member: any = await this.teamModel.findById(id);
+    if (!member) throw new NotFoundException('Team member not found');
+    if (body?.kycStatus !== undefined) {
+      if (!['pending', 'verified', 'rejected'].includes(String(body.kycStatus))) {
+        throw new BadRequestException('Invalid KYC status');
+      }
+      member.kycStatus = body.kycStatus;
+      if (body.kycStatus === 'verified') {
+        member.kycVerifiedAt = new Date();
+        member.kycVerifiedBy = actorEmail;
+      }
+    }
+    if (body?.kycDocumentRef !== undefined) member.kycDocumentRef = body.kycDocumentRef ? String(body.kycDocumentRef).slice(0, 500) : undefined;
+    if (body?.clawbackDays !== undefined) member.clawbackDays = Math.max(0, Math.min(365, Number(body.clawbackDays) || 0));
+    if (body?.payoutMethod !== undefined) member.payoutMethod = body.payoutMethod ? String(body.payoutMethod).slice(0, 120) : undefined;
+    if (body?.payoutDetails !== undefined) member.payoutDetails = body.payoutDetails ? String(body.payoutDetails).slice(0, 2000) : undefined;
+    if (body?.partnerTier !== undefined) {
+      if (!['bronze', 'silver', 'gold', 'platinum'].includes(String(body.partnerTier))) {
+        throw new BadRequestException('Invalid partner tier');
+      }
+      member.partnerTier = body.partnerTier;
+    }
+    await member.save();
     return member;
+  }
+
+  async recordPartnerClawback(
+    id: string,
+    body: { amount?: number; reason?: string; referralTenantId?: string },
+    actorEmail?: string,
+  ) {
+    const member: any = await this.teamModel.findById(id);
+    if (!member) throw new NotFoundException('Team member not found');
+    if (member.role !== 'SALES_PARTNER') throw new BadRequestException('Clawbacks apply to sales partners only');
+    const amount = Number(body?.amount);
+    if (!Number.isFinite(amount) || amount <= 0) throw new BadRequestException('A positive clawback amount is required');
+    if (!body?.reason) throw new BadRequestException('Clawback reason is required');
+    member.clawbackRecords = [
+      ...(member.clawbackRecords || []),
+      {
+        amount,
+        reason: String(body.reason).slice(0, 1000),
+        referralTenantId: body.referralTenantId ? String(body.referralTenantId) : undefined,
+        recordedBy: actorEmail,
+        recordedAt: new Date(),
+      },
+    ];
+    member.clawbackTotal = Number(member.clawbackTotal || 0) + amount;
+    await member.save();
+    return member;
+  }
+
+  async getPartnerStatement(id: string) {
+    const team: any[] = await this.getSuperadminTeam();
+    const partner = team.find((m) => String(m._id) === String(id));
+    if (!partner) throw new NotFoundException('Partner not found');
+    const gross = Number(partner.totalActiveCommissionINR || 0);
+    const clawback = Number(partner.clawbackTotal || 0);
+    return {
+      partner: {
+        id: partner._id,
+        name: partner.name,
+        email: partner.email,
+        promoCode: partner.promoCode,
+        tier: partner.partnerTier || 'bronze',
+        kycStatus: partner.kycStatus || 'pending',
+        payoutMethod: partner.payoutMethod,
+      },
+      referrals: partner.referrals || [],
+      totals: {
+        grossCommissionINR: gross,
+        clawbackINR: clawback,
+        netCommissionINR: Math.max(0, Math.round((gross - clawback) * 100) / 100),
+      },
+      clawbackRecords: partner.clawbackRecords || [],
+      generatedAt: new Date().toISOString(),
+    };
+  }
+
+  async applyPartner(body: { name: string; email: string; phone: string; companyName?: string; promoCode?: string }) {
+    // Controller DTO validates shape; cap lengths again here before persisting.
+    const email = String(body.email || '').toLowerCase().trim().slice(0, 180);
+    if (!email) throw new BadRequestException('Email is required');
+    const name = String(body.name || '').trim().slice(0, 120);
+    const phone = String(body.phone || '').trim().slice(0, 20);
+    if (!name || !phone) throw new BadRequestException('Name and phone are required');
+    const existing = await this.teamModel.findOne({ email }).lean();
+    if (existing) throw new BadRequestException('A partner application or account already exists for this email');
+    const requested = String(body.promoCode || '').trim().toUpperCase().slice(0, 40);
+    const promoCode = /^[A-Z0-9_-]{3,40}$/.test(requested) ? requested : `${name.split(' ')[0].toUpperCase()}10`;
+    const member = await this.teamModel.create({
+      name,
+      email,
+      phone,
+      role: 'SALES_PARTNER',
+      promoCode,
+      commissionType: 'percentage',
+      commissionValue: 10,
+      status: 'inactive',
+      assignedTenantIds: [],
+    });
+    await this.emailCredentials.sendPartnerApplicationReceived(email, body.name);
+    try {
+      await this.notifications.create({
+        companyId: 'SUPERADMIN',
+        userId: 'ALL',
+        event: 'partner.application',
+        channel: 'in-app',
+        title: 'New Sales Partner application',
+        body: `${body.name} (${email}) applied to become a sales partner. Review and activate from Team Roster.`,
+        data: { applicationId: String(member._id), email },
+        status: 'sent',
+        sentAt: new Date(),
+      });
+    } catch {
+      /* notification is non-blocking */
+    }
+    return { success: true, message: 'Partner application received for review.', applicationId: String(member._id) };
   }
 
   async assignReferredTenant(partnerId: string, tenantId: string) {
     const member = await this.teamModel.findById(partnerId);
     if (!member) throw new NotFoundException('Team member not found');
 
+    if (member.role === 'SUPPORT_ENGINEER') {
+      if (!member.assignedTenantIds.includes(tenantId)) {
+        member.assignedTenantIds.push(tenantId);
+        await member.save();
+      }
+      return { success: true, message: 'Tenant assigned to support engineer' };
+    }
     if (!member.referredTenantIds.includes(tenantId)) {
       member.referredTenantIds.push(tenantId);
       await member.save();
     }
     return { success: true, message: 'Referred tenant linked to partner successfully' };
+  }
+
+  private async supportAssignedTenantIds(user: AuthUser): Promise<string[]> {
+    const member: any = await this.teamModel.findOne({
+      email: (user.email || '').toLowerCase().trim(),
+      role: 'SUPPORT_ENGINEER',
+    }).select('assignedTenantIds').lean();
+    return (member?.assignedTenantIds ?? []).map(String);
+  }
+
+  async assertSupportTenantAccess(user: AuthUser, tenantId?: string) {
+    if (user.isPlatformSuperAdmin) return;
+    if (!tenantId) throw new ForbiddenException('Tenant context is required');
+    if ((user.role === 'TENANT_ADMIN' || user.isTenantAdmin) && String(tenantId) === String(user.companyId)) return;
+    if (user.role === 'SUPPORT_ENGINEER') {
+      const assigned = await this.supportAssignedTenantIds(user);
+      if (assigned.includes(String(tenantId))) return;
+    }
+    throw new ForbiddenException('Support access is not assigned to this tenant');
+  }
+
+  private async assertTicketAccess(user: AuthUser, ticket: any) {
+    const tenantId = ticket?.companyId || ticket?.tenantId;
+    await this.assertSupportTenantAccess(user, tenantId);
+  }
+
+  /** Role-scoped support ticket list: superadmin all, tenant admin own, support only assigned tenants. */
+  async getSupportTicketsForUser(user: AuthUser): Promise<any[]> {
+    if (user.role === 'SUPPORT_ENGINEER' && !user.isPlatformSuperAdmin) {
+      const assigned = await this.supportAssignedTenantIds(user);
+      const all = await this.getSupportEngineerWorkspace();
+      return all.filter((t: any) =>
+        [t.companyId, t.tenantId].map(String).some((tenantId) => assigned.includes(tenantId)),
+      );
+    }
+    const all = await this.getSupportTickets();
+    if (user.isPlatformSuperAdmin) return all;
+    if (user.role === 'TENANT_ADMIN' || user.isTenantAdmin) {
+      return all.filter((t) => String(t.companyId || t.tenantId) === String(user.companyId));
+    }
+    throw new ForbiddenException('Support access denied');
+  }
+
+  async getTenantSupportTicketsForUser(user: AuthUser, tenantId: string) {
+    await this.assertSupportTenantAccess(user, tenantId);
+    return this.getTenantSupportTickets(tenantId);
+  }
+
+  async getTenantPayoutsForUser(user: AuthUser, tenantId: string) {
+    if (!user.isPlatformSuperAdmin) {
+      if (!(user.role === 'TENANT_ADMIN' || user.isTenantAdmin) || String(tenantId) !== String(user.companyId)) {
+        throw new ForbiddenException('Tenant payout access denied');
+      }
+    }
+    return this.getTenantPayoutSettlements(tenantId);
+  }
+
+  async createSupportTicketForUser(user: AuthUser, body: any) {
+    const tenantId = user.isPlatformSuperAdmin
+      ? (body.tenantId || body.companyId)
+      : (user.companyId);
+    await this.assertSupportTenantAccess(user, tenantId);
+    return this.createSupportTicket({
+      ...body,
+      tenantId,
+      companyId: tenantId,
+      senderName: user.name || user.email,
+    });
+  }
+
+  async updateTicketStatusForUser(user: AuthUser, id: string, body: any) {
+    const ticket = await this.findTicketDocument(id);
+    if (!ticket) throw new NotFoundException('Ticket not found');
+    await this.assertTicketAccess(user, ticket);
+    return this.updateTicketStatus(id, body.status, body.assignedTo, body.priority, ticket.companyId);
+  }
+
+  async escalateTicketForUser(user: AuthUser, id: string, body: { reason?: string }) {
+    const ticket: any = await this.findTicketDocument(id);
+    if (!ticket) throw new NotFoundException('Ticket not found');
+    await this.assertTicketAccess(user, ticket);
+    if (['resolved', 'closed'].includes(String(ticket.status))) {
+      throw new BadRequestException('Resolved or closed tickets cannot be escalated');
+    }
+    ticket.escalationLevel = Math.min(3, Number(ticket.escalationLevel || 0) + 1);
+    ticket.escalationReason = body?.reason ? String(body.reason).slice(0, 1000) : 'Escalated by support team';
+    ticket.escalatedAt = new Date();
+    ticket.escalatedBy = user.email || user.sub;
+    if (ticket.status === 'open') ticket.status = 'in_progress';
+    await ticket.save();
+    return ticket;
+  }
+
+  async submitTicketCsatForUser(user: AuthUser, id: string, body: { rating: number; comment?: string }) {
+    const ticket: any = await this.findTicketDocument(id);
+    if (!ticket) throw new NotFoundException('Ticket not found');
+    if (user.isPlatformSuperAdmin || user.role === 'SUPPORT_ENGINEER') {
+      throw new ForbiddenException('CSAT is submitted by the tenant, not support staff');
+    }
+    if (String(ticket.companyId) !== String(user.companyId) && String(ticket.tenantId) !== String(user.companyId)) {
+      throw new ForbiddenException('CSAT access denied');
+    }
+    if (!['resolved', 'closed'].includes(String(ticket.status))) {
+      throw new BadRequestException('CSAT can only be submitted after the ticket is resolved');
+    }
+    const rating = Number(body?.rating);
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      throw new BadRequestException('Rating must be an integer from 1 to 5');
+    }
+    ticket.csatRating = rating;
+    ticket.csatComment = body?.comment ? String(body.comment).slice(0, 2000) : undefined;
+    ticket.csatSubmittedAt = new Date();
+    await ticket.save();
+    return ticket;
+  }
+
+  async deleteSupportTicketForUser(user: AuthUser, id: string) {
+    const ticket = await this.findTicketDocument(id);
+    if (!ticket) return { success: true };
+    await this.assertTicketAccess(user, ticket);
+    return this.deleteSupportTicket(id);
+  }
+
+  async addTicketCommentForUser(user: AuthUser, id: string, text: string) {
+    const ticket = await this.findTicketDocument(id);
+    if (!ticket) throw new NotFoundException('Ticket not found');
+    await this.assertTicketAccess(user, ticket);
+    const senderRole: 'TENANT_ADMIN' | 'SUPPORT_ENGINEER' | 'SUPERADMIN' = user.isPlatformSuperAdmin
+      ? 'SUPERADMIN'
+      : user.role === 'SUPPORT_ENGINEER'
+        ? 'SUPPORT_ENGINEER'
+        : 'TENANT_ADMIN';
+    return this.addTicketComment(
+      id,
+      user.name || user.email,
+      senderRole,
+      String(text || '').slice(0, 4000),
+      ticket.companyId,
+    );
+  }
+
+  async getSupportEngineerWorkspaceForUser(user: AuthUser) {
+    if (!user.isPlatformSuperAdmin && user.role !== 'SUPPORT_ENGINEER') {
+      throw new ForbiddenException('Support workspace access denied');
+    }
+    const all = await this.getSupportEngineerWorkspace();
+    if (user.isPlatformSuperAdmin) return all;
+    const assigned = await this.supportAssignedTenantIds(user);
+    return all.filter((t: any) => assigned.includes(String(t.companyId || t.tenantId)));
+  }
+
+  private redactEmail(email?: string) {
+    if (!email) return null;
+    const [local, domain] = String(email).split('@');
+    if (!local || !domain) return '***';
+    return `${local.slice(0, 1)}***@${domain}`;
+  }
+
+  private redactPhone(phone?: string) {
+    if (!phone) return null;
+    const value = String(phone).replace(/\s+/g, '');
+    return value.length > 4 ? `${'*'.repeat(Math.max(0, value.length - 4))}${value.slice(-4)}` : '****';
+  }
+
+  private redactTextPII(value: string) {
+    return String(value || '')
+      .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-email]')
+      .replace(/\b[A-Z]{5}[0-9]{4}[A-Z]\b/g, '[redacted-pan]')
+      .replace(/\b\d{4}\s?\d{4}\s?\d{4}\b/g, '[redacted-aadhaar]')
+      .replace(/(?<!\d)(?:\+?\d[\d\s-]{8,}\d)(?!\d)/g, '[redacted-phone]');
+  }
+
+  async redactSupportTicketForUser(user: AuthUser, id: string, body: { reason?: string } = {}) {
+    if (!user.isPlatformSuperAdmin && user.role !== 'SUPPORT_ENGINEER') {
+      throw new ForbiddenException('Only support staff can redact ticket PII');
+    }
+    const ticket: any = await this.findTicketDocument(id);
+    if (!ticket) throw new NotFoundException('Ticket not found');
+    await this.assertTicketAccess(user, ticket);
+    const reason = String(body?.reason || 'PII redaction requested during support handling').slice(0, 500);
+    const descriptionLength = String(ticket.description || '').length;
+    const commentCount = (ticket.comments || []).length;
+    ticket.description = this.redactTextPII(ticket.description);
+    for (const comment of ticket.comments || []) {
+      comment.text = this.redactTextPII(comment.text);
+    }
+    ticket.redactedAt = new Date();
+    ticket.redactedBy = user.email || user.sub;
+    ticket.redactionReason = reason;
+    await ticket.save();
+    await this.auditLog.write({
+      companyId: ticket.companyId || ticket.tenantId,
+      actorId: user.sub,
+      action: 'support.ticket.redact_pii',
+      entity: 'support_ticket',
+      entityId: String(ticket._id),
+      before: { descriptionLength, commentCount },
+      after: { redactedAt: ticket.redactedAt, reason, descriptionLength: String(ticket.description || '').length },
+    });
+    return { success: true, message: 'Ticket PII redacted and audit-logged', ticket };
+  }
+
+  /**
+   * Ticket 360 is a support-only operational view. It deliberately masks
+   * tenant contact PII while keeping the information needed to resolve the
+   * ticket: plan, SLA, escalation, related incidents and recent changes.
+   */
+  async getSupportTicket360ForUser(user: AuthUser, id: string) {
+    const ticket: any = await this.findTicketDocument(id);
+    if (!ticket) throw new NotFoundException('Ticket not found');
+    await this.assertTicketAccess(user, ticket);
+    const companyId = ticket.companyId || ticket.tenantId;
+    const tenant: any = companyId ? await this.resolveTenant(companyId).catch(() => null) : null;
+    const plan: any = tenant?.currentPlanId
+      ? await this.plans.findById(tenant.currentPlanId).lean().catch(() => null)
+      : null;
+    const now = Date.now();
+    const firstDue = ticket.firstResponseDueAt ? new Date(ticket.firstResponseDueAt).getTime() : 0;
+    const resolutionDue = ticket.resolutionDueAt ? new Date(ticket.resolutionDueAt).getTime() : 0;
+    const hasStaffReply = (ticket.comments || []).some((comment: any) =>
+      comment.senderRole === 'SUPPORT_ENGINEER' || comment.senderRole === 'SUPERADMIN');
+    const firstBreached = !hasStaffReply && !ticket.firstRespondedAt && firstDue > 0 && firstDue < now;
+    const resolutionBreached = !['resolved', 'closed'].includes(String(ticket.status)) && resolutionDue > 0 && resolutionDue < now;
+    const relatedTickets = companyId
+      ? await this.ticketModel
+        .find({ $or: [{ companyId }, { tenantId: companyId }], _id: { $ne: ticket._id } })
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .lean()
+      : [];
+    const recentChanges = companyId
+      ? await this.auditLog.list(companyId, { limit: '10' }).catch(() => ({ data: [], meta: null }))
+      : { data: [], meta: null };
+    const search = String(ticket.subject || '').trim().split(/\s+/).filter(Boolean).slice(0, 6);
+    const kbFilter: any = { published: true };
+    if (search.length) {
+      kbFilter.$or = search.flatMap((word) => [
+        { title: { $regex: word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' } },
+        { body: { $regex: word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' } },
+        { tags: { $regex: word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' } },
+      ]);
+    }
+    const kbSuggestions = await this.knowledgeArticles.find(kbFilter).limit(5).lean().catch(() => []);
+    const escalationLabels = ['Tier 1 — Support', 'Tier 2 — Support Lead', 'Tier 3 — Engineering', 'Tier 4 — Platform Incident'];
+    return {
+      ticket: {
+        ...(typeof ticket.toObject === 'function' ? ticket.toObject() : ticket),
+        adminEmail: this.redactEmail(ticket.adminEmail),
+      },
+      tenant: tenant ? {
+        name: tenant.name,
+        companyId: tenant.companyId,
+        status: tenant.status,
+        planName: plan?.name || tenant.currentPlanCode || 'Unassigned plan',
+        planCode: plan?.code || tenant.currentPlanCode || null,
+        subscriptionExpiresAt: tenant.subscriptionExpiresAt || null,
+        adminEmail: this.redactEmail(tenant.adminEmail),
+        adminPhone: this.redactPhone(tenant.adminPhone),
+      } : {
+        name: ticket.tenantName,
+        companyId,
+        status: 'unavailable',
+        planName: 'Unavailable',
+        adminEmail: this.redactEmail(ticket.adminEmail),
+      },
+      sla: {
+        now: new Date().toISOString(),
+        firstResponseDueAt: ticket.firstResponseDueAt || null,
+        resolutionDueAt: ticket.resolutionDueAt || null,
+        firstRespondedAt: ticket.firstRespondedAt || null,
+        resolvedAt: ticket.resolvedAt || null,
+        firstResponseBreached: firstBreached || Boolean(ticket.isFirstResponseBreached),
+        resolutionBreached: resolutionBreached || Boolean(ticket.isResolutionBreached),
+        firstResponseHoursLeft: firstDue ? Math.max(0, Math.round((firstDue - now) / 3600000)) : null,
+        resolutionHoursLeft: resolutionDue ? Math.max(0, Math.round((resolutionDue - now) / 3600000)) : null,
+      },
+      escalation: {
+        level: Number(ticket.escalationLevel || 0),
+        label: escalationLabels[Math.min(3, Math.max(0, Number(ticket.escalationLevel || 0) - 1))] || 'Not escalated',
+        nextLabel: escalationLabels[Math.min(3, Number(ticket.escalationLevel || 0))] || 'Maximum tier reached',
+        reason: ticket.escalationReason || null,
+        escalatedAt: ticket.escalatedAt || null,
+        escalatedBy: ticket.escalatedBy || null,
+        ladder: escalationLabels,
+      },
+      relatedTickets: relatedTickets.map((row: any) => ({
+        ticketId: row.ticketId || row.ticketNumber,
+        subject: row.subject,
+        status: row.status,
+        priority: row.priority,
+        createdAt: row.createdAt,
+      })),
+      recentChanges: (recentChanges.data || []).map((row: any) => ({
+        _id: row._id,
+        action: row.action,
+        entity: row.entity,
+        entityId: row.entityId,
+        actorId: row.actorId,
+        at: row.at || row.createdAt,
+      })),
+      kbSuggestions,
+      redaction: { piiSafe: true, adminEmailMasked: true, adminPhoneMasked: true },
+    };
+  }
+
+  async getSupportCsatQueueForUser(user: AuthUser) {
+    if (!user.isPlatformSuperAdmin && user.role !== 'SUPPORT_ENGINEER') {
+      throw new ForbiddenException('Support CSAT access denied');
+    }
+    const assigned = user.isPlatformSuperAdmin ? null : await this.supportAssignedTenantIds(user);
+    const tickets: any[] = (await this.getSupportEngineerWorkspace()).filter((ticket: any) => {
+      if (!assigned) return true;
+      return [ticket.companyId, ticket.tenantId].map(String).some((id) => assigned.includes(id));
+    });
+    const resolved = tickets.filter((ticket) => ['resolved', 'closed'].includes(String(ticket.status)));
+    const pending = resolved
+      .filter((ticket) => !ticket.csatRating)
+      .sort((a, b) => new Date(a.resolvedAt || a.createdAt).getTime() - new Date(b.resolvedAt || b.createdAt).getTime());
+    const recent = resolved
+      .filter((ticket) => ticket.csatRating)
+      .sort((a, b) => new Date(b.csatSubmittedAt || b.resolvedAt).getTime() - new Date(a.csatSubmittedAt || a.resolvedAt).getTime());
+    const ratings = recent.map((ticket) => Number(ticket.csatRating)).filter((rating) => rating >= 1 && rating <= 5);
+    const distribution = [1, 2, 3, 4, 5].reduce((acc: Record<string, number>, rating) => {
+      acc[String(rating)] = ratings.filter((value) => value === rating).length;
+      return acc;
+    }, {});
+    return {
+      generatedAt: new Date().toISOString(),
+      summary: {
+        resolved: resolved.length,
+        responses: ratings.length,
+        pending: pending.length,
+        average: ratings.length ? Number((ratings.reduce((sum, value) => sum + value, 0) / ratings.length).toFixed(2)) : 0,
+        lowScores: ratings.filter((value) => value <= 2).length,
+        distribution,
+      },
+      pending: pending.slice(0, 50).map((ticket) => ({
+        ticketId: ticket.ticketId,
+        tenantName: ticket.tenantName,
+        subject: ticket.subject,
+        resolvedAt: ticket.resolvedAt,
+        assignedTo: ticket.assignedTo || 'Unassigned',
+      })),
+      recent: recent.slice(0, 50).map((ticket) => ({
+        ticketId: ticket.ticketId,
+        tenantName: ticket.tenantName,
+        subject: ticket.subject,
+        rating: ticket.csatRating,
+        comment: ticket.csatComment,
+        submittedAt: ticket.csatSubmittedAt,
+        assignedTo: ticket.assignedTo || 'Unassigned',
+      })),
+    };
+  }
+
+  async searchKnowledgeArticlesForUser(user: AuthUser, query?: string, category?: string) {
+    if (!user.isPlatformSuperAdmin && user.role !== 'SUPPORT_ENGINEER') {
+      throw new ForbiddenException('Knowledge base access denied');
+    }
+    const filter: any = { published: true };
+    if (category) filter.category = String(category);
+    const q = String(query || '').trim();
+    if (q) {
+      const safe = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      filter.$or = [
+        { title: { $regex: safe, $options: 'i' } },
+        { body: { $regex: safe, $options: 'i' } },
+        { tags: { $regex: safe, $options: 'i' } },
+        { category: { $regex: safe, $options: 'i' } },
+      ];
+    }
+    return this.knowledgeArticles.find(filter).sort({ category: 1, title: 1 }).limit(30).lean();
+  }
+
+  /** Real SLA analytics from the assigned support queue. */
+  async getSupportAnalyticsForUser(user: AuthUser) {
+    if (!user.isPlatformSuperAdmin && user.role !== 'SUPPORT_ENGINEER') {
+      throw new ForbiddenException('Support analytics access denied');
+    }
+    const assigned = user.isPlatformSuperAdmin ? null : await this.supportAssignedTenantIds(user);
+    const tickets: any[] = (await this.getSupportEngineerWorkspace()).filter((t: any) => {
+      if (!assigned) return true;
+      return [t.companyId, t.tenantId].map(String).some((id) => assigned.includes(id));
+    });
+    const now = Date.now();
+    const resolved = tickets.filter((t) => ['resolved', 'closed'].includes(String(t.status)));
+    const open = tickets.filter((t) => !['resolved', 'closed'].includes(String(t.status)));
+    const firstBreached = tickets.filter((t) => {
+      const due = t.firstResponseDueAt ? new Date(t.firstResponseDueAt).getTime() : 0;
+      const replied = Boolean(t.firstRespondedAt || (t.comments || []).some((c: any) =>
+        c.senderRole === 'SUPPORT_ENGINEER' || c.senderRole === 'SUPERADMIN'));
+      return !replied && due > 0 && due < now;
+    });
+    const resolutionBreached = open.filter((t) => {
+      const due = t.resolutionDueAt ? new Date(t.resolutionDueAt).getTime() : 0;
+      return due > 0 && due < now;
+    });
+    const responseSamples = tickets
+      .filter((t) => t.firstRespondedAt && t.createdAt)
+      .map((t) => Math.max(0, new Date(t.firstRespondedAt).getTime() - new Date(t.createdAt).getTime()) / 60000);
+    const avgFirstResponseMins = responseSamples.length
+      ? Math.round(responseSamples.reduce((sum, value) => sum + value, 0) / responseSamples.length)
+      : 0;
+    const byEngineer = new Map<string, any>();
+    for (const t of tickets) {
+      const name = t.assignedTo || 'Unassigned';
+      const row = byEngineer.get(name) || { name, assigned: 0, resolved: 0, breached: 0 };
+      row.assigned += 1;
+      if (['resolved', 'closed'].includes(String(t.status))) row.resolved += 1;
+      if (firstBreached.includes(t) || resolutionBreached.includes(t)) row.breached += 1;
+      byEngineer.set(name, row);
+    }
+    const total = tickets.length || 0;
+    const csatRatings = tickets
+      .map((t) => Number(t.csatRating))
+      .filter((rating) => Number.isFinite(rating) && rating >= 1 && rating <= 5);
+    const avgCsat = csatRatings.length
+      ? Number((csatRatings.reduce((sum, value) => sum + value, 0) / csatRatings.length).toFixed(2))
+      : 0;
+    return {
+      generatedAt: new Date().toISOString(),
+      totals: {
+        total,
+        open: open.length,
+        resolved: resolved.length,
+        firstResponseBreaches: firstBreached.length,
+        resolutionBreaches: resolutionBreached.length,
+        avgFirstResponseMins,
+        avgCsat,
+        csatResponses: csatRatings.length,
+        firstResponseCompliance: total ? Number((((total - firstBreached.length) / total) * 100).toFixed(1)) : 100,
+        resolutionCompliance: total ? Number((((total - resolutionBreached.length) / total) * 100).toFixed(1)) : 100,
+      },
+      byEngineer: [...byEngineer.values()].sort((a, b) => b.assigned - a.assigned),
+      queue: tickets.slice(0, 20).map((t) => ({
+        ticketId: t.ticketId,
+        tenantName: t.tenantName,
+        subject: t.subject,
+        status: t.status,
+        priority: t.priority,
+        assignedTo: t.assignedTo || 'Unassigned',
+        createdAt: t.createdAt,
+      })),
+    };
+  }
+
+  /** Assigned-tenant diagnostics built from real database counts. */
+  async runSupportDiagnosticsForUser(user: AuthUser, tenantId: string) {
+    await this.assertSupportTenantAccess(user, tenantId);
+    const started = Date.now();
+    const isValidId = /^[a-f0-9]{24}$/i.test(String(tenantId || ''));
+    const tenant: any = await this.tenants.findOne({
+      $or: [
+        { companyId: tenantId },
+        ...(isValidId ? [{ _id: tenantId }] : []),
+      ],
+    } as any).lean();
+    const ticket: any = !tenant
+      ? await this.ticketModel.findOne({ $or: [{ companyId: tenantId }, { tenantId }] }).lean()
+      : null;
+    const companyId = tenant?.companyId || ticket?.companyId || ticket?.tenantId || tenantId;
+    const [users, bookings, vehicles, customers, tickets, openTickets] = await Promise.all([
+      this.users.countDocuments({ companyId }),
+      this.bookings.countDocuments({ companyId }),
+      this.vehicles.countDocuments({ companyId }),
+      this.customerModel.countDocuments({ companyId }),
+      this.ticketModel.countDocuments({ $or: [{ companyId }, { tenantId: companyId }] }),
+      this.ticketModel.countDocuments({
+        $or: [{ companyId }, { tenantId: companyId }],
+        status: { $nin: ['resolved', 'closed'] },
+      }),
+    ]);
+    const plan: any = tenant?.currentPlanId
+      ? await this.plans.findById(tenant.currentPlanId).lean().catch(() => null)
+      : null;
+    const latencyMs = Date.now() - started;
+    return {
+      generatedAt: new Date().toISOString(),
+      tenantId,
+      companyId,
+      tenantName: tenant?.name || ticket?.tenantName || 'Assigned tenant',
+      status: 'OPERATIONAL',
+      latencyMs,
+      plan: plan ? { id: String(plan._id), name: plan.name, code: plan.code } : null,
+      tenantStatus: tenant?.status || 'unavailable',
+      redaction: {
+        piiSafe: true,
+        contactsExcluded: true,
+        note: 'Diagnostics contain counts and configuration status only. Tenant admin emails, phones and customer records are not returned.',
+      },
+      database: {
+        status: 'CONNECTED',
+        users,
+        bookings,
+        vehicles,
+        customers,
+      },
+      support: {
+        status: openTickets > 0 ? 'ATTENTION' : 'HEALTHY',
+        totalTickets: tickets,
+        openTickets,
+      },
+      integrations: {
+        telematics: 'NOT_CONFIGURED',
+        fastag: 'NOT_CONFIGURED',
+        whatsapp: process.env.WHATSAPP_TOKEN ? 'CONFIGURED' : 'NOT_CONFIGURED',
+        razorpay: process.env.RAZORPAY_KEY_ID ? 'CONFIGURED' : 'NOT_CONFIGURED',
+      },
+      message: 'Counts are live database values. Telematics/Fastag show NOT_CONFIGURED until tenant integration credentials are provisioned.',
+    };
   }
 
   /**
@@ -1134,6 +2386,13 @@ export class SuperadminService implements OnModuleInit {
       cleanPriority = 'MEDIUM';
     }
 
+    const slaHours: Record<string, { first: number; resolve: number }> = {
+      URGENT: { first: 1, resolve: 8 },
+      HIGH: { first: 4, resolve: 24 },
+      MEDIUM: { first: 6, resolve: 72 },
+      LOW: { first: 12, resolve: 120 },
+    };
+    const sla = slaHours[cleanPriority] || slaHours.MEDIUM;
     const payload = {
       tenantId: body.tenantId || body.companyId || 'unknown',
       companyId: body.companyId || body.tenantId || undefined,
@@ -1144,8 +2403,8 @@ export class SuperadminService implements OnModuleInit {
       category: body.category || 'General',
       priority: cleanPriority,
       status: 'open',
-      firstResponseDueAt: new Date(now.getTime() + 6 * 3600 * 1000), // 6 Hours SLA
-      resolutionDueAt: new Date(now.getTime() + 72 * 3600 * 1000), // 72 Hours SLA
+      firstResponseDueAt: new Date(now.getTime() + sla.first * 3600 * 1000),
+      resolutionDueAt: new Date(now.getTime() + sla.resolve * 3600 * 1000),
       comments: [
         {
           senderName: body.senderName || 'Tenant Admin',
@@ -1251,6 +2510,9 @@ export class SuperadminService implements OnModuleInit {
 
     if ((senderRole === 'SUPPORT_ENGINEER' || senderRole === 'SUPERADMIN') && !ticket.firstRespondedAt) {
       ticket.firstRespondedAt = now;
+      if (ticket.firstResponseDueAt && new Date(ticket.firstResponseDueAt).getTime() < now.getTime()) {
+        ticket.isFirstResponseBreached = true;
+      }
       if (ticket.status === 'open') ticket.status = 'in_progress';
     }
 
@@ -1310,6 +2572,10 @@ export class SuperadminService implements OnModuleInit {
 
     if (status === 'resolved' || status === 'closed') {
       ticket.resolvedAt = new Date();
+      if (ticket.resolutionDueAt && new Date(ticket.resolutionDueAt).getTime() < ticket.resolvedAt.getTime()) {
+        ticket.isResolutionBreached = true;
+      }
+      if (!ticket.firstRespondedAt) ticket.isFirstResponseBreached = true;
     }
     await ticket.save();
 
@@ -1367,6 +2633,42 @@ export class SuperadminService implements OnModuleInit {
     return contracts;
   }
 
+  async renewEnterpriseContract(id: string, body: { months?: number; contractValueINR?: number; accountManager?: string }) {
+    const contract: any = await this.contractModel.findById(id);
+    if (!contract) throw new NotFoundException('Enterprise contract not found');
+    const months = Math.max(1, Math.min(60, Number(body?.months) || 12));
+    const now = new Date();
+    const previousEnd = contract.endDate;
+    contract.renewalHistory = [
+      ...(contract.renewalHistory || []),
+      {
+        renewedAt: now,
+        previousEnd,
+        months,
+        previousValue: contract.contractValueINR,
+      },
+    ];
+    contract.startDate = now;
+    contract.endDate = new Date(now.getTime() + months * 30 * 86400000);
+    contract.status = 'active';
+    contract.lastReminderAt = undefined;
+    if (body?.contractValueINR !== undefined) contract.contractValueINR = Math.max(0, Number(body.contractValueINR) || 0);
+    if (body?.accountManager) contract.accountManager = String(body.accountManager).slice(0, 160);
+    await contract.save();
+    return contract;
+  }
+
+  async terminateEnterpriseContract(id: string, body: { reason?: string; slaCreditINR?: number }) {
+    const contract: any = await this.contractModel.findById(id);
+    if (!contract) throw new NotFoundException('Enterprise contract not found');
+    contract.status = 'terminated';
+    contract.terminatedAt = new Date();
+    contract.terminationReason = body?.reason ? String(body.reason).slice(0, 1000) : 'Terminated by platform admin';
+    contract.slaCreditINR = Math.max(0, Number(body?.slaCreditINR) || 0);
+    await contract.save();
+    return contract;
+  }
+
   async createEnterpriseContract(body: any) {
     const count = await this.contractModel.countDocuments();
     return this.contractModel.create({
@@ -1390,44 +2692,10 @@ export class SuperadminService implements OnModuleInit {
   async getPayoutSettlements(companyId?: string) {
     const dbFilter: any = {};
     if (companyId) dbFilter.companyId = companyId;
-    let settlements = await this.settlementModel.find(dbFilter).sort({ createdAt: -1 }).lean();
-    
-    // Fetch live registered tenants from MongoDB database
-    const tenantsList = await this.tenants.find().lean();
-    
-    // If no settlement records exist in DB yet, dynamically seed initial settlements based on real DB tenants
-    if (settlements.length === 0 && tenantsList.length > 0) {
-      const now = new Date();
-      const initialEntries: any[] = [];
+    const settlements = await this.settlementModel.find(dbFilter).sort({ createdAt: -1 }).lean();
 
-      for (let i = 0; i < tenantsList.length; i++) {
-        const t = tenantsList[i];
-        const isMulti = t.locationAccessMode === 'multi';
-        const grossAmount = isMulti ? 7999 : 2099;
-        const platformFee = Math.round(grossAmount * 0.02); // 2% platform commission fee
-        const netPayout = grossAmount - platformFee;
-        const count = i + 1;
-
-        initialEntries.push({
-          settlementId: `STL-900${count}`,
-          companyId: t.companyId || `COMP-${100 + count}`,
-          tenantName: t.name || `Registered Admin Hub ${count}`,
-          grossAmount,
-          platformFee,
-          netPayout,
-          razorpayRouteTransferId: `trf_99812${736 + i}`,
-          status: 'processed',
-          processedAt: new Date(now.getTime() - i * 86400000 * 3),
-        });
-      }
-
-      if (initialEntries.length > 0) {
-        await this.settlementModel.create(initialEntries);
-        settlements = await this.settlementModel.find(dbFilter).sort({ createdAt: -1 }).lean();
-      }
-    }
-
-    // Always prioritize PENDING partner payout requests at top, followed by processed & rejected records
+    // Never seed synthetic settlements: the payout ledger must reflect real
+    // settlement records only. Empty state is the truthful empty state.
     return settlements.sort((a, b) => {
       const aIsPending = a.status === 'pending';
       const bIsPending = b.status === 'pending';
@@ -1439,7 +2707,55 @@ export class SuperadminService implements OnModuleInit {
 
   async processVendorSettlement(id: string) {
     await this.settlementModel.findByIdAndUpdate(id, { $set: { status: 'processed', processedAt: new Date() } });
-    return { success: true, message: 'Vendor settlement processed via Razorpay Route' };
+    return {
+      success: true,
+      message: 'Vendor settlement marked processed. External provider transfer/reference remains required for actual settlement confirmation.',
+    };
+  }
+
+  async getSettlementReconciliation() {
+    const settlements: any[] = await this.settlementModel.find().sort({ createdAt: -1 }).limit(1000).lean();
+    const exceptions: any[] = [];
+    let processed = 0;
+    let pending = 0;
+    let failed = 0;
+    let total = 0;
+    for (const settlement of settlements) {
+      const amount = Number(settlement.netPayout ?? settlement.grossAmount ?? 0);
+      total += amount;
+      if (settlement.status === 'processed') processed += 1;
+      else if (settlement.status === 'pending') pending += 1;
+      else if (settlement.status === 'failed') failed += 1;
+      if (settlement.status === 'processed' && !settlement.razorpayRouteTransferId) {
+        exceptions.push({
+          settlementId: settlement.settlementId,
+          type: 'processed_without_provider_reference',
+          amount,
+        });
+      }
+      if (settlement.status === 'pending' && settlement.razorpayRouteTransferId && settlement.razorpayRouteTransferId !== 'PENDING_SUPERADMIN_APPROVAL') {
+        exceptions.push({
+          settlementId: settlement.settlementId,
+          type: 'pending_with_provider_reference',
+          amount,
+        });
+      }
+      if (settlement.status === 'failed') {
+        exceptions.push({ settlementId: settlement.settlementId, type: 'failed_settlement', amount });
+      }
+    }
+    return {
+      generatedAt: new Date().toISOString(),
+      totals: {
+        settlements: settlements.length,
+        processed,
+        pending,
+        failed,
+        amount: Math.round(total * 100) / 100,
+        exceptions: exceptions.length,
+      },
+      exceptions,
+    };
   }
 
   /**
@@ -1476,23 +2792,242 @@ export class SuperadminService implements OnModuleInit {
 
     const team = await this.getSuperadminTeam();
     const partner = team.find((m) => m.email?.toLowerCase() === email);
+    if (!partner) throw new NotFoundException('Partner account not found');
 
+    const settlements = await this.settlementModel.find({ partnerEmail: email }).sort({ createdAt: -1 }).lean();
+    const lifetimePaid = settlements
+      .filter((row) => ['processed', 'paid'].includes(String(row.status)))
+      .reduce((sum, row) => sum + Number(row.netPayout || row.grossAmount || 0), 0);
+    const pendingPayout = settlements
+      .filter((row) => row.status === 'pending')
+      .reduce((sum, row) => sum + Number(row.netPayout || row.grossAmount || 0), 0);
     const referrals = partner?.referrals || [];
-    const monthlyEarnings = partner?.totalActiveCommissionINR || referrals.filter((r: any) => r.isCommissionActive).reduce((sum: number, r: any) => sum + (r.monthlyCommissionEarned || 0), 0);
+    const monthlyEarnings = Number(partner?.totalActiveCommissionINR || 0);
     const weeklyEarnings = Math.round(monthlyEarnings / 4);
-    const allTimeEarnings = monthlyEarnings * 3;
+    const clawbackTotal = Number(partner.clawbackTotal || 0);
 
     return {
-      name: partner?.name || email.split('@')[0],
+      id: String(partner._id),
+      name: partner.name,
       email,
       role: 'SALES_PARTNER',
-      promoCode: partner?.promoCode ?? null,
-      commissionType: partner?.commissionType || 'percentage',
-      commissionValue: partner?.commissionValue || 10,
+      promoCode: partner.promoCode ?? null,
+      commissionType: partner.commissionType,
+      commissionValue: partner.commissionValue,
+      partnerTier: partner.partnerTier || 'bronze',
+      kycStatus: partner.kycStatus || 'pending',
+      kycDocumentRef: partner.kycDocumentRef || null,
+      kycSubmittedAt: partner.kycSubmittedAt || null,
+      kycVerifiedAt: partner.kycVerifiedAt || null,
+      kycVerifiedBy: partner.kycVerifiedBy || null,
+      clawbackDays: partner.clawbackDays ?? 90,
+      clawbackTotal,
+      clawbackRecords: partner.clawbackRecords || [],
+      payoutMethod: partner.payoutMethod || null,
+      payoutDetails: partner.payoutDetails || null,
+      payoutBankAccount: partner.payoutBankAccount || null,
+      payoutUpiId: partner.payoutUpiId || null,
+      payoutAccountName: partner.payoutAccountName || null,
+      payoutIfsc: partner.payoutIfsc || null,
       weeklyEarnings,
       monthlyEarnings,
-      allTimeEarnings,
+      lifetimePaidINR: lifetimePaid,
+      pendingPayoutINR: pendingPayout,
+      allTimeEarnings: lifetimePaid,
       referrals,
+    };
+  }
+
+  async updatePartnerKycForUser(partnerEmail: string, body: { kycDocumentRef?: string }) {
+    const email = (partnerEmail || '').toLowerCase().trim();
+    const documentRef = String(body?.kycDocumentRef || '').trim();
+    if (!email) throw new BadRequestException('Partner email is required');
+    if (!documentRef) throw new BadRequestException('A KYC document reference is required');
+    const member: any = await this.teamModel.findOne({ email, role: 'SALES_PARTNER' });
+    if (!member) throw new NotFoundException('Partner account not found');
+    member.kycDocumentRef = documentRef.slice(0, 500);
+    member.kycStatus = 'pending';
+    member.kycSubmittedAt = new Date();
+    member.kycVerifiedAt = undefined;
+    member.kycVerifiedBy = undefined;
+    await member.save();
+    await this.auditLog.write({
+      companyId: 'SUPERADMIN',
+      actorId: email,
+      action: 'partner.kyc.submitted',
+      entity: 'partner',
+      entityId: String(member._id),
+      after: { kycStatus: 'pending', documentRefProvided: true },
+    });
+    return {
+      success: true,
+      message: 'KYC document submitted for verification.',
+      kycStatus: member.kycStatus,
+      kycDocumentRef: member.kycDocumentRef,
+      kycSubmittedAt: member.kycSubmittedAt,
+    };
+  }
+
+  async uploadPartnerKycDocument(partnerEmail: string, file?: Express.Multer.File) {
+    const email = (partnerEmail || '').toLowerCase().trim();
+    if (!email) throw new BadRequestException('Partner email is required');
+    if (!file) throw new BadRequestException('No KYC file provided');
+    if (file.size > 10 * 1024 * 1024) throw new BadRequestException('KYC file exceeds 10 MB');
+    const allowedMime = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
+    if (!allowedMime.has(file.mimetype)) throw new BadRequestException('KYC file must be PDF, JPG, PNG or WebP');
+    const ext = String(file.originalname || '').split('.').pop()?.toLowerCase();
+    if (!ext || !['pdf', 'jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
+      throw new BadRequestException('Invalid KYC file extension');
+    }
+    assertMagicBytes(file.buffer, file.mimetype);
+    const member: any = await this.teamModel.findOne({ email, role: 'SALES_PARTNER' });
+    if (!member) throw new NotFoundException('Partner account not found');
+    const stored = await this.storage.savePrivate(
+      file.buffer,
+      file.originalname,
+      file.mimetype,
+      'kyc',
+      30 * 24 * 3600,
+      `partner-${member._id}`,
+    );
+    member.kycDocumentRef = stored.fileRef;
+    member.kycStatus = 'pending';
+    member.kycSubmittedAt = new Date();
+    member.kycVerifiedAt = undefined;
+    member.kycVerifiedBy = undefined;
+    await member.save();
+    await this.auditLog.write({
+      companyId: 'SUPERADMIN',
+      actorId: email,
+      action: 'partner.kyc.uploaded',
+      entity: 'partner',
+      entityId: String(member._id),
+      after: { kycStatus: 'pending', fileRef: stored.fileRef, mime: stored.mime, size: stored.size },
+    });
+    return {
+      success: true,
+      message: 'KYC document uploaded for verification.',
+      kycStatus: member.kycStatus,
+      kycDocumentRef: member.kycDocumentRef,
+      kycSubmittedAt: member.kycSubmittedAt,
+      url: stored.url,
+    };
+  }
+
+  async updatePartnerPayoutMethodForUser(
+    partnerEmail: string,
+    body: { method?: string; bankAccount?: string; upiId?: string; accountName?: string; ifsc?: string },
+  ) {
+    const email = (partnerEmail || '').toLowerCase().trim();
+    if (!email) throw new BadRequestException('Partner email is required');
+    const method = String(body?.method || '').toLowerCase();
+    if (!['bank', 'upi'].includes(method)) throw new BadRequestException('Payout method must be bank or upi');
+    const member: any = await this.teamModel.findOne({ email, role: 'SALES_PARTNER' });
+    if (!member) throw new NotFoundException('Partner account not found');
+
+    if (method === 'bank') {
+      const bankAccount = String(body?.bankAccount || '').replace(/\s+/g, '');
+      const ifsc = String(body?.ifsc || '').trim().toUpperCase();
+      if (!/^\d{6,20}$/.test(bankAccount)) throw new BadRequestException('A valid bank account number is required');
+      if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) throw new BadRequestException('A valid IFSC code is required');
+      member.payoutBankAccount = bankAccount;
+      member.payoutIfsc = ifsc;
+      member.payoutAccountName = body?.accountName ? String(body.accountName).slice(0, 120) : member.name;
+      member.payoutUpiId = undefined;
+    } else {
+      const upiId = String(body?.upiId || '').trim();
+      if (!/^[A-Za-z0-9._-]{2,}@[A-Za-z0-9.-]{2,}$/.test(upiId)) throw new BadRequestException('A valid UPI ID is required');
+      member.payoutUpiId = upiId.slice(0, 120);
+      member.payoutBankAccount = undefined;
+      member.payoutIfsc = undefined;
+      member.payoutAccountName = undefined;
+    }
+    member.payoutMethod = method;
+    member.payoutDetails = method === 'bank'
+      ? `${member.payoutAccountName} · ${member.payoutIfsc} · ${String(member.payoutBankAccount).slice(-4).padStart(String(member.payoutBankAccount).length, '*')}`
+      : member.payoutUpiId;
+    await member.save();
+    await this.auditLog.write({
+      companyId: 'SUPERADMIN',
+      actorId: email,
+      action: 'partner.payout_method.updated',
+      entity: 'partner',
+      entityId: String(member._id),
+      after: { method, accountEnding: method === 'bank' ? String(member.payoutBankAccount).slice(-4) : undefined },
+    });
+    return {
+      success: true,
+      message: 'Payout method updated.',
+      payoutMethod: member.payoutMethod,
+      payoutDetails: member.payoutDetails,
+      bankAccount: member.payoutBankAccount || null,
+      upiId: member.payoutUpiId || null,
+      accountName: member.payoutAccountName || null,
+      ifsc: member.payoutIfsc || null,
+    };
+  }
+
+  async getPartnerStatementForUser(partnerEmail: string) {
+    const dashboard: any = await this.getPartnerDashboard(partnerEmail);
+    const ledger: any = await this.getPartnerPayoutLedger(partnerEmail);
+    return {
+      generatedAt: new Date().toISOString(),
+      partner: {
+        id: dashboard.id,
+        name: dashboard.name,
+        email: dashboard.email,
+        promoCode: dashboard.promoCode,
+        tier: dashboard.partnerTier,
+        commissionType: dashboard.commissionType,
+        commissionValue: dashboard.commissionValue,
+        kycStatus: dashboard.kycStatus,
+        kycDocumentRef: dashboard.kycDocumentRef,
+        kycSubmittedAt: dashboard.kycSubmittedAt,
+        kycVerifiedAt: dashboard.kycVerifiedAt,
+        clawbackDays: dashboard.clawbackDays,
+        payoutMethod: dashboard.payoutMethod,
+        payoutDetails: dashboard.payoutDetails,
+        payoutBankAccount: dashboard.payoutBankAccount,
+        payoutUpiId: dashboard.payoutUpiId,
+        payoutAccountName: dashboard.payoutAccountName,
+        payoutIfsc: dashboard.payoutIfsc,
+      },
+      summary: {
+        monthlyCommissionINR: dashboard.monthlyEarnings,
+        weeklyEstimateINR: dashboard.weeklyEarnings,
+        lifetimePaidINR: ledger.lifetimePaid,
+        pendingPayoutINR: ledger.pendingHold,
+        availableBalanceINR: ledger.availableBalance,
+        clawbackTotalINR: dashboard.clawbackTotal,
+        activeReferrals: (dashboard.referrals || []).filter((row: any) => row.isCommissionActive).length,
+        totalReferrals: (dashboard.referrals || []).length,
+      },
+      referralLines: (dashboard.referrals || []).map((row: any) => ({
+        tenantId: row.tenantId,
+        companyId: row.companyId,
+        tenantName: row.tenantName,
+        adminEmail: row.adminEmail,
+        planName: row.planName,
+        planCode: row.planCode,
+        planPriceINR: row.monthlyPlanPrice,
+        subscriptionStatus: row.subscriptionStatus,
+        commissionType: row.commissionType,
+        commissionValue: row.commissionValue,
+        commissionINR: row.monthlyCommissionEarned,
+        eligible: row.isCommissionActive,
+        commissionBasis: row.commissionType === 'percentage'
+          ? `${row.commissionValue}% of ₹${Number(row.monthlyPlanPrice || 0).toLocaleString('en-IN')}/mo`
+          : `Flat ₹${Number(row.commissionValue || 0).toLocaleString('en-IN')}/mo`,
+        reason: row.statusNote,
+      })),
+      payouts: ledger.payouts || [],
+      clawbacks: dashboard.clawbackRecords || [],
+      rules: {
+        commissionType: dashboard.commissionType,
+        commissionValue: dashboard.commissionValue,
+        clawbackDays: dashboard.clawbackDays,
+        note: 'Commission is calculated only for referred tenants with an active paid subscription. Clawbacks are recorded against refunded or cancelled subscriptions.',
+      },
     };
   }
 
@@ -1502,30 +3037,44 @@ export class SuperadminService implements OnModuleInit {
   async getPartnerCommissionsAnalytics(timeframe: 'weekly' | 'monthly' | 'all' = 'monthly') {
     const team = await this.getSuperadminTeam();
     const partners = team.filter((m) => m.role === 'SALES_PARTNER');
+    const settlements = await this.settlementModel.find().lean();
+    const byPartner = new Map<string, any[]>();
+    for (const settlement of settlements) {
+      const email = String(settlement.partnerEmail || '').toLowerCase();
+      if (!email) continue;
+      byPartner.set(email, [...(byPartner.get(email) || []), settlement]);
+    }
 
     let totalWeeklyCommissions = 0;
     let totalMonthlyCommissions = 0;
-    let totalAllTimeCommissions = 0;
+    let totalLifetimePaid = 0;
 
     const partnerAnalytics = partners.map((p) => {
-      const referrals = p.referrals || [];
-      const monthlyEarnings = p.totalActiveCommissionINR || referrals.filter((r: any) => r.isCommissionActive).reduce((sum: number, r: any) => sum + (r.monthlyCommissionEarned || 0), 0);
+      const settlementsForPartner = byPartner.get(String(p.email || '').toLowerCase()) || [];
+      const lifetimePaid = settlementsForPartner
+        .filter((row) => ['processed', 'paid'].includes(String(row.status)))
+        .reduce((sum, row) => sum + Number(row.netPayout || row.grossAmount || 0), 0);
+      const pendingPayout = settlementsForPartner
+        .filter((row) => row.status === 'pending')
+        .reduce((sum, row) => sum + Number(row.netPayout || row.grossAmount || 0), 0);
+      const monthlyEarnings = Number(p.totalActiveCommissionINR || 0);
       const weeklyEarnings = Math.round(monthlyEarnings / 4);
-      const allTimeEarnings = monthlyEarnings * 3;
+      const clawbackTotal = Number(p.clawbackTotal || 0);
 
       totalWeeklyCommissions += weeklyEarnings;
       totalMonthlyCommissions += monthlyEarnings;
-      totalAllTimeCommissions += allTimeEarnings;
+      totalLifetimePaid += lifetimePaid;
 
-      let displayEarnings = monthlyEarnings;
-      if (timeframe === 'weekly') displayEarnings = weeklyEarnings;
-      if (timeframe === 'all') displayEarnings = allTimeEarnings;
+      const displayEarnings = timeframe === 'weekly' ? weeklyEarnings : timeframe === 'all' ? lifetimePaid : monthlyEarnings;
 
       return {
         ...p,
         weeklyEarnings,
         monthlyEarnings,
-        allTimeEarnings,
+        lifetimePaid,
+        pendingPayout,
+        clawbackTotal,
+        allTimeEarnings: lifetimePaid,
         displayEarnings,
         timeframe,
       };
@@ -1535,7 +3084,8 @@ export class SuperadminService implements OnModuleInit {
       timeframe,
       totalWeeklyCommissions,
       totalMonthlyCommissions,
-      totalAllTimeCommissions,
+      totalLifetimePaid,
+      totalAllTimeCommissions: totalLifetimePaid,
       activePartnerCount: partners.length,
       partners: partnerAnalytics,
     };
@@ -1554,15 +3104,24 @@ export class SuperadminService implements OnModuleInit {
     }).sort({ createdAt: -1 }).lean();
 
     const totalPaid = settlements
-      .filter((s) => s.status === 'processed')
+      .filter((s) => ['processed', 'paid'].includes(String(s.status)))
       .reduce((sum, s) => sum + (s.netPayout || s.grossAmount || 0), 0);
 
     const totalPending = settlements
       .filter((s) => s.status === 'pending')
       .reduce((sum, s) => sum + (s.netPayout || s.grossAmount || 0), 0);
 
+    const now = new Date();
+    const cycleStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const cyclePaid = settlements
+      .filter((s) => ['processed', 'paid'].includes(String(s.status)))
+      .filter((s) => new Date(s.processedAt || (s as any).createdAt || 0) >= cycleStart)
+      .reduce((sum, s) => sum + (s.netPayout || s.grossAmount || 0), 0);
+    const cyclePending = settlements
+      .filter((s) => s.status === 'pending')
+      .reduce((sum, s) => sum + (s.netPayout || s.grossAmount || 0), 0);
     const rawMonthly = dashboard.monthlyEarnings || 0;
-    const availableBalance = Math.max(0, rawMonthly - totalPaid - totalPending);
+    const availableBalance = Math.max(0, rawMonthly - cyclePaid - cyclePending);
 
     const payouts = settlements.map((s) => {
       let statusStr = (s.status || 'processed').toLowerCase();
@@ -1592,11 +3151,23 @@ export class SuperadminService implements OnModuleInit {
       availableBalance,
       pendingHold: totalPending,
       totalPaid,
+      lifetimePaid: totalPaid,
+      lifetimePending: totalPending,
+      cycleStart: cycleStart.toISOString(),
+      cyclePaid,
       weeklyEarnings: dashboard.weeklyEarnings,
       monthlyEarnings: dashboard.monthlyEarnings,
-      allTimeEarnings: dashboard.allTimeEarnings,
-      bankAccount: (dashboard as any)?.bankAccount || '',
-      upiId: (dashboard as any)?.upiId || '',
+      allTimeEarnings: dashboard.lifetimePaidINR,
+      partnerTier: dashboard.partnerTier,
+      kycStatus: dashboard.kycStatus,
+      payoutMethod: dashboard.payoutMethod,
+      payoutDetails: dashboard.payoutDetails,
+      bankAccount: dashboard.payoutBankAccount || '',
+      upiId: dashboard.payoutUpiId || '',
+      accountName: dashboard.payoutAccountName || '',
+      ifsc: dashboard.payoutIfsc || '',
+      clawbackTotal: dashboard.clawbackTotal,
+      clawbackRecords: dashboard.clawbackRecords || [],
       payouts,
     };
   }
@@ -1757,35 +3328,36 @@ export class SuperadminService implements OnModuleInit {
     const freeTrialCount = referrals.filter((r: any) => r.isTrial).length;
     const activePaidCount = referrals.filter((r: any) => r.isCommissionActive).length;
 
-    // Dynamic conversion funnel calculation
-    const impressionsCount = totalReferred * 50;
-    const trialConversionRate = impressionsCount > 0 ? ((totalReferred / impressionsCount) * 100).toFixed(2) : '0';
+    const trialRate = totalReferred > 0 ? ((freeTrialCount / totalReferred) * 100).toFixed(1) : '0';
     const paidConversionRate = totalReferred > 0 ? ((activePaidCount / totalReferred) * 100).toFixed(1) : '0';
 
     const conversionFunnel = [
-      { stage: 'Referral Link Impressions & Clicks', count: impressionsCount, rate: '100%', description: 'Operators who visited via your promo code link' },
-      { stage: 'Free Trial Registrations', count: totalReferred, rate: `${trialConversionRate}%`, description: 'Tenant accounts registered on 7-day free trial' },
-      { stage: 'Active Paid Subscriptions', count: activePaidCount, rate: `${paidConversionRate}%`, description: 'Converted operators paying monthly SaaS plans' },
+      { stage: 'Referred operators', count: totalReferred, rate: '100%', description: 'Tenant accounts linked to your promo code' },
+      { stage: 'Trial operators', count: freeTrialCount, rate: `${trialRate}%`, description: 'Referred tenants currently in a trial state' },
+      { stage: 'Active paid subscriptions', count: activePaidCount, rate: `${paidConversionRate}%`, description: 'Referred tenants currently paying and earning commission' },
     ];
 
-    const starterCount = referrals.filter((r: any) => r.locationAccessMode === 'single' || !r.locationAccessMode).length;
-    const proCount = referrals.filter((r: any) => r.locationAccessMode === 'multi').length;
+    const planGroups = new Map<string, { tier: string; activeCount: number; commissionMonthly: number }>();
+    for (const referral of referrals) {
+      const key = referral.planCode || referral.planName || 'unassigned';
+      const row = planGroups.get(key) || {
+        tier: referral.planName || 'Unassigned plan',
+        activeCount: 0,
+        commissionMonthly: 0,
+      };
+      if (referral.isCommissionActive) {
+        row.activeCount += 1;
+        row.commissionMonthly += Number(referral.monthlyCommissionEarned || 0);
+      }
+      planGroups.set(key, row);
+    }
     const total = Math.max(1, referrals.length);
-
-    const planAdoption = [
-      {
-        tier: 'Starter Single-Location Hub (₹2,099/mo)',
-        percentage: `${Math.round((starterCount / total) * 100)}%`,
-        activeCount: starterCount,
-        commissionMonthly: `₹${(starterCount * 210).toLocaleString('en-IN')}`,
-      },
-      {
-        tier: 'Pro Multi-Location Network (₹7,999/mo)',
-        percentage: `${Math.round((proCount / total) * 100)}%`,
-        activeCount: proCount,
-        commissionMonthly: `₹${(proCount * 800).toLocaleString('en-IN')}`,
-      },
-    ];
+    const planAdoption = [...planGroups.values()].map((row) => ({
+      tier: row.tier,
+      percentage: `${Math.round((row.activeCount / total) * 100)}%`,
+      activeCount: row.activeCount,
+      commissionMonthly: `₹${row.commissionMonthly.toLocaleString('en-IN')}`,
+    }));
 
     return {
       partnerName: dashboard.name,
@@ -1796,7 +3368,10 @@ export class SuperadminService implements OnModuleInit {
       activePaidCount,
       monthlyEarnings: dashboard.monthlyEarnings,
       weeklyEarnings: dashboard.weeklyEarnings,
-      allTimeEarnings: dashboard.allTimeEarnings,
+      lifetimePaidINR: dashboard.lifetimePaidINR,
+      pendingPayoutINR: dashboard.pendingPayoutINR,
+      clawbackTotalINR: dashboard.clawbackTotal,
+      allTimeEarnings: dashboard.lifetimePaidINR,
       conversionFunnel,
       planAdoption,
     };
@@ -1813,12 +3388,74 @@ export class SuperadminService implements OnModuleInit {
    * Govt DLT SMS & WhatsApp Template Approval Hub
    */
   async getDltTemplates() {
-    return [
-      { id: 'dlt-1', provider: 'DLT SMS (VDASNK)', templateName: 'OTP Authentication', templateId: '14071618291028374', entityId: '100129384726', sampleText: 'Your verification OTP for car booking is {#var#}. Valid for 10 mins.', status: 'APPROVED' },
-      { id: 'dlt-2', provider: 'DLT SMS (VDASNK)', templateName: 'Booking Confirmation', templateId: '14071618291028999', entityId: '100129384726', sampleText: 'Booking {#var#} confirmed! Vehicle: {#var#}, Pickup: {#var#}.', status: 'APPROVED' },
-      { id: 'dlt-3', provider: 'WhatsApp Cloud API', templateName: 'rental_agreement_signed', category: 'UTILITY', language: 'en_US', sampleText: 'Hello {{1}}, your digital rental contract for vehicle {{2}} is ready.', status: 'APPROVED' },
-      { id: 'dlt-4', provider: 'WhatsApp Cloud API', templateName: 'payment_reminder_v2', category: 'PAYMENT', language: 'en_US', sampleText: 'Dear {{1}}, your monthly subscription invoice of {{2}} is due.', status: 'PENDING_APPROVAL' },
-    ];
+    let rows = await this.dltTemplates.find({ active: true }).sort({ provider: 1, templateName: 1 }).lean();
+    if (rows.length === 0) {
+      await this.dltTemplates.create([
+        { provider: 'DLT SMS (VDASNK)', templateName: 'OTP Authentication', templateId: '14071618291028374', entityId: '100129384726', sampleText: 'Your verification OTP for car booking is {#var#}. Valid for 10 mins.', status: 'APPROVED' },
+        { provider: 'DLT SMS (VDASNK)', templateName: 'Booking Confirmation', templateId: '14071618291028999', entityId: '100129384726', sampleText: 'Booking {#var#} confirmed! Vehicle: {#var#}, Pickup: {#var#}.', status: 'APPROVED' },
+        { provider: 'WhatsApp Cloud API', templateName: 'rental_agreement_signed', category: 'UTILITY', language: 'en_US', sampleText: 'Hello {{1}}, your digital rental contract for vehicle {{2}} is ready.', status: 'APPROVED' },
+        { provider: 'WhatsApp Cloud API', templateName: 'payment_reminder_v2', category: 'PAYMENT', language: 'en_US', sampleText: 'Dear {{1}}, your monthly subscription invoice of {{2}} is due.', status: 'PENDING_APPROVAL' },
+      ]);
+      rows = await this.dltTemplates.find({ active: true }).sort({ provider: 1, templateName: 1 }).lean();
+    }
+    return rows.map((row: any) => ({ ...row, id: String(row._id) }));
+  }
+
+  async upsertDltTemplate(body: any, updatedBy?: string) {
+    const provider = String(body?.provider || '').trim();
+    const templateName = String(body?.templateName || '').trim();
+    if (!provider || !templateName || !body?.sampleText) {
+      throw new BadRequestException('provider, templateName and sampleText are required');
+    }
+    return this.dltTemplates.findOneAndUpdate(
+      { provider, templateName },
+      {
+        $set: {
+          provider,
+          templateName,
+          templateId: body.templateId ? String(body.templateId) : undefined,
+          entityId: body.entityId ? String(body.entityId) : undefined,
+          category: body.category ? String(body.category) : undefined,
+          language: body.language ? String(body.language) : undefined,
+          sampleText: String(body.sampleText).slice(0, 1000),
+          status: body.status ? String(body.status) : 'PENDING_APPROVAL',
+          active: body.active !== false,
+          updatedBy,
+        },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+  }
+
+  listKnowledgeArticles(includeDrafts = false) {
+    const filter = includeDrafts ? {} : { published: true };
+    return this.knowledgeArticles.find(filter).sort({ category: 1, title: 1 }).lean();
+  }
+
+  async upsertKnowledgeArticle(body: any, updatedBy?: string) {
+    const title = String(body?.title || '').trim();
+    const bodyText = String(body?.body || '').trim();
+    if (!title || !bodyText) throw new BadRequestException('title and body are required');
+    const slug = String(body?.slug || title)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 120);
+    return this.knowledgeArticles.findOneAndUpdate(
+      { slug },
+      {
+        $set: {
+          slug,
+          title: title.slice(0, 200),
+          body: bodyText.slice(0, 20000),
+          category: body?.category ? String(body.category).slice(0, 80) : 'General',
+          tags: Array.isArray(body?.tags) ? body.tags.slice(0, 20).map(String) : [],
+          published: Boolean(body?.published),
+          updatedBy,
+        },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
   }
 
   /**

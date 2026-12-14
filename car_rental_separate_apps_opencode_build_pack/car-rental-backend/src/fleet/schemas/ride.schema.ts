@@ -7,6 +7,7 @@ export type RideDocument = HydratedDocument<Ride>;
 export class Ride {
   @Prop({ required: true }) rideNumber: string;
   @Prop({ required: true, index: true }) companyId: string;
+  @Prop({ index: true }) branchId?: string;
   @Prop({ required: true }) bookingId: string;
   @Prop() driverId?: string;
   @Prop() vehicleId?: string;
@@ -27,6 +28,8 @@ export class Ride {
   @Prop({ default: 'Scheduled', enum: ['Scheduled', 'Accepted', 'Rejected', 'Arrived', 'Started', 'Completed', 'Cancelled'] })
   status: string;
   @Prop() rejectReason?: string;
+  @Prop({ index: true }) lastClientActionId?: string;
+  @Prop() lastClientActionAt?: Date;
 }
 
 export const RideSchema = SchemaFactory.createForClass(Ride);

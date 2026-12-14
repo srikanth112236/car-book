@@ -20,6 +20,7 @@ export class Lead {
   @Prop() pickupTime?: string;
   @Prop() passengers?: number;
   @Prop() vehicleCategory?: string;
+  @Prop() vehicleModel?: string;
   @Prop() tripType?: string;
   @Prop({ default: 0 }) estimatedValue?: number;
   @Prop({ default: 'medium', enum: ['low', 'medium', 'high', 'urgent'] }) priority: string;
@@ -45,3 +46,4 @@ LeadSchema.index({ companyId: 1, assignedUserId: 1 });
 LeadSchema.index({ companyId: 1, phone: 1 });
 LeadSchema.index({ companyId: 1, score: -1 });
 LeadSchema.index({ companyId: 1, leadNumber: 1 }, { unique: true });
+LeadSchema.index({ companyId: 1, branchId: 1, createdAt: -1 });

@@ -1,9 +1,21 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as crypto from 'crypto';
+import { EmailProvider } from './channels/channel.providers';
 
 @Injectable()
 export class EmailCredentialsService {
   private readonly logger = new Logger(EmailCredentialsService.name);
+
+  constructor(private readonly emailProvider: EmailProvider) {}
+
+  private async deliver(to: string, title: string, body: string) {
+    try {
+      return await this.emailProvider.send({ to, title, body });
+    } catch (err: any) {
+      this.logger.warn(`Email delivery unavailable for ${to}: ${err?.message || err}`);
+      return { delivered: false, reference: 'queued' };
+    }
+  }
 
   /**
    * Generates a strong, random 12-character temporary password
@@ -23,10 +35,13 @@ export class EmailCredentialsService {
    * Phase 5 harden: never log or print the plaintext password.
    */
   async sendAdminCredentials(email: string, name: string, companyName: string, tempPassword: string) {
-    void tempPassword;
     this.logger.log(`[CREDENTIALS DISPATCH] Credentials issued to Admin (${email}) for "${companyName}"`);
-
-    return { success: true, email };
+    const delivery = await this.deliver(
+      email,
+      `Your ${companyName} admin account`,
+      `Hello ${name},\n\nYour workspace "${companyName}" is ready.\n\nSign in: ${process.env.WEB_URL || 'http://localhost:5174'}/login\nEmail: ${email}\nTemporary password: ${tempPassword}\n\nChange this password after signing in.`,
+    );
+    return { success: delivery.delivered, email, delivery };
   }
 
   /**
@@ -34,9 +49,42 @@ export class EmailCredentialsService {
    * Phase 5 harden: never log or print the plaintext password.
    */
   async sendUserCredentials(email: string, name: string, roleName: string, companyName: string, tempPassword: string) {
-    void tempPassword;
     this.logger.log(`[CREDENTIALS DISPATCH] Credentials issued to ${roleName} (${email}) for "${companyName}"`);
+    const delivery = await this.deliver(
+      email,
+      `Your ${roleName} account`,
+      `Hello ${name},\n\nYour ${roleName} account for "${companyName}" is ready.\n\nSign in: ${process.env.WEB_URL || 'http://localhost:5174'}/login\nEmail: ${email}\nTemporary password: ${tempPassword}\n\nChange this password after signing in.`,
+    );
+    return { success: delivery.delivered, email, delivery };
+  }
 
-    return { success: true, email };
+  async sendEmailVerification(email: string, name: string, verificationUrl: string) {
+    this.logger.log(`[EMAIL VERIFICATION] Verification link issued to ${name} (${email})`);
+    const delivery = await this.deliver(
+      email,
+      'Verify your email',
+      `Hello ${name},\n\nVerify your email to activate your workspace:\n${verificationUrl}\n\nThis link expires in 24 hours.`,
+    );
+    return { success: delivery.delivered, email, delivery };
+  }
+
+  async sendPartnerApplicationReceived(email: string, name: string) {
+    this.logger.log(`[PARTNER APPLICATION] Acknowledgement queued for ${name} (${email})`);
+    const delivery = await this.deliver(
+      email,
+      'We received your partner application',
+      `Hello ${name},\n\nThank you for applying to the WheelHouse sales partner programme. Our platform team will review your application and contact you with activation details.`,
+    );
+    return { success: delivery.delivered, email, delivery };
+  }
+
+  async sendPartnerApproved(email: string, name: string, tempPassword: string) {
+    this.logger.log(`[PARTNER APPROVED] Partner login issued to ${name} (${email})`);
+    const delivery = await this.deliver(
+      email,
+      'Your sales partner account is active',
+      `Hello ${name},\n\nYour sales partner account is active.\n\nSign in: ${process.env.WEB_URL || 'http://localhost:5174'}/login\nEmail: ${email}\nTemporary password: ${tempPassword}\n\nChange this password after signing in.`,
+    );
+    return { success: delivery.delivered, email, delivery };
   }
 }

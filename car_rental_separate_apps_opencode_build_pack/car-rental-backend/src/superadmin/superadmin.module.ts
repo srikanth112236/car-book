@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 import { SuperadminController } from './superadmin.controller';
+import { PartnerApplicationController } from './partner-application.controller';
+import { PlatformOffersController } from './platform-offers.controller';
 import { SuperadminService } from './superadmin.service';
 import { Tenant, TenantSchema } from '../tenants/schemas/tenant.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
@@ -10,6 +12,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
 
 import { SaaSPlan, SaaSPlanSchema } from '../saas-billing/schemas/saas-plan.schema';
 import { SaasSubscriptionPayment, SaasSubscriptionPaymentSchema } from '../saas-billing/schemas/saas-subscription-payment.schema';
+import { SaasWebhookEvent, SaasWebhookEventSchema } from '../saas-billing/schemas/saas-webhook-event.schema';
 
 import { Branch, BranchSchema } from '../settings/schemas/branch.schema';
 
@@ -24,9 +27,18 @@ import { EnterpriseContract, EnterpriseContractSchema } from './schemas/enterpri
 import { Settlement, SettlementSchema } from './schemas/settlement.schema';
 import { PlatformOffer, PlatformOfferSchema } from './schemas/platform-offer.schema';
 import { PlatformSettings, PlatformSettingsSchema } from './schemas/platform-settings.schema';
+import { DltTemplate, DltTemplateSchema } from './schemas/dlt-template.schema';
+import { KnowledgeArticle, KnowledgeArticleSchema } from './schemas/knowledge-article.schema';
 import { TenantCustomDiscount, TenantCustomDiscountSchema } from '../saas-billing/schemas/tenant-custom-discount.schema';
+import { WorkspaceMembership, WorkspaceMembershipSchema } from '../auth/schemas/workspace-membership.schema';
+import { Upload, UploadSchema } from '../uploads/schemas/upload.schema';
+import { UploadsModule } from '../uploads/uploads.module';
 import { RolesModule } from '../roles/roles.module';
 import { CounterService } from '../common/utils/counter.service';
+import { SaasBillingModule } from '../saas-billing/saas-billing.module';
+import { AccountsModule } from '../accounts/accounts.module';
+import { AuditModule } from '../common/audit/audit.module';
+import { RevenueSnapshot, RevenueSnapshotSchema } from './schemas/revenue-snapshot.schema';
 
 @Module({
   imports: [
@@ -37,6 +49,7 @@ import { CounterService } from '../common/utils/counter.service';
       { name: Role.name, schema: RoleSchema },
       { name: SaaSPlan.name, schema: SaaSPlanSchema },
       { name: SaasSubscriptionPayment.name, schema: SaasSubscriptionPaymentSchema },
+      { name: SaasWebhookEvent.name, schema: SaasWebhookEventSchema },
       { name: Branch.name, schema: BranchSchema },
       { name: LoginAudit.name, schema: LoginAuditSchema },
       { name: AppNotification.name, schema: AppNotificationSchema },
@@ -50,11 +63,20 @@ import { CounterService } from '../common/utils/counter.service';
       { name: PlatformOffer.name, schema: PlatformOfferSchema },
       { name: TenantCustomDiscount.name, schema: TenantCustomDiscountSchema },
       { name: PlatformSettings.name, schema: PlatformSettingsSchema },
+      { name: DltTemplate.name, schema: DltTemplateSchema },
+      { name: KnowledgeArticle.name, schema: KnowledgeArticleSchema },
+      { name: Upload.name, schema: UploadSchema },
+      { name: WorkspaceMembership.name, schema: WorkspaceMembershipSchema },
+      { name: RevenueSnapshot.name, schema: RevenueSnapshotSchema },
     ]),
     NotificationsModule,
     RolesModule,
+    UploadsModule,
+    SaasBillingModule,
+    AccountsModule,
+    AuditModule,
   ],
-  controllers: [SuperadminController],
+  controllers: [SuperadminController, PartnerApplicationController, PlatformOffersController],
   providers: [SuperadminService, CounterService],
   exports: [SuperadminService, MongooseModule],
 })

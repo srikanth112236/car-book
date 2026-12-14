@@ -1,4 +1,4 @@
-import { IsArray, IsDateString, IsEmail, IsIn, IsNumber, IsOptional, IsString, Matches, Max, Min } from 'class-validator';
+import { IsArray, IsDateString, IsEmail, IsIn, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 const INDIAN_PHONE_RE = /^(\+91[\s-]?)?[6-9]\d{9}$/;
@@ -27,6 +27,7 @@ export class UpdateLeadDto {
   @IsOptional() @IsString() name?: string;
   @IsOptional() @IsString() @Matches(INDIAN_PHONE_RE, { message: 'Valid 10-digit Indian mobile number required' }) phone?: string;
   @IsOptional() @IsEmail() email?: string;
+  @IsOptional() @IsString() branchId?: string;
   @IsOptional() @IsString() pickup?: string;
   @IsOptional() @IsString() drop?: string;
   @IsOptional() @IsDateString() travelDate?: string;
@@ -108,7 +109,12 @@ export class PublicLeadDto {
   @ApiProperty({ required: false }) @IsOptional() @IsDateString() returnDate?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsNumber() @Min(1) @Max(30) passengers?: number;
   @ApiProperty({ required: false }) @IsOptional() @IsString() vehicleCategory?: string;
+  @ApiProperty({ required: false }) @IsOptional() @IsString() vehicleModel?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsString() tripType?: string;
+  @ApiProperty({ required: false }) @IsOptional() @IsString() source?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsNumber() estimatedValue?: number;
   @ApiProperty({ required: false }) @IsOptional() @IsString() notes?: string;
+  // Cloudflare Turnstile token (field name matches the widget response).
+  @ApiProperty({ required: false }) @IsOptional() @IsString() @MaxLength(2048)
+  'cf-turnstile-response'?: string;
 }

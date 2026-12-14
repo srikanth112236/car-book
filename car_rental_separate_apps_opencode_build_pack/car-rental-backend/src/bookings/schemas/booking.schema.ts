@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
+import { fieldEncryptionPlugin } from '../../common/security/field-encryption';
 
 export type BookingDocument = HydratedDocument<Booking>;
 
@@ -18,11 +19,11 @@ export const BOOKING_TERMINAL = ['Cancelled', 'No Show', 'Refunded'];
 
 const TRANSITIONS: Record<string, string[]> = {
   Draft: ['Pending', 'Cancelled'],
-  Pending: ['Confirmed', 'Cancelled'],
+  Pending: ['Confirmed', 'Cancelled', 'No Show'],
   // Self-drive bookings skip driver steps: Confirmed can go straight to Ride Started
-  Confirmed: ['Driver Assigned', 'Ride Started', 'Cancelled'],
-  'Driver Assigned': ['Driver Accepted', 'Confirmed', 'Cancelled'],
-  'Driver Accepted': ['Driver Arrived', 'Cancelled'],
+  Confirmed: ['Driver Assigned', 'Ride Started', 'Cancelled', 'No Show'],
+  'Driver Assigned': ['Driver Accepted', 'Confirmed', 'Cancelled', 'No Show'],
+  'Driver Accepted': ['Driver Arrived', 'Cancelled', 'No Show'],
   'Driver Arrived': ['Ride Started', 'Cancelled', 'No Show'],
   'Ride Started': ['Ride In Progress', 'Cancelled'],
   'Ride In Progress': ['Completed', 'Cancelled'],
@@ -45,30 +46,68 @@ export class Booking {
   @Prop() leadId?: string;
   @Prop() quoteId?: string;
   @Prop({ required: true }) bookingType: string;
+  @Prop() assetClass?: string;
+  @Prop() templateCode?: string;
   @Prop({ type: Object, required: true }) trip: Record<string, any>;
+  @Prop({ type: [Object], default: [] }) stops?: Record<string, any>[];
+  @Prop({ type: [Object], default: [] }) manifest?: Record<string, any>[];
+  @Prop({ type: [Object], default: [] }) manifestHistory?: Record<string, any>[];
+  @Prop() projectSiteId?: string;
+  @Prop({ type: Object }) loadDetails?: Record<string, any>;
+  @Prop() rateCardId?: string;
   @Prop() vehicleId?: string;
   @Prop() driverId?: string;
   @Prop({ default: true }) withDriver: boolean;
   @Prop() packageId?: string;
   @Prop({ type: Object, required: true }) pricingSnapshot: Record<string, any>;
   @Prop({ type: Object, default: {} }) discountSnapshot?: Record<string, any>;
+  @Prop() couponCode?: string;
+  @Prop() couponRedeemedAt?: Date;
   @Prop({ type: Object, default: { paid: 0, balance: 0 } }) paymentSummary?: Record<string, any>;
+  @Prop({ default: 0 }) depositAmount?: number;
+  @Prop({ default: 'none', enum: ['none', 'held', 'released', 'forfeited'] }) depositStatus?: string;
+  @Prop({ type: Object }) noShowPenalty?: Record<string, any>;
+  @Prop() depositHeldAt?: Date;
+  @Prop() depositReleasedAt?: Date;
+  @Prop() depositNotes?: string;
+  @Prop({ type: [Object], default: [] }) pendingPaymentOrders?: Record<string, any>[];
   @Prop({ default: 'Draft' }) status: string;
+  /** Optimistic concurrency counter for status changes. */
+  @Prop({ default: 0 }) statusVersion?: number;
+  /** Guest self-service booking (held Pending until payment). */
+  @Prop({ default: false }) publicBooking?: boolean;
+  /** Set once terminal-state cleanup has released slots/allocations/status. */
+  @Prop() assetsReleasedAt?: Date;
   @Prop({ type: Object }) cancellation?: Record<string, any>;
   @Prop({ type: Object }) assignmentOverride?: Record<string, any>;
   @Prop({ type: Object }) kycDocuments?: Record<string, any>;
   @Prop({ type: Object }) pickupHandover?: Record<string, any>;
   @Prop({ type: Object }) returnHandover?: Record<string, any>;
   @Prop({ type: Object }) digitalContract?: Record<string, any>;
+  @Prop({ type: Object, default: {} }) delivery?: Record<string, any>;
+  @Prop({ type: Object }) damageWaiver?: Record<string, any>;
+  @Prop({ type: [Object], default: [] }) evidenceChain?: Record<string, any>[];
   @Prop() qrPassToken?: string;
+  /** Purpose-bound handover tokens: pickup cannot be reused at return. */
+  @Prop() qrPickupToken?: string;
+  @Prop() qrReturnToken?: string;
+  @Prop() qrPickupVerifiedAt?: Date;
+  @Prop() qrReturnVerifiedAt?: Date;
   @Prop() notes?: string;
   @Prop() scheduledAt?: Date;
   @Prop({ default: 4 }) estimatedHours?: number;
   @Prop() completedAt?: Date;
+  /** Last applied client action key (offline replay idempotency). */
+  @Prop() lastClientActionId?: string;
 }
 
 export const BookingSchema = SchemaFactory.createForClass(Booking);
+BookingSchema.plugin(fieldEncryptionPlugin, { objectFields: ['kycDocuments'] });
 BookingSchema.index({ companyId: 1, bookingNumber: 1 }, { unique: true });
 BookingSchema.index({ companyId: 1, status: 1 });
+BookingSchema.index({ companyId: 1, status: 1, publicBooking: 1, createdAt: 1 });
+BookingSchema.index({ companyId: 1, createdAt: 1 });
+BookingSchema.index({ companyId: 1, branchId: 1, createdAt: -1 });
+BookingSchema.index({ companyId: 1, branchId: 1, status: 1, scheduledAt: 1 });
 BookingSchema.index({ companyId: 1, vehicleId: 1, scheduledAt: 1 });
 BookingSchema.index({ companyId: 1, driverId: 1, scheduledAt: 1 });

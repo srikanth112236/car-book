@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CampaignsService, DispatchCampaignDto } from './campaigns.service';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/auth.decorators';
+import { RequireFeature } from '../common/decorators/feature.decorator';
 
 @ApiTags('promotions')
 @ApiBearerAuth()
@@ -30,6 +31,7 @@ export class CampaignsController {
     });
   }
 
+  @RequireFeature('whatsappSms')
   @RequirePermissions('offers.manage')
   @Post('dispatch')
   dispatchCampaign(@CurrentUser() u: AuthUser, @Body() dto: DispatchCampaignDto) {

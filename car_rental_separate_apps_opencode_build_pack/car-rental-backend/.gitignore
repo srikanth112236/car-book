@@ -11,3 +11,6 @@ backend-*.log
 .vscode/
 .idea/
 medstaffglobal/
+scripts/.demo-credentials.json
+backups/
+openapi.json

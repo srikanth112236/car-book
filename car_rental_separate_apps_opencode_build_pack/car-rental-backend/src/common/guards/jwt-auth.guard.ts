@@ -11,9 +11,14 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { IS_PUBLIC_KEY, PERMISSIONS_KEY } from '../decorators/auth.decorators';
+import { tenantCache } from '../security/tenant-cache';
+import { roleCache } from '../security/role-cache';
+import { accessTokenFromCookie, csrfFromCookie, csrfHeader } from '../../auth/auth-cookies';
+import { isPlatformAccount, isSalesRole, normalizeRole, PLATFORM_ROLES } from '../auth/roles';
 import { User, UserDocument } from '../../users/schemas/user.schema';
 import { Role, RoleDocument } from '../../roles/schemas/role.schema';
 import { Tenant, TenantDocument } from '../../tenants/schemas/tenant.schema';
+import { WorkspaceMembership, WorkspaceMembershipDocument } from '../../auth/schemas/workspace-membership.schema';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -24,6 +29,7 @@ export class JwtAuthGuard implements CanActivate {
     @InjectModel(User.name) private userModel: Model<UserDocument>,
     @InjectModel(Role.name) private roleModel: Model<RoleDocument>,
     @InjectModel(Tenant.name) private tenantModel: Model<TenantDocument>,
+    @InjectModel(WorkspaceMembership.name) private membershipModel: Model<WorkspaceMembershipDocument>,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -35,8 +41,22 @@ export class JwtAuthGuard implements CanActivate {
 
     const req = context.switchToHttp().getRequest();
     const header = req.headers.authorization as string | undefined;
-    if (!header?.startsWith('Bearer ')) throw new UnauthorizedException('Missing bearer token');
-    const token = header.slice(7);
+    const cookieToken = accessTokenFromCookie(req);
+    const usingCookie = !header?.startsWith('Bearer ') && Boolean(cookieToken);
+    if (!header?.startsWith('Bearer ') && !cookieToken) {
+      throw new UnauthorizedException('Missing bearer token');
+    }
+    if (usingCookie) {
+      const method = String(req.method || 'GET').toUpperCase();
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+        const cookieCsrf = csrfFromCookie(req);
+        const headerCsrf = csrfHeader(req);
+        if (!cookieCsrf || !headerCsrf || cookieCsrf !== headerCsrf) {
+          throw new ForbiddenException('CSRF token missing or invalid');
+        }
+      }
+    }
+    const token = header?.startsWith('Bearer ') ? header.slice(7) : String(cookieToken);
 
     let payload: any;
     try {
@@ -59,44 +79,117 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Token revoked');
     }
 
-    const tenant = user.companyId
-      ? await this.tenantModel.findOne({ companyId: user.companyId }).lean()
-      : null;
+    // Resolve the active workspace. A token may target any workspace the user
+    // is an active member of; otherwise fall back to the legacy home company.
+    const requestedCompany = typeof payload.companyId === 'string' ? payload.companyId : '';
+    let membership: any = null;
+    if (requestedCompany) {
+      membership = await this.membershipModel
+        .findOne({ userId: String(user._id), companyId: requestedCompany, status: 'active' })
+        .lean();
+      if (!membership && requestedCompany !== user.companyId) {
+        throw new ForbiddenException('Workspace access denied');
+      }
+    }
+    if (!membership && user.companyId) {
+      membership = await this.membershipModel
+        .findOne({ userId: String(user._id), companyId: user.companyId, status: 'active' })
+        .lean();
+    }
+    const activeCompanyId = membership?.companyId || requestedCompany || user.companyId;
+    if (!activeCompanyId) throw new UnauthorizedException('No active workspace');
 
-    const isPlatformSuperAdmin =
-      Boolean(user.isPlatformSuperAdmin) || user.email?.toLowerCase() === 'admin@platform.local';
+    const effectiveBranchIds = membership
+      ? (membership.branchIds ?? []).map(String)
+      : (user.branchIds ?? []).map(String);
+    const effectiveAllBranches = membership
+      ? Boolean(membership.allBranches)
+      : Boolean(user.allBranches);
 
-    // Suspended / expired / wiped tenants are blocked (platform super-admins bypass).
-    if (tenant && !isPlatformSuperAdmin) {
+    const headerBranchId = String(req.headers['x-branch-id'] || '').trim();
+    const requestedBranchId = headerBranchId || String(user.activeBranchId || '');
+    const branchAllowed =
+      effectiveAllBranches ||
+      !requestedBranchId ||
+      requestedBranchId === 'all' ||
+      effectiveBranchIds.includes(requestedBranchId);
+    const branchRoleIds =
+      branchAllowed && requestedBranchId && requestedBranchId !== 'all'
+        ? (membership?.branchRoleIds?.[requestedBranchId] ?? []).map(String)
+        : [];
+    const effectiveRoleIds = [...new Set([
+      ...((membership?.roleIds?.length ? membership.roleIds : (user.roleIds ?? [])).map(String)),
+      ...branchRoleIds,
+    ])];
+    const activeBranchId = branchAllowed && requestedBranchId ? requestedBranchId : (user.activeBranchId ?? 'all');
+    const isWorkspaceOwner = Boolean(membership?.isOwner);
+
+    const tenant = tenantCache.get(activeCompanyId) ??
+      (await this.tenantModel.findOne({ companyId: activeCompanyId }).lean());
+    if (tenant) {
+      tenantCache.set(activeCompanyId, tenant);
+    }
+
+    const isPlatformSuperAdmin = Boolean((user as any).isPlatformSuperAdmin);
+    // Platform roles are only valid inside the platform workspace. A tenant
+    // account whose role label happens to be "Support"/"Billing Manager" is
+    // still a tenant role and must not receive platform scope.
+    const platformAccount = isPlatformAccount(activeCompanyId, isPlatformSuperAdmin);
+    const normalizedRole = normalizeRole(user.role, isPlatformSuperAdmin);
+    const effectiveRole = !platformAccount && (PLATFORM_ROLES as readonly string[]).includes(normalizedRole)
+      ? 'STAFF'
+      : normalizedRole;
+    const isPlatformScoped = platformAccount;
+
+    // Suspended / expired / wiped tenants are blocked (platform-scoped identities bypass).
+    if (tenant && !isPlatformSuperAdmin && !isPlatformScoped) {
       const blocked = ['suspended', 'expired_wiped', 'trial_expired'];
       if (blocked.includes(String((tenant as any).status))) {
         throw new ForbiddenException('Tenant account is not active');
       }
     }
 
-    // Roles are tenant-scoped: only roles from this user's company (or global platform roles) apply.
-    const roleFilter: any = { _id: { $in: user.roleIds ?? [] } };
-    if (!isPlatformSuperAdmin) {
-      roleFilter.$or = [{ companyId: user.companyId }, { companyId: { $exists: false } }, { companyId: null }, { isGlobal: true }];
+    // Roles are workspace-scoped: only roles from the active company (or global
+    // platform roles) apply. Switching workspace therefore cannot retain access.
+    const membershipVersion = membership?.updatedAt ? new Date(membership.updatedAt).getTime() : 0;
+    const roleKey = `${isPlatformSuperAdmin ? 'platform' : activeCompanyId}:${membershipVersion}:${[...effectiveRoleIds].sort().join(',')}`;
+    let roles = roleCache.get(roleKey);
+    if (!roles) {
+      const roleFilter: any = { _id: { $in: effectiveRoleIds } };
+      if (!isPlatformSuperAdmin) {
+        roleFilter.$or = [{ companyId: activeCompanyId }, { companyId: { $exists: false } }, { companyId: null }, { isGlobal: true }];
+      }
+      roles = await this.roleModel.find(roleFilter).lean();
+      roleCache.set(roleKey, roles);
     }
-    const roles = await this.roleModel.find(roleFilter).lean();
     let permissions = [...new Set(roles.flatMap((r: any) => r.permissions ?? []))];
     const holdsAdminRole = roles.some(
       (r: any) => (r.permissions ?? []).includes('*') || r.name === 'Admin',
     );
 
-    // Tenant-owner = email/adminUserId match, or the Admin system role.
+    // Tenant-owner = adminUserId match, membership owner flag, or Admin role.
     // A legacy role='TENANT_ADMIN' marker alone must NOT grant wildcard when the
     // user only holds custom roles (e.g. sales) — otherwise every staffer is admin.
     const isTenantAdmin =
-      Boolean(tenant) &&
-      (tenant?.adminEmail?.toLowerCase() === user.email?.toLowerCase() ||
-        String(tenant?.adminUserId) === String(user._id) ||
-        holdsAdminRole ||
-        (user.role === 'TENANT_ADMIN' && (!user.roleIds || user.roleIds.length === 0)));
+      platformAccount ||
+      (Boolean(tenant) &&
+        (isWorkspaceOwner ||
+          tenant?.adminEmail?.toLowerCase() === user.email?.toLowerCase() ||
+          String(tenant?.adminUserId) === String(user._id) ||
+          holdsAdminRole));
 
     if (isPlatformSuperAdmin || isTenantAdmin) {
       permissions = ['*'];
+    } else if (isSalesRole(effectiveRole) || roles.some((r: any) => /sales/i.test(r.name))) {
+      // Keep runtime scope identical to the permissions embedded in the JWT.
+      permissions = [...new Set([
+        ...permissions,
+        'leads.view', 'leads.create', 'leads.edit', 'leads.assign',
+        'customers.view', 'customers.create', 'customers.edit',
+        'bookings.view', 'bookings.create',
+        'quotes.view', 'quotes.create',
+        'notifications.view', 'branches.view',
+      ])];
     }
 
     const required = this.reflector.getAllAndOverride<string[]>(
@@ -113,17 +206,26 @@ export class JwtAuthGuard implements CanActivate {
       sub: String(user._id),
       name: user.name,
       email: user.email,
-      role: user.role,
+      phone: (user as any).phone,
+      role: effectiveRole,
       isTenantAdmin,
-      companyId: user.companyId,
-      branchIds: user.branchIds ?? [],
-      allBranches: user.allBranches ?? false,
-      roleIds: (user.roleIds ?? []).map(String),
+      companyId: activeCompanyId,
+      branchIds: effectiveBranchIds,
+      allBranches: effectiveAllBranches,
+      activeBranchId,
+      roleIds: effectiveRoleIds,
+      branchRoleIds: membership?.branchRoleIds ?? {},
       permissions,
-      isPlatformSuperAdmin: Boolean(user.isPlatformSuperAdmin) || user.email?.toLowerCase() === 'admin@platform.local',
+      isPlatformSuperAdmin,
+      mfaEnabled: Boolean((user as any).mfaEnabled),
+      workspaceOwner: isWorkspaceOwner,
+      driverId: (user as any).driverId,
+      customerId: (user as any).customerId,
+      isDriver: effectiveRole === 'DRIVER' || Boolean((user as any).driverId),
+      isCustomer: effectiveRole === 'CUSTOMER' || Boolean((user as any).customerId),
     };
 
-    req.companyId = user.companyId;
+    req.companyId = activeCompanyId;
     return true;
   }
 }

@@ -6,11 +6,16 @@ import { CrmService } from './crm.service';
 import { CompleteFollowUpDto, CreateCustomerDto, CreateFollowUpDto, CreateLeadDto, PublicLeadDto, RescheduleFollowUpDto, UpdateLeadDto } from './dto/crm.dto';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 import { Public, RequirePermissions } from '../common/decorators/auth.decorators';
+import { TurnstileService } from '../common/security/turnstile.service';
 
 @ApiTags('crm')
 @Controller()
 export class CrmController {
-  constructor(private crm: CrmService, private config: ConfigService) {}
+  constructor(
+    private crm: CrmService,
+    private config: ConfigService,
+    private readonly turnstile: TurnstileService,
+  ) {}
 
   @ApiBearerAuth()
   @RequirePermissions('leads.create')
@@ -158,13 +163,15 @@ export class CrmController {
   @Public()
   @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Post('public/leads')
-  publicLead(
+  async publicLead(
     @Body() dto: PublicLeadDto,
     @Headers('x-api-key') apiKey: string,
     @Query('companyId') companyId: string,
+    @Req() req?: any,
   ) {
     const expected = this.config.get<string>('app.publicLeadApiKey') || '';
     const isApiKeyOk = Boolean(expected && apiKey && apiKey === expected);
+    await this.turnstile.verify(dto['cf-turnstile-response'], 'lead', req?.ip);
     const targetCompany = companyId || this.config.get<string>('app.seedCompanyId') || 'COMP-101';
     return this.crm.publicCreateLead(targetCompany, dto, isApiKeyOk);
   }

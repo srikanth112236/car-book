@@ -6,8 +6,10 @@ export type NotificationDocument = HydratedDocument<AppNotification>;
 @Schema({ timestamps: true })
 export class AppNotification {
   @Prop({ required: true, index: true }) companyId: string;
+  @Prop({ index: true }) branchId?: string;
   @Prop() userId?: string; // target staff user (in-app)
   @Prop() customerId?: string;
+  @Prop() to?: string; // external channel recipient (email/phone/device token)
   @Prop({ required: true }) event: string;
   @Prop({ required: true }) channel: string; // in-app | email | sms | whatsapp | push
   @Prop({ required: true }) title: string;

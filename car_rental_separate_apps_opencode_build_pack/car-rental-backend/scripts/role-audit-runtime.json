@@ -1,0 +1,4426 @@
+{
+  "generatedAt": "2026-11-07T05:49:29.913Z",
+  "logins": {
+    "platform": {
+      "status": 200,
+      "user": {
+        "email": "admin@platform.local",
+        "role": "SUPERADMIN",
+        "companyId": "platform_global"
+      }
+    },
+    "tenant": {
+      "status": 200,
+      "user": {
+        "email": "demo@gmail.com",
+        "role": "TENANT_ADMIN",
+        "companyId": "comp_demo_seed01"
+      }
+    },
+    "fleet": {
+      "status": 200,
+      "user": {
+        "email": "fleet.manager@demo.local",
+        "role": "Fleet Manager",
+        "companyId": "comp_demo_seed01"
+      }
+    },
+    "sales": {
+      "status": 200,
+      "user": {
+        "email": "sales1@gmail.com",
+        "role": "SALES_EXECUTIVE",
+        "companyId": "comp_demo_seed01"
+      }
+    },
+    "accountant": {
+      "status": 200,
+      "user": {
+        "email": "accountant@demo.local",
+        "role": "Accountant",
+        "companyId": "comp_demo_seed01"
+      }
+    },
+    "booking": {
+      "status": 200,
+      "user": {
+        "email": "booking.agent@demo.local",
+        "role": "Booking Agent",
+        "companyId": "comp_demo_seed01"
+      }
+    },
+    "customer": {
+      "status": 200,
+      "user": {
+        "email": "srikanth@gmail.com",
+        "role": "CUSTOMER",
+        "companyId": "comp_demo_seed01"
+      }
+    },
+    "driver": {
+      "status": 200,
+      "user": {
+        "email": "audit.driver@demo.local",
+        "role": "Driver",
+        "companyId": "comp_demo_seed01"
+      }
+    },
+    "support": {
+      "status": 200,
+      "user": {
+        "email": "audit.support@vedasynk.com",
+        "role": "SUPPORT_ENGINEER",
+        "companyId": "platform_global"
+      }
+    },
+    "partner": {
+      "status": 200,
+      "user": {
+        "email": "audit.partner@vedasynk.com",
+        "role": "SALES_PARTNER",
+        "companyId": "platform_global"
+      }
+    }
+  },
+  "matrix": {
+    "platform": {
+      "bookings": {
+        "status": 200,
+        "summary": {
+          "count": 0,
+          "meta": {
+            "total": 0,
+            "page": 1,
+            "limit": 1,
+            "pages": 0
+          },
+          "sample": []
+        }
+      },
+      "leads": {
+        "status": 200,
+        "summary": {
+          "count": 0,
+          "meta": {
+            "total": 0,
+            "page": 1,
+            "limit": 1,
+            "pages": 0
+          },
+          "sample": []
+        }
+      },
+      "customers": {
+        "status": 200,
+        "summary": {
+          "count": 0,
+          "meta": {
+            "total": 0,
+            "page": 1,
+            "limit": 1,
+            "pages": 0
+          },
+          "sample": []
+        }
+      },
+      "vehicles": {
+        "status": 200,
+        "summary": {
+          "count": 0,
+          "meta": {
+            "total": 0,
+            "page": 1,
+            "limit": 1,
+            "pages": 0
+          },
+          "sample": []
+        }
+      },
+      "drivers": {
+        "status": 200,
+        "summary": {
+          "count": 0,
+          "sample": []
+        }
+      },
+      "payments": {
+        "status": 200,
+        "summary": {
+          "count": 0,
+          "meta": {
+            "total": 0,
+            "page": 1,
+            "limit": 1,
+            "pages": 0
+          },
+          "sample": []
+        }
+      },
+      "invoices": {
+        "status": 200,
+        "summary": {
+          "count": 0,
+          "meta": {
+            "total": 0,
+            "page": 1,
+            "limit": 1,
+            "pages": 0
+          },
+          "sample": []
+        }
+      },
+      "reports": {
+        "status": 200,
+        "summary": {
+          "count": 0,
+          "meta": {
+            "total": 0,
+            "page": 1,
+            "limit": 1,
+            "pages": 0
+          },
+          "sample": []
+        }
+      },
+      "branches": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "sample": [
+            {
+              "_id": "6aed8865f532d278913b4acb",
+              "companyId": "platform_global",
+              "name": "Hyderabad Main Hub",
+              "code": "HYD-01",
+              "city": "Hyderabad",
+              "address": "Hitec City Main Hub",
+              "phone": "+91 98765 43210",
+              "active": true,
+              "isDefault": true,
+              "assignedStaffIds": [],
+              "allowSettingsAccess": true,
+              "timezone": "Asia/Kolkata",
+              "status": "active",
+              "createdAt": "2026-11-06T07:57:25.048Z",
+              "updatedAt": "2026-11-06T07:57:25.048Z",
+              "__v": 0
+            }
+          ]
+        }
+      },
+      "settings": {
+        "status": 200,
+        "summary": null
+      },
+      "users": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 4,
+            "page": 1,
+            "limit": 1,
+            "pages": 4
+          },
+          "sample": [
+            {
+              "_id": "6aad4a33129fe334d9233242",
+              "companyId": "platform_global",
+              "name": "Platform SuperAdmin",
+              "email": "admin@gmail.com",
+              "phone": "+91 99999 99999",
+              "status": "active",
+              "role": "SUPERADMIN",
+              "isPlatformSuperAdmin": true,
+              "allBranches": true,
+              "branchIds": [],
+              "roleIds": [],
+              "tokenVersion": 0,
+              "activeBranchId": "all",
+              "mustChangePassword": false,
+              "isTemporaryPassword": false,
+              "isLocked": false,
+              "failedLoginAttempts": 0,
+              "dpdpConsentGiven": true,
+              "dpdpConsentAt": "2026-09-18T14:26:59.290Z",
+              "createdAt": "2026-09-18T14:26:59.290Z",
+              "updatedAt": "2026-11-06T12:45:38.314Z",
+              "lastLoginAt": "2026-11-06T12:45:38.313Z"
+            }
+          ]
+        }
+      },
+      "roles": {
+        "status": 200,
+        "summary": {
+          "count": 0,
+          "sample": []
+        }
+      },
+      "notifications": {
+        "status": 200,
+        "summary": {
+          "count": 0,
+          "meta": {
+            "total": 0,
+            "page": 1,
+            "limit": 1,
+            "pages": 0
+          },
+          "sample": []
+        }
+      },
+      "superadminTenants": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "sample": [
+            {
+              "_id": "6aad4ba41c96e655f464aa56",
+              "name": "Demo City Rentals & Mobility",
+              "slug": "demo-city-rentals",
+              "companyId": "comp_demo_seed01",
+              "adminEmail": "demo@gmail.com",
+              "adminUserId": "6aad4ba41c96e655f464aa55",
+              "status": "active",
+              "locationAccessMode": "multi",
+              "locationLimit": 10,
+              "trialFeePaid": true,
+              "onboardingCompleted": true,
+              "createdAt": "2026-09-18T14:33:08.054Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z",
+              "userCount": 30,
+              "adminName": "Demo Admin",
+              "adminPhone": "+91 98765 00001",
+              "adminMobile": "+91 98765 00001",
+              "currentPlanName": "Pro Multi-Location",
+              "lastPayment": null
+            }
+          ]
+        }
+      },
+      "allSupportTickets": {
+        "status": 200,
+        "summary": {
+          "count": 2,
+          "sample": [
+            {
+              "_id": "6aed89a6f532d278913b4f45",
+              "ticketId": "TK-1001",
+              "tenantId": "COMP-101",
+              "companyId": "COMP-101",
+              "tenantName": "Metro Car Rentals",
+              "adminEmail": "admin@metro.com",
+              "subject": "OBD-II Telematics Data Feed Sync Delay",
+              "description": "Vehicle GPS latency is around 30 seconds instead of real-time.",
+              "category": "Vehicle Telematics",
+              "priority": "HIGH",
+              "status": "in_progress",
+              "assignedTo": "Rahul Sharma (Support Engineer)",
+              "firstResponseDueAt": "2026-11-06T10:02:46.804Z",
+              "resolutionDueAt": "2026-11-08T08:02:46.804Z",
+              "isFirstResponseBreached": false,
+              "isResolutionBreached": false,
+              "comments": [
+                {
+                  "senderName": "Metro Admin",
+                  "senderRole": "TENANT_ADMIN",
+                  "text": "Vehicle GPS latency is around 30 seconds.",
+                  "createdAt": "2026-11-06T08:02:46.804Z"
+                },
+                {
+                  "senderName": "Rahul Sharma",
+                  "senderRole": "SUPPORT_ENGINEER",
+                  "text": "Investigating Telematics MQTT Gateway socket throughput.",
+                  "createdAt": "2026-11-06T08:17:46.804Z"
+                }
+              ],
+              "notificationsLog": [],
+              "createdAt": "2026-11-06T08:02:46.807Z",
+              "updatedAt": "2026-11-06T08:02:46.807Z",
+              "__v": 0,
+              "ticketNumber": "TK-1001",
+              "firstResponseHoursLeft": 0,
+              "resolutionHoursLeft": 26
+            }
+          ]
+        }
+      },
+      "partnerDashboard": {
+        "status": 200,
+        "summary": {
+          "keys": [
+            "name",
+            "email",
+            "role",
+            "promoCode",
+            "commissionType",
+            "commissionValue",
+            "weeklyEarnings",
+            "monthlyEarnings",
+            "allTimeEarnings",
+            "referrals"
+          ]
+        }
+      },
+      "allPartnerCommissions": {
+        "status": 200,
+        "summary": {
+          "keys": [
+            "timeframe",
+            "totalWeeklyCommissions",
+            "totalMonthlyCommissions",
+            "totalAllTimeCommissions",
+            "activePartnerCount",
+            "partners"
+          ]
+        }
+      },
+      "supportWorkspace": {
+        "status": 200,
+        "summary": {
+          "count": 2,
+          "sample": [
+            {
+              "_id": "6aed89a6f532d278913b4f45",
+              "ticketId": "TK-1001",
+              "tenantId": "COMP-101",
+              "companyId": "COMP-101",
+              "tenantName": "Metro Car Rentals",
+              "adminEmail": "admin@metro.com",
+              "subject": "OBD-II Telematics Data Feed Sync Delay",
+              "description": "Vehicle GPS latency is around 30 seconds instead of real-time.",
+              "category": "Vehicle Telematics",
+              "priority": "HIGH",
+              "status": "in_progress",
+              "assignedTo": "Rahul Sharma (Support Engineer)",
+              "firstResponseDueAt": "2026-11-06T10:02:46.804Z",
+              "resolutionDueAt": "2026-11-08T08:02:46.804Z",
+              "isFirstResponseBreached": false,
+              "isResolutionBreached": false,
+              "comments": [
+                {
+                  "senderName": "Metro Admin",
+                  "senderRole": "TENANT_ADMIN",
+                  "text": "Vehicle GPS latency is around 30 seconds.",
+                  "createdAt": "2026-11-06T08:02:46.804Z"
+                },
+                {
+                  "senderName": "Rahul Sharma",
+                  "senderRole": "SUPPORT_ENGINEER",
+                  "text": "Investigating Telematics MQTT Gateway socket throughput.",
+                  "createdAt": "2026-11-06T08:17:46.804Z"
+                }
+              ],
+              "notificationsLog": [],
+              "createdAt": "2026-11-06T08:02:46.807Z",
+              "updatedAt": "2026-11-06T08:02:46.807Z",
+              "__v": 0
+            }
+          ]
+        }
+      }
+    },
+    "tenant": {
+      "bookings": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 52,
+            "page": 1,
+            "limit": 1,
+            "pages": 52
+          },
+          "sample": [
+            {
+              "_id": "6aedeb6ad13820a5f81061f8",
+              "bookingNumber": "BK-000054",
+              "companyId": "comp_demo_seed01",
+              "customerId": "6ab0f5aa9bcb3a0587bcbe5b",
+              "leadId": "6ab0f5aa9bcb3a0587bcbeb1",
+              "quoteId": "6aedeb45d13820a5f81061d3",
+              "bookingType": "one-way",
+              "trip": {
+                "pickup": "Koramangala Hub / Airport Desk",
+                "drop": "Central Business District"
+              },
+              "vehicleId": "6ab0f5aa9bcb3a0587bcbe3d",
+              "withDriver": true,
+              "pricingSnapshot": {
+                "lineItems": [
+                  {
+                    "label": "Base fare",
+                    "amount": 0
+                  },
+                  {
+                    "label": "Extra KM (300 x 0)",
+                    "amount": 0
+                  },
+                  {
+                    "label": "Extra hours (12 x 0)",
+                    "amount": 0
+                  },
+                  {
+                    "label": "Driver charge",
+                    "amount": 500
+                  }
+                ],
+                "subtotal": 500,
+                "discount": 0,
+                "tax": 0,
+                "total": 500,
+                "quoteId": "6aedeb45d13820a5f81061d3"
+              },
+              "discountSnapshot": {
+                "discount": 0
+              },
+              "paymentSummary": {
+                "paid": 0,
+                "balance": 500
+              },
+              "status": "Driver Assigned",
+              "qrPassToken": "QR-BK-000054-2f09fa6114c437e7",
+              "notes": "Inquiry for Ananya Roy. Interested in executive chauffeur booking.",
+              "scheduledAt": "2026-11-06T19:27:00.000Z",
+              "estimatedHours": 12,
+              "createdAt": "2026-11-06T14:59:54.436Z",
+              "updatedAt": "2026-11-06T15:00:40.084Z",
+              "__v": 0,
+              "driverId": "6ab0f5aa9bcb3a0587bcbe50",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe33",
+              "customer": {
+                "_id": "6ab0f5aa9bcb3a0587bcbe5b",
+                "customerNumber": "CUST-00004",
+                "name": "Ananya Roy",
+                "phone": "+91 98765 60004",
+                "email": "ananya.roy@gmail.com",
+                "address": "Apartment 103, Bengaluru",
+                "corporateGst": null,
+                "savedKyc": {
+                  "drivingLicenseNumber": "DL-2020-000004",
+                  "status": "verified",
+                  "verifiedAt": "2026-09-21T09:15:22.408Z"
+                }
+              },
+              "vehicle": {
+                "_id": "6ab0f5aa9bcb3a0587bcbe3d",
+                "registrationNumber": "KA-01-EQ-1002",
+                "make": "Hyundai",
+                "model": "Creta",
+                "variant": "SX (O) 1.5 Petrol",
+                "fuelType": "Petrol",
+                "transmission": "Automatic",
+                "status": "On Trip",
+                "currentKm": 22400
+              },
+              "driver": {
+                "_id": "6ab0f5aa9bcb3a0587bcbe50",
+                "name": "Ramesh Kumar",
+                "phone": "+91 98765 50001",
+                "email": "driver1@demo.local",
+                "licenseNumber": "DL-0920150012341",
+                "rating": 4.9
+              }
+            }
+          ]
+        }
+      },
+      "leads": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 24,
+            "page": 1,
+            "limit": 1,
+            "pages": 24
+          },
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbeb1",
+              "companyId": "comp_demo_seed01",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe35",
+              "leadNumber": "LD-000024",
+              "source": "Corporate Partner",
+              "sourceDetails": {
+                "campaign": "City Fleet Mobility 2026",
+                "medium": "Corporate Partner"
+              },
+              "customerId": "6ab0f5aa9bcb3a0587bcbe5b",
+              "name": "Ananya Roy",
+              "phone": "+91 98765 60004",
+              "email": "ananya.roy@gmail.com",
+              "city": "Bengaluru",
+              "pickup": "Koramangala Hub / Airport Desk",
+              "drop": "Central Business District",
+              "travelDate": "2026-10-09T09:15:22.478Z",
+              "pickupTime": "09:00 AM",
+              "passengers": 4,
+              "vehicleCategory": "Hatchback",
+              "tripType": "Corporate Mobility",
+              "estimatedValue": 77600,
+              "priority": "urgent",
+              "scoreGrade": "Cold",
+              "status": "Confirmed",
+              "assignedUserId": "6ab0f50dab214ac6b832bebb",
+              "tags": [
+                "URGENT",
+                "Corporate Partner",
+                "Quote QT-000017",
+                "Quote QT-000018",
+                "Booking BK-000052",
+                "Quote QT-000019",
+                "Quote QT-000020",
+                "Quote QT-000021",
+                "Quote QT-000022",
+                "Quote QT-000023",
+                "Quote QT-000024",
+                "Booking BK-000054"
+              ],
+              "notes": "Inquiry for Ananya Roy. Interested in executive chauffeur booking.",
+              "lastContactedAt": "2026-09-18T09:15:22.478Z",
+              "nextFollowUpAt": "2026-09-25T09:15:22.478Z",
+              "createdAt": "2026-09-14T09:15:22.478Z",
+              "updatedAt": "2026-11-06T14:59:54.444Z",
+              "score": 100,
+              "scoreBreakdown": {
+                "Urgent Priority": 25,
+                "High Budget Value": 25,
+                "Verified Contact Email": 10,
+                "Pickup & Drop Defined": 15,
+                "Scheduled Travel Date": 12,
+                "Vehicle Category Selected": 8,
+                "Passenger Count Stated": 5
+              },
+              "assignedUser": {
+                "_id": "6ab0f50dab214ac6b832bebb",
+                "name": "Suresh Sales Executive",
+                "email": "sales1@gmail.com",
+                "phone": "+91 98765 20001",
+                "role": "SALES_EXECUTIVE"
+              }
+            }
+          ]
+        }
+      },
+      "customers": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 21,
+            "page": 1,
+            "limit": 1,
+            "pages": 21
+          },
+          "sample": [
+            {
+              "_id": "6ab0f9ed341ad1a094576a76",
+              "companyId": "comp_demo_seed01",
+              "city": "All Cities",
+              "customerNumber": "CU-000003",
+              "name": "srikanth",
+              "phone": "+91 6895498498",
+              "email": "srikanth@gmail.com",
+              "address": "yuguyuy",
+              "notes": "uyuy",
+              "tags": [],
+              "status": "active",
+              "referralCode": "REF-CU-000003",
+              "dpdpConsentGiven": true,
+              "dpdpConsentAt": "2026-09-21T09:33:33.475Z",
+              "createdAt": "2026-09-21T09:33:33.475Z",
+              "updatedAt": "2026-09-21T09:33:33.475Z",
+              "__v": 0,
+              "branchId": "6ab0f5aa9bcb3a0587bcbe32"
+            }
+          ]
+        }
+      },
+      "vehicles": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 20,
+            "page": 1,
+            "limit": 1,
+            "pages": 20
+          },
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbe3c",
+              "companyId": "comp_demo_seed01",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+              "registrationNumber": "KA-01-EQ-1001",
+              "make": "Toyota",
+              "model": "Innova Crysta",
+              "variant": "2.4 ZX 7S",
+              "year": 2024,
+              "color": "Pearl White",
+              "fuelType": "Diesel",
+              "transmission": "Automatic",
+              "seats": 7,
+              "luggageCapacity": 4,
+              "categoryId": "SUV",
+              "featureIds": [
+                "AC",
+                "Bluetooth",
+                "GPS",
+                "USB",
+                "Leather seats",
+                "Sunroof",
+                "Dashcam"
+              ],
+              "status": "Available",
+              "currentKm": 14200,
+              "pricePerDay": 3500,
+              "mainImage": "https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=800&q=80",
+              "images": [
+                "https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=800&q=80",
+                "https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=800&q=80"
+              ],
+              "documents": [
+                {
+                  "type": "Registration Certificate (RC)",
+                  "expiry": "2034-03-31",
+                  "fileRef": "/uploads/sample-rc.pdf"
+                },
+                {
+                  "type": "Comprehensive Insurance",
+                  "expiry": "2027-03-20",
+                  "fileRef": "/uploads/sample-insurance.pdf"
+                },
+                {
+                  "type": "Pollution Under Control (PUC)",
+                  "expiry": "2026-10-21",
+                  "fileRef": "/uploads/sample-puc.pdf"
+                }
+              ],
+              "maintenance": [
+                {
+                  "type": "Regular Maintenance & Engine Oil Flush",
+                  "date": "2026-07-15",
+                  "km": 10700,
+                  "cost": 4500,
+                  "vendor": "Authorized Service Center"
+                }
+              ],
+              "createdAt": "2026-09-21T09:15:22.408Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z"
+            }
+          ]
+        }
+      },
+      "drivers": {
+        "status": 200,
+        "summary": {
+          "count": 8,
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbe50",
+              "companyId": "comp_demo_seed01",
+              "branchIds": [
+                "6ab0f5aa9bcb3a0587bcbe32"
+              ],
+              "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+              "city": "Bengaluru",
+              "name": "Ramesh Kumar",
+              "phone": "+91 98765 50001",
+              "email": "driver1@demo.local",
+              "gender": "Male",
+              "address": "Sector 1, HSR Layout, Bengaluru",
+              "licenseNumber": "DL-0920150012341",
+              "licenseType": "Commercial Light & Heavy Vehicle",
+              "licenseExpiry": "2028-09-10T09:15:22.465Z",
+              "drivingExperienceYears": 8,
+              "preferredShift": "Day Shift (06:00 - 18:00)",
+              "policeVerificationStatus": "Cleared ✓",
+              "backgroundCheckStatus": "Passed",
+              "status": "Available",
+              "availability": true,
+              "rating": 4.9,
+              "payStructure": "Monthly Base + Trip Batta",
+              "baseSalary": 22000,
+              "hourlyRate": 150,
+              "bankAccountNumber": "501004589210",
+              "ifscCode": "HDFC0001234",
+              "createdAt": "2026-09-21T09:15:22.408Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z"
+            }
+          ]
+        }
+      },
+      "payments": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 50,
+            "page": 1,
+            "limit": 1,
+            "pages": 50
+          },
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbf6b",
+              "paymentNumber": "PAY-000030",
+              "companyId": "comp_demo_seed01",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe33",
+              "bookingId": "6ab0f5aa9bcb3a0587bcbefc",
+              "customerId": "6ab0f5aa9bcb3a0587bcbe61",
+              "amount": 13220,
+              "currency": "INR",
+              "method": "Razorpay",
+              "provider": "razorpay",
+              "providerReference": "pay_rzp_29_tfn8",
+              "status": "Paid",
+              "paidAt": "2026-09-15T09:15:22.514Z",
+              "notes": "Settlement for booking PAY-000030",
+              "createdBy": "6ab0f50dab214ac6b832bebf",
+              "createdAt": "2026-09-15T09:15:22.514Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z"
+            }
+          ]
+        }
+      },
+      "invoices": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 50,
+            "page": 1,
+            "limit": 1,
+            "pages": 50
+          },
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbf3e",
+              "invoiceNumber": "INV-000035",
+              "companyId": "comp_demo_seed01",
+              "customerId": "6ab0f5aa9bcb3a0587bcbe66",
+              "lineItems": [
+                {
+                  "description": "Premium Vehicle Rental & Mobility Service",
+                  "hsnSac": "9966",
+                  "rate": 17800,
+                  "qty": 1,
+                  "amount": 17800
+                },
+                {
+                  "description": "CGST @ 9%",
+                  "amount": 1602
+                },
+                {
+                  "description": "SGST @ 9%",
+                  "amount": 1602
+                }
+              ],
+              "subtotal": 17800,
+              "discount": 0,
+              "tax": 3204,
+              "total": 2301,
+              "paid": 2301,
+              "balance": 0,
+              "sacCode": "9966",
+              "cgst": 1602,
+              "sgst": 1602,
+              "igst": 0,
+              "isInterstate": false,
+              "gstin": "29AAGHT7890M1Z5",
+              "status": "Paid",
+              "issuedAt": "2026-09-15T09:15:22.511Z",
+              "createdBy": "6ab0f50dab214ac6b832bebf",
+              "createdAt": "2026-09-15T09:15:22.511Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z",
+              "bookingId": "6ab0f5aa9bcb3a0587bcbf05",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe34"
+            }
+          ]
+        }
+      },
+      "reports": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 52,
+            "page": 1,
+            "limit": 1,
+            "pages": 52
+          },
+          "sample": [
+            {
+              "_id": "6aedeb6ad13820a5f81061f8",
+              "bookingNumber": "BK-000054",
+              "companyId": "comp_demo_seed01",
+              "customerId": "6ab0f5aa9bcb3a0587bcbe5b",
+              "leadId": "6ab0f5aa9bcb3a0587bcbeb1",
+              "quoteId": "6aedeb45d13820a5f81061d3",
+              "bookingType": "one-way",
+              "trip": {
+                "pickup": "Koramangala Hub / Airport Desk",
+                "drop": "Central Business District"
+              },
+              "vehicleId": "6ab0f5aa9bcb3a0587bcbe3d",
+              "withDriver": true,
+              "pricingSnapshot": {
+                "lineItems": [
+                  {
+                    "label": "Base fare",
+                    "amount": 0
+                  },
+                  {
+                    "label": "Extra KM (300 x 0)",
+                    "amount": 0
+                  },
+                  {
+                    "label": "Extra hours (12 x 0)",
+                    "amount": 0
+                  },
+                  {
+                    "label": "Driver charge",
+                    "amount": 500
+                  }
+                ],
+                "subtotal": 500,
+                "discount": 0,
+                "tax": 0,
+                "total": 500,
+                "quoteId": "6aedeb45d13820a5f81061d3"
+              },
+              "discountSnapshot": {
+                "discount": 0
+              },
+              "paymentSummary": {
+                "paid": 0,
+                "balance": 500
+              },
+              "status": "Driver Assigned",
+              "qrPassToken": "QR-BK-000054-2f09fa6114c437e7",
+              "notes": "Inquiry for Ananya Roy. Interested in executive chauffeur booking.",
+              "scheduledAt": "2026-11-06T19:27:00.000Z",
+              "estimatedHours": 12,
+              "createdAt": "2026-11-06T14:59:54.436Z",
+              "updatedAt": "2026-11-06T15:00:40.084Z",
+              "__v": 0,
+              "driverId": "6ab0f5aa9bcb3a0587bcbe50",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe33"
+            }
+          ]
+        }
+      },
+      "branches": {
+        "status": 200,
+        "summary": {
+          "count": 4,
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbe32",
+              "companyId": "comp_demo_seed01",
+              "name": "HSR Hub",
+              "code": "HSR",
+              "city": "Bengaluru",
+              "address": "Sector 1, HSR Layout, Bengaluru 560102",
+              "phone": "+91 98765 10001",
+              "isDefault": true,
+              "active": true,
+              "status": "active",
+              "timezone": "Asia/Kolkata",
+              "createdAt": "2026-09-21T09:15:22.408Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z",
+              "assignedStaffIds": []
+            }
+          ]
+        }
+      },
+      "settings": {
+        "status": 200,
+        "summary": {
+          "keys": [
+            "_id",
+            "companyId",
+            "address",
+            "bookingRules",
+            "cancellationPolicy",
+            "companyName",
+            "contactEmail",
+            "contactPhone",
+            "createdAt",
+            "currency",
+            "referralRules",
+            "rewardRules"
+          ]
+        }
+      },
+      "users": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 30,
+            "page": 1,
+            "limit": 1,
+            "pages": 30
+          },
+          "sample": [
+            {
+              "_id": "6aad4ba41c96e655f464aa55",
+              "companyId": "comp_demo_seed01",
+              "name": "Demo Admin",
+              "email": "demo@gmail.com",
+              "phone": "+91 98765 00001",
+              "role": "TENANT_ADMIN",
+              "roleIds": [
+                "6ab0f5aa9bcb3a0587bcbe36"
+              ],
+              "status": "active",
+              "allBranches": true,
+              "branchIds": [],
+              "activeBranchId": "all",
+              "tokenVersion": 1,
+              "mustChangePassword": false,
+              "isTemporaryPassword": false,
+              "isLocked": false,
+              "failedLoginAttempts": 0,
+              "isPlatformSuperAdmin": false,
+              "dpdpConsentGiven": true,
+              "dpdpConsentAt": "2026-09-21T09:15:22.408Z",
+              "createdAt": "2026-09-18T14:33:08.054Z",
+              "updatedAt": "2026-11-07T05:49:30.265Z",
+              "lastLoginAt": "2026-11-07T05:49:30.264Z"
+            }
+          ]
+        }
+      },
+      "roles": {
+        "status": 200,
+        "summary": {
+          "count": 6,
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbe36",
+              "companyId": "comp_demo_seed01",
+              "name": "Admin",
+              "description": "Super Administrator",
+              "permissions": [
+                "*"
+              ],
+              "isSystem": true,
+              "status": "active",
+              "createdAt": "2026-09-21T09:15:22.408Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z"
+            }
+          ]
+        }
+      },
+      "notifications": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 92,
+            "page": 1,
+            "limit": 1,
+            "pages": 92
+          },
+          "sample": [
+            {
+              "_id": "6aeeb61d91d2039a6f3d8c60",
+              "companyId": "comp_demo_seed01",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+              "event": "lead.created",
+              "channel": "in-app",
+              "title": "New lead received",
+              "body": "New website quote LD-000107 (E2E UI Lead) - Self-drive",
+              "data": {
+                "leadId": "6aeeb61d91d2039a6f3d8c5b",
+                "leadNumber": "LD-000107",
+                "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+                "name": "E2E UI Lead",
+                "summary": "New website quote LD-000107 (E2E UI Lead) - Self-drive"
+              },
+              "status": "sent",
+              "attempts": 1,
+              "idempotencyKey": "evt:lead.created:1794029085337:ra2zzijzbn",
+              "createdAt": "2026-11-07T05:24:45.343Z",
+              "updatedAt": "2026-11-07T05:24:45.350Z",
+              "__v": 0,
+              "sentAt": "2026-11-07T05:24:45.349Z"
+            }
+          ]
+        }
+      },
+      "superadminTenants": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "allSupportTickets": {
+        "status": 200,
+        "summary": {
+          "count": 2,
+          "sample": [
+            {
+              "_id": "6aed89a6f532d278913b4f45",
+              "ticketId": "TK-1001",
+              "tenantId": "COMP-101",
+              "companyId": "COMP-101",
+              "tenantName": "Metro Car Rentals",
+              "adminEmail": "admin@metro.com",
+              "subject": "OBD-II Telematics Data Feed Sync Delay",
+              "description": "Vehicle GPS latency is around 30 seconds instead of real-time.",
+              "category": "Vehicle Telematics",
+              "priority": "HIGH",
+              "status": "in_progress",
+              "assignedTo": "Rahul Sharma (Support Engineer)",
+              "firstResponseDueAt": "2026-11-06T10:02:46.804Z",
+              "resolutionDueAt": "2026-11-08T08:02:46.804Z",
+              "isFirstResponseBreached": false,
+              "isResolutionBreached": false,
+              "comments": [
+                {
+                  "senderName": "Metro Admin",
+                  "senderRole": "TENANT_ADMIN",
+                  "text": "Vehicle GPS latency is around 30 seconds.",
+                  "createdAt": "2026-11-06T08:02:46.804Z"
+                },
+                {
+                  "senderName": "Rahul Sharma",
+                  "senderRole": "SUPPORT_ENGINEER",
+                  "text": "Investigating Telematics MQTT Gateway socket throughput.",
+                  "createdAt": "2026-11-06T08:17:46.804Z"
+                }
+              ],
+              "notificationsLog": [],
+              "createdAt": "2026-11-06T08:02:46.807Z",
+              "updatedAt": "2026-11-06T08:02:46.807Z",
+              "__v": 0,
+              "ticketNumber": "TK-1001",
+              "firstResponseHoursLeft": 0,
+              "resolutionHoursLeft": 26
+            }
+          ]
+        }
+      },
+      "partnerDashboard": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "allPartnerCommissions": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "supportWorkspace": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      }
+    },
+    "fleet": {
+      "bookings": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 52,
+            "page": 1,
+            "limit": 1,
+            "pages": 52
+          },
+          "sample": [
+            {
+              "_id": "6aedeb6ad13820a5f81061f8",
+              "bookingNumber": "BK-000054",
+              "companyId": "comp_demo_seed01",
+              "customerId": "6ab0f5aa9bcb3a0587bcbe5b",
+              "leadId": "6ab0f5aa9bcb3a0587bcbeb1",
+              "quoteId": "6aedeb45d13820a5f81061d3",
+              "bookingType": "one-way",
+              "trip": {
+                "pickup": "Koramangala Hub / Airport Desk",
+                "drop": "Central Business District"
+              },
+              "vehicleId": "6ab0f5aa9bcb3a0587bcbe3d",
+              "withDriver": true,
+              "pricingSnapshot": {
+                "lineItems": [
+                  {
+                    "label": "Base fare",
+                    "amount": 0
+                  },
+                  {
+                    "label": "Extra KM (300 x 0)",
+                    "amount": 0
+                  },
+                  {
+                    "label": "Extra hours (12 x 0)",
+                    "amount": 0
+                  },
+                  {
+                    "label": "Driver charge",
+                    "amount": 500
+                  }
+                ],
+                "subtotal": 500,
+                "discount": 0,
+                "tax": 0,
+                "total": 500,
+                "quoteId": "6aedeb45d13820a5f81061d3"
+              },
+              "discountSnapshot": {
+                "discount": 0
+              },
+              "paymentSummary": {
+                "paid": 0,
+                "balance": 500
+              },
+              "status": "Driver Assigned",
+              "qrPassToken": "QR-BK-000054-2f09fa6114c437e7",
+              "notes": "Inquiry for Ananya Roy. Interested in executive chauffeur booking.",
+              "scheduledAt": "2026-11-06T19:27:00.000Z",
+              "estimatedHours": 12,
+              "createdAt": "2026-11-06T14:59:54.436Z",
+              "updatedAt": "2026-11-06T15:00:40.084Z",
+              "__v": 0,
+              "driverId": "6ab0f5aa9bcb3a0587bcbe50",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe33",
+              "customer": {
+                "_id": "6ab0f5aa9bcb3a0587bcbe5b",
+                "customerNumber": "CUST-00004",
+                "name": "Ananya Roy",
+                "phone": "+91 98765 60004",
+                "email": "ananya.roy@gmail.com",
+                "address": "Apartment 103, Bengaluru",
+                "corporateGst": null,
+                "savedKyc": {
+                  "drivingLicenseNumber": "DL-2020-000004",
+                  "status": "verified",
+                  "verifiedAt": "2026-09-21T09:15:22.408Z"
+                }
+              },
+              "vehicle": {
+                "_id": "6ab0f5aa9bcb3a0587bcbe3d",
+                "registrationNumber": "KA-01-EQ-1002",
+                "make": "Hyundai",
+                "model": "Creta",
+                "variant": "SX (O) 1.5 Petrol",
+                "fuelType": "Petrol",
+                "transmission": "Automatic",
+                "status": "On Trip",
+                "currentKm": 22400
+              },
+              "driver": {
+                "_id": "6ab0f5aa9bcb3a0587bcbe50",
+                "name": "Ramesh Kumar",
+                "phone": "+91 98765 50001",
+                "email": "driver1@demo.local",
+                "licenseNumber": "DL-0920150012341",
+                "rating": 4.9
+              }
+            }
+          ]
+        }
+      },
+      "leads": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "customers": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "vehicles": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 20,
+            "page": 1,
+            "limit": 1,
+            "pages": 20
+          },
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbe3c",
+              "companyId": "comp_demo_seed01",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+              "registrationNumber": "KA-01-EQ-1001",
+              "make": "Toyota",
+              "model": "Innova Crysta",
+              "variant": "2.4 ZX 7S",
+              "year": 2024,
+              "color": "Pearl White",
+              "fuelType": "Diesel",
+              "transmission": "Automatic",
+              "seats": 7,
+              "luggageCapacity": 4,
+              "categoryId": "SUV",
+              "featureIds": [
+                "AC",
+                "Bluetooth",
+                "GPS",
+                "USB",
+                "Leather seats",
+                "Sunroof",
+                "Dashcam"
+              ],
+              "status": "Available",
+              "currentKm": 14200,
+              "pricePerDay": 3500,
+              "mainImage": "https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=800&q=80",
+              "images": [
+                "https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=800&q=80",
+                "https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=800&q=80"
+              ],
+              "documents": [
+                {
+                  "type": "Registration Certificate (RC)",
+                  "expiry": "2034-03-31",
+                  "fileRef": "/uploads/sample-rc.pdf"
+                },
+                {
+                  "type": "Comprehensive Insurance",
+                  "expiry": "2027-03-20",
+                  "fileRef": "/uploads/sample-insurance.pdf"
+                },
+                {
+                  "type": "Pollution Under Control (PUC)",
+                  "expiry": "2026-10-21",
+                  "fileRef": "/uploads/sample-puc.pdf"
+                }
+              ],
+              "maintenance": [
+                {
+                  "type": "Regular Maintenance & Engine Oil Flush",
+                  "date": "2026-07-15",
+                  "km": 10700,
+                  "cost": 4500,
+                  "vendor": "Authorized Service Center"
+                }
+              ],
+              "createdAt": "2026-09-21T09:15:22.408Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z"
+            }
+          ]
+        }
+      },
+      "drivers": {
+        "status": 200,
+        "summary": {
+          "count": 8,
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbe50",
+              "companyId": "comp_demo_seed01",
+              "branchIds": [
+                "6ab0f5aa9bcb3a0587bcbe32"
+              ],
+              "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+              "city": "Bengaluru",
+              "name": "Ramesh Kumar",
+              "phone": "+91 98765 50001",
+              "email": "driver1@demo.local",
+              "gender": "Male",
+              "address": "Sector 1, HSR Layout, Bengaluru",
+              "licenseNumber": "DL-0920150012341",
+              "licenseType": "Commercial Light & Heavy Vehicle",
+              "licenseExpiry": "2028-09-10T09:15:22.465Z",
+              "drivingExperienceYears": 8,
+              "preferredShift": "Day Shift (06:00 - 18:00)",
+              "policeVerificationStatus": "Cleared ✓",
+              "backgroundCheckStatus": "Passed",
+              "status": "Available",
+              "availability": true,
+              "rating": 4.9,
+              "payStructure": "Monthly Base + Trip Batta",
+              "baseSalary": 22000,
+              "hourlyRate": 150,
+              "bankAccountNumber": "501004589210",
+              "ifscCode": "HDFC0001234",
+              "createdAt": "2026-09-21T09:15:22.408Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z"
+            }
+          ]
+        }
+      },
+      "payments": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "invoices": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "reports": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "branches": {
+        "status": 200,
+        "summary": {
+          "count": 4,
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbe32",
+              "companyId": "comp_demo_seed01",
+              "name": "HSR Hub",
+              "code": "HSR",
+              "city": "Bengaluru",
+              "address": "Sector 1, HSR Layout, Bengaluru 560102",
+              "phone": "+91 98765 10001",
+              "isDefault": true,
+              "active": true,
+              "status": "active",
+              "timezone": "Asia/Kolkata",
+              "createdAt": "2026-09-21T09:15:22.408Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z",
+              "assignedStaffIds": []
+            }
+          ]
+        }
+      },
+      "settings": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "users": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "roles": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "notifications": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 92,
+            "page": 1,
+            "limit": 1,
+            "pages": 92
+          },
+          "sample": [
+            {
+              "_id": "6aeeb61d91d2039a6f3d8c60",
+              "companyId": "comp_demo_seed01",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+              "event": "lead.created",
+              "channel": "in-app",
+              "title": "New lead received",
+              "body": "New website quote LD-000107 (E2E UI Lead) - Self-drive",
+              "data": {
+                "leadId": "6aeeb61d91d2039a6f3d8c5b",
+                "leadNumber": "LD-000107",
+                "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+                "name": "E2E UI Lead",
+                "summary": "New website quote LD-000107 (E2E UI Lead) - Self-drive"
+              },
+              "status": "sent",
+              "attempts": 1,
+              "idempotencyKey": "evt:lead.created:1794029085337:ra2zzijzbn",
+              "createdAt": "2026-11-07T05:24:45.343Z",
+              "updatedAt": "2026-11-07T05:24:45.350Z",
+              "__v": 0,
+              "sentAt": "2026-11-07T05:24:45.349Z"
+            }
+          ]
+        }
+      },
+      "superadminTenants": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "allSupportTickets": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "partnerDashboard": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "allPartnerCommissions": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "supportWorkspace": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      }
+    },
+    "sales": {
+      "bookings": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 52,
+            "page": 1,
+            "limit": 1,
+            "pages": 52
+          },
+          "sample": [
+            {
+              "_id": "6aedeb6ad13820a5f81061f8",
+              "bookingNumber": "BK-000054",
+              "companyId": "comp_demo_seed01",
+              "customerId": "6ab0f5aa9bcb3a0587bcbe5b",
+              "leadId": "6ab0f5aa9bcb3a0587bcbeb1",
+              "quoteId": "6aedeb45d13820a5f81061d3",
+              "bookingType": "one-way",
+              "trip": {
+                "pickup": "Koramangala Hub / Airport Desk",
+                "drop": "Central Business District"
+              },
+              "vehicleId": "6ab0f5aa9bcb3a0587bcbe3d",
+              "withDriver": true,
+              "pricingSnapshot": {
+                "lineItems": [
+                  {
+                    "label": "Base fare",
+                    "amount": 0
+                  },
+                  {
+                    "label": "Extra KM (300 x 0)",
+                    "amount": 0
+                  },
+                  {
+                    "label": "Extra hours (12 x 0)",
+                    "amount": 0
+                  },
+                  {
+                    "label": "Driver charge",
+                    "amount": 500
+                  }
+                ],
+                "subtotal": 500,
+                "discount": 0,
+                "tax": 0,
+                "total": 500,
+                "quoteId": "6aedeb45d13820a5f81061d3"
+              },
+              "discountSnapshot": {
+                "discount": 0
+              },
+              "paymentSummary": {
+                "paid": 0,
+                "balance": 500
+              },
+              "status": "Driver Assigned",
+              "qrPassToken": "QR-BK-000054-2f09fa6114c437e7",
+              "notes": "Inquiry for Ananya Roy. Interested in executive chauffeur booking.",
+              "scheduledAt": "2026-11-06T19:27:00.000Z",
+              "estimatedHours": 12,
+              "createdAt": "2026-11-06T14:59:54.436Z",
+              "updatedAt": "2026-11-06T15:00:40.084Z",
+              "__v": 0,
+              "driverId": "6ab0f5aa9bcb3a0587bcbe50",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe33",
+              "customer": {
+                "_id": "6ab0f5aa9bcb3a0587bcbe5b",
+                "customerNumber": "CUST-00004",
+                "name": "Ananya Roy",
+                "phone": "+91 98765 60004",
+                "email": "ananya.roy@gmail.com",
+                "address": "Apartment 103, Bengaluru",
+                "corporateGst": null,
+                "savedKyc": {
+                  "drivingLicenseNumber": "DL-2020-000004",
+                  "status": "verified",
+                  "verifiedAt": "2026-09-21T09:15:22.408Z"
+                }
+              },
+              "vehicle": {
+                "_id": "6ab0f5aa9bcb3a0587bcbe3d",
+                "registrationNumber": "KA-01-EQ-1002",
+                "make": "Hyundai",
+                "model": "Creta",
+                "variant": "SX (O) 1.5 Petrol",
+                "fuelType": "Petrol",
+                "transmission": "Automatic",
+                "status": "On Trip",
+                "currentKm": 22400
+              },
+              "driver": {
+                "_id": "6ab0f5aa9bcb3a0587bcbe50",
+                "name": "Ramesh Kumar",
+                "phone": "+91 98765 50001",
+                "email": "driver1@demo.local",
+                "licenseNumber": "DL-0920150012341",
+                "rating": 4.9
+              }
+            }
+          ]
+        }
+      },
+      "leads": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 24,
+            "page": 1,
+            "limit": 1,
+            "pages": 24
+          },
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbeb1",
+              "companyId": "comp_demo_seed01",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe35",
+              "leadNumber": "LD-000024",
+              "source": "Corporate Partner",
+              "sourceDetails": {
+                "campaign": "City Fleet Mobility 2026",
+                "medium": "Corporate Partner"
+              },
+              "customerId": "6ab0f5aa9bcb3a0587bcbe5b",
+              "name": "Ananya Roy",
+              "phone": "+91 98765 60004",
+              "email": "ananya.roy@gmail.com",
+              "city": "Bengaluru",
+              "pickup": "Koramangala Hub / Airport Desk",
+              "drop": "Central Business District",
+              "travelDate": "2026-10-09T09:15:22.478Z",
+              "pickupTime": "09:00 AM",
+              "passengers": 4,
+              "vehicleCategory": "Hatchback",
+              "tripType": "Corporate Mobility",
+              "estimatedValue": 77600,
+              "priority": "urgent",
+              "scoreGrade": "Cold",
+              "status": "Confirmed",
+              "assignedUserId": "6ab0f50dab214ac6b832bebb",
+              "tags": [
+                "URGENT",
+                "Corporate Partner",
+                "Quote QT-000017",
+                "Quote QT-000018",
+                "Booking BK-000052",
+                "Quote QT-000019",
+                "Quote QT-000020",
+                "Quote QT-000021",
+                "Quote QT-000022",
+                "Quote QT-000023",
+                "Quote QT-000024",
+                "Booking BK-000054"
+              ],
+              "notes": "Inquiry for Ananya Roy. Interested in executive chauffeur booking.",
+              "lastContactedAt": "2026-09-18T09:15:22.478Z",
+              "nextFollowUpAt": "2026-09-25T09:15:22.478Z",
+              "createdAt": "2026-09-14T09:15:22.478Z",
+              "updatedAt": "2026-11-06T14:59:54.444Z",
+              "score": 100,
+              "scoreBreakdown": {
+                "Urgent Priority": 25,
+                "High Budget Value": 25,
+                "Verified Contact Email": 10,
+                "Pickup & Drop Defined": 15,
+                "Scheduled Travel Date": 12,
+                "Vehicle Category Selected": 8,
+                "Passenger Count Stated": 5
+              },
+              "assignedUser": {
+                "_id": "6ab0f50dab214ac6b832bebb",
+                "name": "Suresh Sales Executive",
+                "email": "sales1@gmail.com",
+                "phone": "+91 98765 20001",
+                "role": "SALES_EXECUTIVE"
+              }
+            }
+          ]
+        }
+      },
+      "customers": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "vehicles": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 20,
+            "page": 1,
+            "limit": 1,
+            "pages": 20
+          },
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbe3c",
+              "companyId": "comp_demo_seed01",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+              "registrationNumber": "KA-01-EQ-1001",
+              "make": "Toyota",
+              "model": "Innova Crysta",
+              "variant": "2.4 ZX 7S",
+              "year": 2024,
+              "color": "Pearl White",
+              "fuelType": "Diesel",
+              "transmission": "Automatic",
+              "seats": 7,
+              "luggageCapacity": 4,
+              "categoryId": "SUV",
+              "featureIds": [
+                "AC",
+                "Bluetooth",
+                "GPS",
+                "USB",
+                "Leather seats",
+                "Sunroof",
+                "Dashcam"
+              ],
+              "status": "Available",
+              "currentKm": 14200,
+              "pricePerDay": 3500,
+              "mainImage": "https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=800&q=80",
+              "images": [
+                "https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=800&q=80",
+                "https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=800&q=80"
+              ],
+              "documents": [
+                {
+                  "type": "Registration Certificate (RC)",
+                  "expiry": "2034-03-31",
+                  "fileRef": "/uploads/sample-rc.pdf"
+                },
+                {
+                  "type": "Comprehensive Insurance",
+                  "expiry": "2027-03-20",
+                  "fileRef": "/uploads/sample-insurance.pdf"
+                },
+                {
+                  "type": "Pollution Under Control (PUC)",
+                  "expiry": "2026-10-21",
+                  "fileRef": "/uploads/sample-puc.pdf"
+                }
+              ],
+              "maintenance": [
+                {
+                  "type": "Regular Maintenance & Engine Oil Flush",
+                  "date": "2026-07-15",
+                  "km": 10700,
+                  "cost": 4500,
+                  "vendor": "Authorized Service Center"
+                }
+              ],
+              "createdAt": "2026-09-21T09:15:22.408Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z"
+            }
+          ]
+        }
+      },
+      "drivers": {
+        "status": 200,
+        "summary": {
+          "count": 8,
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbe50",
+              "companyId": "comp_demo_seed01",
+              "branchIds": [
+                "6ab0f5aa9bcb3a0587bcbe32"
+              ],
+              "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+              "city": "Bengaluru",
+              "name": "Ramesh Kumar",
+              "phone": "+91 98765 50001",
+              "email": "driver1@demo.local",
+              "gender": "Male",
+              "address": "Sector 1, HSR Layout, Bengaluru",
+              "licenseNumber": "DL-0920150012341",
+              "licenseType": "Commercial Light & Heavy Vehicle",
+              "licenseExpiry": "2028-09-10T09:15:22.465Z",
+              "drivingExperienceYears": 8,
+              "preferredShift": "Day Shift (06:00 - 18:00)",
+              "policeVerificationStatus": "Cleared ✓",
+              "backgroundCheckStatus": "Passed",
+              "status": "Available",
+              "availability": true,
+              "rating": 4.9,
+              "payStructure": "Monthly Base + Trip Batta",
+              "baseSalary": 22000,
+              "hourlyRate": 150,
+              "bankAccountNumber": "501004589210",
+              "ifscCode": "HDFC0001234",
+              "createdAt": "2026-09-21T09:15:22.408Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z"
+            }
+          ]
+        }
+      },
+      "payments": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "invoices": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "reports": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "branches": {
+        "status": 200,
+        "summary": {
+          "count": 4,
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbe32",
+              "companyId": "comp_demo_seed01",
+              "name": "HSR Hub",
+              "code": "HSR",
+              "city": "Bengaluru",
+              "address": "Sector 1, HSR Layout, Bengaluru 560102",
+              "phone": "+91 98765 10001",
+              "isDefault": true,
+              "active": true,
+              "status": "active",
+              "timezone": "Asia/Kolkata",
+              "createdAt": "2026-09-21T09:15:22.408Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z",
+              "assignedStaffIds": []
+            }
+          ]
+        }
+      },
+      "settings": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "users": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "roles": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "notifications": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 93,
+            "page": 1,
+            "limit": 1,
+            "pages": 93
+          },
+          "sample": [
+            {
+              "_id": "6aeeb61d91d2039a6f3d8c60",
+              "companyId": "comp_demo_seed01",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+              "event": "lead.created",
+              "channel": "in-app",
+              "title": "New lead received",
+              "body": "New website quote LD-000107 (E2E UI Lead) - Self-drive",
+              "data": {
+                "leadId": "6aeeb61d91d2039a6f3d8c5b",
+                "leadNumber": "LD-000107",
+                "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+                "name": "E2E UI Lead",
+                "summary": "New website quote LD-000107 (E2E UI Lead) - Self-drive"
+              },
+              "status": "sent",
+              "attempts": 1,
+              "idempotencyKey": "evt:lead.created:1794029085337:ra2zzijzbn",
+              "createdAt": "2026-11-07T05:24:45.343Z",
+              "updatedAt": "2026-11-07T05:24:45.350Z",
+              "__v": 0,
+              "sentAt": "2026-11-07T05:24:45.349Z"
+            }
+          ]
+        }
+      },
+      "superadminTenants": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "allSupportTickets": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "partnerDashboard": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "allPartnerCommissions": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "supportWorkspace": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      }
+    },
+    "accountant": {
+      "bookings": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "leads": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "customers": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "vehicles": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "drivers": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "payments": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 50,
+            "page": 1,
+            "limit": 1,
+            "pages": 50
+          },
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbf6b",
+              "paymentNumber": "PAY-000030",
+              "companyId": "comp_demo_seed01",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe33",
+              "bookingId": "6ab0f5aa9bcb3a0587bcbefc",
+              "customerId": "6ab0f5aa9bcb3a0587bcbe61",
+              "amount": 13220,
+              "currency": "INR",
+              "method": "Razorpay",
+              "provider": "razorpay",
+              "providerReference": "pay_rzp_29_tfn8",
+              "status": "Paid",
+              "paidAt": "2026-09-15T09:15:22.514Z",
+              "notes": "Settlement for booking PAY-000030",
+              "createdBy": "6ab0f50dab214ac6b832bebf",
+              "createdAt": "2026-09-15T09:15:22.514Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z"
+            }
+          ]
+        }
+      },
+      "invoices": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 50,
+            "page": 1,
+            "limit": 1,
+            "pages": 50
+          },
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbf3e",
+              "invoiceNumber": "INV-000035",
+              "companyId": "comp_demo_seed01",
+              "customerId": "6ab0f5aa9bcb3a0587bcbe66",
+              "lineItems": [
+                {
+                  "description": "Premium Vehicle Rental & Mobility Service",
+                  "hsnSac": "9966",
+                  "rate": 17800,
+                  "qty": 1,
+                  "amount": 17800
+                },
+                {
+                  "description": "CGST @ 9%",
+                  "amount": 1602
+                },
+                {
+                  "description": "SGST @ 9%",
+                  "amount": 1602
+                }
+              ],
+              "subtotal": 17800,
+              "discount": 0,
+              "tax": 3204,
+              "total": 2301,
+              "paid": 2301,
+              "balance": 0,
+              "sacCode": "9966",
+              "cgst": 1602,
+              "sgst": 1602,
+              "igst": 0,
+              "isInterstate": false,
+              "gstin": "29AAGHT7890M1Z5",
+              "status": "Paid",
+              "issuedAt": "2026-09-15T09:15:22.511Z",
+              "createdBy": "6ab0f50dab214ac6b832bebf",
+              "createdAt": "2026-09-15T09:15:22.511Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z",
+              "bookingId": "6ab0f5aa9bcb3a0587bcbf05",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe34"
+            }
+          ]
+        }
+      },
+      "reports": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 52,
+            "page": 1,
+            "limit": 1,
+            "pages": 52
+          },
+          "sample": [
+            {
+              "_id": "6aedeb6ad13820a5f81061f8",
+              "bookingNumber": "BK-000054",
+              "companyId": "comp_demo_seed01",
+              "customerId": "6ab0f5aa9bcb3a0587bcbe5b",
+              "leadId": "6ab0f5aa9bcb3a0587bcbeb1",
+              "quoteId": "6aedeb45d13820a5f81061d3",
+              "bookingType": "one-way",
+              "trip": {
+                "pickup": "Koramangala Hub / Airport Desk",
+                "drop": "Central Business District"
+              },
+              "vehicleId": "6ab0f5aa9bcb3a0587bcbe3d",
+              "withDriver": true,
+              "pricingSnapshot": {
+                "lineItems": [
+                  {
+                    "label": "Base fare",
+                    "amount": 0
+                  },
+                  {
+                    "label": "Extra KM (300 x 0)",
+                    "amount": 0
+                  },
+                  {
+                    "label": "Extra hours (12 x 0)",
+                    "amount": 0
+                  },
+                  {
+                    "label": "Driver charge",
+                    "amount": 500
+                  }
+                ],
+                "subtotal": 500,
+                "discount": 0,
+                "tax": 0,
+                "total": 500,
+                "quoteId": "6aedeb45d13820a5f81061d3"
+              },
+              "discountSnapshot": {
+                "discount": 0
+              },
+              "paymentSummary": {
+                "paid": 0,
+                "balance": 500
+              },
+              "status": "Driver Assigned",
+              "qrPassToken": "QR-BK-000054-2f09fa6114c437e7",
+              "notes": "Inquiry for Ananya Roy. Interested in executive chauffeur booking.",
+              "scheduledAt": "2026-11-06T19:27:00.000Z",
+              "estimatedHours": 12,
+              "createdAt": "2026-11-06T14:59:54.436Z",
+              "updatedAt": "2026-11-06T15:00:40.084Z",
+              "__v": 0,
+              "driverId": "6ab0f5aa9bcb3a0587bcbe50",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe33"
+            }
+          ]
+        }
+      },
+      "branches": {
+        "status": 200,
+        "summary": {
+          "count": 4,
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbe32",
+              "companyId": "comp_demo_seed01",
+              "name": "HSR Hub",
+              "code": "HSR",
+              "city": "Bengaluru",
+              "address": "Sector 1, HSR Layout, Bengaluru 560102",
+              "phone": "+91 98765 10001",
+              "isDefault": true,
+              "active": true,
+              "status": "active",
+              "timezone": "Asia/Kolkata",
+              "createdAt": "2026-09-21T09:15:22.408Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z",
+              "assignedStaffIds": []
+            }
+          ]
+        }
+      },
+      "settings": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "users": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "roles": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "notifications": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 92,
+            "page": 1,
+            "limit": 1,
+            "pages": 92
+          },
+          "sample": [
+            {
+              "_id": "6aeeb61d91d2039a6f3d8c60",
+              "companyId": "comp_demo_seed01",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+              "event": "lead.created",
+              "channel": "in-app",
+              "title": "New lead received",
+              "body": "New website quote LD-000107 (E2E UI Lead) - Self-drive",
+              "data": {
+                "leadId": "6aeeb61d91d2039a6f3d8c5b",
+                "leadNumber": "LD-000107",
+                "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+                "name": "E2E UI Lead",
+                "summary": "New website quote LD-000107 (E2E UI Lead) - Self-drive"
+              },
+              "status": "sent",
+              "attempts": 1,
+              "idempotencyKey": "evt:lead.created:1794029085337:ra2zzijzbn",
+              "createdAt": "2026-11-07T05:24:45.343Z",
+              "updatedAt": "2026-11-07T05:24:45.350Z",
+              "__v": 0,
+              "sentAt": "2026-11-07T05:24:45.349Z"
+            }
+          ]
+        }
+      },
+      "superadminTenants": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "allSupportTickets": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "partnerDashboard": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "allPartnerCommissions": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "supportWorkspace": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      }
+    },
+    "booking": {
+      "bookings": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 52,
+            "page": 1,
+            "limit": 1,
+            "pages": 52
+          },
+          "sample": [
+            {
+              "_id": "6aedeb6ad13820a5f81061f8",
+              "bookingNumber": "BK-000054",
+              "companyId": "comp_demo_seed01",
+              "customerId": "6ab0f5aa9bcb3a0587bcbe5b",
+              "leadId": "6ab0f5aa9bcb3a0587bcbeb1",
+              "quoteId": "6aedeb45d13820a5f81061d3",
+              "bookingType": "one-way",
+              "trip": {
+                "pickup": "Koramangala Hub / Airport Desk",
+                "drop": "Central Business District"
+              },
+              "vehicleId": "6ab0f5aa9bcb3a0587bcbe3d",
+              "withDriver": true,
+              "pricingSnapshot": {
+                "lineItems": [
+                  {
+                    "label": "Base fare",
+                    "amount": 0
+                  },
+                  {
+                    "label": "Extra KM (300 x 0)",
+                    "amount": 0
+                  },
+                  {
+                    "label": "Extra hours (12 x 0)",
+                    "amount": 0
+                  },
+                  {
+                    "label": "Driver charge",
+                    "amount": 500
+                  }
+                ],
+                "subtotal": 500,
+                "discount": 0,
+                "tax": 0,
+                "total": 500,
+                "quoteId": "6aedeb45d13820a5f81061d3"
+              },
+              "discountSnapshot": {
+                "discount": 0
+              },
+              "paymentSummary": {
+                "paid": 0,
+                "balance": 500
+              },
+              "status": "Driver Assigned",
+              "qrPassToken": "QR-BK-000054-2f09fa6114c437e7",
+              "notes": "Inquiry for Ananya Roy. Interested in executive chauffeur booking.",
+              "scheduledAt": "2026-11-06T19:27:00.000Z",
+              "estimatedHours": 12,
+              "createdAt": "2026-11-06T14:59:54.436Z",
+              "updatedAt": "2026-11-06T15:00:40.084Z",
+              "__v": 0,
+              "driverId": "6ab0f5aa9bcb3a0587bcbe50",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe33",
+              "customer": {
+                "_id": "6ab0f5aa9bcb3a0587bcbe5b",
+                "customerNumber": "CUST-00004",
+                "name": "Ananya Roy",
+                "phone": "+91 98765 60004",
+                "email": "ananya.roy@gmail.com",
+                "address": "Apartment 103, Bengaluru",
+                "corporateGst": null,
+                "savedKyc": {
+                  "drivingLicenseNumber": "DL-2020-000004",
+                  "status": "verified",
+                  "verifiedAt": "2026-09-21T09:15:22.408Z"
+                }
+              },
+              "vehicle": {
+                "_id": "6ab0f5aa9bcb3a0587bcbe3d",
+                "registrationNumber": "KA-01-EQ-1002",
+                "make": "Hyundai",
+                "model": "Creta",
+                "variant": "SX (O) 1.5 Petrol",
+                "fuelType": "Petrol",
+                "transmission": "Automatic",
+                "status": "On Trip",
+                "currentKm": 22400
+              },
+              "driver": {
+                "_id": "6ab0f5aa9bcb3a0587bcbe50",
+                "name": "Ramesh Kumar",
+                "phone": "+91 98765 50001",
+                "email": "driver1@demo.local",
+                "licenseNumber": "DL-0920150012341",
+                "rating": 4.9
+              }
+            }
+          ]
+        }
+      },
+      "leads": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "customers": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 21,
+            "page": 1,
+            "limit": 1,
+            "pages": 21
+          },
+          "sample": [
+            {
+              "_id": "6ab0f9ed341ad1a094576a76",
+              "companyId": "comp_demo_seed01",
+              "city": "All Cities",
+              "customerNumber": "CU-000003",
+              "name": "srikanth",
+              "phone": "+91 6895498498",
+              "email": "srikanth@gmail.com",
+              "address": "yuguyuy",
+              "notes": "uyuy",
+              "tags": [],
+              "status": "active",
+              "referralCode": "REF-CU-000003",
+              "dpdpConsentGiven": true,
+              "dpdpConsentAt": "2026-09-21T09:33:33.475Z",
+              "createdAt": "2026-09-21T09:33:33.475Z",
+              "updatedAt": "2026-09-21T09:33:33.475Z",
+              "__v": 0,
+              "branchId": "6ab0f5aa9bcb3a0587bcbe32"
+            }
+          ]
+        }
+      },
+      "vehicles": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "drivers": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "payments": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "invoices": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "reports": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "branches": {
+        "status": 200,
+        "summary": {
+          "count": 4,
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbe32",
+              "companyId": "comp_demo_seed01",
+              "name": "HSR Hub",
+              "code": "HSR",
+              "city": "Bengaluru",
+              "address": "Sector 1, HSR Layout, Bengaluru 560102",
+              "phone": "+91 98765 10001",
+              "isDefault": true,
+              "active": true,
+              "status": "active",
+              "timezone": "Asia/Kolkata",
+              "createdAt": "2026-09-21T09:15:22.408Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z",
+              "assignedStaffIds": []
+            }
+          ]
+        }
+      },
+      "settings": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "users": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "roles": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "notifications": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 92,
+            "page": 1,
+            "limit": 1,
+            "pages": 92
+          },
+          "sample": [
+            {
+              "_id": "6aeeb61d91d2039a6f3d8c60",
+              "companyId": "comp_demo_seed01",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+              "event": "lead.created",
+              "channel": "in-app",
+              "title": "New lead received",
+              "body": "New website quote LD-000107 (E2E UI Lead) - Self-drive",
+              "data": {
+                "leadId": "6aeeb61d91d2039a6f3d8c5b",
+                "leadNumber": "LD-000107",
+                "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+                "name": "E2E UI Lead",
+                "summary": "New website quote LD-000107 (E2E UI Lead) - Self-drive"
+              },
+              "status": "sent",
+              "attempts": 1,
+              "idempotencyKey": "evt:lead.created:1794029085337:ra2zzijzbn",
+              "createdAt": "2026-11-07T05:24:45.343Z",
+              "updatedAt": "2026-11-07T05:24:45.350Z",
+              "__v": 0,
+              "sentAt": "2026-11-07T05:24:45.349Z"
+            }
+          ]
+        }
+      },
+      "superadminTenants": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "allSupportTickets": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "partnerDashboard": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "allPartnerCommissions": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "supportWorkspace": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      }
+    },
+    "customer": {
+      "bookings": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "leads": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "customers": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "vehicles": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "drivers": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "payments": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "invoices": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "reports": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "branches": {
+        "status": 200,
+        "summary": {
+          "count": 4,
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbe32",
+              "companyId": "comp_demo_seed01",
+              "name": "HSR Hub",
+              "code": "HSR",
+              "city": "Bengaluru",
+              "address": "Sector 1, HSR Layout, Bengaluru 560102",
+              "phone": "+91 98765 10001",
+              "isDefault": true,
+              "active": true,
+              "status": "active",
+              "timezone": "Asia/Kolkata",
+              "createdAt": "2026-09-21T09:15:22.408Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z",
+              "assignedStaffIds": []
+            }
+          ]
+        }
+      },
+      "settings": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "users": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "roles": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "notifications": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 92,
+            "page": 1,
+            "limit": 1,
+            "pages": 92
+          },
+          "sample": [
+            {
+              "_id": "6aeeb61d91d2039a6f3d8c60",
+              "companyId": "comp_demo_seed01",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+              "event": "lead.created",
+              "channel": "in-app",
+              "title": "New lead received",
+              "body": "New website quote LD-000107 (E2E UI Lead) - Self-drive",
+              "data": {
+                "leadId": "6aeeb61d91d2039a6f3d8c5b",
+                "leadNumber": "LD-000107",
+                "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+                "name": "E2E UI Lead",
+                "summary": "New website quote LD-000107 (E2E UI Lead) - Self-drive"
+              },
+              "status": "sent",
+              "attempts": 1,
+              "idempotencyKey": "evt:lead.created:1794029085337:ra2zzijzbn",
+              "createdAt": "2026-11-07T05:24:45.343Z",
+              "updatedAt": "2026-11-07T05:24:45.350Z",
+              "__v": 0,
+              "sentAt": "2026-11-07T05:24:45.349Z"
+            }
+          ]
+        }
+      },
+      "superadminTenants": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "allSupportTickets": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "partnerDashboard": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "allPartnerCommissions": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "supportWorkspace": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      }
+    },
+    "driver": {
+      "bookings": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 14,
+            "page": 1,
+            "limit": 1,
+            "pages": 14
+          },
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbf1a",
+              "bookingNumber": "BK-000049",
+              "companyId": "comp_demo_seed01",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+              "customerId": "6ab0f5aa9bcb3a0587bcbe60",
+              "leadId": "6ab0f5aa9bcb3a0587bcbe6c",
+              "quoteId": "6ab0f5aa9bcb3a0587bcbebc",
+              "bookingType": "Local",
+              "trip": {
+                "pickup": "HSR Hub / Airport Terminal",
+                "drop": "Central Business District",
+                "startDateTime": "2026-10-19T09:15:22.498Z",
+                "returnAt": "2026-10-20T09:15:22.498Z"
+              },
+              "vehicleId": "6ab0f5aa9bcb3a0587bcbe44",
+              "driverId": "6ab0f5aa9bcb3a0587bcbe50",
+              "withDriver": true,
+              "packageId": "6ab0f5aa9bcb3a0587bcbeb4",
+              "pricingSnapshot": {
+                "categoryName": "Electric SUV",
+                "baseRate": 1800,
+                "days": 1,
+                "taxes": 324,
+                "total": 2124,
+                "lineItems": [
+                  {
+                    "label": "City Express (4 Hrs / 40 Km)",
+                    "amount": 1800
+                  },
+                  {
+                    "label": "GST (18%)",
+                    "amount": 324
+                  }
+                ]
+              },
+              "paymentSummary": {
+                "totalAmount": 2124,
+                "paid": 2124,
+                "balance": 0,
+                "deposit": 5000,
+                "depositStatus": "Held In Escrow"
+              },
+              "status": "Refunded",
+              "cancellation": null,
+              "pickupHandover": null,
+              "returnHandover": null,
+              "digitalContract": {
+                "contractNumber": "RA-2026-BK-000049",
+                "status": "Draft",
+                "customerName": "Rohan Deshmukh",
+                "customerPhone": "+91 98765 60009",
+                "termsVersion": "v1.0.2-standard",
+                "termsAccepted": false,
+                "signedAt": null,
+                "signatureDataUrl": null
+              },
+              "qrPassToken": "QR-BK-000049-488a9",
+              "notes": "Booking for Rohan Deshmukh - MG ZS EV (KA-01-EQ-1009)",
+              "scheduledAt": "2026-10-19T09:15:22.498Z",
+              "estimatedHours": 4,
+              "completedAt": null,
+              "createdAt": "2026-09-24T09:15:22.498Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z",
+              "customer": {
+                "_id": "6ab0f5aa9bcb3a0587bcbe60",
+                "customerNumber": "CUST-00009",
+                "name": "Rohan Deshmukh",
+                "phone": "+91 98765 60009",
+                "email": "rohan.deshmukh@gmail.com",
+                "address": "Apartment 108, Pune",
+                "corporateGst": null,
+                "savedKyc": {
+                  "drivingLicenseNumber": "DL-2020-000009",
+                  "status": "verified",
+                  "verifiedAt": "2026-09-21T09:15:22.408Z"
+                }
+              },
+              "vehicle": {
+                "_id": "6ab0f5aa9bcb3a0587bcbe44",
+                "registrationNumber": "KA-01-EQ-1009",
+                "make": "MG",
+                "model": "ZS EV",
+                "variant": "Exclusive Pro",
+                "fuelType": "Electric",
+                "transmission": "Automatic",
+                "status": "Maintenance",
+                "currentKm": 19800
+              },
+              "driver": {
+                "_id": "6ab0f5aa9bcb3a0587bcbe50",
+                "name": "Ramesh Kumar",
+                "phone": "+91 98765 50001",
+                "email": "driver1@demo.local",
+                "licenseNumber": "DL-0920150012341",
+                "rating": 4.9
+              }
+            }
+          ]
+        }
+      },
+      "leads": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "customers": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "vehicles": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "drivers": {
+        "status": 200,
+        "summary": {
+          "count": 2,
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbe50",
+              "companyId": "comp_demo_seed01",
+              "branchIds": [
+                "6ab0f5aa9bcb3a0587bcbe32"
+              ],
+              "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+              "city": "Bengaluru",
+              "name": "Ramesh Kumar",
+              "phone": "+91 98765 50001",
+              "email": "driver1@demo.local",
+              "gender": "Male",
+              "address": "Sector 1, HSR Layout, Bengaluru",
+              "licenseNumber": "DL-0920150012341",
+              "licenseType": "Commercial Light & Heavy Vehicle",
+              "licenseExpiry": "2028-09-10T09:15:22.465Z",
+              "drivingExperienceYears": 8,
+              "preferredShift": "Day Shift (06:00 - 18:00)",
+              "policeVerificationStatus": "Cleared ✓",
+              "backgroundCheckStatus": "Passed",
+              "status": "Available",
+              "availability": true,
+              "rating": 4.9,
+              "payStructure": "Monthly Base + Trip Batta",
+              "baseSalary": 22000,
+              "hourlyRate": 150,
+              "bankAccountNumber": "501004589210",
+              "ifscCode": "HDFC0001234",
+              "createdAt": "2026-09-21T09:15:22.408Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z"
+            }
+          ]
+        }
+      },
+      "payments": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "invoices": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "reports": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "branches": {
+        "status": 200,
+        "summary": {
+          "count": 4,
+          "sample": [
+            {
+              "_id": "6ab0f5aa9bcb3a0587bcbe32",
+              "companyId": "comp_demo_seed01",
+              "name": "HSR Hub",
+              "code": "HSR",
+              "city": "Bengaluru",
+              "address": "Sector 1, HSR Layout, Bengaluru 560102",
+              "phone": "+91 98765 10001",
+              "isDefault": true,
+              "active": true,
+              "status": "active",
+              "timezone": "Asia/Kolkata",
+              "createdAt": "2026-09-21T09:15:22.408Z",
+              "updatedAt": "2026-09-21T09:15:22.408Z",
+              "assignedStaffIds": []
+            }
+          ]
+        }
+      },
+      "settings": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "users": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "roles": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "notifications": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "meta": {
+            "total": 92,
+            "page": 1,
+            "limit": 1,
+            "pages": 92
+          },
+          "sample": [
+            {
+              "_id": "6aeeb61d91d2039a6f3d8c60",
+              "companyId": "comp_demo_seed01",
+              "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+              "event": "lead.created",
+              "channel": "in-app",
+              "title": "New lead received",
+              "body": "New website quote LD-000107 (E2E UI Lead) - Self-drive",
+              "data": {
+                "leadId": "6aeeb61d91d2039a6f3d8c5b",
+                "leadNumber": "LD-000107",
+                "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+                "name": "E2E UI Lead",
+                "summary": "New website quote LD-000107 (E2E UI Lead) - Self-drive"
+              },
+              "status": "sent",
+              "attempts": 1,
+              "idempotencyKey": "evt:lead.created:1794029085337:ra2zzijzbn",
+              "createdAt": "2026-11-07T05:24:45.343Z",
+              "updatedAt": "2026-11-07T05:24:45.350Z",
+              "__v": 0,
+              "sentAt": "2026-11-07T05:24:45.349Z"
+            }
+          ]
+        }
+      },
+      "superadminTenants": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "allSupportTickets": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "partnerDashboard": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "allPartnerCommissions": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "supportWorkspace": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      }
+    },
+    "support": {
+      "bookings": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "leads": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "customers": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "vehicles": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "drivers": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "payments": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "invoices": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "reports": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "branches": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "sample": [
+            {
+              "_id": "6aed8865f532d278913b4acb",
+              "companyId": "platform_global",
+              "name": "Hyderabad Main Hub",
+              "code": "HYD-01",
+              "city": "Hyderabad",
+              "address": "Hitec City Main Hub",
+              "phone": "+91 98765 43210",
+              "active": true,
+              "isDefault": true,
+              "assignedStaffIds": [],
+              "allowSettingsAccess": true,
+              "timezone": "Asia/Kolkata",
+              "status": "active",
+              "createdAt": "2026-11-06T07:57:25.048Z",
+              "updatedAt": "2026-11-06T07:57:25.048Z",
+              "__v": 0
+            }
+          ]
+        }
+      },
+      "settings": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "users": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "roles": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "notifications": {
+        "status": 200,
+        "summary": {
+          "count": 0,
+          "meta": {
+            "total": 0,
+            "page": 1,
+            "limit": 1,
+            "pages": 0
+          },
+          "sample": []
+        }
+      },
+      "superadminTenants": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "allSupportTickets": {
+        "status": 200,
+        "summary": {
+          "count": 2,
+          "sample": [
+            {
+              "_id": "6aed89a6f532d278913b4f45",
+              "ticketId": "TK-1001",
+              "tenantId": "COMP-101",
+              "companyId": "COMP-101",
+              "tenantName": "Metro Car Rentals",
+              "adminEmail": "admin@metro.com",
+              "subject": "OBD-II Telematics Data Feed Sync Delay",
+              "description": "Vehicle GPS latency is around 30 seconds instead of real-time.",
+              "category": "Vehicle Telematics",
+              "priority": "HIGH",
+              "status": "in_progress",
+              "assignedTo": "Rahul Sharma (Support Engineer)",
+              "firstResponseDueAt": "2026-11-06T10:02:46.804Z",
+              "resolutionDueAt": "2026-11-08T08:02:46.804Z",
+              "isFirstResponseBreached": false,
+              "isResolutionBreached": false,
+              "comments": [
+                {
+                  "senderName": "Metro Admin",
+                  "senderRole": "TENANT_ADMIN",
+                  "text": "Vehicle GPS latency is around 30 seconds.",
+                  "createdAt": "2026-11-06T08:02:46.804Z"
+                },
+                {
+                  "senderName": "Rahul Sharma",
+                  "senderRole": "SUPPORT_ENGINEER",
+                  "text": "Investigating Telematics MQTT Gateway socket throughput.",
+                  "createdAt": "2026-11-06T08:17:46.804Z"
+                }
+              ],
+              "notificationsLog": [],
+              "createdAt": "2026-11-06T08:02:46.807Z",
+              "updatedAt": "2026-11-06T08:02:46.807Z",
+              "__v": 0,
+              "ticketNumber": "TK-1001",
+              "firstResponseHoursLeft": 0,
+              "resolutionHoursLeft": 26
+            }
+          ]
+        }
+      },
+      "partnerDashboard": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "allPartnerCommissions": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "supportWorkspace": {
+        "status": 200,
+        "summary": {
+          "count": 2,
+          "sample": [
+            {
+              "_id": "6aed89a6f532d278913b4f45",
+              "ticketId": "TK-1001",
+              "tenantId": "COMP-101",
+              "companyId": "COMP-101",
+              "tenantName": "Metro Car Rentals",
+              "adminEmail": "admin@metro.com",
+              "subject": "OBD-II Telematics Data Feed Sync Delay",
+              "description": "Vehicle GPS latency is around 30 seconds instead of real-time.",
+              "category": "Vehicle Telematics",
+              "priority": "HIGH",
+              "status": "in_progress",
+              "assignedTo": "Rahul Sharma (Support Engineer)",
+              "firstResponseDueAt": "2026-11-06T10:02:46.804Z",
+              "resolutionDueAt": "2026-11-08T08:02:46.804Z",
+              "isFirstResponseBreached": false,
+              "isResolutionBreached": false,
+              "comments": [
+                {
+                  "senderName": "Metro Admin",
+                  "senderRole": "TENANT_ADMIN",
+                  "text": "Vehicle GPS latency is around 30 seconds.",
+                  "createdAt": "2026-11-06T08:02:46.804Z"
+                },
+                {
+                  "senderName": "Rahul Sharma",
+                  "senderRole": "SUPPORT_ENGINEER",
+                  "text": "Investigating Telematics MQTT Gateway socket throughput.",
+                  "createdAt": "2026-11-06T08:17:46.804Z"
+                }
+              ],
+              "notificationsLog": [],
+              "createdAt": "2026-11-06T08:02:46.807Z",
+              "updatedAt": "2026-11-06T08:02:46.807Z",
+              "__v": 0
+            }
+          ]
+        }
+      }
+    },
+    "partner": {
+      "bookings": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "leads": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "customers": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "vehicles": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "drivers": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "payments": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "invoices": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "reports": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "branches": {
+        "status": 200,
+        "summary": {
+          "count": 1,
+          "sample": [
+            {
+              "_id": "6aed8865f532d278913b4acb",
+              "companyId": "platform_global",
+              "name": "Hyderabad Main Hub",
+              "code": "HYD-01",
+              "city": "Hyderabad",
+              "address": "Hitec City Main Hub",
+              "phone": "+91 98765 43210",
+              "active": true,
+              "isDefault": true,
+              "assignedStaffIds": [],
+              "allowSettingsAccess": true,
+              "timezone": "Asia/Kolkata",
+              "status": "active",
+              "createdAt": "2026-11-06T07:57:25.048Z",
+              "updatedAt": "2026-11-06T07:57:25.048Z",
+              "__v": 0
+            }
+          ]
+        }
+      },
+      "settings": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "users": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "roles": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "notifications": {
+        "status": 200,
+        "summary": {
+          "count": 0,
+          "meta": {
+            "total": 0,
+            "page": 1,
+            "limit": 1,
+            "pages": 0
+          },
+          "sample": []
+        }
+      },
+      "superadminTenants": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "allSupportTickets": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      },
+      "partnerDashboard": {
+        "status": 200,
+        "summary": {
+          "keys": [
+            "name",
+            "email",
+            "role",
+            "promoCode",
+            "commissionType",
+            "commissionValue",
+            "weeklyEarnings",
+            "monthlyEarnings",
+            "allTimeEarnings",
+            "referrals"
+          ]
+        }
+      },
+      "allPartnerCommissions": {
+        "status": 200,
+        "summary": {
+          "keys": [
+            "timeframe",
+            "totalWeeklyCommissions",
+            "totalMonthlyCommissions",
+            "totalAllTimeCommissions",
+            "activePartnerCount",
+            "partners"
+          ]
+        }
+      },
+      "supportWorkspace": {
+        "status": 403,
+        "summary": {
+          "keys": [
+            "success",
+            "statusCode",
+            "code",
+            "message",
+            "path",
+            "timestamp"
+          ]
+        }
+      }
+    }
+  },
+  "special": {
+    "allSupportTickets": {
+      "status": 200,
+      "summary": {
+        "count": 2,
+        "sample": [
+          {
+            "_id": "6aed89a6f532d278913b4f45",
+            "ticketId": "TK-1001",
+            "tenantId": "COMP-101",
+            "companyId": "COMP-101",
+            "tenantName": "Metro Car Rentals",
+            "adminEmail": "admin@metro.com",
+            "subject": "OBD-II Telematics Data Feed Sync Delay",
+            "description": "Vehicle GPS latency is around 30 seconds instead of real-time.",
+            "category": "Vehicle Telematics",
+            "priority": "HIGH",
+            "status": "in_progress",
+            "assignedTo": "Rahul Sharma (Support Engineer)",
+            "firstResponseDueAt": "2026-11-06T10:02:46.804Z",
+            "resolutionDueAt": "2026-11-08T08:02:46.804Z",
+            "isFirstResponseBreached": false,
+            "isResolutionBreached": false,
+            "comments": [
+              {
+                "senderName": "Metro Admin",
+                "senderRole": "TENANT_ADMIN",
+                "text": "Vehicle GPS latency is around 30 seconds.",
+                "createdAt": "2026-11-06T08:02:46.804Z"
+              },
+              {
+                "senderName": "Rahul Sharma",
+                "senderRole": "SUPPORT_ENGINEER",
+                "text": "Investigating Telematics MQTT Gateway socket throughput.",
+                "createdAt": "2026-11-06T08:17:46.804Z"
+              }
+            ],
+            "notificationsLog": [],
+            "createdAt": "2026-11-06T08:02:46.807Z",
+            "updatedAt": "2026-11-06T08:02:46.807Z",
+            "__v": 0,
+            "ticketNumber": "TK-1001",
+            "firstResponseHoursLeft": 0,
+            "resolutionHoursLeft": 26
+          }
+        ]
+      }
+    },
+    "otherTenantSupport": {
+      "status": 200,
+      "summary": {
+        "count": 1,
+        "sample": [
+          {
+            "_id": "6aed89a6f532d278913b4f45",
+            "ticketId": "TK-1001",
+            "tenantId": "COMP-101",
+            "companyId": "COMP-101",
+            "tenantName": "Metro Car Rentals",
+            "adminEmail": "admin@metro.com",
+            "subject": "OBD-II Telematics Data Feed Sync Delay",
+            "description": "Vehicle GPS latency is around 30 seconds instead of real-time.",
+            "category": "Vehicle Telematics",
+            "priority": "HIGH",
+            "status": "in_progress",
+            "assignedTo": "Rahul Sharma (Support Engineer)",
+            "firstResponseDueAt": "2026-11-06T10:02:46.804Z",
+            "resolutionDueAt": "2026-11-08T08:02:46.804Z",
+            "isFirstResponseBreached": false,
+            "isResolutionBreached": false,
+            "comments": [
+              {
+                "senderName": "Metro Admin",
+                "senderRole": "TENANT_ADMIN",
+                "text": "Vehicle GPS latency is around 30 seconds.",
+                "createdAt": "2026-11-06T08:02:46.804Z"
+              },
+              {
+                "senderName": "Rahul Sharma",
+                "senderRole": "SUPPORT_ENGINEER",
+                "text": "Investigating Telematics MQTT Gateway socket throughput.",
+                "createdAt": "2026-11-06T08:17:46.804Z"
+              }
+            ],
+            "notificationsLog": [],
+            "createdAt": "2026-11-06T08:02:46.807Z",
+            "updatedAt": "2026-11-06T08:02:46.807Z",
+            "__v": 0
+          }
+        ]
+      }
+    },
+    "otherTenantPayouts": {
+      "status": 200,
+      "summary": {
+        "count": 0,
+        "sample": []
+      }
+    },
+    "tenants": {
+      "status": 403,
+      "summary": {
+        "keys": [
+          "success",
+          "statusCode",
+          "code",
+          "message",
+          "path",
+          "timestamp"
+        ]
+      }
+    },
+    "partnerDashboard": {
+      "status": 403,
+      "summary": {
+        "keys": [
+          "success",
+          "statusCode",
+          "code",
+          "message",
+          "path",
+          "timestamp"
+        ]
+      }
+    },
+    "driverMe": {
+      "status": 404,
+      "summary": {
+        "keys": [
+          "success",
+          "statusCode",
+          "code",
+          "message",
+          "correlationId",
+          "path",
+          "timestamp"
+        ]
+      }
+    },
+    "driverBookings": {
+      "status": 200,
+      "summary": {
+        "count": 14,
+        "meta": {
+          "total": 14,
+          "page": 1,
+          "limit": 100,
+          "pages": 1
+        },
+        "sample": [
+          {
+            "_id": "6ab0f5aa9bcb3a0587bcbf1a",
+            "bookingNumber": "BK-000049",
+            "companyId": "comp_demo_seed01",
+            "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+            "customerId": "6ab0f5aa9bcb3a0587bcbe60",
+            "leadId": "6ab0f5aa9bcb3a0587bcbe6c",
+            "quoteId": "6ab0f5aa9bcb3a0587bcbebc",
+            "bookingType": "Local",
+            "trip": {
+              "pickup": "HSR Hub / Airport Terminal",
+              "drop": "Central Business District",
+              "startDateTime": "2026-10-19T09:15:22.498Z",
+              "returnAt": "2026-10-20T09:15:22.498Z"
+            },
+            "vehicleId": "6ab0f5aa9bcb3a0587bcbe44",
+            "driverId": "6ab0f5aa9bcb3a0587bcbe50",
+            "withDriver": true,
+            "packageId": "6ab0f5aa9bcb3a0587bcbeb4",
+            "pricingSnapshot": {
+              "categoryName": "Electric SUV",
+              "baseRate": 1800,
+              "days": 1,
+              "taxes": 324,
+              "total": 2124,
+              "lineItems": [
+                {
+                  "label": "City Express (4 Hrs / 40 Km)",
+                  "amount": 1800
+                },
+                {
+                  "label": "GST (18%)",
+                  "amount": 324
+                }
+              ]
+            },
+            "paymentSummary": {
+              "totalAmount": 2124,
+              "paid": 2124,
+              "balance": 0,
+              "deposit": 5000,
+              "depositStatus": "Held In Escrow"
+            },
+            "status": "Refunded",
+            "cancellation": null,
+            "pickupHandover": null,
+            "returnHandover": null,
+            "digitalContract": {
+              "contractNumber": "RA-2026-BK-000049",
+              "status": "Draft",
+              "customerName": "Rohan Deshmukh",
+              "customerPhone": "+91 98765 60009",
+              "termsVersion": "v1.0.2-standard",
+              "termsAccepted": false,
+              "signedAt": null,
+              "signatureDataUrl": null
+            },
+            "qrPassToken": "QR-BK-000049-488a9",
+            "notes": "Booking for Rohan Deshmukh - MG ZS EV (KA-01-EQ-1009)",
+            "scheduledAt": "2026-10-19T09:15:22.498Z",
+            "estimatedHours": 4,
+            "completedAt": null,
+            "createdAt": "2026-09-24T09:15:22.498Z",
+            "updatedAt": "2026-09-21T09:15:22.408Z",
+            "customer": {
+              "_id": "6ab0f5aa9bcb3a0587bcbe60",
+              "customerNumber": "CUST-00009",
+              "name": "Rohan Deshmukh",
+              "phone": "+91 98765 60009",
+              "email": "rohan.deshmukh@gmail.com",
+              "address": "Apartment 108, Pune",
+              "corporateGst": null,
+              "savedKyc": {
+                "drivingLicenseNumber": "DL-2020-000009",
+                "status": "verified",
+                "verifiedAt": "2026-09-21T09:15:22.408Z"
+              }
+            },
+            "vehicle": {
+              "_id": "6ab0f5aa9bcb3a0587bcbe44",
+              "registrationNumber": "KA-01-EQ-1009",
+              "make": "MG",
+              "model": "ZS EV",
+              "variant": "Exclusive Pro",
+              "fuelType": "Electric",
+              "transmission": "Automatic",
+              "status": "Maintenance",
+              "currentKm": 19800
+            },
+            "driver": {
+              "_id": "6ab0f5aa9bcb3a0587bcbe50",
+              "name": "Ramesh Kumar",
+              "phone": "+91 98765 50001",
+              "email": "driver1@demo.local",
+              "licenseNumber": "DL-0920150012341",
+              "rating": 4.9
+            }
+          }
+        ]
+      }
+    },
+    "driverDirectory": {
+      "status": 200,
+      "summary": {
+        "count": 2,
+        "sample": [
+          {
+            "_id": "6ab0f5aa9bcb3a0587bcbe50",
+            "companyId": "comp_demo_seed01",
+            "branchIds": [
+              "6ab0f5aa9bcb3a0587bcbe32"
+            ],
+            "branchId": "6ab0f5aa9bcb3a0587bcbe32",
+            "city": "Bengaluru",
+            "name": "Ramesh Kumar",
+            "phone": "+91 98765 50001",
+            "email": "driver1@demo.local",
+            "gender": "Male",
+            "address": "Sector 1, HSR Layout, Bengaluru",
+            "licenseNumber": "DL-0920150012341",
+            "licenseType": "Commercial Light & Heavy Vehicle",
+            "licenseExpiry": "2028-09-10T09:15:22.465Z",
+            "drivingExperienceYears": 8,
+            "preferredShift": "Day Shift (06:00 - 18:00)",
+            "policeVerificationStatus": "Cleared ✓",
+            "backgroundCheckStatus": "Passed",
+            "status": "Available",
+            "availability": true,
+            "rating": 4.9,
+            "payStructure": "Monthly Base + Trip Batta",
+            "baseSalary": 22000,
+            "hourlyRate": 150,
+            "bankAccountNumber": "501004589210",
+            "ifscCode": "HDFC0001234",
+            "createdAt": "2026-09-21T09:15:22.408Z",
+            "updatedAt": "2026-09-21T09:15:22.408Z"
+          }
+        ]
+      }
+    },
+    "register": {
+      "status": 404,
+      "body": "{\"success\":false,\"statusCode\":404,\"code\":\"Not Found\",\"message\":\"Cannot POST /api/v1/auth/register\",\"path\":\"/api/v1/auth/register\",\"timestamp\":\"2026-11-07T05:49:32.388Z\"}"
+    }
+  }
+}

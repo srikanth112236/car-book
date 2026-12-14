@@ -8,6 +8,7 @@ export class Tenant {
   @Prop({ required: true }) name: string;
   @Prop({ required: true, unique: true, lowercase: true, trim: true }) slug: string;
   @Prop({ required: true, unique: true, index: true }) companyId: string;
+  @Prop({ index: true }) accountId?: string;
   @Prop({ required: true, lowercase: true, trim: true }) adminEmail: string;
   @Prop({ required: true }) adminUserId: string;
 
@@ -29,6 +30,12 @@ export class Tenant {
   @Prop({ default: false })
   onboardingCompleted: boolean;
 
+  @Prop({ default: 1, min: 1, max: 20 })
+  onboardingStep: number;
+
+  @Prop({ type: Object, default: {} })
+  onboardingChecklist: Record<string, any>;
+
   @Prop()
   trialExpiresAt?: Date;
 
@@ -43,6 +50,13 @@ export class Tenant {
 
   @Prop()
   subscriptionExpiresAt?: Date;
+
+  // SuperAdmin per-tenant entitlement overrides. Undefined inherits the plan.
+  @Prop({ type: Object, default: {} })
+  limitOverrides?: Record<string, number>;
+
+  @Prop({ type: Object, default: {} })
+  featureOverrides?: Record<string, boolean>;
 
   // SuperAdmin Dynamic Quota & Expiry Overrides
   @Prop()
@@ -59,6 +73,9 @@ export class Tenant {
 
   @Prop()
   customTrialStaffLimit?: number;
+
+  @Prop()
+  customTrialMonthlyRevenueCapINR?: number;
 
   @Prop()
   lastExpiryAlertSentAt?: Date;

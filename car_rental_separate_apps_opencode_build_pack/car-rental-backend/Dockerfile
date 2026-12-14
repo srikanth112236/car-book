@@ -1,7 +1,7 @@
 # Multi-stage Dockerfile for NestJS API
 
 # Stage 1: Build phase
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /app
 
 # Copy dependency manifests
@@ -15,7 +15,7 @@ COPY src ./src
 RUN npm run build
 
 # Stage 2: Production runtime phase
-FROM node:20-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 

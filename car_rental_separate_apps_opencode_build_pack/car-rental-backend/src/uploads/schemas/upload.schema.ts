@@ -11,6 +11,12 @@ export class Upload {
   @Prop({ required: true }) fileRef: string;
   @Prop() mime?: string;
   @Prop() size?: number;
+  @Prop() sha256?: string;
+  @Prop({ default: 'pending', enum: ['pending', 'clean', 'rejected', 'not_scanned'] }) avStatus?: string;
+  @Prop() avCheckedAt?: Date;
+  @Prop() avEngine?: string;
+  @Prop({ default: false }) legalHold?: boolean;
+  @Prop() retentionUntil?: Date;
   @Prop({ index: true }) purpose?: string;
   @Prop({ default: () => new Date() }) createdAt: Date;
 }

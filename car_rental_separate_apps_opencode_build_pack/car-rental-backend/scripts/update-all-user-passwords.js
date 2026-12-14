@@ -1,20 +1,29 @@
+require('dotenv').config();
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+const { randomInt } = require('crypto');
 
-function generateDefaultPassword(name, phone, role = 'CUSTOMER') {
+function generateTempPassword(name, role = 'CUSTOMER') {
   const cleanName = (name || '').trim();
-  const digits = (phone || '').replace(/\D/g, '');
-  const last4 = digits.length >= 4 ? digits.slice(-4) : '1234';
   const isCustomer = (role || '').toUpperCase() === 'CUSTOMER';
-  let namePart = cleanName;
-  if (!namePart) {
-    namePart = isCustomer ? 'Customer' : 'Admin';
-  }
-  return `${namePart}@${last4}`;
+  const namePart = cleanName || (isCustomer ? 'Customer' : 'Admin');
+  return `${namePart}@${randomInt(0, 1_000_000).toString().padStart(6, '0')}`;
 }
 
 async function updatePasswords() {
-  await mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/car-rental');
+  const confirmed =
+    process.env.CONFIRM_RESET_ALL_PASSWORDS === 'true' ||
+    process.argv.includes('--yes');
+  if (!confirmed) {
+    console.error(
+      'Refusing to reset every password. Re-run with CONFIRM_RESET_ALL_PASSWORDS=true or --yes.',
+    );
+    process.exit(1);
+  }
+
+  await mongoose.connect(
+    process.env.MONGODB_URI || 'mongodb://localhost:27017/car-rental',
+  );
   const db = mongoose.connection.db;
   const users = await db.collection('users').find({}).toArray();
 
@@ -22,12 +31,11 @@ async function updatePasswords() {
   const updatedList = [];
 
   for (const u of users) {
-    const rawPass = generateDefaultPassword(u.name, u.phone, u.role);
+    const rawPass = generateTempPassword(u.name, u.role);
     const passwordHash = await bcrypt.hash(rawPass, 10);
-    await db.collection('users').updateOne(
-      { _id: u._id },
-      { $set: { passwordHash } }
-    );
+    await db
+      .collection('users')
+      .updateOne({ _id: u._id }, { $set: { passwordHash } });
     updatedList.push({
       email: u.email,
       name: u.name,
@@ -39,7 +47,13 @@ async function updatePasswords() {
   }
 
   console.table(updatedList);
+  console.log(
+    'Store these one-time passwords securely and distribute them privately.',
+  );
   await mongoose.disconnect();
 }
 
-updatePasswords().catch(console.error);
+updatePasswords().catch((err) => {
+  console.error('Error resetting passwords:', err);
+  process.exit(1);
+});

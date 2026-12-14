@@ -18,13 +18,14 @@ npm run build
 npm run start:dev      # or node dist/main
 ```
 
-Seed admin on boot: `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` / `SEED_COMPANY_ID`.
+Platform SuperAdmin seeding is opt-in: set `SEED_SUPERADMIN_EMAIL` / `SEED_SUPERADMIN_PASSWORD`, or leave them unset to skip seeding. Tenant admins are created through the app (or the demo seed script). `SEED_COMPANY_ID` only supplies a fallback company for legacy/public lead endpoints.
 
 ## Verify
 
 - `GET /api/v1/health`, `GET /api/v1/health/ready`
 - Swagger: `/api/docs`
 - `npm test` (pricing, booking state machine, AI output validation)
+- End-to-end: `npm run test:e2e` in `../car-rental-frontend` (Playwright, system Chrome). This package has no Jest e2e config; the API/UI suite lives in the frontend.
 - Realtime: Socket.IO namespace `/realtime` with `{ auth: { token } }`
 
 ## Implemented

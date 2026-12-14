@@ -12,15 +12,20 @@ export class CompanySettings {
   @Prop() contactEmail?: string;
   @Prop() contactPhone?: string;
   @Prop() taxId?: string;
+  @Prop() gstin?: string;
+  @Prop() stateCode?: string;
+  @Prop({ default: false }) gstEnabled?: boolean;
   @Prop({ default: 0 }) taxRate?: number;
   @Prop({ default: 'INR' }) currency?: string;
   @Prop({ default: 'Asia/Kolkata' }) timezone?: string;
   @Prop({ type: Object, default: {} }) bookingRules?: Record<string, any>;
+  @Prop({ default: 499 }) doorstepFee?: number;
   @Prop({ type: Object, default: {} }) cancellationPolicy?: Record<string, any>;
   @Prop({ type: Object, default: {} }) rewardRules?: Record<string, any>;
   @Prop({ type: Object, default: {} }) referralRules?: Record<string, any>;
   @Prop({ type: Object, default: {} }) paymentSettings?: Record<string, any>;
   @Prop({ type: Object, default: {} }) notificationSettings?: Record<string, any>;
+  @Prop({ type: Object, default: {} }) approvals?: Record<string, any>;
   @Prop({ type: Object, default: {} }) integrations?: Record<string, any>;
   @Prop({ type: Object, default: {} }) leadScoringRules?: Record<string, any>;
 }

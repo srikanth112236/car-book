@@ -12,6 +12,9 @@ export default registerAs('app', () => {
     if (!process.env.JWT_REFRESH_SECRET || jwtRefreshSecret.includes('change-me')) {
       throw new Error('FATAL SECURITY ERROR: Insecure JWT_REFRESH_SECRET in production mode.');
     }
+    if (!process.env.FIELD_ENCRYPTION_KEY || process.env.FIELD_ENCRYPTION_KEY.includes('change-me')) {
+      throw new Error('FATAL SECURITY ERROR: FIELD_ENCRYPTION_KEY is required in production.');
+    }
   }
 
   return {
@@ -29,8 +32,6 @@ export default registerAs('app', () => {
     metaWebhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN ?? '',
     uploadDir: process.env.UPLOAD_DIR ?? './uploads',
     maxUploadMb: parseInt(process.env.MAX_UPLOAD_MB ?? '10', 10),
-    seedAdminEmail: process.env.SEED_ADMIN_EMAIL ?? 'admin@company.local',
-    seedAdminPassword: process.env.SEED_ADMIN_PASSWORD ?? 'Admin@123',
     seedCompanyId: process.env.SEED_COMPANY_ID ?? 'company_default',
   };
 });

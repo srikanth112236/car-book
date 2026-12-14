@@ -4,19 +4,34 @@ import { join } from 'path';
 import { MongooseModule, InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
-import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { TenantThrottlerGuard } from './common/guards/tenant-throttler.guard';
 import { JwtModule } from '@nestjs/jwt';
 import configuration from './config/configuration';
 import { GlobalExceptionFilter } from './common/filters/http-exception.filter';
 import { CorrelationInterceptor } from './common/interceptors/correlation.interceptor';
+import { AuditInterceptor } from './common/interceptors/audit.interceptor';
+import { MetricsModule } from './common/metrics/metrics.module';
+import { MetricsInterceptor } from './common/metrics/metrics.interceptor';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { TenantLifecycleGuard } from './common/guards/tenant-lifecycle.guard';
 import { FeatureGuard } from './common/guards/feature.guard';
+import { MfaPolicyGuard } from './common/guards/mfa-policy.guard';
 import { CounterService } from './common/utils/counter.service';
+import { CounterSyncService } from './common/utils/counter-sync.service';
 import { IndexCleanupService } from './common/utils/index-cleanup.service';
+import { SchedulerService } from './common/scheduler/scheduler.service';
+import { QuotaModule } from './common/utils/quota.module';
 import { AuditModule } from './common/audit/audit.module';
+import { TurnstileModule } from './common/security/turnstile.module';
 import { RedisModule } from './redis/redis.module';
+import { QueueModule } from './common/queue/queue.module';
 import { EventsModule } from './events/events.module';
+import { OutboxModule } from './common/outbox/outbox.module';
+import { ApprovalsModule } from './common/approvals/approvals.module';
+import { TenantLifecycleModule } from './common/lifecycle/tenant-lifecycle.module';
+import { AssetAllocationModule } from './common/allocation/asset-allocation.module';
+import { CatalogueModule } from './catalogue/catalogue.module';
 import { HealthModule } from './health/health.module';
 import { MetaWebhookModule } from './meta-webhook/meta-webhook.module';
 import { AuthModule } from './auth/auth.module';
@@ -24,11 +39,14 @@ import { UsersModule } from './users/users.module';
 import { RolesModule } from './roles/roles.module';
 import { CrmModule } from './crm/crm.module';
 import { BookingsModule } from './bookings/bookings.module';
+import { BookingStateModule } from './bookings/booking-state.module';
+import { InspectionsModule } from './inspections/inspections.module';
 import { FleetModule } from './fleet/fleet.module';
 import { FinanceModule } from './finance/finance.module';
 import { RewardsModule } from './rewards/rewards.module';
 import { SettingsModule } from './settings/settings.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { PushModule } from './push/push.module';
 import { ReportsModule } from './reports/reports.module';
 import { AiModule } from './ai/ai.module';
 import { UploadsModule } from './uploads/uploads.module';
@@ -36,11 +54,18 @@ import { PortalModule } from './portal/portal.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { SaasBillingModule } from './saas-billing/saas-billing.module';
 import { SuperadminModule } from './superadmin/superadmin.module';
+import { ContentModule } from './content/content.module';
+import { ExternalModule } from './external/external.module';
+import { AccountsModule } from './accounts/accounts.module';
+import { PilotUatModule } from './pilot-uat/pilot-uat.module';
+import { PilotModule } from './pilot/pilot.module';
+import { OpsModule } from './operations/ops.module';
 import { UsersService } from './users/users.service';
 import { RolesService } from './roles/roles.service';
 import { ALL_PERMISSIONS } from './roles/dto/role.dto';
 import { User, UserSchema } from './users/schemas/user.schema';
 import { Role, RoleSchema } from './roles/schemas/role.schema';
+import { WorkspaceMembership, WorkspaceMembershipSchema } from './auth/schemas/workspace-membership.schema';
 import { Customer, CustomerSchema } from './crm/schemas/customer.schema';
 import { Vehicle, VehicleSchema } from './fleet/schemas/vehicle.schema';
 import { Driver, DriverSchema } from './fleet/schemas/driver.schema';
@@ -65,13 +90,17 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
       }),
     }),
     ThrottlerModule.forRoot([
-      { name: 'default', ttl: 60000, limit: 1000 },
-      { name: 'auth', ttl: 60000, limit: 60 },
+      { name: 'default', ttl: 60000, limit: Number(process.env.THROTTLE_DEFAULT_LIMIT ?? 5000) },
+      // `auth` is a named bucket that auth routes narrow with @Throttle.
+      // Every route receives all named throttlers, so a low global default
+      // here would cap every endpoint (e.g. reports) at that limit.
+      { name: 'auth', ttl: 60000, limit: Number(process.env.THROTTLE_AUTH_LIMIT ?? 5000) },
     ]),
     JwtModule.register({ global: true }),
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
       { name: Role.name, schema: RoleSchema },
+      { name: WorkspaceMembership.name, schema: WorkspaceMembershipSchema },
       { name: Tenant.name, schema: TenantSchema },
       { name: Customer.name, schema: CustomerSchema },
       { name: Vehicle.name, schema: VehicleSchema },
@@ -82,8 +111,17 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
       { name: PlatformSettings.name, schema: PlatformSettingsSchema },
     ]),
     RedisModule,
+    QueueModule,
+    MetricsModule,
+    OutboxModule,
+    ApprovalsModule,
+    TenantLifecycleModule,
+    AssetAllocationModule,
+    CatalogueModule,
     EventsModule,
     AuditModule,
+    TurnstileModule,
+    QuotaModule,
     HealthModule,
     MetaWebhookModule,
     AuthModule,
@@ -91,11 +129,14 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
     RolesModule,
     SettingsModule,
     CrmModule,
+    BookingStateModule,
     BookingsModule,
+    InspectionsModule,
     FleetModule,
     FinanceModule,
     RewardsModule,
     NotificationsModule,
+    PushModule,
     ReportsModule,
     AiModule,
     UploadsModule,
@@ -103,15 +144,26 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
     SubscriptionsModule,
     SuperadminModule,
     SaasBillingModule,
+    ContentModule,
+    ExternalModule,
+    AccountsModule,
+    PilotUatModule,
+    PilotModule,
+    OpsModule,
   ],
   providers: [
     CounterService,
+    CounterSyncService,
     IndexCleanupService,
+    SchedulerService,
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },
     { provide: APP_INTERCEPTOR, useClass: CorrelationInterceptor },
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_INTERCEPTOR, useClass: MetricsInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
+    { provide: APP_GUARD, useClass: TenantThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: TenantLifecycleGuard },
+    { provide: APP_GUARD, useClass: MfaPolicyGuard },
     { provide: APP_GUARD, useClass: FeatureGuard },
   ],
 })
@@ -124,16 +176,28 @@ export class AppModule implements OnApplicationBootstrap {
   ) {}
 
   async onApplicationBootstrap() {
+    // Platform SuperAdmin seeding is opt-in via environment variables.
+    // Never ship a hard-coded default password in the source tree.
+    const email = this.config.get<string>('SEED_SUPERADMIN_EMAIL')?.trim();
+    const password = this.config.get<string>('SEED_SUPERADMIN_PASSWORD')?.trim();
+    if (!email || !password) {
+      this.logger.log('Platform SuperAdmin seed skipped (SEED_SUPERADMIN_EMAIL/PASSWORD not set)');
+      return;
+    }
     try {
-      // Seed Platform SuperAdmin User ONLY
-      const superAdminEmail = 'admin@platform.local';
-      const superAdminUser: any = await this.users.seedUser('platform_global', superAdminEmail, 'SuperAdmin@123', 'Platform SuperAdmin', '+91 99999 99999');
+      const superAdminUser: any = await this.users.seedUser(
+        'platform_global',
+        email,
+        password,
+        'Platform SuperAdmin',
+        '+91 99999 99999',
+      );
       if (superAdminUser && !superAdminUser.isPlatformSuperAdmin) {
         superAdminUser.isPlatformSuperAdmin = true;
         superAdminUser.allBranches = true;
         await superAdminUser.save();
       }
-      this.logger.log(`Seeded Platform SuperAdmin: ${superAdminEmail}`);
+      this.logger.log(`Seeded Platform SuperAdmin: ${email}`);
     } catch (e: any) {
       this.logger.warn(`Seed skipped: ${e.message}`);
     }

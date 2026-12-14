@@ -6,6 +6,7 @@ import { Customer, CustomerDocument } from './schemas/customer.schema';
 import { Booking, BookingDocument } from '../bookings/schemas/booking.schema';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
+import { applyBranchFence, assertBranchAccess } from '../common/utils/scope.util';
 
 export interface DispatchCampaignDto {
   title: string;
@@ -46,7 +47,10 @@ export class CampaignsService {
       status: { $ne: 'deleted' },
     };
     if (branchId && branchId !== 'all') {
+      assertBranchAccess(user, branchId);
       baseCustomerFilter.branchId = branchId;
+    } else {
+      applyBranchFence(baseCustomerFilter, user);
     }
 
     if (targetType === 'all') {
@@ -71,7 +75,10 @@ export class CampaignsService {
     if (targetType === 'destination') {
       const bookingFilter: any = { companyId: user.companyId };
       if (branchId && branchId !== 'all') {
+        assertBranchAccess(user, branchId);
         bookingFilter.branchId = branchId;
+      } else {
+        applyBranchFence(bookingFilter, user);
       }
       if (destination && destination.trim()) {
         const regex = new RegExp(destination.trim(), 'i');
@@ -116,6 +123,13 @@ export class CampaignsService {
     if (!dto.title || !dto.subject || !dto.htmlContent || !dto.discountCode) {
       throw new BadRequestException('Title, subject, HTML content, and discount code are required.');
     }
+    if (dto.branchId) assertBranchAccess(user, dto.branchId);
+    const campaignBranchId =
+      dto.branchId && dto.branchId !== 'all'
+        ? dto.branchId
+        : !user.allBranches
+          ? user.branchIds?.[0]
+          : undefined;
 
     // Resolve audience
     const audience = await this.previewAudience(user, {
@@ -123,7 +137,7 @@ export class CampaignsService {
       destination: dto.targetCriteria?.destinationCities?.[0],
       customerIds: dto.targetCriteria?.customerIds,
       vehicleCategory: dto.targetCriteria?.vehicleCategory,
-      branchId: dto.branchId,
+      branchId: campaignBranchId,
     });
 
     if (audience.customers.length === 0) {
@@ -136,7 +150,7 @@ export class CampaignsService {
     if (channel === 'whatsapp') {
       const campaign = await this.campaignModel.create({
         companyId: user.companyId,
-        branchId: dto.branchId,
+        branchId: campaignBranchId,
         title: dto.title,
         subject: dto.subject,
         htmlContent: dto.htmlContent,
@@ -188,9 +202,10 @@ export class CampaignsService {
 
       // Dispatch via NotificationsService
       try {
-        await this.notificationsService.notify(user.companyId, {
+        const delivered = await this.notificationsService.notify(user.companyId, {
           event: 'marketing.promotional_offer',
           channel: 'email',
+          customerId: String(cust._id),
           title: dto.subject.replace(/{{customer_name}}/gi, cust.name || 'Valued Customer'),
           body: personalizedHtml,
           data: {
@@ -204,7 +219,7 @@ export class CampaignsService {
           name: cust.name,
           email: cust.email,
           phone: cust.phone,
-          status: 'DELIVERED',
+          status: delivered ? 'DELIVERED' : 'SUPPRESSED',
         });
       } catch (err: any) {
         this.logger.warn(`Failed to dispatch promo email to ${cust.email}: ${err.message}`);
@@ -220,7 +235,7 @@ export class CampaignsService {
 
     const campaign = await this.campaignModel.create({
       companyId: user.companyId,
-      branchId: dto.branchId,
+      branchId: campaignBranchId,
       title: dto.title,
       subject: dto.subject,
       htmlContent: dto.htmlContent,
@@ -253,7 +268,10 @@ export class CampaignsService {
   async listCampaigns(user: AuthUser, branchId?: string) {
     const filter: any = { companyId: user.companyId };
     if (branchId && branchId !== 'all') {
+      assertBranchAccess(user, branchId);
       filter.branchId = branchId;
+    } else {
+      applyBranchFence(filter, user);
     }
     return this.campaignModel.find(filter).sort({ createdAt: -1 }).limit(50).lean();
   }

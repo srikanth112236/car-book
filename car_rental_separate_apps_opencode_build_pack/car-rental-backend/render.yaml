@@ -10,6 +10,8 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: NODE_VERSION
+        value: "24"
       - key: PORT
         value: 4000
       - key: MONGODB_URI
@@ -28,3 +30,17 @@ services:
         sync: false # Set to frontend URL on Render (e.g. https://car-rental-frontend.onrender.com)
       - key: META_WEBHOOK_VERIFY_TOKEN
         sync: false # Set in Render dashboard (Meta webhook verify token for GET /webhook)
+      - key: FIELD_ENCRYPTION_KEY
+        generateValue: true # AES-256-GCM field encryption; never commit the value
+      - key: MEDIA_SIGNING_SECRET
+        generateValue: true # HMAC secret for private media URLs
+      - key: MEDIA_RETENTION_DAYS
+        value: "365"
+      - key: STORAGE_PROVIDER
+        value: azure
+      - key: STORAGE_REQUIRED
+        value: azure
+      - key: AZURE_STORAGE_CONNECTION_STRING
+        sync: false # Set in Render dashboard; keep the container private
+      - key: AZURE_STORAGE_CONTAINER
+        value: car-rental-media

@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
+import { fieldEncryptionPlugin } from '../../common/security/field-encryption';
 
 export type CustomerSubscriptionDocument = HydratedDocument<CustomerSubscription>;
 
@@ -82,6 +83,18 @@ export class CustomerSubscription {
   @Prop()
   monthlyFee?: number;
 
+  @Prop()
+  firstPaymentAmount?: number;
+
+  @Prop()
+  promoCode?: string;
+
+  @Prop({ default: 0 })
+  promoDiscount?: number;
+
+  @Prop({ type: Object })
+  promoSnapshot?: Record<string, any>;
+
   @Prop({ type: Object, default: {} })
   kycDocuments?: Record<string, any>;
 
@@ -105,5 +118,6 @@ export class CustomerSubscription {
 }
 
 export const CustomerSubscriptionSchema = SchemaFactory.createForClass(CustomerSubscription);
+CustomerSubscriptionSchema.plugin(fieldEncryptionPlugin, { objectFields: ['kycDocuments'] });
 CustomerSubscriptionSchema.index({ companyId: 1, customerId: 1 });
 CustomerSubscriptionSchema.index({ companyId: 1, branchId: 1 });

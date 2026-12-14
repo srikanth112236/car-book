@@ -3,12 +3,22 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { CompanySettings, CompanySettingsDocument } from './schemas/company-settings.schema';
 import { Branch, BranchDocument } from './schemas/branch.schema';
+import { BranchTransferRequest, BranchTransferRequestDocument } from './schemas/branch-transfer-request.schema';
 import { DEFAULT_FLAGS, FeatureFlag, FeatureFlagDocument } from './schemas/feature-flag.schema';
 import { Tenant, TenantDocument } from '../tenants/schemas/tenant.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { Booking, BookingDocument } from '../bookings/schemas/booking.schema';
+import { Quote, QuoteDocument } from '../bookings/schemas/quote.schema';
 import { Payment, PaymentDocument } from '../finance/schemas/payment.schema';
+import { Invoice, InvoiceDocument } from '../finance/schemas/invoice.schema';
+import { Customer, CustomerDocument } from '../crm/schemas/customer.schema';
+import { Vehicle, VehicleDocument } from '../fleet/schemas/vehicle.schema';
+import { Driver, DriverDocument } from '../fleet/schemas/driver.schema';
+import { CustomerSubscription, CustomerSubscriptionDocument } from '../subscriptions/schemas/customer-subscription.schema';
 import { AuditLogService } from '../common/audit/audit-log.service';
+import { AuthUser } from '../common/decorators/current-user.decorator';
+import { BranchConfigService } from './branch-config.service';
+import { CounterService } from '../common/utils/counter.service';
 
 /** Phase 5 harden: only http(s) URLs, reject javascript:/data: schemes. */
 function assertSafeHttpUrl(value: string, field: string): void {
@@ -27,13 +37,45 @@ function assertSafeHttpUrl(value: string, field: string): void {
 export class SettingsService {  constructor(
     @InjectModel(CompanySettings.name) private settings: Model<CompanySettingsDocument>,
     @InjectModel(Branch.name) private branches: Model<BranchDocument>,
+    @InjectModel(BranchTransferRequest.name) private transferRequests: Model<BranchTransferRequestDocument>,
     @InjectModel(FeatureFlag.name) private flags: Model<FeatureFlagDocument>,
     @InjectModel(Tenant.name) private tenants: Model<TenantDocument>,
     @InjectModel(User.name) private users: Model<UserDocument>,
     @InjectModel(Booking.name) private bookings: Model<BookingDocument>,
+    @InjectModel(Quote.name) private quotes: Model<QuoteDocument>,
     @InjectModel(Payment.name) private payments: Model<PaymentDocument>,
+    @InjectModel(Invoice.name) private invoices: Model<InvoiceDocument>,
+    @InjectModel(Customer.name) private customers: Model<CustomerDocument>,
+    @InjectModel(Vehicle.name) private vehicles: Model<VehicleDocument>,
+    @InjectModel(Driver.name) private drivers: Model<DriverDocument>,
+    @InjectModel(CustomerSubscription.name) private subscriptions: Model<CustomerSubscriptionDocument>,
     private auditLog: AuditLogService,
+    private branchConfig: BranchConfigService,
+    private counters: CounterService,
   ) {}
+
+  /** Branch staff may only use Settings when their branch allows it. */
+  async assertSettingsAccess(user: AuthUser) {
+    if (user.allBranches || user.isTenantAdmin || user.isPlatformSuperAdmin) return;
+    const activeBranchId = (user as any).activeBranchId;
+    if (activeBranchId && activeBranchId !== 'all') {
+      const allowed = await this.branches.exists({
+        _id: activeBranchId,
+        companyId: user.companyId,
+        allowSettingsAccess: true,
+        status: { $ne: 'deleted' },
+      });
+      if (!allowed) throw new ForbiddenException('Settings access is disabled for this branch');
+      return;
+    }
+    const allowedCount = await this.branches.countDocuments({
+      companyId: user.companyId,
+      _id: { $in: (user.branchIds ?? []) as any },
+      allowSettingsAccess: true,
+      status: { $ne: 'deleted' },
+    });
+    if (!allowedCount) throw new ForbiddenException('Settings access is disabled for your branch');
+  }
 
   // ---- Company settings (upsert single doc per company) ----
   getSettings(companyId: string) {
@@ -44,9 +86,10 @@ export class SettingsService {  constructor(
     const allowed = [
       'companyName', 'logoUrl', 'address', 'contactEmail', 'contactPhone',
       'taxId', 'taxRate', 'currency', 'timezone', 'bookingRules',
+      'doorstepFee',
       'cancellationPolicy', 'rewardRules', 'referralRules',
-      'paymentSettings', 'notificationSettings', 'integrations',
-      'leadScoringRules',
+      'paymentSettings', 'notificationSettings', 'approvals', 'integrations',
+      'leadScoringRules', 'gstin', 'stateCode', 'gstEnabled',
     ];
     const safe: Record<string, any> = {};
     for (const k of allowed) if (patch[k] !== undefined) safe[k] = patch[k];
@@ -61,6 +104,25 @@ export class SettingsService {  constructor(
       }
       safe.taxRate = t;
     }
+    if (safe.doorstepFee !== undefined) {
+      const fee = Number(safe.doorstepFee);
+      if (!Number.isFinite(fee) || fee < 0 || fee > 5000) {
+        throw new ForbiddenException('doorstepFee must be between 0 and 5000');
+      }
+      safe.doorstepFee = fee;
+    }
+    if (safe.gstin !== undefined && safe.gstin !== '' && safe.gstin !== null) {
+      const g = String(safe.gstin).trim().toUpperCase();
+      if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(g)) {
+        throw new ForbiddenException('gstin must be a valid 15-character GSTIN');
+      }
+      safe.gstin = g;
+    }
+    if (safe.stateCode !== undefined && safe.stateCode !== '' && safe.stateCode !== null) {
+      const s = String(safe.stateCode).trim();
+      if (!/^[0-9]{2}$/.test(s)) throw new ForbiddenException('stateCode must be a 2-digit GST state code');
+      safe.stateCode = s;
+    }
     for (const urlKey of ['logoUrl'] as const) {
       if (safe[urlKey] !== undefined && safe[urlKey] !== '' && safe[urlKey] !== null) {
         assertSafeHttpUrl(String(safe[urlKey]), urlKey);
@@ -71,18 +133,22 @@ export class SettingsService {  constructor(
     if (integrations?.googleReviewUrl) {
       assertSafeHttpUrl(String(integrations.googleReviewUrl), 'integrations.googleReviewUrl');
     }
-    return this.settings.findOneAndUpdate(
+    const updated = await this.settings.findOneAndUpdate(
       { companyId },
       { $set: safe },
       { upsert: true, new: true },
     );
+    this.branchConfig.invalidate(companyId);
+    return updated;
   }
 
   // ---- Branches (require multiBranch flag & SaaS location limits) ----
   async createBranch(companyId: string, dto: any) {
     const tenant = await this.tenants.findOne({ companyId }).lean();
     if (tenant) {
-      const existingBranchCount = await this.branches.countDocuments({ companyId });
+      // Soft-deleted branches must not consume plan locations. Otherwise every
+      // temporary/test branch permanently reduces the tenant's usable quota.
+      const existingBranchCount = await this.branches.countDocuments({ companyId, status: { $ne: 'deleted' } });
       if (tenant.locationAccessMode === 'single' && existingBranchCount >= 1) {
         throw new ForbiddenException(
           'Your Single-Location plan allows only 1 location. Upgrade your SaaS plan to Multi-Location to add more branches.',
@@ -97,27 +163,72 @@ export class SettingsService {  constructor(
 
     const assignedStaffIds = Array.isArray(dto.assignedStaffIds) ? dto.assignedStaffIds : [];
     const allowSettingsAccess = dto.allowSettingsAccess !== undefined ? Boolean(dto.allowSettingsAccess) : true;
+    const timezone = dto.timezone ? String(dto.timezone) : 'Asia/Kolkata';
+    if (!/^[A-Za-z_]+\/[A-Za-z_]+$/.test(timezone)) {
+      throw new BadRequestException('timezone must be a valid IANA timezone such as Asia/Kolkata');
+    }
+    if (dto.parentBranchId) {
+      const parent = await this.branches.findOne({ _id: dto.parentBranchId, companyId, status: { $ne: 'deleted' } }).lean();
+      if (!parent) throw new BadRequestException('parentBranchId must belong to this company');
+    }
+    const invoicePrefix = dto.invoicePrefix ? String(dto.invoicePrefix).trim().toUpperCase() : undefined;
+    if (invoicePrefix) {
+      const exists = await this.branches.exists({ companyId, invoicePrefix, status: { $ne: 'deleted' } });
+      if (exists) throw new BadRequestException(`invoicePrefix '${invoicePrefix}' is already used by another branch`);
+    }
 
     const branch = await this.branches.create({
       companyId,
       ...dto,
       assignedStaffIds,
       allowSettingsAccess,
+      timezone,
+      invoicePrefix,
+      parentBranchId: dto.parentBranchId || undefined,
       active: dto.active !== undefined ? Boolean(dto.active) : true,
     });
 
     if (assignedStaffIds.length > 0) {
       await this.users.updateMany(
-        { _id: { $in: assignedStaffIds }, companyId },
-        { $addToSet: { branchIds: String(branch._id) } },
+        { _id: { $in: assignedStaffIds }, companyId, role: { $ne: 'CUSTOMER' } },
+        {
+          $addToSet: { branchIds: String(branch._id) },
+          $set: { allBranches: false },
+        },
       );
     }
+    await this.auditLog.write({
+      companyId,
+      action: 'branch.created',
+      entity: 'branch',
+      entityId: String(branch._id),
+      after: branch.toObject ? branch.toObject() : branch,
+    });
 
+    this.branchConfig.invalidate(companyId);
     return branch;
   }
 
-  async listBranches(companyId: string) {
-    let list = await this.branches.find({ companyId }).sort({ isDefault: -1, createdAt: 1 }).lean();
+  getBranchConfig(companyId: string, branchId: string) {
+    return this.branchConfig.getAdmin(companyId, branchId);
+  }
+
+  updateBranchConfig(companyId: string, branchId: string, patch: Record<string, any>, actorId?: string) {
+    return this.branchConfig.update(companyId, branchId, patch, actorId);
+  }
+
+  copyBranchConfig(companyId: string, targetBranchId: string, sourceBranchId: string, actorId?: string) {
+    return this.branchConfig.copy(companyId, targetBranchId, sourceBranchId, actorId);
+  }
+
+  async listBranches(companyId: string, user?: AuthUser) {    const filter: any = { companyId, status: { $ne: 'deleted' } };
+    if (user && !user.allBranches) {
+      filter._id = { $in: user.branchIds || [] };
+    }
+    let list = await this.branches
+      .find(filter)
+      .sort({ isDefault: -1, createdAt: 1 })
+      .lean();
     if (list.length === 0 && companyId) {
       const tenant = await this.tenants.findOne({ companyId }).lean();
       const defaultName = tenant?.name ? `${tenant.name} Main Hub` : 'Hyderabad Main Hub';
@@ -156,6 +267,47 @@ export class SettingsService {  constructor(
     if (dto.allowSettingsAccess !== undefined) {
       patch.allowSettingsAccess = Boolean(dto.allowSettingsAccess);
     }
+    if (dto.timezone !== undefined) {
+      const timezone = String(dto.timezone);
+      if (!/^[A-Za-z_]+\/[A-Za-z_]+$/.test(timezone)) {
+        throw new BadRequestException('timezone must be a valid IANA timezone such as Asia/Kolkata');
+      }
+      patch.timezone = timezone;
+    }
+    if (dto.invoicePrefix !== undefined) {
+      const invoicePrefix = dto.invoicePrefix ? String(dto.invoicePrefix).trim().toUpperCase() : null;
+      if (invoicePrefix) {
+        const exists = await this.branches.exists({
+          companyId,
+          invoicePrefix,
+          _id: { $ne: id },
+          status: { $ne: 'deleted' },
+        });
+        if (exists) throw new BadRequestException(`invoicePrefix '${invoicePrefix}' is already used by another branch`);
+      }
+      patch.invoicePrefix = invoicePrefix;
+    }
+    if (dto.parentBranchId !== undefined) {
+      const parentBranchId = dto.parentBranchId || null;
+      if (parentBranchId) {
+        if (String(parentBranchId) === String(id)) {
+          throw new BadRequestException('A branch cannot be its own parent');
+        }
+        let cursor = String(parentBranchId);
+        for (let depth = 0; depth < 25 && cursor; depth += 1) {
+          if (cursor === String(id)) {
+            throw new BadRequestException('Branch hierarchy cannot contain a cycle');
+          }
+          const parent: any = await this.branches.findOne({ _id: cursor, companyId }).select('parentBranchId').lean();
+          if (!parent) {
+            if (depth === 0) throw new BadRequestException('parentBranchId must belong to this company');
+            break;
+          }
+          cursor = parent.parentBranchId ? String(parent.parentBranchId) : '';
+        }
+      }
+      patch.parentBranchId = parentBranchId;
+    }
 
     const updated = await this.branches.findOneAndUpdate(
       { _id: id, companyId },
@@ -170,13 +322,408 @@ export class SettingsService {  constructor(
         { $pull: { branchIds: id } },
       );
       await this.users.updateMany(
-        { companyId, _id: { $in: patch.assignedStaffIds } },
-        { $addToSet: { branchIds: id } },
+        { companyId, _id: { $in: patch.assignedStaffIds }, role: { $ne: 'CUSTOMER' } },
+        { $addToSet: { branchIds: id }, $set: { allBranches: false } },
       );
+      if (patch.assignedStaffIds.length === 0) {
+        // Keep the two sides consistent when all staff are detached.
+        await this.users.updateMany({ companyId, branchIds: id }, { $pull: { branchIds: id } });
+      }
     }
     await this.auditLog.write({ companyId, actorId, action: 'branch.updated', entity: 'branch', entityId: id, before, after: updated?.toObject() });
 
+    this.branchConfig.invalidate(companyId);
     return updated;
+  }
+
+  private readonly transferEntityKeys = [
+    'bookings', 'customers', 'vehicles', 'drivers', 'invoices', 'payments', 'quotes', 'subscriptions',
+  ];
+
+  private transferModels(): Record<string, Model<any>> {
+    return {
+      bookings: this.bookings,
+      customers: this.customers,
+      vehicles: this.vehicles,
+      drivers: this.drivers,
+      invoices: this.invoices,
+      payments: this.payments,
+      quotes: this.quotes,
+      subscriptions: this.subscriptions,
+    };
+  }
+
+  private assertTransferVisible(user: AuthUser, sourceBranchId: string, targetBranchId: string) {
+    if (user.allBranches || user.isTenantAdmin || user.isPlatformSuperAdmin) return;
+    const ids = new Set((user.branchIds ?? []).map(String));
+    if (!ids.has(String(sourceBranchId)) && !ids.has(String(targetBranchId))) {
+      throw new ForbiddenException('You do not have access to either branch in this transfer');
+    }
+  }
+
+  private assertTransferExecutable(user: AuthUser, sourceBranchId: string, targetBranchId: string) {
+    if (user.allBranches || user.isTenantAdmin || user.isPlatformSuperAdmin) return;
+    const ids = new Set((user.branchIds ?? []).map(String));
+    if (!ids.has(String(sourceBranchId)) || !ids.has(String(targetBranchId))) {
+      throw new ForbiddenException('You need access to both the source and target branch to approve this transfer');
+    }
+  }
+
+  private async loadTransferBranches(companyId: string, sourceBranchId: string, targetBranchId: string) {
+    const source: any = await this.branches.findOne({ _id: sourceBranchId, companyId, status: { $ne: 'deleted' } }).lean();
+    const target: any = await this.branches.findOne({ _id: targetBranchId, companyId, status: { $ne: 'deleted' } }).lean();
+    if (!source) throw new NotFoundException('Source branch not found');
+    if (!target) throw new NotFoundException('Target branch not found');
+    if (String(source._id) === String(target._id)) {
+      throw new BadRequestException('Source and target branch must be different');
+    }
+    if (target.active === false || target.status === 'inactive') {
+      throw new BadRequestException('Target branch must be active');
+    }
+    return { source, target };
+  }
+
+  private async transferCounts(
+    companyId: string,
+    sourceBranchId: string,
+    entities: string[],
+    moveStaff: boolean,
+  ) {
+    const counts: Record<string, number> = {};
+    const models = this.transferModels();
+    for (const key of entities) {
+      const model = models[key];
+      if (!model) continue;
+      const filter: any = key === 'drivers'
+        ? { companyId, $or: [{ branchId: sourceBranchId }, { branchIds: sourceBranchId }] }
+        : { companyId, branchId: sourceBranchId };
+      counts[key] = await model.countDocuments(filter);
+    }
+    if (moveStaff) {
+      counts.staff = await this.users.countDocuments({
+        companyId,
+        role: { $ne: 'CUSTOMER' },
+        branchIds: sourceBranchId,
+      });
+    }
+    return counts;
+  }
+
+  private async executeTransfer(
+    user: AuthUser,
+    sourceBranchId: string,
+    targetBranchId: string,
+    entities: string[],
+    moveStaff: boolean,
+  ) {
+    const companyId = user.companyId;
+    const counts = await this.transferCounts(companyId, sourceBranchId, entities, moveStaff);
+    const models = this.transferModels();
+    for (const key of entities) {
+      const model = models[key];
+      if (!model) continue;
+      if (key === 'drivers') {
+        await model.updateMany(
+          { companyId, $or: [{ branchId: sourceBranchId }, { branchIds: sourceBranchId }] },
+          { $set: { branchId: targetBranchId, branchIds: [targetBranchId] } },
+        );
+      } else {
+        await model.updateMany(
+          { companyId, branchId: sourceBranchId },
+          { $set: { branchId: targetBranchId } },
+        );
+      }
+    }
+
+    if (moveStaff) {
+      const staffToMove: any[] = await this.users
+        .find({ companyId, role: { $ne: 'CUSTOMER' }, branchIds: sourceBranchId })
+        .select('_id')
+        .lean();
+      const ids = staffToMove.map((row) => row._id);
+      if (ids.length) {
+        await this.users.updateMany(
+          { _id: { $in: ids } },
+          { $pull: { branchIds: sourceBranchId } },
+        );
+        await this.users.updateMany(
+          { _id: { $in: ids } },
+          { $addToSet: { branchIds: targetBranchId }, $set: { allBranches: false } },
+        );
+      }
+      await this.users.updateMany(
+        { companyId, activeBranchId: sourceBranchId },
+        { $set: { activeBranchId: targetBranchId } },
+      );
+    }
+
+    await this.auditLog.write({
+      companyId,
+      actorId: user.sub,
+      action: 'branch.records_transferred',
+      entity: 'branch',
+      entityId: sourceBranchId,
+      before: { sourceBranchId },
+      after: { targetBranchId, counts },
+    });
+    return counts;
+  }
+
+  private async decorateTransferRequests(companyId: string, rows: any[]) {
+    const ids = [...new Set(rows.flatMap((row) => [String(row.sourceBranchId), String(row.targetBranchId)]))];
+    const branches: any[] = ids.length
+      ? await this.branches.find({ companyId, _id: { $in: ids } }).select('name code city').lean()
+      : [];
+    const byId = new Map(branches.map((branch) => [String(branch._id), branch]));
+    return rows.map((row) => ({
+      ...row,
+      sourceBranch: byId.get(String(row.sourceBranchId)) ?? null,
+      targetBranch: byId.get(String(row.targetBranchId)) ?? null,
+    }));
+  }
+
+  private async findTransferRequest(companyId: string, id: string) {
+    if (!/^[a-f0-9]{24}$/i.test(String(id))) throw new NotFoundException('Transfer request not found');
+    const request: any = await this.transferRequests.findOne({ _id: id, companyId });
+    if (!request) throw new NotFoundException('Transfer request not found');
+    return request;
+  }
+
+  /**
+   * Controlled branch transfer workflow. Dry-run returns counts; a real
+   * request creates a Pending approval request. Approval executes the move;
+   * rejection/cancellation never touches records. Branch fences are checked
+   * again at request, approve and execute time.
+   */
+  async transferBranchRecords(
+    user: AuthUser,
+    sourceBranchId: string,
+    dto: {
+      targetBranchId: string;
+      entities?: string[];
+      moveStaff?: boolean;
+      dryRun?: boolean;
+    },
+  ) {
+    const companyId = user.companyId;
+    const targetBranchId = String(dto?.targetBranchId || '');
+    const { source, target } = await this.loadTransferBranches(companyId, sourceBranchId, targetBranchId);
+    this.assertTransferExecutable(user, String(source._id), String(target._id));
+
+    const requested = Array.isArray(dto?.entities) && dto.entities.length
+      ? dto.entities.filter((key) => this.transferEntityKeys.includes(key))
+      : this.transferEntityKeys;
+    const moveStaff = Boolean(dto?.moveStaff);
+    const counts = await this.transferCounts(companyId, sourceBranchId, requested, moveStaff);
+
+    if (dto?.dryRun) {
+      return { success: true, dryRun: true, sourceBranchId, targetBranchId, counts };
+    }
+
+    const requestNumber = await this.counters.next(`branchTransfer:${companyId}`, 'TRF-', 6);
+    const request = await this.transferRequests.create({
+      companyId,
+      requestNumber,
+      sourceBranchId,
+      targetBranchId,
+      entities: requested,
+      moveStaff,
+      counts,
+      status: 'Pending',
+      requestedBy: user.sub,
+      requestedByName: user.name || user.email,
+      requestedAt: new Date(),
+    });
+
+    await this.auditLog.write({
+      companyId,
+      actorId: user.sub,
+      action: 'branch.transfer_requested',
+      entity: 'branchTransferRequest',
+      entityId: String(request._id),
+      after: { requestNumber, sourceBranchId, targetBranchId, entities: requested, moveStaff, counts },
+    });
+
+    return {
+      success: true,
+      dryRun: false,
+      approvalRequired: true,
+      sourceBranchId,
+      targetBranchId,
+      counts,
+      request: request.toObject ? request.toObject() : request,
+      message: 'Transfer request submitted for approval',
+    };
+  }
+
+  async listTransferRequests(user: AuthUser, status?: string) {
+    const filter: any = { companyId: user.companyId };
+    if (status && ['Pending', 'Approved', 'Rejected', 'Cancelled', 'Completed', 'Failed'].includes(status)) {
+      filter.status = status;
+    }
+    if (!user.allBranches && !user.isTenantAdmin && !user.isPlatformSuperAdmin) {
+      const branchIds = user.branchIds ?? [];
+      filter.$or = [
+        { sourceBranchId: { $in: branchIds } },
+        { targetBranchId: { $in: branchIds } },
+      ];
+    }
+    const rows: any[] = await this.transferRequests.find(filter).sort({ requestedAt: -1 }).limit(100).lean();
+    return this.decorateTransferRequests(user.companyId, rows);
+  }
+
+  async getTransferRequest(user: AuthUser, id: string) {
+    const request = await this.findTransferRequest(user.companyId, id);
+    this.assertTransferVisible(user, request.sourceBranchId, request.targetBranchId);
+    const [decorated] = await this.decorateTransferRequests(user.companyId, [request.toObject()]);
+    return decorated;
+  }
+
+  async approveTransferRequest(user: AuthUser, id: string) {
+    const request: any = await this.findTransferRequest(user.companyId, id);
+    if (request.status !== 'Pending') {
+      throw new BadRequestException(`Transfer request is ${request.status}, only Pending requests can be approved`);
+    }
+    if (request.requestedBy === user.sub && !user.isTenantAdmin && !user.isPlatformSuperAdmin) {
+      throw new ForbiddenException('A second approver is required for this transfer request');
+    }
+    this.assertTransferExecutable(user, request.sourceBranchId, request.targetBranchId);
+    const { source, target } = await this.loadTransferBranches(
+      user.companyId,
+      request.sourceBranchId,
+      request.targetBranchId,
+    );
+
+    const approved = await this.transferRequests.findOneAndUpdate(
+      { _id: request._id, companyId: user.companyId, status: 'Pending' },
+      {
+        $set: {
+          status: 'Approved',
+          decidedBy: user.sub,
+          decidedByName: user.name || user.email,
+          decidedAt: new Date(),
+          selfApproved: request.requestedBy === user.sub,
+        },
+      },
+      { new: true },
+    );
+    if (!approved) throw new BadRequestException('Transfer request is no longer pending');
+
+    await this.auditLog.write({
+      companyId: user.companyId,
+      actorId: user.sub,
+      action: 'branch.transfer_approved',
+      entity: 'branchTransferRequest',
+      entityId: String(approved._id),
+      after: {
+        requestNumber: approved.requestNumber,
+        sourceBranchId: String(source._id),
+        targetBranchId: String(target._id),
+        selfApproved: Boolean(approved.selfApproved),
+      },
+    });
+
+    try {
+      const countsAtExecution = await this.executeTransfer(
+        user,
+        String(source._id),
+        String(target._id),
+        approved.entities ?? [],
+        Boolean(approved.moveStaff),
+      );
+      approved.status = 'Completed';
+      approved.countsAtExecution = countsAtExecution;
+      approved.executedAt = new Date();
+      await approved.save();
+
+      await this.auditLog.write({
+        companyId: user.companyId,
+        actorId: user.sub,
+        action: 'branch.transfer_completed',
+        entity: 'branchTransferRequest',
+        entityId: String(approved._id),
+        after: { requestNumber: approved.requestNumber, countsAtExecution },
+      });
+      return approved.toObject();
+    } catch (error: any) {
+      approved.status = 'Failed';
+      approved.executionError = String(error?.message || error).slice(0, 500);
+      await approved.save();
+      await this.auditLog.write({
+        companyId: user.companyId,
+        actorId: user.sub,
+        action: 'branch.transfer_failed',
+        entity: 'branchTransferRequest',
+        entityId: String(approved._id),
+        after: { requestNumber: approved.requestNumber, error: approved.executionError },
+      });
+      throw new BadRequestException(`Transfer execution failed: ${approved.executionError}`);
+    }
+  }
+
+  async rejectTransferRequest(user: AuthUser, id: string, reason?: string) {
+    const request: any = await this.findTransferRequest(user.companyId, id);
+    if (request.status !== 'Pending') {
+      throw new BadRequestException(`Transfer request is ${request.status}, only Pending requests can be rejected`);
+    }
+    this.assertTransferVisible(user, request.sourceBranchId, request.targetBranchId);
+    const rejected = await this.transferRequests.findOneAndUpdate(
+      { _id: request._id, companyId: user.companyId, status: 'Pending' },
+      {
+        $set: {
+          status: 'Rejected',
+          decidedBy: user.sub,
+          decidedByName: user.name || user.email,
+          decidedAt: new Date(),
+          rejectionReason: String(reason || 'Rejected').slice(0, 500),
+        },
+      },
+      { new: true },
+    );
+    if (!rejected) throw new BadRequestException('Transfer request is no longer pending');
+
+    await this.auditLog.write({
+      companyId: user.companyId,
+      actorId: user.sub,
+      action: 'branch.transfer_rejected',
+      entity: 'branchTransferRequest',
+      entityId: String(rejected._id),
+      after: { requestNumber: rejected.requestNumber, rejectionReason: rejected.rejectionReason },
+    });
+    return rejected.toObject();
+  }
+
+  async cancelTransferRequest(user: AuthUser, id: string) {
+    const request: any = await this.findTransferRequest(user.companyId, id);
+    if (request.status !== 'Pending') {
+      throw new BadRequestException(`Transfer request is ${request.status}, only Pending requests can be cancelled`);
+    }
+    this.assertTransferVisible(user, request.sourceBranchId, request.targetBranchId);
+    if (request.requestedBy !== user.sub && !user.isTenantAdmin && !user.isPlatformSuperAdmin) {
+      throw new ForbiddenException('Only the requester or a tenant admin can cancel this request');
+    }
+    const cancelled = await this.transferRequests.findOneAndUpdate(
+      { _id: request._id, companyId: user.companyId, status: 'Pending' },
+      {
+        $set: {
+          status: 'Cancelled',
+          cancelledBy: user.sub,
+          cancelledAt: new Date(),
+        },
+      },
+      { new: true },
+    );
+    if (!cancelled) throw new BadRequestException('Transfer request is no longer pending');
+
+    await this.auditLog.write({
+      companyId: user.companyId,
+      actorId: user.sub,
+      action: 'branch.transfer_cancelled',
+      entity: 'branchTransferRequest',
+      entityId: String(cancelled._id),
+      after: { requestNumber: cancelled.requestNumber },
+    });
+    return cancelled.toObject();
   }
 
   async deleteBranch(companyId: string, id: string, actorId?: string) {
@@ -188,13 +735,27 @@ export class SettingsService {  constructor(
     if (branch.isDefault) {
       throw new ForbiddenException('The primary default location branch cannot be deleted.');
     }
-    const [bookingRefs, userRefs] = await Promise.all([
-      this.bookings.countDocuments({ companyId, branchId: id }),
-      this.users.countDocuments({ companyId, branchIds: id }),
-    ]);
-    if (bookingRefs > 0 || userRefs > 0) {
+    const dependentCollections = [
+      'bookings', 'leads', 'customers', 'quotes', 'vehicles', 'drivers',
+      'payments', 'invoices', 'expenses', 'customersubscriptions', 'campaigns',
+      'followups', 'rides', 'rewardtxns', 'referrals',
+    ];
+    const counts = await Promise.all(
+      dependentCollections.map((name) =>
+        this.branches.db.collection(name).countDocuments({
+          companyId,
+          status: { $ne: 'deleted' },
+          $or: [{ branchId: id }, { branchIds: id }],
+        }),
+      ),
+    );
+    const refs = Object.fromEntries(dependentCollections.map((name, i) => [name, counts[i]]));
+    const referenced = Object.entries(refs).filter(([, count]) => count > 0);
+    const userRefs = await this.users.countDocuments({ companyId, branchIds: id });
+    if (referenced.length > 0 || userRefs > 0) {
+      const detail = referenced.map(([name, count]) => `${count} ${name}`).join(', ');
       throw new BadRequestException(
-        `Cannot delete branch: referenced by ${bookingRefs} booking(s) and ${userRefs} user(s)`,
+        `Cannot delete branch: referenced by ${detail || 'records'}${userRefs ? `, ${userRefs} user(s)` : ''}. Reassign or archive those records first.`,
       );
     }
     // Soft-delete + pull branchIds cleanup

@@ -9,6 +9,8 @@ export class SupportTicket {
   @Prop() ticketNumber?: string;
   @Prop({ required: true }) tenantId: string;
   @Prop({ index: true }) companyId?: string;
+  @Prop({ index: true }) customerId?: string;
+  @Prop({ default: 'staff' }) source?: string;
   @Prop({ required: true }) tenantName: string;
   @Prop({ default: 'admin@apexmobility.com' }) adminEmail: string;
   @Prop({ required: true }) subject: string;
@@ -25,11 +27,21 @@ export class SupportTicket {
   @Prop() resolvedAt?: Date;
   @Prop({ default: false }) isFirstResponseBreached: boolean;
   @Prop({ default: false }) isResolutionBreached: boolean;
+  @Prop({ default: 0 }) escalationLevel: number;
+  @Prop() escalationReason?: string;
+  @Prop() escalatedAt?: Date;
+  @Prop() escalatedBy?: string;
+  @Prop() redactedAt?: Date;
+  @Prop() redactedBy?: string;
+  @Prop() redactionReason?: string;
+  @Prop({ min: 1, max: 5 }) csatRating?: number;
+  @Prop() csatComment?: string;
+  @Prop() csatSubmittedAt?: Date;
 
   // Comments / Thread
   @Prop({ type: [Object], default: [] }) comments: {
     senderName: string;
-    senderRole: 'TENANT_ADMIN' | 'SUPPORT_ENGINEER' | 'SUPERADMIN';
+    senderRole: 'CUSTOMER' | 'TENANT_ADMIN' | 'SUPPORT_ENGINEER' | 'SUPERADMIN';
     text: string;
     createdAt: Date;
   }[];

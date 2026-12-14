@@ -1,0 +1,412 @@
+import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy, Optional } from '@nestjs/common';
+import { InjectConnection } from '@nestjs/mongoose';
+import { Connection } from 'mongoose';
+import { withNamedLock } from '../utils/named-lock.util';
+import { NotificationsService } from '../../notifications/notifications.service';
+import { TasksService } from '../../notifications/tasks.service';
+import { SaasTenantBillingService } from '../../saas-billing/saas-tenant-billing.service';
+import { BookingsService } from '../../bookings/bookings.service';
+import { QueueService } from '../queue/queue.service';
+import { OutboxService } from '../outbox/outbox.service';
+import { FinanceService } from '../../finance/finance.service';
+import { AuthUser } from '../decorators/current-user.decorator';
+import { FleetComplianceService } from '../../fleet/fleet-compliance.service';
+import { RecurringBookingService } from '../../bookings/recurring-booking.service';
+import { SuperadminService } from '../../superadmin/superadmin.service';
+import { AuditLogService } from '../audit/audit-log.service';
+import { ApprovalsService } from '../approvals/approvals.service';
+import { MAINTENANCE_JOBS } from './maintenance-jobs';
+import { PilotReconciliationService } from '../../pilot/pilot-reconciliation.service';
+import { CatalogueProjectionService } from '../../catalogue/catalogue-projection.service';
+
+/**
+ * Lightweight in-process scheduler.
+ *
+ * The project intentionally has no external job runner (no Redis/BullMQ
+ * guarantee in self-hosted installs), so we run the two idempotent
+ * maintenance jobs that matter for correctness:
+ *
+ *  1. notification queue recovery  — every 60s
+ *  2. tenant trial/expiry sweep   — every 15 min
+ *
+ * Both operations are idempotent and safe to run concurrently with requests.
+ * `.unref()` keeps the event loop free for tests and graceful shutdown.
+ */
+@Injectable()
+export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly logger = new Logger(SchedulerService.name);
+  private timers: NodeJS.Timeout[] = [];
+  private running = false;
+
+  constructor(
+    private readonly notifications: NotificationsService,
+    private readonly billing: SaasTenantBillingService,
+    private readonly tasks: TasksService,
+    private readonly bookings: BookingsService,
+    private readonly queue: QueueService,
+    private readonly outbox: OutboxService,
+    private readonly finance: FinanceService,
+    private readonly compliance: FleetComplianceService,
+    private readonly recurring: RecurringBookingService,
+    private readonly superadmin: SuperadminService,
+    private readonly auditLog: AuditLogService,
+    private readonly approvals: ApprovalsService,
+    private readonly pilot: PilotReconciliationService,
+    private readonly catalogue: CatalogueProjectionService,
+    @Optional() @InjectConnection() private readonly conn?: Connection,
+  ) {}
+
+  async onApplicationBootstrap() {
+    let names = MAINTENANCE_JOBS.map((job) => job.name);
+    if (this.queue.enabled) {
+      const parity = await this.queue.verifySchedulerParity();
+      if (parity.missing.length) {
+        this.logger.error(
+          `BullMQ scheduler parity is incomplete; running in-process fallback for: ${parity.missing.join(', ')}`,
+        );
+        names = parity.missing;
+      } else {
+        this.logger.log('BullMQ owns recurring maintenance jobs; in-process scheduler is inactive');
+        return;
+      }
+    }
+    for (const job of MAINTENANCE_JOBS) {
+      if (!names.includes(job.name)) continue;
+      this.timers.push(
+        setInterval(() => void this.runJob(job.name), job.every).unref(),
+      );
+    }
+    this.logger.log(`In-process maintenance scheduler started for ${names.length} job(s)`);
+  }
+
+  onModuleDestroy() {
+    for (const t of this.timers) clearInterval(t);
+    this.timers = [];
+  }
+
+  private async locked(name: string, ttlMs: number, fn: () => Promise<void>) {
+    if (!this.conn) {
+      await fn();
+      return;
+    }
+    try {
+      await withNamedLock(this.conn, name, fn, { ttlMs, waitMs: 500 });
+    } catch (e: any) {
+      if (e?.status !== 409 && !String(e?.message || '').includes('already running')) {
+        this.logger.warn(`${name} lock failed: ${e?.message ?? e}`);
+      }
+    }
+  }
+
+  private async recoverNotifications() {
+    if (this.running) return;
+    this.running = true;
+    try {
+      await this.locked('notifications.recover', 55_000, async () => {
+        const count = await this.notifications.requeuePending();
+        if (count > 0) this.logger.log(`Requeued ${count} pending notification(s)`);
+      });
+    } catch (e: any) {
+      this.logger.warn(`Notification recovery failed: ${e?.message ?? e}`);
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private async processOutbox() {
+    try {
+      await this.locked('outbox.process', 25_000, async () => {
+        const result = await this.outbox.processBatch(50);
+        if (result.failed > 0) this.logger.warn(`Outbox: ${result.published} published, ${result.failed} failed`);
+      });
+    } catch (e: any) {
+      this.logger.warn(`Outbox processing failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async rebuildCatalogue() {
+    try {
+      await this.locked('platform.catalogue_rebuild', 9 * 60_000, async () => {
+        const result = await this.catalogue.rebuild();
+        if (result?.pruned) this.logger.log(`Catalogue projection rebuilt (${result.projected} items, ${result.pruned} pruned)`);
+      });
+    } catch (e: any) {
+      this.logger.warn(`Catalogue rebuild failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async reconcileDaily() {
+    if (!this.conn) return;
+    try {
+      await this.locked('finance.reconcile_daily', 23 * 3600_000, async () => {
+        const date = new Date(Date.now() - 86400000);
+        const companies: string[] = await this.conn!.db.collection('tenants').distinct('companyId');
+        for (const companyId of companies.filter(Boolean)) {
+          const user: AuthUser = {
+            sub: 'scheduler',
+            email: 'scheduler@system.local',
+            companyId,
+            branchIds: [],
+            allBranches: true,
+            roleIds: [],
+            permissions: [],
+          };
+          const result = await this.finance.bookingReconciliation(user, date.toISOString());
+          await this.conn!.db.collection('reconciliationruns').insertOne({
+            companyId,
+            date: result.date,
+            totals: result.totals,
+            exceptions: result.exceptions,
+            createdAt: new Date(),
+          });
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Daily reconciliation failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async companyIds(): Promise<string[]> {
+    if (!this.conn) return [];
+    const ids: string[] = await this.conn.db.collection('tenants').distinct('companyId');
+    return ids.filter(Boolean);
+  }
+
+  private async scanRenewalTasks() {
+    try {
+      await this.locked('compliance.renewal_tasks', 23 * 3600_000, async () => {
+        for (const companyId of await this.companyIds()) {
+          await this.compliance.generateRenewalTasksForCompany(companyId, 30);
+          const user = {
+            sub: 'scheduler', email: 'scheduler@system.local', companyId,
+            branchIds: [], allBranches: true, roleIds: [], permissions: [],
+          } as AuthUser;
+          await this.compliance.escalateOverdueRenewalTasks(user);
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Renewal task sweep failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async materializeRecurring() {
+    try {
+      await this.locked('bookings.recurring_materialize', 23 * 3600_000, async () => {
+        for (const companyId of await this.companyIds()) {
+          const result = await this.recurring.materializeDue(companyId);
+          if (result.conflicts.length) {
+            this.logger.warn(`Recurring bookings: ${result.conflicts.length} conflict(s) for ${companyId}`);
+          }
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Recurring materialisation failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async scanIncidentSla() {
+    if (!this.conn) return;
+    try {
+      await this.locked('fleet.incident_sla', 14 * 60_000, async () => {
+        const result = await this.conn!.db.collection('vehicleincidents').updateMany(
+          {
+            status: { $in: ['Open', 'Dispatched'] },
+            slaDueAt: { $lt: new Date() },
+            slaBreached: { $ne: true },
+          },
+          { $set: { slaBreached: true, escalatedAt: new Date(), status: 'Dispatched' } },
+        );
+        if (result.modifiedCount > 0) {
+          this.logger.warn(`Incident SLA sweep escalated ${result.modifiedCount} incident(s)`);
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Incident SLA sweep failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async enforceLifecycles() {
+    try {
+      await this.locked('billing.lifecycle', 14 * 60_000, async () => {
+        const result = await this.billing.enforceAllTenantLifecycles();
+        if (result.failed > 0) {
+          this.logger.warn(`Tenant lifecycle sweep: ${result.checked} checked, ${result.failed} failed`);
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Tenant lifecycle sweep failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async markNoShows() {
+    try {
+      await this.locked('bookings.no_show', 14 * 60_000, async () => {
+        const changed = await this.bookings.markOverdueNoShows();
+        if (changed > 0) this.logger.log(`No-show sweep: ${changed} booking(s) marked`);
+      });
+    } catch (e: any) {
+      this.logger.warn(`No-show sweep failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async sweepAbandonedBookings() {
+    try {
+      await this.locked('bookings.abandoned_guest', 4 * 60_000, async () => {
+        const changed = await this.bookings.sweepAbandonedBookings(
+          Number(process.env.GUEST_PAYMENT_TTL_MINUTES || 30),
+        );
+        if (changed > 0) this.logger.log(`Abandoned guest sweep: ${changed} booking(s) cancelled`);
+      });
+    } catch (e: any) {
+      this.logger.warn(`Abandoned guest sweep failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async reconcileAssets() {
+    try {
+      await this.locked('bookings.asset_reconcile', 9 * 60_000, async () => {
+        const result = await this.bookings.reconcileAssets();
+        if (result.results?.some((row: any) => row.terminalReleased || row.allocationsBackfilled || row.driversRepaired)) {
+          this.logger.log(
+            `Asset reconciliation: ${result.companies} tenant(s), ${result.results.reduce((n: number, row: any) => n + row.terminalReleased, 0)} terminal, ${result.results.reduce((n: number, row: any) => n + row.allocationsBackfilled, 0)} backfilled`,
+          );
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Asset reconciliation failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async reconcilePilot() {
+    if (!this.conn) return;
+    try {
+      await this.locked('pilot.reconcile_daily', 23 * 3600_000, async () => {
+        const companyIds: string[] = await this.conn!.db
+          .collection('tenants')
+          .distinct('companyId', { status: { $in: ['trial_active', 'active', 'past_due'] } });
+        for (const companyId of companyIds.filter(Boolean)) {
+          const report: any = await this.pilot.reconcile(companyId, 'scheduler');
+          if (!report?.passed) {
+            this.logger.warn(
+              `Pilot reconciliation failed for ${companyId}: ${JSON.stringify(report?.metrics ?? {})}`,
+            );
+          }
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Pilot reconciliation failed: ${e?.message ?? e}`);
+    }
+  }
+
+  /** Entry point used by the durable BullMQ scheduler when Redis is enabled. */
+  async runJob(name: string): Promise<any> {
+    switch (name) {
+      case 'notification-recovery':
+        return this.recoverNotifications();
+      case 'outbox':
+        return this.processOutbox();
+      case 'catalogue-rebuild':
+        return this.rebuildCatalogue();
+      case 'finance-reconcile':
+        return this.reconcileDaily();
+      case 'renewal-tasks':
+        return this.scanRenewalTasks();
+      case 'recurring-materialize':
+        return this.materializeRecurring();
+      case 'incident-sla':
+        return this.scanIncidentSla();
+      case 'tenant-lifecycle':
+        return this.enforceLifecycles();
+      case 'no-show':
+        return this.markNoShows();
+      case 'document-expiry':
+        return this.scanDocumentExpiries();
+      case 'abandoned-bookings':
+        return this.sweepAbandonedBookings();
+      case 'asset-reconcile':
+        return this.reconcileAssets();
+      case 'pilot-reconcile':
+        return this.reconcilePilot();
+      case 'revenue-snapshot':
+        return this.snapshotRevenue();
+      case 'audit-verify':
+        return this.verifyAuditChains();
+      case 'approval-reminders':
+        return this.sendApprovalReminders();
+      case 'approval-digest':
+        return this.sendApprovalDigest();
+      default:
+        throw new Error(`Unknown maintenance job: ${name}`);
+    }
+  }
+
+  private async scanDocumentExpiries() {
+    try {
+      const result = await this.tasks.runGlobalDocumentExpiry();
+      if (result.notified > 0) {
+        this.logger.log(`Document expiry sweep: ${result.notified} alert(s)`);
+      }
+    } catch (e: any) {
+      this.logger.warn(`Document expiry sweep failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async snapshotRevenue() {
+    try {
+      await this.locked('platform.revenue_snapshot', 23 * 3600_000, async () => {
+        await this.superadmin.generateRevenueSnapshot(undefined, 'scheduler');
+        this.logger.log('Revenue snapshot upserted');
+      });
+    } catch (e: any) {
+      this.logger.warn(`Revenue snapshot failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async sendApprovalReminders() {
+    try {
+      await this.locked('platform.approval_reminders', 30 * 60_000, async () => {
+        const result = await this.approvals.sendOverdueReminders();
+        if (result.notifications || result.emailNotifications) {
+          this.logger.log(
+            `Approval reminders: ${result.notifications} in-app, ${result.emailNotifications} email, ${result.escalated} escalated`,
+          );
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Approval reminders failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async sendApprovalDigest() {
+    try {
+      await this.locked('platform.approval_digest', 12 * 3600_000, async () => {
+        const result = await this.approvals.sendApprovalDigest();
+        if (result.digests || result.emailDigests) {
+          this.logger.log(
+            `Approval digest: ${result.digests} in-app, ${result.emailDigests} email`,
+          );
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Approval digest failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async verifyAuditChains() {
+    try {
+      await this.locked('platform.audit_chain_verify', 12 * 3600_000, async () => {
+        const results = await this.auditLog.verifyAllCompanies();
+        const failed = results.filter((row) => !row.valid);
+        if (failed.length) {
+          for (const row of failed) {
+            this.logger.error(`Audit chain invalid for ${row.companyId} at ${row.brokenAt}`);
+          }
+        } else {
+          this.logger.log(`Audit chains verified for ${results.length} tenant(s)`);
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Audit chain verification failed: ${e?.message ?? e}`);
+    }
+  }
+}

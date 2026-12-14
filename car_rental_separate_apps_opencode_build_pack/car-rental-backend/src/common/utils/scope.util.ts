@@ -1,13 +1,16 @@
 import { ForbiddenException } from '@nestjs/common';
 import type { AuthUser } from '../decorators/current-user.decorator';
 
-/** Enforce cross-company isolation: resource must belong to user's company. */
+/**
+ * Enforce cross-company isolation: resource must belong to the user's company.
+ * Platform SuperAdmin is not a tenant owner; it must use audited impersonation
+ * or platform-only services. Direct tenant business records are denied.
+ */
 export function assertSameCompany(user: AuthUser, resourceCompanyId?: string) {
-  if (user.isPlatformSuperAdmin) return;
   if (!resourceCompanyId) {
     throw new ForbiddenException('Resource missing tenant identifier');
   }
-  if (resourceCompanyId !== user.companyId) {
+  if (String(resourceCompanyId) !== String(user.companyId)) {
     throw new ForbiddenException('Cross-company access denied');
   }
 }
@@ -22,6 +25,41 @@ export function assertBranchAccess(user: AuthUser, branchId?: string) {
   }
   if (!user.branchIds.includes(branchId)) {
     throw new ForbiddenException('Branch access denied');
+  }
+}
+
+/**
+ * Assert that a concrete resource branch belongs to the caller.
+ * Unlike assertBranchAccess(), a missing branch is denied for restricted users:
+ * branchless records must never be silently readable across the tenant.
+ */
+export function assertResourceBranch(user: AuthUser, branchId?: string) {
+  if (user.allBranches) return;
+  if (!branchId || branchId === 'all') {
+    throw new ForbiddenException('Branch access denied');
+  }
+  if (!user.branchIds || !user.branchIds.includes(branchId)) {
+    throw new ForbiddenException('Branch access denied');
+  }
+}
+
+/** True when the user can operate on at least one of the resource branches. */
+export function canAccessAnyBranch(user: AuthUser, branchIds?: Array<string | null | undefined>) {
+  if (user.allBranches) return true;
+  const assigned = new Set((user.branchIds ?? []).map(String));
+  return (branchIds ?? []).some((id) => Boolean(id) && assigned.has(String(id)));
+}
+
+/** Merge an OR clause into a filter without replacing an existing branch fence. */
+export function mergeOrFilter(filter: any, or: any[]) {
+  if (!or.length) return;
+  if (filter.$or) {
+    filter.$and = [...(filter.$and ?? []), { $or: filter.$or }, { $or: or }];
+    delete filter.$or;
+  } else if (filter.$and) {
+    filter.$and.push({ $or: or });
+  } else {
+    filter.$or = or;
   }
 }
 

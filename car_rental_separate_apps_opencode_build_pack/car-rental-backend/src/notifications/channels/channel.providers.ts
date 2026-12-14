@@ -21,21 +21,106 @@ export class InAppProvider implements ChannelProvider {
   }
 }
 
+async function postJson(url: string, body: unknown, headers: Record<string, string> = {}) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`provider ${res.status}: ${text.slice(0, 300)}`);
+  }
+  return text;
+}
+
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
 /**
- * External channels (email/SMS/WhatsApp/push).
- * Stub providers that fail safely until real credentials are configured —
- * delivery is retried by the queue and marked failed without losing data.
+ * Email delivery supports Resend, SendGrid or a generic webhook.
+ * SMTP is intentionally not claimed without an SMTP transport dependency.
  */
 @Injectable()
 export class EmailProvider implements ChannelProvider {
   readonly channel = 'email';
   private readonly logger = new Logger('Channel:email');
+
   async send(msg: ChannelMessage) {
-    if (!process.env.SMTP_HOST) {
-      this.logger.log(`not configured, queued: ${msg.title}`);
-      throw new Error('email provider not configured');
+    const to = String(msg.to || '').trim();
+    if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) {
+      throw new Error('email recipient missing or invalid');
     }
-    return { delivered: true, reference: 'email' };
+    const from = process.env.EMAIL_FROM || 'WheelHouse <no-reply@wheelhouse.local>';
+    const text = String(msg.body || '');
+    let link = '';
+    try {
+      if (msg.data?.deepLink && process.env.WEB_URL) {
+        const candidate = new URL(String(msg.data.deepLink), process.env.WEB_URL);
+        if (candidate.protocol === 'http:' || candidate.protocol === 'https:') {
+          link = candidate.toString();
+        }
+      }
+    } catch {
+      link = '';
+    }
+    const html =
+      `<h2>${escapeHtml(msg.title)}</h2><p>${escapeHtml(text)}</p>` +
+      (link
+        ? `<p><a href="${escapeHtml(link)}">Open in WheelHouse</a></p>`
+        : '');
+    const textBody = link ? `${text}\n\nOpen in WheelHouse: ${link}` : text;
+
+    if (process.env.RESEND_API_KEY) {
+      const result: any = await postJson(
+        'https://api.resend.com/emails',
+        { from, to: [to], subject: msg.title, html, text: textBody },
+        { authorization: `Bearer ${process.env.RESEND_API_KEY}` },
+      );
+      return { delivered: true, reference: this.reference(result) };
+    }
+    if (process.env.SENDGRID_API_KEY) {
+      const result: any = await postJson(
+        'https://api.sendgrid.com/v3/mail/send',
+        {
+          personalizations: [{ to: [{ email: to }] }],
+          from: { email: from.replace(/.*<([^>]+)>.*/, '$1') },
+          subject: msg.title,
+          content: [{ type: 'text/html', value: html }],
+        },
+        { authorization: `Bearer ${process.env.SENDGRID_API_KEY}` },
+      );
+      return { delivered: true, reference: this.reference(result) };
+    }
+    if (process.env.EMAIL_WEBHOOK_URL) {
+      await postJson(process.env.EMAIL_WEBHOOK_URL, {
+        to,
+        from,
+        subject: msg.title,
+        text: textBody,
+        html,
+        data: msg.data,
+      }, process.env.EMAIL_WEBHOOK_TOKEN ? { authorization: `Bearer ${process.env.EMAIL_WEBHOOK_TOKEN}` } : {});
+      return { delivered: true, reference: 'email-webhook' };
+    }
+
+    this.logger.warn('No email provider configured (RESEND_API_KEY/SENDGRID_API_KEY/EMAIL_WEBHOOK_URL)');
+    throw new Error('email provider not configured');
+  }
+
+  private reference(raw: any) {
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      return parsed?.id ? String(parsed.id) : 'email';
+    } catch {
+      return 'email';
+    }
   }
 }
 
@@ -43,12 +128,42 @@ export class EmailProvider implements ChannelProvider {
 export class SmsProvider implements ChannelProvider {
   readonly channel = 'sms';
   private readonly logger = new Logger('Channel:sms');
+
   async send(msg: ChannelMessage) {
-    if (!process.env.SMS_API_KEY) {
-      this.logger.log(`not configured, queued: ${msg.title}`);
-      throw new Error('sms provider not configured');
+    const to = String(msg.to || '').trim();
+    if (!to) throw new Error('sms recipient missing');
+    if (process.env.SMS_WEBHOOK_URL) {
+      await postJson(process.env.SMS_WEBHOOK_URL, {
+        to,
+        message: `${msg.title}${msg.body ? `\n${msg.body}` : ''}`,
+        data: msg.data,
+      }, process.env.SMS_WEBHOOK_TOKEN ? { authorization: `Bearer ${process.env.SMS_WEBHOOK_TOKEN}` } : {});
+      return { delivered: true, reference: 'sms-webhook' };
     }
-    return { delivered: true, reference: 'sms' };
+    if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER) {
+      const body = new URLSearchParams({
+        To: to,
+        From: process.env.TWILIO_FROM_NUMBER,
+        Body: `${msg.title}${msg.body ? `\n${msg.body}` : ''}`,
+      });
+      const res = await fetch(
+        `https://api.twilio.com/2010-04-01/Accounts/${process.env.TWILIO_ACCOUNT_SID}/Messages.json`,
+        {
+          method: 'POST',
+          headers: {
+            authorization: `Basic ${Buffer.from(`${process.env.TWILIO_ACCOUNT_SID}:${process.env.TWILIO_AUTH_TOKEN}`).toString('base64')}`,
+            'content-type': 'application/x-www-form-urlencoded',
+          },
+          body: body.toString(),
+        },
+      );
+      const text = await res.text();
+      if (!res.ok) throw new Error(`twilio ${res.status}: ${text.slice(0, 300)}`);
+      const parsed = JSON.parse(text);
+      return { delivered: true, reference: parsed?.sid || 'twilio' };
+    }
+    this.logger.warn('No SMS provider configured (SMS_WEBHOOK_URL or Twilio envs)');
+    throw new Error('sms provider not configured');
   }
 }
 
@@ -56,12 +171,40 @@ export class SmsProvider implements ChannelProvider {
 export class WhatsappProvider implements ChannelProvider {
   readonly channel = 'whatsapp';
   private readonly logger = new Logger('Channel:whatsapp');
+
   async send(msg: ChannelMessage) {
-    if (!process.env.WHATSAPP_TOKEN) {
-      this.logger.log(`not configured, queued: ${msg.title}`);
-      throw new Error('whatsapp provider not configured');
+    const to = String(msg.to || '').trim();
+    if (!to) throw new Error('whatsapp recipient missing');
+    if (process.env.WHATSAPP_WEBHOOK_URL) {
+      await postJson(process.env.WHATSAPP_WEBHOOK_URL, {
+        to,
+        text: `${msg.title}${msg.body ? `\n${msg.body}` : ''}`,
+        data: msg.data,
+      }, process.env.WHATSAPP_WEBHOOK_TOKEN ? { authorization: `Bearer ${process.env.WHATSAPP_WEBHOOK_TOKEN}` } : {});
+      return { delivered: true, reference: 'whatsapp-webhook' };
     }
-    return { delivered: true, reference: 'whatsapp' };
+    if (process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) {
+      const result: any = await postJson(
+        `https://graph.facebook.com/v20.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
+        {
+          messaging_product: 'whatsapp',
+          to,
+          type: 'text',
+          text: { body: `${msg.title}${msg.body ? `\n${msg.body}` : ''}` },
+        },
+        { authorization: `Bearer ${process.env.WHATSAPP_TOKEN}` },
+      );
+      let reference = 'whatsapp';
+      try {
+        const parsed = JSON.parse(result);
+        reference = parsed?.messages?.[0]?.id || reference;
+      } catch {
+        /* ignore */
+      }
+      return { delivered: true, reference };
+    }
+    this.logger.warn('No WhatsApp provider configured (WHATSAPP_WEBHOOK_URL or Meta Cloud API envs)');
+    throw new Error('whatsapp provider not configured');
   }
 }
 
@@ -69,11 +212,43 @@ export class WhatsappProvider implements ChannelProvider {
 export class PushProvider implements ChannelProvider {
   readonly channel = 'push';
   private readonly logger = new Logger('Channel:push');
+
   async send(msg: ChannelMessage) {
-    if (!process.env.PUSH_KEY) {
-      this.logger.log(`not configured, queued: ${msg.title}`);
-      throw new Error('push provider not configured');
+    if (process.env.PUSH_WEBHOOK_URL) {
+      await postJson(process.env.PUSH_WEBHOOK_URL, {
+        to: msg.to,
+        title: msg.title,
+        body: msg.body || '',
+        data: msg.data,
+      }, process.env.PUSH_WEBHOOK_TOKEN ? { authorization: `Bearer ${process.env.PUSH_WEBHOOK_TOKEN}` } : {});
+      return { delivered: true, reference: 'push-webhook' };
     }
-    return { delivered: true, reference: 'push' };
+    if (process.env.PUSH_KEY && msg.to) {
+      // Expo push tokens are public device tokens; PUSH_KEY acts as the gate
+      // that enables real delivery in this deployment.
+      const result: any = await postJson(
+        'https://exp.host/--/api/v2/push/send',
+        {
+          to: msg.to,
+          title: msg.title,
+          body: msg.body || '',
+          data: msg.data || {},
+          sound: 'default',
+        },
+        process.env.PUSH_KEY ? { authorization: `Bearer ${process.env.PUSH_KEY}` } : {},
+      );
+      return { delivered: true, reference: this.reference(result) };
+    }
+    this.logger.warn('No push provider configured (PUSH_WEBHOOK_URL or PUSH_KEY)');
+    throw new Error('push provider not configured');
+  }
+
+  private reference(raw: any) {
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      return parsed?.data?.id ? String(parsed.data.id) : 'push';
+    } catch {
+      return 'push';
+    }
   }
 }

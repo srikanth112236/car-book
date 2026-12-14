@@ -1,7 +1,11 @@
 const mongoose = require('mongoose');
 
 const LOCAL_URI = 'mongodb://127.0.0.1:27017/car-rental';
-const ATLAS_URI = 'mongodb+srv://mallikarjunasrikanth112236_db_user:3yxaUR9cfvWofTs9@cluster0.r3oif5k.mongodb.net/car-rental?retryWrites=true&w=majority&appName=Cluster0';
+const ATLAS_URI = process.env.ATLAS_URI || process.env.MONGODB_URI;
+if (!ATLAS_URI) {
+  console.error('Set ATLAS_URI (or MONGODB_URI) before running this script.');
+  process.exit(1);
+}
 
 async function migrate() {
   console.log('--- Database Migration & Synchronization Script ---');

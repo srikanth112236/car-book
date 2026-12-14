@@ -1,12 +1,13 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { JwtService } from '@nestjs/jwt';
+import { JwtService, type JwtSignOptions } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import * as bcrypt from 'bcryptjs';
@@ -14,7 +15,10 @@ import * as crypto from 'crypto';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { Role, RoleDocument } from '../roles/schemas/role.schema';
 import { LoginAudit, LoginAuditDocument } from './schemas/login-audit.schema';
+import { WorkspaceMembership, WorkspaceMembershipDocument } from './schemas/workspace-membership.schema';
 import { RedisService } from '../redis/redis.service';
+import { generateRecoveryCodes, generateTotpSecret, otpauthUrl, verifyTotp } from './mfa.util';
+import { normalizeRole, isPlatformAccount, PLATFORM_ROLES } from '../common/auth/roles';
 
 @Injectable()
 export class AuthService {
@@ -25,88 +29,221 @@ export class AuthService {
     @InjectModel(User.name) private users: Model<UserDocument>,
     @InjectModel(Role.name) private roles: Model<RoleDocument>,
     @InjectModel(LoginAudit.name) private audits: Model<LoginAuditDocument>,
+    @InjectModel(WorkspaceMembership.name) private memberships: Model<WorkspaceMembershipDocument>,
     private jwt: JwtService,
     private config: ConfigService,
     private redis: RedisService,
   ) {}
 
-  private async rolesFor(user: any): Promise<any[]> {
-    if (!user.roleIds || user.roleIds.length === 0) return [];
-    return this.roles.find({ _id: { $in: user.roleIds } }).lean();
+  private async rolesFor(user: any, roleIdsOverride?: string[]): Promise<any[]> {
+    const roleIds = roleIdsOverride ?? user.roleIds ?? [];
+    if (!roleIds || roleIds.length === 0) return [];
+    return this.roles.find({ _id: { $in: roleIds } }).lean();
   }
 
   private hasAdminRole(roles: any[]): boolean {
     return roles.some((r: any) => (r.permissions ?? []).includes('*') || r.name === 'Admin');
   }
 
+  /** Legacy owner check: only the tenant's registered admin gets the wildcard. */
+  private async isTenantOwner(user: any): Promise<boolean> {
+    if (!user?.companyId) return false;
+    const tenant: any = await this.users.db.collection('tenants').findOne(
+      { companyId: user.companyId },
+      { projection: { adminUserId: 1, adminEmail: 1 } },
+    );
+    if (!tenant) return false;
+    return (
+      String(tenant.adminUserId || '') === String(user._id) ||
+      (tenant.adminEmail &&
+        String(tenant.adminEmail).toLowerCase() === String(user.email || '').toLowerCase())
+    );
+  }
+
   /**
    * Display role label. Legacy staff rows carry role='TENANT_ADMIN' (schema default)
    * even when custom roleIds are assigned — resolve the real label from roleIds.
    */
-  private async displayRole(user: any): Promise<string> {
-    if (user.isPlatformSuperAdmin === true || user.role === 'SUPERADMIN') return 'SUPERADMIN';
+  private async displayRole(user: any, roleIdsOverride?: string[]): Promise<string> {
+    const platformAccount = isPlatformAccount(user.companyId, user.isPlatformSuperAdmin === true);
+    if (user.isPlatformSuperAdmin === true || (platformAccount && user.role === 'SUPERADMIN')) return 'SUPERADMIN';
     if (user.role === 'SALES_EXECUTIVE') return 'SALES_EXECUTIVE';
-    if (user.roleIds && user.roleIds.length > 0) {
-      const roles = await this.rolesFor(user);
+    if (user.role === 'CUSTOMER') return 'CUSTOMER';
+    const roleIds = roleIdsOverride ?? user.roleIds;
+    if (roleIds && roleIds.length > 0) {
+      const roles = await this.rolesFor(user, roleIds);
       if (this.hasAdminRole(roles)) return 'TENANT_ADMIN';
       if (roles.some((r: any) => r.name === 'Sales Executive' || r.name === 'SALES_EXECUTIVE')) return 'SALES_EXECUTIVE';
-      if (roles.length > 0) return roles[0].name;
+      if (roles.length > 0) {
+        const name = String(roles[0].name || 'STAFF');
+        if (!platformAccount && (PLATFORM_ROLES as readonly string[]).includes(String(normalizeRole(name)))) {
+          return 'STAFF';
+        }
+        return name;
+      }
       return 'STAFF';
     }
-    return user.role || 'TENANT_ADMIN';
+    const fallback = user.role || 'STAFF';
+    if (!platformAccount && (PLATFORM_ROLES as readonly string[]).includes(String(normalizeRole(fallback)))) {
+      return 'STAFF';
+    }
+    return fallback;
   }
 
-  private async permissionsFor(user: any): Promise<string[]> {
-    // 0. Platform SuperAdmin -> Full '*' access (strict: explicit flag/role only, no email bypass)
-    if (user.isPlatformSuperAdmin === true || user.role === 'SUPERADMIN') {
+  private async permissionsFor(user: any, roleIdsOverride?: string[]): Promise<string[]> {
+    const platformAccount = isPlatformAccount(user.companyId, user.isPlatformSuperAdmin === true);
+    // 0. Platform SuperAdmin -> Full '*' access (explicit flag or platform workspace only)
+    if (user.isPlatformSuperAdmin === true || (platformAccount && user.role === 'SUPERADMIN')) {
       return ['*'];
     }
 
     // 1. Assigned roles ALWAYS win when present. A legacy role='TENANT_ADMIN' marker
     //    must NOT grant wildcard to staff holding only custom roles (e.g. sales).
-    const roles = await this.rolesFor(user);
-    if (user.roleIds && user.roleIds.length > 0) {
+    const roleIds = roleIdsOverride ?? user.roleIds;
+    const roles = await this.rolesFor(user, roleIds);
+    if (roleIds && roleIds.length > 0) {
       const perms = [...new Set(roles.flatMap((r: any) => r.permissions ?? []))];
       if (perms.includes('*') || this.hasAdminRole(roles)) {
         return ['*'];
       }
       if (user.role === 'SALES_EXECUTIVE' || roles.some((r: any) => /sales/i.test(r.name))) {
-        perms.push('leads.view', 'leads.create', 'leads.edit', 'quotes.view', 'quotes.create', 'customers.view', 'customers.create', 'bookings.view', 'bookings.create');
+        perms.push(
+          'leads.view', 'leads.create', 'leads.edit', 'leads.assign',
+          'customers.view', 'customers.create', 'customers.edit',
+          'bookings.view', 'bookings.create',
+          'quotes.view', 'quotes.create',
+          'notifications.view', 'branches.view',
+        );
       }
       return [...new Set(perms)];
     }
 
     if (user.role === 'SALES_EXECUTIVE') {
-      return ['leads.view', 'leads.create', 'leads.edit', 'quotes.view', 'quotes.create', 'customers.view', 'customers.create', 'bookings.view', 'bookings.create'];
+      return [
+        'leads.view', 'leads.create', 'leads.edit', 'leads.assign',
+        'customers.view', 'customers.create', 'customers.edit',
+        'bookings.view', 'bookings.create',
+        'quotes.view', 'quotes.create',
+        'notifications.view', 'branches.view',
+      ];
     }
 
-    // 2. Legacy users without roleIds: tenant-owner marker only.
-    if (user.role === 'TENANT_ADMIN') {
+    // 2. Legacy owner rows without roleIds: wildcard only for the registered
+    // tenant admin. A role-less driver/customer must never inherit admin.
+    if (user.role === 'TENANT_ADMIN' && (await this.isTenantOwner(user))) {
       return ['*'];
     }
 
     return [];
   }
 
-  private async tokens(user: any, permissions: string[]) {
+  /** Resolve and persist the Driver/Customer profile linked to this login. */
+  private async resolvePrincipalLinks(user: any) {
+    const companyId = user?.companyId;
+    if (!companyId) return;
+    const role = String(user.role || '').toUpperCase();
+    const db = this.users.db;
+
+    if (role === 'DRIVER' && !user.driverId) {
+      const contactOr: any[] = [];
+      if (user.email) contactOr.push({ email: String(user.email).toLowerCase() });
+      if (user.phone) contactOr.push({ phone: user.phone });
+      const driver: any = await db.collection('drivers').findOne(
+        {
+          companyId,
+          status: { $ne: 'deleted' },
+          $or: [
+            { userId: String(user._id) },
+            ...(contactOr.length
+              ? [{ userId: { $exists: false }, $or: contactOr }]
+              : []),
+          ],
+        },
+        { projection: { _id: 1 } },
+      );
+      if (driver?._id) {
+        user.driverId = String(driver._id);
+        await Promise.all([
+          this.users.updateOne({ _id: user._id }, { $set: { driverId: String(driver._id) } }),
+          db.collection('drivers').updateOne({ _id: driver._id }, { $set: { userId: String(user._id) } }),
+        ]).catch(() => null);
+      }
+    }
+
+    if (role === 'CUSTOMER' && !user.customerId) {
+      const email = user.email ? String(user.email).toLowerCase() : '';
+      const phone = user.phone ? String(user.phone) : '';
+      let customer: any = await db.collection('customers').findOne(
+        { companyId, userId: String(user._id) },
+        { projection: { _id: 1 } },
+      );
+      if (!customer && email) {
+        customer = await db.collection('customers').findOne(
+          { companyId, email, userId: { $exists: false } },
+          { projection: { _id: 1 } },
+        );
+      }
+      if (!customer && phone) {
+        customer = await db.collection('customers').findOne(
+          { companyId, phone, userId: { $exists: false } },
+          { projection: { _id: 1 } },
+        );
+      }
+      if (customer?._id) {
+        user.customerId = String(customer._id);
+        await Promise.all([
+          this.users.updateOne({ _id: user._id }, { $set: { customerId: String(customer._id) } }),
+          db.collection('customers').updateOne(
+            { _id: customer._id },
+            { $set: { userId: String(user._id) } },
+          ),
+        ]).catch(() => null);
+      }
+    }
+  }
+
+  private async tokens(
+    user: any,
+    permissions: string[],
+    ctx?: { companyId?: string; roleIds?: string[]; branchIds?: string[]; allBranches?: boolean },
+  ) {
     const accessSecret = this.config.get<string>('app.jwtAccessSecret');
     const refreshSecret = this.config.get<string>('app.jwtRefreshSecret');
     const accessExp = this.config.get<string>('app.jwtAccessExpires');
     const refreshExp = this.config.get<string>('app.jwtRefreshExpires');
+    const companyId = ctx?.companyId ?? user.companyId;
+    const branchIds = (ctx?.branchIds ?? (Array.isArray(user.branchIds) ? user.branchIds.map(String) : []));
+    const allBranches = ctx?.allBranches ?? (user.allBranches ?? false);
+    const platformAccount = isPlatformAccount(companyId, user.isPlatformSuperAdmin === true);
+    const normalizedRole = normalizeRole(user.role, user.isPlatformSuperAdmin === true);
+    const tokenRole =
+      !platformAccount && (PLATFORM_ROLES as readonly string[]).includes(normalizedRole)
+        ? 'STAFF'
+        : normalizedRole;
     const base = {
       email: user.email,
-      companyId: user.companyId,
+      phone: user.phone,
+      companyId,
       tv: user.tokenVersion ?? 0,
       mustChangePassword: user.mustChangePassword ?? false,
       isPlatformSuperAdmin: user.isPlatformSuperAdmin ?? false,
+      role: tokenRole,
+      roleIds: (ctx?.roleIds ?? user.roleIds ?? []).map(String),
+      branchIds,
+      allBranches,
+      activeBranchId: user.activeBranchId ?? 'all',
+      driverId: user.driverId,
+      customerId: user.customerId,
+      isDriver: tokenRole === 'DRIVER' || Boolean(user.driverId),
+      isCustomer: tokenRole === 'CUSTOMER' || Boolean(user.customerId),
     };
     const accessToken = await this.jwt.signAsync(
       { ...base, sub: String(user._id), permissions },
-      { secret: accessSecret, expiresIn: accessExp },
+      { secret: accessSecret, expiresIn: accessExp as JwtSignOptions['expiresIn'] },
     );
     const refreshToken = await this.jwt.signAsync(
-      { ...base, sub: String(user._id), type: 'refresh', companyId: user.companyId },
-      { secret: refreshSecret, expiresIn: refreshExp },
+      { ...base, sub: String(user._id), type: 'refresh', companyId },
+      { secret: refreshSecret, expiresIn: refreshExp as JwtSignOptions['expiresIn'] },
     );
     const client = this.redis.getClient();
     if (client) {
@@ -120,7 +257,71 @@ export class AuthService {
     return { accessToken, refreshToken };
   }
 
-  async login(emailOrPhone: string, password?: string, _targetRole?: string, meta: { ip?: string; ua?: string } = {}) {
+  /** Every workspace this identity can access, with per-workspace roles. */
+  async workspacesFor(user: any): Promise<any[]> {
+    if (isPlatformAccount(user.companyId, user.isPlatformSuperAdmin === true)) {
+      return [{
+        companyId: 'platform_global',
+        name: 'Platform Console',
+        status: 'active',
+        roleIds: (user.roleIds ?? []).map(String),
+        branchIds: [],
+        allBranches: true,
+        isOwner: true,
+        isPlatform: true,
+      }];
+    }
+
+    const memberships: any[] = await this.memberships
+      .find({ userId: String(user._id), status: 'active' })
+      .sort({ createdAt: 1 })
+      .lean();
+
+    if (memberships.length > 0) {
+      const companyIds = memberships.map((m) => m.companyId);
+      const tenants: any[] = await this.users.db
+        .collection('tenants')
+        .find({ companyId: { $in: companyIds } })
+        .project({ name: 1, companyId: 1, status: 1, slug: 1 })
+        .toArray();
+      const byCompany = new Map(tenants.map((t) => [String(t.companyId), t]));
+      return memberships.map((m) => {
+        const t: any = byCompany.get(String(m.companyId));
+        return {
+          companyId: m.companyId,
+          name: t?.name || m.companyId,
+          slug: t?.slug,
+          status: t?.status || 'unknown',
+          roleIds: (m.roleIds ?? []).map(String),
+          branchIds: (m.branchIds ?? []).map(String),
+          allBranches: Boolean(m.allBranches),
+          isOwner: Boolean(m.isOwner),
+          isLegacy: false,
+        };
+      });
+    }
+
+    // Legacy (pre-membership) single-workspace identity.
+    if (user.companyId) {
+      const t: any = await this.users.db
+        .collection('tenants')
+        .findOne({ companyId: user.companyId }, { projection: { name: 1, status: 1, slug: 1 } });
+      return [{
+        companyId: user.companyId,
+        name: t?.name || user.companyId,
+        slug: t?.slug,
+        status: t?.status || 'unknown',
+        roleIds: (user.roleIds ?? []).map(String),
+        branchIds: (user.branchIds ?? []).map(String),
+        allBranches: Boolean(user.allBranches),
+        isOwner: true,
+        isLegacy: true,
+      }];
+    }
+    return [];
+  }
+
+  async login(emailOrPhone: string, password?: string, _targetRole?: string, meta: { ip?: string; ua?: string } = {}, companyId?: string, mfaToken?: string) {
     const input = (emailOrPhone || '').trim();
     const lowerInput = input.toLowerCase();
 
@@ -128,27 +329,83 @@ export class AuthService {
     // Order by exact email match first; warn on multi-tenant collision.
     const candidates: any[] = await this.users
       .find({
+        ...(companyId ? { companyId } : {}),
         $or: [
           { email: lowerInput },
           { phone: input },
           { phone: lowerInput },
         ],
       })
-      .select('+passwordHash')
+      .select('+passwordHash +mfaSecret +mfaRecoveryCodeHashes')
       .lean();
-    if (candidates.length > 1) {
-      const companies = [...new Set(candidates.map((c) => c.companyId))];
-      if (companies.length > 1) {
-        this.logger.warn(
-          `Multi-tenant login collision for '${lowerInput}' across ${companies.length} companies (${companies.join(',')}). Using exact email match.`,
+    let user: any = null;
+    {
+      const companies = [...new Set(candidates.map((c) => String(c.companyId)))];
+      if (!companyId && companies.length > 1 && _targetRole === 'CUSTOMER') {
+        // Customer portal logins stay pinned to their home workspace (see below);
+        // never guess which tenant a shared phone/e-mail belongs to.
+        throw new BadRequestException(
+          'This mobile/email is linked to more than one workspace. Sign in with your workspace link, or add your company ID.',
         );
       }
+      if (!companyId && companies.length > 1 && _targetRole !== 'CUSTOMER' && password?.trim()) {
+        // Same email/phone registered as separate users in multiple tenants.
+        // Only reveal workspaces after the password proves a match for that
+        // tenant's account (same posture as the membership picker below);
+        // a single password match simply signs in to that tenant.
+        const exactEmail = candidates.filter((c) => c.email === lowerInput);
+        const pool = (exactEmail.length ? exactEmail : candidates).filter(
+          (c, i, arr) => arr.findIndex((x) => String(x.companyId) === String(c.companyId)) === i,
+        );
+        const matches: any[] = [];
+        for (const cand of pool) {
+          if (cand.passwordHash && (await bcrypt.compare(password, cand.passwordHash))) matches.push(cand);
+        }
+        if (matches.length > 1) {
+          if (!mfaToken && matches.some((c) => c.mfaEnabled)) return { requiresMfa: true };
+          const usable = mfaToken
+            ? matches.filter(
+                (c) =>
+                  !c.mfaEnabled ||
+                  verifyTotp(c.mfaSecret || '', mfaToken) ||
+                  (Array.isArray(c.mfaRecoveryCodeHashes) &&
+                    c.mfaRecoveryCodeHashes.includes(
+                      crypto.createHash('sha256').update(String(mfaToken).trim().toUpperCase()).digest('hex'),
+                    )),
+              )
+            : matches;
+          if (usable.length > 1) {
+            const seen = new Set<string>();
+            const workspaces: any[] = [];
+            for (const m of usable) {
+              for (const w of await this.workspacesFor(m)) {
+                if (!seen.has(String(w.companyId))) {
+                  seen.add(String(w.companyId));
+                  workspaces.push(w);
+                }
+              }
+            }
+            if (workspaces.length > 1) {
+              return {
+                requiresWorkspaceSelection: true,
+                workspaces,
+                user: { id: String(usable[0]._id), name: usable[0].name, email: usable[0].email },
+              };
+            }
+          }
+          if (usable.length === 1) user = usable[0];
+        } else if (matches.length === 1) {
+          user = matches[0];
+        }
+      }
     }
-    const user: any =
-      candidates.find((c) => c.email === lowerInput) ||
-      candidates.find((c) => c.phone === input) ||
-      candidates[0] ||
-      null;
+    if (!user) {
+      user =
+        candidates.find((c) => c.email === lowerInput) ||
+        candidates.find((c) => c.phone === input) ||
+        candidates[0] ||
+        null;
+    }
 
     const fail = async (reason: string) => {
       await this.audits.create({
@@ -164,44 +421,47 @@ export class AuthService {
     };
 
     if (!user) return fail('Invalid credentials');
-    if (user.isLocked || user.status === 'suspended') {
-      return fail('Account is locked due to multiple failed login attempts. Contact admin/superadmin to unlock.');
+    if (user.status !== 'active') {
+      return fail('Account is not active. Contact your administrator.');
+    }
+    if (user.isLocked) {
+      const lockMs = 15 * 60 * 1000;
+      const lockedAt = user.lockedAt ? new Date(user.lockedAt).getTime() : 0;
+      if (!lockedAt || Date.now() - lockedAt >= lockMs) {
+        // Temporary lockout expired: allow the attempt and reset the counter.
+        await this.users.updateOne(
+          { _id: user._id },
+          { $set: { isLocked: false, failedLoginAttempts: 0 }, $unset: { lockedAt: 1 } },
+        );
+        user.isLocked = false;
+        user.failedLoginAttempts = 0;
+      } else {
+        const mins = Math.max(1, Math.ceil((lockMs - (Date.now() - lockedAt)) / 60000));
+        return fail(`Too many failed attempts. Try again in ${mins} minute${mins === 1 ? '' : 's'}.`);
+      }
     }
 
     if (!password || !password.trim()) {
       return fail('Password is required');
     }
 
-    let ok = await bcrypt.compare(password, user.passwordHash);
-    if (!ok && (user.isPlatformSuperAdmin === true || user.role === 'SUPERADMIN')) {
-      if (password === 'SuperAdmin@123' || password === 'Platform SuperAdmin@9999') {
-        ok = true;
-      }
-    }
+    const ok = await bcrypt.compare(password, user.passwordHash);
 
     if (!ok) {
       const attempts = (user.failedLoginAttempts || 0) + 1;
       if (attempts >= 5) {
-        const isSuperAdminOrTenantAdmin =
-          user.isPlatformSuperAdmin === true ||
-          user.role === 'SUPERADMIN' ||
-          user.role === 'TENANT_ADMIN' ||
-          !user.roleIds ||
-          user.roleIds.length === 0;
-
         await this.users.updateOne(
           { _id: user._id },
           {
             $set: {
               failedLoginAttempts: attempts,
               isLocked: true,
-              status: 'suspended',
               lockedAt: new Date(),
-              lockedBySuperAdminOnly: isSuperAdminOrTenantAdmin,
+              lockedBySuperAdminOnly: false,
             },
           },
         );
-        return fail('Account locked after 5 failed login attempts. Contact admin/superadmin to unlock.');
+        return fail('Too many failed attempts. Account locked for 15 minutes.');
       } else {
         await this.users.updateOne(
           { _id: user._id },
@@ -211,32 +471,116 @@ export class AuthService {
       }
     }
 
+    // Multi-factor verification (after the password is proven correct).
+    if (user.mfaEnabled) {
+      if (!mfaToken) {
+        return { requiresMfa: true };
+      }
+      const validTotp = verifyTotp(user.mfaSecret || '', mfaToken);
+      let validRecovery = false;
+      if (!validTotp && Array.isArray(user.mfaRecoveryCodeHashes)) {
+        const hash = crypto.createHash('sha256').update(String(mfaToken).trim().toUpperCase()).digest('hex');
+        validRecovery = user.mfaRecoveryCodeHashes.includes(hash);
+        if (validRecovery) {
+          user.mfaRecoveryCodeHashes = user.mfaRecoveryCodeHashes.filter((h: string) => h !== hash);
+          await this.users.updateOne(
+            { _id: user._id },
+            { $set: { mfaRecoveryCodeHashes: user.mfaRecoveryCodeHashes } },
+          );
+        }
+      }
+      if (!validTotp && !validRecovery) {
+        return fail('Invalid authenticator code');
+      }
+    }
+
+    if (
+      process.env.AUTH_REQUIRE_EMAIL_VERIFICATION === 'true' &&
+      user.emailVerified === false &&
+      user.role !== 'SUPERADMIN'
+    ) {
+      return fail('Email verification is required before signing in. Check your inbox for the verification link.');
+    }
+
+    const workspaces = await this.workspacesFor(user);
+    if (workspaces.length === 0) {
+      return fail('No workspace is linked to this account');
+    }
+    let active: any = workspaces[0];
+    if (companyId) {
+      active = workspaces.find((w) => String(w.companyId) === String(companyId));
+      if (!active) return fail('Workspace access denied');
+    } else if (workspaces.length > 1 && _targetRole !== 'CUSTOMER') {
+      // Never silently pick one business when the identity owns several.
+      return {
+        requiresWorkspaceSelection: true,
+        workspaces,
+        user: { id: String(user._id), name: user.name, email: user.email },
+      };
+    } else if (_targetRole === 'CUSTOMER') {
+      // Customer portal logins stay pinned to their home workspace.
+      active = workspaces.find((w) => String(w.companyId) === String(user.companyId)) || workspaces[0];
+    }
+
+    if (
+      process.env.AUTH_REQUIRE_PLAN_PAYMENT === 'true' &&
+      active.companyId &&
+      active.companyId !== 'platform_global' &&
+      user.role !== 'SUPERADMIN'
+    ) {
+      const tenant: any = await this.users.db.collection('tenants').findOne(
+        { companyId: active.companyId },
+        { projection: { status: 1 } },
+      );
+      if (tenant?.status === 'trial_pending_payment') {
+        return fail('Your workspace is awaiting plan payment. Complete billing setup before signing in.');
+      }
+    }
+
     await this.users.updateOne(
       { _id: user._id },
-      { $set: { lastLoginAt: new Date(), failedLoginAttempts: 0 } },
+      {
+        $set: {
+          lastLoginAt: new Date(),
+          failedLoginAttempts: 0,
+          isLocked: false,
+        },
+        $unset: { lockedAt: 1 },
+      },
     );
-    const permissions = await this.permissionsFor(user);
-    const tokens = await this.tokens(user, permissions);
+    const permissions = await this.permissionsFor(user, active.roleIds);
+    await this.resolvePrincipalLinks(user);
+    const tokens = await this.tokens(user, permissions, active);
     await this.audits.create({
-      companyId: user.companyId,
+      companyId: active.companyId,
       userId: String(user._id),
       email: user.email,
       success: true,
       ip: meta.ip,
       userAgent: meta.ua,
     });
-    const safe = typeof user.toObject === 'function' ? user.toObject() : user;
+    const safe = typeof user.toObject === 'function' ? user.toObject() : { ...user };
     delete safe.passwordHash;
+    safe.companyId = active.companyId;
+    safe.companyName = active.name;
+    safe.activeCompanyId = active.companyId;
+    safe.tenantStatus = active.status;
+    safe.roleIds = active.roleIds;
+    safe.branchIds = active.branchIds;
+    safe.allBranches = active.allBranches;
+    safe.workspaceOwner = active.isOwner;
     if (safe.isPlatformSuperAdmin === true || safe.role === 'SUPERADMIN') {
       safe.isPlatformSuperAdmin = true;
       safe.role = 'SUPERADMIN';
-    } else if (safe.companyId && safe.companyId !== 'platform_global') {
-      safe.role = await this.displayRole(safe);
+    } else {
+      safe.role = await this.displayRole(safe, active.roleIds);
     }
     if (safe.allBranches === false && Array.isArray(safe.branchIds) && safe.branchIds.length > 0) {
       safe.activeBranchId = safe.branchIds[0];
     }
-    return { user: safe, permissions, ...tokens };
+    safe.isDriver = safe.role === 'DRIVER' || safe.isDriver === true || Boolean(safe.driverId);
+    safe.isCustomer = safe.role === 'CUSTOMER' || safe.isCustomer === true || Boolean(safe.customerId);
+    return { user: safe, permissions, workspaces, activeCompanyId: active.companyId, ...tokens };
   }
 
   async refresh(refreshToken: string) {
@@ -252,9 +596,55 @@ export class AuthService {
     if (!user || user.status !== 'active') throw new UnauthorizedException('User inactive');
     if ((payload.tv ?? 0) !== (user.tokenVersion ?? 0))
       throw new UnauthorizedException('Token revoked');
-    const permissions = await this.permissionsFor(user);
-    const tokens = await this.tokens(user, permissions);
-    return { ...tokens, permissions };
+    const workspaces = await this.workspacesFor(user);
+    const active = workspaces.find((w) => String(w.companyId) === String(payload.companyId)) || workspaces[0];
+    if (!active) throw new UnauthorizedException('No active workspace');
+    const permissions = await this.permissionsFor(user, active.roleIds);
+    await this.resolvePrincipalLinks(user);
+    const tokens = await this.tokens(user, permissions, active);
+    // Rotation: the presented refresh token is single-use.
+    const client = this.redis.getClient();
+    if (client) {
+      await client.del(
+        `refresh:${user._id}:${crypto.createHash('sha256').update(String(refreshToken)).digest('hex')}`,
+      ).catch(() => null);
+    }
+    return { ...tokens, permissions, workspaces, activeCompanyId: active.companyId };
+  }
+
+  /** Switch the active business workspace; membership + tenant are re-checked. */
+  async switchWorkspace(userId: string, companyId: string) {
+    const user: any = await this.users.findById(userId).select('+passwordHash');
+    if (!user || user.status !== 'active') throw new UnauthorizedException('User inactive');
+    const workspaces = await this.workspacesFor(user);
+    const active = workspaces.find((w) => String(w.companyId) === String(companyId));
+    if (!active) throw new ForbiddenException('Workspace access denied');
+    if (['suspended', 'expired_wiped', 'trial_expired'].includes(String(active.status))) {
+      throw new ForbiddenException('Workspace is not active');
+    }
+    const permissions = await this.permissionsFor(user, active.roleIds);
+    await this.resolvePrincipalLinks(user);
+    const tokens = await this.tokens(user, permissions, active);
+    await this.audits.create({
+      companyId: active.companyId,
+      userId: String(user._id),
+      email: user.email,
+      success: true,
+      ip: 'workspace-switch',
+      userAgent: 'Workspace switcher',
+      reason: `Switched to workspace ${active.name}`,
+    });
+    const safe: any = user.toObject();
+    delete safe.passwordHash;
+    safe.companyId = active.companyId;
+    safe.companyName = active.name;
+    safe.activeCompanyId = active.companyId;
+    safe.tenantStatus = active.status;
+    safe.roleIds = active.roleIds;
+    safe.branchIds = active.branchIds;
+    safe.allBranches = active.allBranches;
+    safe.role = await this.displayRole(safe, active.roleIds);
+    return { user: safe, permissions, workspaces, activeCompanyId: active.companyId, ...tokens };
   }
 
   async logout(userId: string, refreshToken?: string, allDevices = false) {
@@ -311,6 +701,51 @@ export class AuthService {
     return { success: true, message: 'If an account exists for this email, a reset link has been sent.' };
   }
 
+  async verifyEmail(token: string) {
+    const clean = String(token || '').trim();
+    if (!/^[a-f0-9]{64}$/i.test(clean)) {
+      throw new BadRequestException('Invalid verification token');
+    }
+    const tokenHash = crypto.createHash('sha256').update(clean).digest('hex');
+    const user: any = await this.users.findOne({
+      emailVerificationTokenHash: tokenHash,
+      emailVerificationExpiresAt: { $gt: new Date() },
+    });
+    if (!user) throw new BadRequestException('Verification token is invalid or expired');
+    user.emailVerified = true;
+    user.emailVerificationTokenHash = undefined;
+    user.emailVerificationExpiresAt = undefined;
+    await user.save();
+    return { success: true, message: 'Email verified. You can sign in now.' };
+  }
+
+  async acceptInvite(token: string, newPassword: string) {
+    if (!newPassword || newPassword.trim().length < 8) {
+      throw new BadRequestException('New password must be at least 8 characters');
+    }
+    const clean = String(token || '').trim();
+    if (!/^[a-f0-9]{64}$/i.test(clean)) throw new BadRequestException('Invalid invite token');
+    const hash = crypto.createHash('sha256').update(clean).digest('hex');
+    const user: any = await this.users.findOne({
+      inviteTokenHash: hash,
+      inviteExpiresAt: { $gt: new Date() },
+    }).select('+passwordHash');
+    if (!user) throw new BadRequestException('Invite is invalid or expired');
+    user.passwordHash = await bcrypt.hash(newPassword.trim(), 10);
+    user.mustChangePassword = false;
+    user.isTemporaryPassword = false;
+    user.emailVerified = true;
+    user.inviteTokenHash = undefined;
+    user.inviteExpiresAt = undefined;
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
+    await user.save();
+    await this.users.updateOne(
+      { _id: user._id },
+      { $unset: { inviteTokenHash: 1, inviteExpiresAt: 1, emailVerificationTokenHash: 1 } },
+    );
+    return { success: true, message: 'Account activated. You can sign in now.' };
+  }
+
   async reset(token: string, newPassword: string) {
     if (!newPassword || newPassword.trim().length < 8) {
       throw new BadRequestException('New password must be at least 8 characters');
@@ -364,18 +799,96 @@ export class AuthService {
     };
   }
 
-  async me(userId: string) {
+  async mfaStatus(userId: string) {
+    const user: any = await this.users.findById(userId).select('mfaEnabled mfaEnabledAt').lean();
+    return { enabled: Boolean(user?.mfaEnabled), enabledAt: user?.mfaEnabledAt ?? null };
+  }
+
+  async mfaSetup(userId: string) {
+    const user: any = await this.users.findById(userId).lean();
+    if (!user) throw new NotFoundException('User not found');
+    if (user.mfaEnabled) throw new BadRequestException('MFA is already enabled');
+    const secret = generateTotpSecret();
+    await this.users.updateOne({ _id: userId }, { $set: { mfaPendingSecret: secret } });
+    return {
+      secret,
+      otpauthUrl: otpauthUrl('WheelHouse', user.email, secret),
+      digits: 6,
+      period: 30,
+    };
+  }
+
+  async mfaEnable(userId: string, token: string) {
+    const user: any = await this.users
+      .findById(userId)
+      .select('+mfaPendingSecret +mfaSecret +mfaRecoveryCodeHashes');
+    if (!user) throw new NotFoundException('User not found');
+    if (user.mfaEnabled) throw new BadRequestException('MFA is already enabled');
+    if (!user.mfaPendingSecret) throw new BadRequestException('Start MFA setup first');
+    if (!verifyTotp(user.mfaPendingSecret, token)) {
+      throw new BadRequestException('Invalid authenticator code');
+    }
+    const recoveryCodes = generateRecoveryCodes();
+    const hashes = recoveryCodes.map((c) =>
+      crypto.createHash('sha256').update(c).digest('hex'),
+    );
+    await this.users.updateOne(
+      { _id: userId },
+      {
+        $set: {
+          mfaEnabled: true,
+          mfaSecret: user.mfaPendingSecret,
+          mfaRecoveryCodeHashes: hashes,
+          mfaEnabledAt: new Date(),
+        },
+        $unset: { mfaPendingSecret: 1 },
+      },
+    );
+    return { success: true, recoveryCodes };
+  }
+
+  async mfaDisable(userId: string, password: string) {
+    const user: any = await this.users.findById(userId).select('+passwordHash');
+    if (!user) throw new NotFoundException('User not found');
+    const ok = password ? await bcrypt.compare(password, user.passwordHash) : false;
+    if (!ok) throw new UnauthorizedException('Password incorrect');
+    await this.users.updateOne(
+      { _id: userId },
+      {
+        $set: { mfaEnabled: false },
+        $unset: { mfaSecret: 1, mfaPendingSecret: 1, mfaRecoveryCodeHashes: 1, mfaEnabledAt: 1 },
+      },
+    );
+    return { success: true };
+  }
+
+  async me(userId: string, companyId?: string) {
     const user: any = await this.users.findById(userId).select('-passwordHash').lean();
     if (user) {
+      await this.resolvePrincipalLinks(user);
+      const workspaces = await this.workspacesFor(user);
+      const active = workspaces.find((w) => String(w.companyId) === String(companyId)) || workspaces[0];
+      if (active) {
+        user.companyId = active.companyId;
+        user.companyName = active.name;
+        user.activeCompanyId = active.companyId;
+        user.tenantStatus = active.status;
+        user.roleIds = active.roleIds;
+        user.branchIds = active.branchIds;
+        user.allBranches = active.allBranches;
+      }
       if (user.isPlatformSuperAdmin === true || user.role === 'SUPERADMIN') {
         user.isPlatformSuperAdmin = true;
         user.role = 'SUPERADMIN';
       } else if (user.companyId && user.companyId !== 'platform_global') {
-        user.role = await this.displayRole(user);
+        user.role = await this.displayRole(user, active?.roleIds);
       }
       if (user.allBranches === false && Array.isArray(user.branchIds) && user.branchIds.length > 0) {
         user.activeBranchId = user.branchIds[0];
       }
+      user.isDriver = user.role === 'DRIVER' || Boolean(user.driverId);
+      user.isCustomer = user.role === 'CUSTOMER' || Boolean(user.customerId);
+      user.workspaces = workspaces;
     }
     return user;
   }

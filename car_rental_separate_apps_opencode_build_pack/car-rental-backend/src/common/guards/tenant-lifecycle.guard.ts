@@ -1,20 +1,12 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 import { IS_PUBLIC_KEY } from '../decorators/auth.decorators';
-import { Tenant, TenantDocument } from '../../tenants/schemas/tenant.schema';
-import { PlatformSettings, PlatformSettingsDocument } from '../../superadmin/schemas/platform-settings.schema';
-
-const DEFAULT_WHITELISTED_PATHS = ['/saas', '/auth', '/settings/export', '/tenant-support', '/users/profile', '/users/me'];
+import { TenantLifecycleService } from '../lifecycle/tenant-lifecycle.service';
+import { isPlatformAccount } from '../auth/roles';
 
 /**
- * Global tenant lifecycle guard (runs after JwtAuthGuard).
- * Blocks suspended tenants, enforces read-only Freeze Mode (Days 0-3),
- * and hard locks non-whitelisted actions after Day 3 post-expiry.
- * Respects isFrozenOverride / isLockoutBypassed set by the superadmin
- * and gates every expired tenant (including `trial_active` past its
- * trialExpiresAt). Never throws an unhandled 500: DB failures fail open.
+ * Global HTTP lifecycle gate. All policy lives in TenantLifecycleService so
+ * HTTP, portal and socket checks cannot drift.
  */
 @Injectable()
 export class TenantLifecycleGuard implements CanActivate {
@@ -22,8 +14,7 @@ export class TenantLifecycleGuard implements CanActivate {
 
   constructor(
     private reflector: Reflector,
-    @InjectModel(Tenant.name) private tenants: Model<TenantDocument>,
-    @InjectModel(PlatformSettings.name) private platformSettingsModel: Model<PlatformSettingsDocument>,
+    private lifecycle: TenantLifecycleService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -32,10 +23,9 @@ export class TenantLifecycleGuard implements CanActivate {
       context.getClass(),
     ]);
     const req = context.switchToHttp().getRequest();
-    const url: string = req.url || req.originalUrl || '';
+    const path = String(req.path || req.url || '').split('?')[0].toLowerCase();
 
-    // Always allow auth + saas billing recovery paths
-    if (url.startsWith('/saas') || url.startsWith('/auth') || url.includes('/saas/') || url.includes('/auth/')) {
+    if (path === '/saas' || path.startsWith('/saas/') || path === '/auth' || path.startsWith('/auth/')) {
       return true;
     }
     if (isPublic) return true;
@@ -43,68 +33,27 @@ export class TenantLifecycleGuard implements CanActivate {
     const user = req.user;
     if (!user?.companyId) return true;
     if (user.isPlatformSuperAdmin) return true;
-
-    let tenant: any;
-    try {
-      tenant = await this.tenants.findOne({ companyId: user.companyId }).lean();
-    } catch (err: any) {
-      this.logger.warn(`tenant lifecycle DB lookup failed, failing open: ${err.message}`);
+    if (String(user.companyId) === 'platform_global') return true;
+    // Only real platform identities bypass tenant lifecycle. A tenant role
+    // named "Support" does not.
+    if (isPlatformAccount(user.companyId, user.isPlatformSuperAdmin === true)) {
       return true;
     }
-    if (!tenant) return true;
 
-    if (tenant.status === 'suspended') {
-      throw new ForbiddenException(`Tenant is suspended. Please contact platform support.`);
+    try {
+      const decision = await this.lifecycle.evaluate(user.companyId, {
+        path,
+        method: req.method,
+      });
+      if (!decision.allowed) {
+        throw new ForbiddenException(decision.reason || 'Tenant lifecycle gate denied access');
+      }
+      return true;
+    } catch (err: any) {
+      if (err instanceof ForbiddenException) throw err;
+      // Fail open only for infrastructure errors, never for a policy denial.
+      this.logger.warn(`tenant lifecycle check failed, failing open: ${err.message}`);
+      return true;
     }
-
-    // Dynamic Expiration & Lockout check.
-    // A `trial_active` tenant IS subject to trialExpiresAt — past expiry it must be gated.
-    const now = Date.now();
-    const subExp = tenant.subscriptionExpiresAt ? new Date(tenant.subscriptionExpiresAt).getTime() : 0;
-    const trialExp = tenant.trialExpiresAt ? new Date(tenant.trialExpiresAt).getTime() : 0;
-    const paidActive = tenant.status === 'active' && subExp > now;
-    const expTime = !paidActive && subExp > 0 ? subExp : !paidActive && trialExp > 0 ? trialExp : 0;
-    const isExpired = !paidActive && (
-      tenant.status === 'frozen' ||
-      tenant.status === 'trial_expired' ||
-      tenant.status === 'expired_wiped' ||
-      (expTime > 0 && expTime < now)
-    );
-
-    if (isExpired) {
-      let globalConfig: any = null;
-      try {
-        globalConfig = await this.platformSettingsModel.findOne({ configKey: 'global_config' }).lean();
-      } catch (err: any) {
-        this.logger.warn(`platform settings lookup failed, using defaults: ${err.message}`);
-      }
-      const graceDays = globalConfig?.gracePeriodDays ?? 3;
-      const whitelisted = globalConfig?.whitelistedRoutes?.length ? globalConfig.whitelistedRoutes : DEFAULT_WHITELISTED_PATHS;
-
-      const isWhitelistedUrl = whitelisted.some((p: string) => url.startsWith(p) || url.includes(p));
-
-      // Calculate days past expiration
-      const daysPast = expTime > 0 ? Math.floor((now - expTime) / (24 * 3600 * 1000)) : 0;
-
-      const isHardLocked = !tenant.isLockoutBypassed && (daysPast >= graceDays || tenant.isFrozenOverride);
-
-      if (isHardLocked) {
-        if (!isWhitelistedUrl) {
-          throw new ForbiddenException(
-            `Account locked: Subscription expired over ${graceDays} days ago. Please renew subscription in SaaS Billing or export your data.`
-          );
-        }
-        return true;
-      }
-
-      // Freeze Mode (Day 0 to Day 3): Read-only (GET allowed), mutations blocked
-      if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)) {
-        if (!isWhitelistedUrl) {
-          throw new ForbiddenException('Account is in Freeze Mode due to expired subscription. Renew your plan to continue writes.');
-        }
-      }
-    }
-
-    return true;
   }
 }

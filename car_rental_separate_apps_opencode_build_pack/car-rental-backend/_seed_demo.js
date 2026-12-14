@@ -46,7 +46,7 @@ const REG_SERIES = { HSR: "KA-01", KRM: "KA-05", PUN: "MH-12", HYD: "TS-09" };
   await mongoose.connect(uri);
   const db = mongoose.connection.db;
 
-  const hash = await bcrypt.hash("Demo@123", 10);
+  const hash = await bcrypt.hash("VedaOwner#2026!", 10);
   const adminIns = await db.collection("users").insertOne({
     companyId: COMP, name: "Demo Admin", email: "demo@gmail.com", phone: "+91 98765 00001",
     passwordHash: hash, role: "TENANT_ADMIN", roleIds: [], status: "active",
@@ -168,3 +168,4 @@ const REG_SERIES = { HSR: "KA-01", KRM: "KA-05", PUN: "MH-12", HYD: "TS-09" };
   console.log("DONE branches=4 leads=" + leadTotal + " followups=" + fuTotal + " customers=" + custTotal + " vehicles=20 packages=12 plans=3 bookings=0");
   await mongoose.disconnect();
 })().catch(e => { console.error("ERR:" + e.message); process.exit(1); });
+

@@ -12,13 +12,25 @@ export class Quote {
   @Prop() leadId?: string;
   @Prop({ type: Object, required: true }) trip: Record<string, any>;
   @Prop({ required: true }) vehicleCategory: string;
+  @Prop() assetClass?: string;
+  @Prop() templateCode?: string;
+  @Prop({ type: [Object], default: [] }) stops?: Record<string, any>[];
+  @Prop({ type: [Object], default: [] }) manifest?: Record<string, any>[];
+  @Prop() projectSiteId?: string;
+  @Prop({ type: Object }) loadDetails?: Record<string, any>;
+  @Prop() rateCardId?: string;
   @Prop() packageId?: string;
   @Prop({ default: true }) withDriver: boolean;
   @Prop({ type: [Object], default: [] }) lineItems: any[];
   @Prop({ default: 0 }) subtotal: number;
   @Prop({ default: 0 }) discount: number;
+  @Prop() discountCode?: string;
+  @Prop({ type: Object }) discountSnapshot?: Record<string, any>;
   @Prop({ default: 0 }) tax: number;
   @Prop({ default: 0 }) total: number;
+  @Prop({ default: false }) taxInclusive?: boolean;
+  @Prop({ default: false }) isInterstate?: boolean;
+  @Prop() placeOfSupplyStateCode?: string;
   @Prop() validityUntil?: Date;
   @Prop({ default: 'Draft', enum: ['Draft', 'Sent', 'Accepted', 'Rejected', 'Expired', 'Converted'] })
   status: string;
@@ -26,3 +38,4 @@ export class Quote {
 
 export const QuoteSchema = SchemaFactory.createForClass(Quote);
 QuoteSchema.index({ companyId: 1, quoteNumber: 1 }, { unique: true });
+QuoteSchema.index({ companyId: 1, branchId: 1, createdAt: -1 });

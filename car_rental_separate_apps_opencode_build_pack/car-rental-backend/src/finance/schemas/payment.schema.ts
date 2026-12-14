@@ -27,10 +27,16 @@ export class Payment {
   @Prop() createdBy?: string;
   @Prop({ index: true }) idempotencyKey?: string;
   @Prop({ index: true }) couponCode?: string;
+  @Prop({ default: 0 }) refundedAmount?: number;
+  @Prop({ index: true }) refundOfPaymentId?: string;
+  @Prop({ index: true }) refundRequestId?: string;
   @Prop({ type: [Object], default: [] }) audit?: Record<string, any>[];
 }
 
 export const PaymentSchema = SchemaFactory.createForClass(Payment);
 PaymentSchema.index({ companyId: 1, paymentNumber: 1 }, { unique: true });
+PaymentSchema.index({ companyId: 1, branchId: 1, createdAt: -1 });
 PaymentSchema.index({ companyId: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
 PaymentSchema.index({ companyId: 1, providerReference: 1 }, { unique: true, sparse: true });
+PaymentSchema.index({ companyId: 1, refundOfPaymentId: 1 });
+PaymentSchema.index({ companyId: 1, refundRequestId: 1 }, { unique: true, sparse: true });

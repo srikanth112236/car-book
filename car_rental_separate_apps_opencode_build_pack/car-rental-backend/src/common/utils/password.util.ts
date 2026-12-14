@@ -1,31 +1,27 @@
+import { randomInt } from 'crypto';
+
 /**
- * Generates a default password based on the user's name, phone number, and role.
+ * Generates a one-time temporary password for a newly created account.
  *
  * Rules:
- * - Admin & admin-related roles (TENANT_ADMIN, SUPERADMIN, STAFF, BRANCH_ADMIN, etc.):
- *     <fullname>@<last 4 digits of mobile number>
- * - Customer:
- *     <name>@<last 4 digits of mobile number>
+ * - Admin / staff / customer accounts all use: <name>@<6 random digits>
+ * - The random suffix makes the password unguessable even when the person's
+ *   name and phone number are publicly known.
+ * - The caller is responsible for showing this password once to the admin who
+ *   created the account.
  *
  * Fallbacks:
- * - If phone digits < 4: uses '1234'
- * - If name is missing: uses 'Admin' for admin roles, 'Customer' for customer roles
+ * - If name is missing: 'Admin' for staff roles, 'Customer' for customers.
  */
 export function generateDefaultPassword(
   name?: string | null,
-  phone?: string | null,
+  _phone?: string | null,
   role = 'CUSTOMER',
 ): string {
   const cleanName = (name || '').trim();
-  const digits = (phone || '').replace(/\D/g, '');
-  const last4 = digits.length >= 4 ? digits.slice(-4) : '1234';
-
   const isCustomer = (role || '').toUpperCase() === 'CUSTOMER';
+  const namePart = cleanName || (isCustomer ? 'Customer' : 'Admin');
+  const suffix = randomInt(0, 1_000_000).toString().padStart(6, '0');
 
-  let namePart = cleanName;
-  if (!namePart) {
-    namePart = isCustomer ? 'Customer' : 'Admin';
-  }
-
-  return `${namePart}@${last4}`;
+  return `${namePart}@${suffix}`;
 }

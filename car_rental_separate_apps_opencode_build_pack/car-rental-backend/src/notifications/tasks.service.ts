@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { FollowUp, FollowUpDocument } from '../crm/schemas/followup.schema';
 import { Vehicle, VehicleDocument } from '../fleet/schemas/vehicle.schema';
+import { Driver, DriverDocument } from '../fleet/schemas/driver.schema';
 import { Ride, RideDocument } from '../fleet/schemas/ride.schema';
 import { EventsService } from '../events/events.service';
 import { RewardsService } from '../rewards/rewards.service';
@@ -19,6 +20,7 @@ export class TasksService {
   constructor(
     @InjectModel(FollowUp.name) private followups: Model<FollowUpDocument>,
     @InjectModel(Vehicle.name) private vehicles: Model<VehicleDocument>,
+    @InjectModel(Driver.name) private drivers: Model<DriverDocument>,
     @InjectModel(Ride.name) private rides: Model<RideDocument>,
     private events: EventsService,
     private rewards: RewardsService,
@@ -59,20 +61,76 @@ export class TasksService {
   }
 
   private async documentsExpiring(companyId: string) {
+    return this.scanExpiries(companyId);
+  }
+
+  /** Nightly/global sweep used by the scheduler; safe to run for all tenants. */
+  async runGlobalDocumentExpiry() {
+    return this.scanExpiries(undefined);
+  }
+
+  private async scanExpiries(companyId?: string) {
     const horizon = new Date(Date.now() + 30 * 86400000);
-    const vehicles = await this.vehicles.find({ companyId }).lean();
+    const vehicleFilter: any = companyId ? { companyId } : {};
+    const driverFilter: any = companyId ? { companyId, status: { $ne: 'deleted' } } : { status: { $ne: 'deleted' } };
+    const [vehicles, drivers] = await Promise.all([
+      this.vehicles.find(vehicleFilter).lean(),
+      this.drivers.find(driverFilter).lean(),
+    ]);
     let count = 0;
+
+    const push = (company: string, key: string, type: string, summary: string, meta: any) => {
+      this.events.publish('document.expiring', company, { ...meta, summary }, key);
+      count++;
+    };
+
     for (const v of vehicles as any[]) {
-      for (const d of v.documents ?? []) {
-        if (d.expiry && new Date(d.expiry) <= horizon && !d.expiryNotified) {
-          this.events.publish('document.expiring', companyId, {
-            vehicleId: String(v._id), registrationNumber: v.registrationNumber,
-            summary: `${d.type ?? 'Document'} expiring for ${v.registrationNumber}`,
-          }, `docexp:${v._id}:${d.type}:${d.expiry}`);
-          count++;
-        }
+      const docs = [
+        ...(v.documents ?? []).map((d: any) => ({ type: d.type ?? 'Document', expiry: d.expiry })),
+        ...Object.entries(v.compliance ?? {}).map(([key, val]: [string, any]) => ({
+          type: key,
+          expiry: val?.validTo ?? val?.expiry ?? val?.expiresAt,
+        })),
+      ];
+      for (const d of docs) {
+        if (!d.expiry) continue;
+        const expiry = new Date(d.expiry);
+        if (isNaN(expiry.getTime()) || expiry > horizon) continue;
+        push(
+          v.companyId,
+          `docexp:${v._id}:${d.type}:${expiry.toISOString().slice(0, 10)}`,
+          'vehicle',
+          `${d.type} ${expiry < new Date() ? 'EXPIRED' : 'expiring'} for ${v.registrationNumber}`,
+          { vehicleId: String(v._id), registrationNumber: v.registrationNumber, documentType: d.type, expiry },
+        );
       }
     }
+
+    for (const d of drivers as any[]) {
+      const checks: Array<[string, any]> = [
+        ['Driving licence', d.licenseExpiry],
+        ['Driver badge', d.badgeExpiry],
+        ['Medical fitness', d.medicalExpiry],
+        ['Police verification', d.policeVerificationExpiry],
+        ...Object.entries(d.compliance ?? {}).map(([key, val]: [string, any]) => [
+          key,
+          val?.validTo ?? val?.expiry ?? val?.expiresAt,
+        ] as [string, any]),
+      ];
+      for (const [type, raw] of checks) {
+        if (!raw) continue;
+        const expiry = new Date(raw);
+        if (isNaN(expiry.getTime()) || expiry > horizon) continue;
+        push(
+          d.companyId,
+          `drcexp:${d._id}:${type}:${expiry.toISOString().slice(0, 10)}`,
+          'driver',
+          `${type} ${expiry < new Date() ? 'EXPIRED' : 'expiring'} for driver ${d.name}`,
+          { driverId: String(d._id), driverName: d.name, documentType: type, expiry },
+        );
+      }
+    }
+
     return { notified: count };
   }
 

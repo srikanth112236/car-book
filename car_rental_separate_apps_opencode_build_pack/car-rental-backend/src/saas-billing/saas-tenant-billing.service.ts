@@ -6,10 +6,19 @@ import { SaaSPlan, SaaSPlanDocument } from './schemas/saas-plan.schema';
 import { SaaSPromo, SaaSPromoDocument } from './schemas/saas-promo.schema';
 import { TenantCustomDiscount, TenantCustomDiscountDocument } from './schemas/tenant-custom-discount.schema';
 import { SaasSubscriptionPayment, SaasSubscriptionPaymentDocument } from './schemas/saas-subscription-payment.schema';
+import { SaasSubscription, SaasSubscriptionDocument } from './schemas/saas-subscription.schema';
+import { SaasInvoice, SaasInvoiceDocument } from './schemas/saas-invoice.schema';
+import { SaasCreditNote, SaasCreditNoteDocument } from './schemas/saas-credit-note.schema';
+import { SaasWebhookEvent, SaasWebhookEventDocument } from './schemas/saas-webhook-event.schema';
+import { SaasChangeOrder, SaasChangeOrderDocument } from './schemas/saas-change-order.schema';
+import { SaasDunningAttempt, SaasDunningAttemptDocument } from './schemas/saas-dunning-attempt.schema';
+import { SaasPromoRedemption, SaasPromoRedemptionDocument } from './schemas/saas-promo-redemption.schema';
 import { RazorpayService } from '../payments/razorpay.service';
+import { CounterService } from '../common/utils/counter.service';
 import { Branch, BranchDocument } from '../settings/schemas/branch.schema';
 import { Vehicle, VehicleDocument } from '../fleet/schemas/vehicle.schema';
 import { AuthUser } from '../common/decorators/current-user.decorator';
+import { invalidateTenantCache } from '../common/security/tenant-cache';
 
 import { Customer, CustomerDocument } from '../crm/schemas/customer.schema';
 import { Lead, LeadDocument } from '../crm/schemas/lead.schema';
@@ -18,6 +27,7 @@ import { Booking, BookingDocument } from '../bookings/schemas/booking.schema';
 import { RentalPackage, PackageDocument } from '../bookings/schemas/package.schema';
 import { PlatformSettings, PlatformSettingsDocument } from '../superadmin/schemas/platform-settings.schema';
 import { EventsService } from '../events/events.service';
+import { QuotaService } from '../common/utils/quota.service';
 
 @Injectable()
 export class SaasTenantBillingService {
@@ -27,6 +37,13 @@ export class SaasTenantBillingService {
     @InjectModel(SaaSPromo.name) private promoModel: Model<SaaSPromoDocument>,
     @InjectModel(TenantCustomDiscount.name) private customDiscountModel: Model<TenantCustomDiscountDocument>,
     @InjectModel(SaasSubscriptionPayment.name) private paymentModel: Model<SaasSubscriptionPaymentDocument>,
+    @InjectModel(SaasSubscription.name) private subscriptionModel: Model<SaasSubscriptionDocument>,
+    @InjectModel(SaasInvoice.name) private invoiceModel: Model<SaasInvoiceDocument>,
+    @InjectModel(SaasCreditNote.name) private creditNoteModel: Model<SaasCreditNoteDocument>,
+    @InjectModel(SaasWebhookEvent.name) private webhookEventModel: Model<SaasWebhookEventDocument>,
+    @InjectModel(SaasChangeOrder.name) private changeOrders: Model<SaasChangeOrderDocument>,
+    @InjectModel(SaasDunningAttempt.name) private dunningAttempts: Model<SaasDunningAttemptDocument>,
+    @InjectModel(SaasPromoRedemption.name) private promoRedemptions: Model<SaasPromoRedemptionDocument>,
     @InjectModel(Branch.name) private branchModel: Model<BranchDocument>,
     @InjectModel(Vehicle.name) private vehicleModel: Model<VehicleDocument>,
     @InjectModel(Customer.name) private customerModel: Model<CustomerDocument>,
@@ -37,7 +54,40 @@ export class SaasTenantBillingService {
     @InjectModel(PlatformSettings.name) private platformSettingsModel: Model<PlatformSettingsDocument>,
     private razorpay: RazorpayService,
     private events: EventsService,
+    private counters: CounterService,
+    private quotas: QuotaService,
   ) {}
+
+  async getOnboardingState(u: AuthUser) {
+    const tenant: any = await this.tenantModel
+      .findOne({ companyId: u.companyId })
+      .select('onboardingCompleted onboardingStep onboardingChecklist')
+      .lean();
+    return {
+      completed: Boolean(tenant?.onboardingCompleted),
+      step: Number(tenant?.onboardingStep || 1),
+      checklist: tenant?.onboardingChecklist || {},
+    };
+  }
+
+  async updateOnboardingState(u: AuthUser, body: { step?: number; checklist?: Record<string, any> }) {
+    const update: any = {};
+    if (body?.step !== undefined) {
+      const step = Number(body.step);
+      if (!Number.isFinite(step) || step < 1 || step > 20) {
+        throw new BadRequestException('step must be between 1 and 20');
+      }
+      update.onboardingStep = Math.floor(step);
+    }
+    if (body?.checklist && typeof body.checklist === 'object') {
+      update.onboardingChecklist = body.checklist;
+    }
+    if (Object.keys(update).length === 0) {
+      return this.getOnboardingState(u);
+    }
+    await this.tenantModel.updateOne({ companyId: u.companyId }, { $set: update });
+    return this.getOnboardingState(u);
+  }
 
   /**
    * Complete First-Time Admin Onboarding Wizard
@@ -46,6 +96,7 @@ export class SaasTenantBillingService {
     const tenant = await this.tenantModel.findOne({ companyId: u.companyId });
     if (tenant) {
       tenant.onboardingCompleted = true;
+      tenant.onboardingStep = 20;
       await tenant.save();
     }
 
@@ -133,10 +184,31 @@ export class SaasTenantBillingService {
           tenant.gracePeriodStartedAt = new Date();
         }
         await tenant.save();
+        invalidateTenantCache(tenant.companyId);
       }
     }
 
     return { status: tenant.status, tenant };
+  }
+
+  /**
+   * Background sweep: apply lifecycle rules (expiry warnings + safe freeze)
+   * to every tenant. Invoked by the scheduler; never throws for one bad tenant.
+   */
+  async enforceAllTenantLifecycles(): Promise<{ checked: number; failed: number }> {
+    const tenants = await this.tenantModel
+      .find({ companyId: { $ne: 'platform_global' } })
+      .select('companyId')
+      .lean();
+    let failed = 0;
+    for (const t of tenants as any[]) {
+      try {
+        await this.checkAndEnforceTenantLifecycle({ companyId: t.companyId } as AuthUser);
+      } catch {
+        failed += 1;
+      }
+    }
+    return { checked: tenants.length, failed };
   }
 
   /**
@@ -155,7 +227,7 @@ export class SaasTenantBillingService {
 
     if (!tenant) {
       // Fallback for SuperAdmin platform account
-      if (u.isPlatformSuperAdmin || u.email === 'admin@platform.local') {
+      if (u.isPlatformSuperAdmin) {
         return {
           tenant: {
             name: 'Platform SuperAdmin Master',
@@ -192,6 +264,7 @@ export class SaasTenantBillingService {
       // Auto-create tenant record for existing admin accounts if missing
       const companyId = u.companyId || `comp_${u.sub || Date.now()}`;
       const slug = `company-${Date.now().toString(36)}`;
+      const trial = await this.trialConfig();
       const created = await this.tenantModel.create({
         name: u.name || 'My Rental Company',
         slug,
@@ -203,7 +276,7 @@ export class SaasTenantBillingService {
         locationLimit: 1,
         trialFeePaid: true,
         onboardingCompleted: false,
-        trialExpiresAt: new Date(Date.now() + 7 * 24 * 3600 * 1000),
+        trialExpiresAt: new Date(Date.now() + trial.trialDurationDays * 24 * 3600 * 1000),
       });
       tenant = created.toObject();
     }
@@ -281,13 +354,586 @@ export class SaasTenantBillingService {
     };
   }
 
+  private round2(n: number): number {
+    return Math.round((Number(n) || 0) * 100) / 100;
+  }
+
+  /** SaaS plan prices are displayed tax-inclusive; break out GST for the invoice. */
+  private splitInclusiveTax(total: number, isInterstate: boolean) {
+    const amount = Math.max(0, this.round2(total));
+    const base = this.round2(amount / 1.18);
+    const tax = this.round2(amount - base);
+    const cgst = isInterstate ? 0 : this.round2(tax / 2);
+    const sgst = isInterstate ? 0 : this.round2(tax / 2);
+    const igst = isInterstate ? tax : 0;
+    return { base, cgst, sgst, igst, tax };
+  }
+
+  private async taxContext(tenant: any) {
+    const branch: any = await this.branchModel
+      .findOne({ companyId: tenant.companyId, isDefault: true })
+      .select('gstin stateCode')
+      .lean();
+    const platformState = String(
+      process.env.PLATFORM_STATE_CODE || String(process.env.PLATFORM_GSTIN || '').slice(0, 2) || '',
+    );
+    const customerState = String(branch?.stateCode || '');
+    const isInterstate = Boolean(platformState && customerState && platformState !== customerState);
+    return {
+      branch,
+      isInterstate,
+      placeOfSupplyStateCode: customerState || platformState || undefined,
+      gstin: branch?.gstin || undefined,
+    };
+  }
+
+  private webhookKey(payload: any): string {
+    const entity = payload?.payload?.payment?.entity || payload?.payload?.order?.entity || {};
+    return String(
+      payload?.id ||
+      payload?.event_id ||
+      `${payload?.event || 'unknown'}:${entity?.order_id || entity?.id || 'none'}:${entity?.id || 'none'}`,
+    );
+  }
+
+  private async recordWebhook(
+    payload: any,
+    status: 'received' | 'processed' | 'failed' | 'retry_requested' | 'ignored',
+    signatureValid: boolean,
+    error?: string,
+    companyId?: string,
+  ) {
+    try {
+      const entity = payload?.payload?.payment?.entity || payload?.payload?.order?.entity || {};
+      await this.webhookEventModel.findOneAndUpdate(
+        { dedupeKey: this.webhookKey(payload) },
+        {
+          $set: {
+            event: String(payload?.event || 'unknown'),
+            eventId: payload?.id ? String(payload.id) : undefined,
+            companyId,
+            orderId: entity?.order_id || entity?.id,
+            paymentId: entity?.id,
+            status,
+            signatureValid,
+            payload: payload ?? {},
+            error,
+            processedAt: status === 'processed' ? new Date() : undefined,
+          },
+          $setOnInsert: { attempts: 0 },
+        },
+        { upsert: true },
+      );
+    } catch {
+      // Webhook bookkeeping must never fail the provider response.
+    }
+  }
+
+  private async incrementPromo(payment: any) {
+    if (!payment?.appliedPromoCode || String(payment.appliedPromoCode).startsWith('CUSTOM_VIP_')) return;
+    let redemption: any = null;
+    try {
+      redemption = await this.promoRedemptions.create({
+        companyId: payment.companyId,
+        promoCode: String(payment.appliedPromoCode),
+        paymentId: payment._id ? String(payment._id) : undefined,
+        razorpayOrderId: payment.razorpayOrderId,
+        discountAmountINR: Number(payment.discountAmountINR || 0),
+        status: 'applied',
+      });
+    } catch (err: any) {
+      // Unique (promoCode, companyId): one redemption per tenant, replay-safe.
+      if (err?.code === 11000) return;
+      throw err;
+    }
+    const updated = await this.promoModel.findOneAndUpdate(
+      {
+        code: payment.appliedPromoCode,
+        active: true,
+        $or: [
+          { maxUses: { $exists: false } },
+          { maxUses: null },
+          { maxUses: 0 },
+          { $expr: { $lt: ['$usedCount', '$maxUses'] } },
+        ],
+      },
+      { $inc: { usedCount: 1 } },
+      { new: true },
+    );
+    if (!updated) {
+      await this.promoRedemptions.updateOne(
+        { _id: redemption._id },
+        { $set: { status: 'rejected' } },
+      );
+    }
+  }
+
+  /**
+   * One activation path for verify + webhook. Prevents the two entry points from
+   * drifting (different expiry, missing invoice, duplicate promo use).
+   */
+  private async activatePaidPlan(payment: any): Promise<{ plan: any; tenant: any; invoice: any; subscription: any } | null> {
+    const plan: any = payment.planId ? await this.planModel.findById(payment.planId) : null;
+    const tenant: any = await this.tenantModel.findOne({ companyId: payment.companyId });
+    if (!plan || !tenant) return null;
+
+    const days = payment.billingCycle === 'yearly' ? 365 : 30;
+    const now = Date.now();
+    const startMs = tenant.subscriptionExpiresAt && new Date(tenant.subscriptionExpiresAt).getTime() > now
+      ? new Date(tenant.subscriptionExpiresAt).getTime()
+      : now;
+    const periodStart = new Date(startMs);
+    const periodEnd = new Date(startMs + days * 86400000);
+    const total = Math.max(0, Number(payment.amountINR) || 0);
+    const taxCtx = await this.taxContext(tenant);
+    const split = this.splitInclusiveTax(total, taxCtx.isInterstate);
+
+    let invoice: any = null;
+    if (payment.razorpayPaymentId) {
+      invoice = await this.invoiceModel.findOne({
+        companyId: payment.companyId,
+        paymentId: payment.razorpayPaymentId,
+      });
+    }
+    if (!invoice) {
+      const invoiceNumber = await this.counters.next(`saas-invoice:${payment.companyId}`, 'SI-', 6);
+      invoice = await this.invoiceModel.create({
+        companyId: payment.companyId,
+        invoiceNumber,
+        planId: String(plan._id),
+        planCode: plan.code,
+        planName: plan.name,
+        periodStart,
+        periodEnd,
+        lineItems: [{
+          description: `SaaS subscription — ${plan.name} (${payment.billingCycle || 'monthly'})`,
+          baseAmount: split.base,
+          cgst: split.cgst,
+          sgst: split.sgst,
+          igst: split.igst,
+          totalAmount: total,
+        }],
+        subtotal: split.base,
+        discount: 0,
+        cgst: split.cgst,
+        sgst: split.sgst,
+        igst: split.igst,
+        tax: split.tax,
+        total,
+        status: 'paid',
+        paymentId: payment.razorpayPaymentId,
+        razorpayOrderId: payment.razorpayOrderId,
+        issuedAt: new Date(),
+        paidAt: payment.paidAt || new Date(),
+        dueAt: new Date(),
+        gstin: taxCtx.gstin,
+        placeOfSupplyStateCode: taxCtx.placeOfSupplyStateCode,
+        isInterstate: taxCtx.isInterstate,
+        notes: payment.appliedPromoCode ? `Promo: ${payment.appliedPromoCode}` : undefined,
+      });
+    }
+
+    const subscription = await this.subscriptionModel.findOneAndUpdate(
+      { companyId: payment.companyId },
+      {
+        $set: {
+          planId: String(plan._id),
+          planCode: plan.code,
+          planName: plan.name,
+          status: 'active',
+          billingCycle: payment.billingCycle || 'monthly',
+          priceMonthlyINR: Number(plan.priceMonthlyINR) || 0,
+          pricePaidINR: total,
+          currentPeriodStart: periodStart,
+          currentPeriodEnd: periodEnd,
+          autoRenew: true,
+          cancelAtPeriodEnd: false,
+          lastPaymentId: payment.razorpayPaymentId,
+          lastInvoiceId: String(invoice._id),
+        },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+
+    tenant.status = 'active';
+    tenant.trialFeePaid = true;
+    tenant.currentPlanId = String(plan._id);
+    tenant.locationAccessMode = plan.locationAccessMode;
+    tenant.locationLimit = plan.maxLocations;
+    tenant.subscriptionExpiresAt = periodEnd;
+    await tenant.save();
+    invalidateTenantCache(tenant.companyId);
+    await this.incrementPromo(payment);
+
+    return { plan, tenant, invoice, subscription };
+  }
+
+  /** Tenant-facing invoice list. */
+  async getInvoices(u: AuthUser) {
+    return this.invoiceModel
+      .find({ companyId: u.companyId })
+      .sort({ issuedAt: -1, createdAt: -1 })
+      .limit(100)
+      .lean();
+  }
+
+  async getInvoice(u: AuthUser, id: string) {
+    const invoice = await this.invoiceModel.findOne({ _id: id, companyId: u.companyId }).lean();
+    if (!invoice) throw new NotFoundException('SaaS invoice not found');
+    return invoice;
+  }
+
+  /** Plan + limits + usage for the tenant billing screen and guards. */
+  async getEntitlements(u: AuthUser) {
+    const tenant: any = await this.tenantModel.findOne({ companyId: u.companyId }).lean();
+    const usageSnapshot: any = await this.quotas.snapshot(u.companyId).catch(() => null);
+    let plan: any = null;
+    if (tenant?.currentPlanId) {
+      plan = await this.planModel.findById(tenant.currentPlanId).lean().catch(() => null);
+      if (!plan) plan = await this.planModel.findOne({ code: tenant.currentPlanId }).lean();
+    }
+    return {
+      tenantStatus: tenant?.status || 'unknown',
+      plan: plan ? {
+        id: String(plan._id),
+        code: plan.code,
+        name: plan.name,
+        priceMonthlyINR: plan.priceMonthlyINR,
+        priceYearlyINR: plan.priceYearlyINR,
+        version: plan.updatedAt,
+      } : null,
+      limits: {
+        maxLocations: Number(plan?.maxLocations ?? tenant?.locationLimit ?? 0),
+        maxVehicles: Number(plan?.maxVehicles ?? 0),
+        maxDrivers: Number(plan?.maxDrivers ?? 0),
+        maxStaff: Number(plan?.maxStaff ?? 0),
+        maxBookingsPerMonth: Number(plan?.maxBookingsPerMonth ?? 0),
+        maxCustomers: Number(plan?.maxCustomers ?? 0),
+        maxLeads: Number(plan?.maxLeads ?? 0),
+        storageMb: Number(plan?.storageMb ?? 0),
+        apiCallsPerMonth: Number(plan?.apiCallsPerMonth ?? 0),
+      },
+      features: {
+        ...(plan?.featureMatrix || {}),
+        ...(tenant?.featureOverrides || {}),
+      },
+      usage: usageSnapshot?.usage || {},
+      overrides: {
+        limits: tenant?.limitOverrides || {},
+        features: tenant?.featureOverrides || {},
+      },
+    };
+  }
+
+  /** Superadmin-only credit note. Reverses GST proportionally. */
+  async issueCreditNote(u: AuthUser, invoiceId: string, amount?: number, reason?: string, companyId?: string) {
+    const targetCompanyId = companyId || u.companyId;
+    const invoice: any = await this.invoiceModel.findOne({ _id: invoiceId, companyId: targetCompanyId });
+    if (!invoice) throw new NotFoundException('SaaS invoice not found');
+    const total = Number(invoice.total) || 0;
+    const credit = Math.max(0, Math.min(Number(amount ?? total) || 0, total));
+    if (credit <= 0) throw new BadRequestException('Credit note amount must be positive');
+    const ratio = total > 0 ? credit / total : 0;
+    const number = await this.counters.next(`saas-credit:${targetCompanyId}`, 'CN-', 6);
+    const note = await this.creditNoteModel.create({
+      companyId: targetCompanyId,
+      creditNoteNumber: number,
+      invoiceId: String(invoice._id),
+      invoiceNumber: invoice.invoiceNumber,
+      amount: this.round2(credit),
+      cgst: this.round2(Number(invoice.cgst || 0) * ratio),
+      sgst: this.round2(Number(invoice.sgst || 0) * ratio),
+      igst: this.round2(Number(invoice.igst || 0) * ratio),
+      tax: this.round2(Number(invoice.tax || 0) * ratio),
+      reason: reason || 'Subscription adjustment',
+      status: 'issued',
+      issuedAt: new Date(),
+      createdBy: u.email,
+    });
+    if (credit >= total - 0.009) {
+      invoice.status = 'refunded';
+      await invoice.save();
+    }
+    return note;
+  }
+
+  /**
+   * Superadmin invoice view. Returns the latest persisted invoice, or creates a
+   * pending invoice for the current plan period. No fake GSTIN or random number.
+   */
+  async getOrCreateInvoiceForTenant(tenantId: string) {
+    let tenant: any = null;
+    if (/^[a-f0-9]{24}$/i.test(String(tenantId))) tenant = await this.tenantModel.findById(tenantId);
+    if (!tenant) tenant = await this.tenantModel.findOne({ companyId: tenantId });
+    if (!tenant) throw new NotFoundException('Tenant not found');
+
+    let plan: any = null;
+    if (tenant.currentPlanId) {
+      plan = await this.planModel.findById(tenant.currentPlanId).catch(() => null);
+      if (!plan) plan = await this.planModel.findOne({ code: tenant.currentPlanId });
+    }
+    if (!plan) plan = await this.planModel.findOne({ code: 'starter_single' });
+
+    let invoice: any = await this.invoiceModel
+      .findOne({ companyId: tenant.companyId })
+      .sort({ issuedAt: -1, createdAt: -1 });
+    if (!invoice && plan) {
+      const total = Number(plan.priceMonthlyINR) || 0;
+      const taxCtx = await this.taxContext(tenant);
+      const split = this.splitInclusiveTax(total, taxCtx.isInterstate);
+      const number = await this.counters.next(`saas-invoice:${tenant.companyId}`, 'SI-', 6);
+      invoice = await this.invoiceModel.create({
+        companyId: tenant.companyId,
+        invoiceNumber: number,
+        planId: String(plan._id),
+        planCode: plan.code,
+        planName: plan.name,
+        periodStart: new Date(),
+        periodEnd: new Date(Date.now() + 30 * 86400000),
+        lineItems: [{
+          description: `SaaS subscription — ${plan.name}`,
+          baseAmount: split.base,
+          cgst: split.cgst,
+          sgst: split.sgst,
+          igst: split.igst,
+          totalAmount: total,
+        }],
+        subtotal: split.base,
+        cgst: split.cgst,
+        sgst: split.sgst,
+        igst: split.igst,
+        tax: split.tax,
+        total,
+        status: 'issued',
+        issuedAt: new Date(),
+        dueAt: new Date(Date.now() + 14 * 86400000),
+        gstin: taxCtx.gstin,
+        placeOfSupplyStateCode: taxCtx.placeOfSupplyStateCode,
+        isInterstate: taxCtx.isInterstate,
+      });
+    }
+    if (!invoice) throw new NotFoundException('No plan or invoice available for this tenant');
+
+    const vendorName = process.env.PLATFORM_LEGAL_NAME || 'VedaSynk Applications India Pvt Ltd';
+    return {
+      id: String(invoice._id),
+      invoiceNumber: invoice.invoiceNumber,
+      issueDate: invoice.issuedAt || invoice.createdAt,
+      dueDate: invoice.dueAt,
+      sacCode: invoice.sacCode || '998313',
+      status: invoice.status,
+      vendor: {
+        companyName: vendorName,
+        address: process.env.PLATFORM_ADDRESS || 'BKC Business Hub, Bandra East, Mumbai, MH 400051',
+        gstin: process.env.PLATFORM_GSTIN || 'UNREGISTERED',
+        supportEmail: process.env.PLATFORM_SUPPORT_EMAIL || 'support@vedasynk.com',
+      },
+      customer: {
+        companyName: tenant.name,
+        adminEmail: tenant.adminEmail,
+        companyId: tenant.companyId,
+        gstin: invoice.gstin || null,
+      },
+      lineItems: invoice.lineItems,
+      pricingSummary: {
+        subtotal: invoice.subtotal,
+        cgst9Percent: invoice.cgst,
+        sgst9Percent: invoice.sgst,
+        igst18Percent: invoice.igst,
+        grandTotal: invoice.total,
+        currency: 'INR (₹)',
+      },
+      paymentStatus: invoice.status === 'paid' ? 'PAID' : 'PENDING',
+      isInterstate: invoice.isInterstate,
+      placeOfSupplyStateCode: invoice.placeOfSupplyStateCode,
+    };
+  }
+
+  async previewPlanChange(u: AuthUser, planId: string, billingCycle: 'monthly' | 'yearly') {
+    const tenant: any = await this.tenantModel.findOne({ companyId: u.companyId }).lean();
+    if (!tenant) throw new NotFoundException('Tenant not found');
+    const newPlan: any = await this.planModel.findById(planId).lean();
+    if (!newPlan || newPlan.active === false) throw new NotFoundException('Target plan not found');
+    const currentPlan: any = tenant.currentPlanId
+      ? await this.planModel.findById(tenant.currentPlanId).lean().catch(() => null)
+      : null;
+    const sub: any = await this.subscriptionModel.findOne({ companyId: u.companyId }).lean();
+    const start = sub?.currentPeriodStart ? new Date(sub.currentPeriodStart) : new Date();
+    const end = sub?.currentPeriodEnd
+      ? new Date(sub.currentPeriodEnd)
+      : tenant.subscriptionExpiresAt
+        ? new Date(tenant.subscriptionExpiresAt)
+        : new Date(Date.now() + 30 * 86400000);
+    const totalMs = Math.max(1, end.getTime() - start.getTime());
+    const remainingMs = Math.max(0, Math.min(totalMs, end.getTime() - Date.now()));
+    const ratio = remainingMs / totalMs;
+    const currentPrice = Number(
+      billingCycle === 'yearly' ? currentPlan?.priceYearlyINR ?? 0 : currentPlan?.priceMonthlyINR ?? 0,
+    );
+    const newPrice = Number(
+      billingCycle === 'yearly' ? newPlan.priceYearlyINR ?? 0 : newPlan.priceMonthlyINR ?? 0,
+    );
+    const credit = this.round2(currentPrice * ratio);
+    const charge = this.round2(newPrice * ratio);
+    return {
+      fromPlan: currentPlan ? { id: String(currentPlan._id), name: currentPlan.name, code: currentPlan.code } : null,
+      toPlan: { id: String(newPlan._id), name: newPlan.name, code: newPlan.code },
+      billingCycle,
+      periodStart: start,
+      periodEnd: end,
+      remainingDays: Math.max(0, Math.ceil(remainingMs / 86400000)),
+      currentPrice,
+      newPrice,
+      creditAmountINR: credit,
+      chargeAmountINR: charge,
+      amountDueINR: this.round2(Math.max(0, charge - credit)),
+      creditIfDowngradeINR: this.round2(Math.max(0, credit - charge)),
+    };
+  }
+
+  async createChangeOrder(u: AuthUser, planId: string, billingCycle: 'monthly' | 'yearly') {
+    const preview: any = await this.previewPlanChange(u, planId, billingCycle);
+    const tenant: any = await this.tenantModel.findOne({ companyId: u.companyId }).lean();
+    return this.changeOrders.create({
+      companyId: u.companyId,
+      fromPlanId: preview.fromPlan?.id,
+      toPlanId: planId,
+      billingCycle,
+      effectiveAt: new Date(),
+      creditAmountINR: preview.creditAmountINR,
+      chargeAmountINR: preview.chargeAmountINR,
+      amountDueINR: preview.amountDueINR,
+      status: preview.amountDueINR > 0 ? 'pending_payment' : 'applied',
+      createdBy: u.email,
+      metadata: { tenantId: String(tenant?._id || ''), preview },
+    });
+  }
+
+  listChangeOrders(u: AuthUser) {
+    return this.changeOrders.find({ companyId: u.companyId }).sort({ createdAt: -1 }).limit(100).lean();
+  }
+
+  async applyChangeOrder(u: AuthUser, id: string) {
+    const order: any = await this.changeOrders.findOne({ _id: id, companyId: u.companyId });
+    if (!order) throw new NotFoundException('Change order not found');
+    if (order.status === 'applied') return { success: true, order, applied: false, message: 'Already applied' };
+    if (order.status === 'cancelled') throw new BadRequestException('Cancelled change order cannot be applied');
+    const plan: any = await this.planModel.findById(order.toPlanId);
+    if (!plan || plan.active === false) throw new NotFoundException('Target plan not found');
+    const tenant: any = await this.tenantModel.findOne({ companyId: u.companyId });
+    if (!tenant) throw new NotFoundException('Tenant not found');
+
+    const preview = order.metadata?.preview || {};
+    const credit = Number(preview.creditIfDowngradeINR || 0);
+    let creditNote: any = null;
+    if (credit > 0.009) {
+      const latestInvoice: any = await this.invoiceModel.findOne({ companyId: u.companyId }).sort({ createdAt: -1 }).lean();
+      const number = await this.counters.next(`saas-credit-note:${u.companyId}`, 'SCN-', 6);
+      const split = this.splitInclusiveTax(credit, Boolean(latestInvoice?.isInterstate));
+      creditNote = await this.creditNoteModel.create({
+        companyId: u.companyId,
+        creditNoteNumber: number,
+        invoiceId: latestInvoice?._id ? String(latestInvoice._id) : 'unbilled',
+        invoiceNumber: latestInvoice?.invoiceNumber,
+        amount: credit,
+        cgst: split.cgst,
+        sgst: split.sgst,
+        igst: split.igst,
+        tax: split.tax,
+        reason: `Plan downgrade credit: ${plan.name}`,
+        status: 'issued',
+        issuedAt: new Date(),
+        createdBy: u.email,
+      });
+    }
+
+    tenant.currentPlanId = String(plan._id);
+    tenant.currentPlanCode = plan.code;
+    tenant.locationAccessMode = plan.locationAccessMode || tenant.locationAccessMode;
+    tenant.locationLimit = Number(plan.maxLocations ?? tenant.locationLimit ?? 1);
+    await tenant.save();
+    invalidateTenantCache(tenant.companyId);
+    await this.subscriptionModel.updateOne(
+      { companyId: u.companyId },
+      { $set: { planId: String(plan._id), status: 'active', updatedAt: new Date() } },
+    ).catch(() => null);
+    order.status = 'applied';
+    order.effectiveAt = new Date();
+    order.metadata = {
+      ...(order.metadata || {}),
+      appliedAt: new Date().toISOString(),
+      appliedBy: u.email,
+      creditNoteId: creditNote?._id ? String(creditNote._id) : undefined,
+    };
+    await order.save();
+    return { success: true, order, applied: true, creditNote };
+  }
+
+  async recordDunning(u: AuthUser, reason: string, invoiceId?: string) {
+    const count = await this.dunningAttempts.countDocuments({ companyId: u.companyId });
+    const attemptNo = count + 1;
+    const delays = [1, 3, 7];
+    const nextRetryAt = new Date(Date.now() + (delays[Math.min(attemptNo - 1, delays.length - 1)] || 7) * 86400000);
+    const sub: any = await this.subscriptionModel.findOne({ companyId: u.companyId }).lean();
+    const attempt = await this.dunningAttempts.create({
+      companyId: u.companyId,
+      subscriptionId: sub ? String(sub._id) : undefined,
+      invoiceId,
+      attemptNo,
+      status: 'retrying',
+      reason: String(reason || 'Payment failed').slice(0, 500),
+      nextRetryAt,
+    });
+    if (sub) {
+      await this.subscriptionModel.updateOne(
+        { _id: sub._id },
+        { $set: { status: 'past_due', metadata: { ...(sub.metadata || {}), dunning: true } } },
+      );
+    }
+    return attempt;
+  }
+
+  listDunning(u: AuthUser) {
+    return this.dunningAttempts.find({ companyId: u.companyId }).sort({ createdAt: -1 }).limit(100).lean();
+  }
+
+  listPlatformInvoices(limit = 100) {
+    return this.invoiceModel.find().sort({ createdAt: -1 }).limit(Math.min(Number(limit) || 100, 300)).lean();
+  }
+
+  /**
+   * Manual finance reconciliation for a SaaS invoice. This records the money as
+   * received against an existing invoice; it does not capture or refund through
+   * a payment provider.
+   */
+  async markInvoicePaid(companyId: string, invoiceId: string, reference?: string) {
+    const invoice: any = await this.invoiceModel.findOne({ _id: invoiceId, companyId });
+    if (!invoice) throw new NotFoundException('SaaS invoice not found');
+    if (invoice.status === 'paid') return invoice;
+    if (invoice.status === 'void') throw new BadRequestException('Void invoice cannot be marked paid');
+    invoice.status = 'paid';
+    invoice.paidAt = new Date();
+    if (reference) invoice.paymentId = String(reference).slice(0, 120);
+    await invoice.save();
+    return invoice;
+  }
+
+  listPlatformDunning(limit = 100) {
+    return this.dunningAttempts.find().sort({ createdAt: -1 }).limit(Math.min(Number(limit) || 100, 300)).lean();
+  }
+
+  listPlatformChangeOrders(limit = 100) {
+    return this.changeOrders.find().sort({ createdAt: -1 }).limit(Math.min(Number(limit) || 100, 300)).lean();
+  }
+
   /**
    * List Active SaaS Plans for Tenant Subscription Portal
    */
   async getActivePlans() {
-    const goldPlan = await this.planModel.findOne({ code: 'gold_multi' });
-    if (!goldPlan) {
-      await this.planModel.deleteMany({});
+    // Never delete plans to "reseed". A tenant portal request must not be able
+    // to wipe superadmin-created plans or their prices.
+    const planCount = await this.planModel.countDocuments();
+    if (planCount === 0) {
       await this.planModel.create([
         {
           name: 'Starter Single-Location',
@@ -338,19 +984,29 @@ export class SaasTenantBillingService {
     return this.planModel.find({ active: { $ne: false } }).sort({ priceMonthlyINR: 1 }).lean();
   }
 
+  async trialConfig() {
+    const config: any = await this.platformSettingsModel.findOne({ configKey: 'global_config' }).lean().catch(() => null);
+    const trialDurationDays = Math.max(1, Math.min(365, Number(config?.trialDurationDays ?? 7)));
+    const trialFeeAmountINR = Math.max(0, Number(config?.trialFeeAmountINR ?? 11));
+    return { trialDurationDays, trialFeeAmountINR };
+  }
+
   /**
-   * Initiate Razorpay Order for ₹11 7-Day Trial Activation
+   * Initiate Razorpay Order for the configured trial activation fee.
    */
   async initiateTrialFeeOrder(u: AuthUser) {
     const tenant = await this.tenantModel.findOne({ companyId: u.companyId });
     if (!tenant) throw new NotFoundException('Tenant not found');
+    const trial = await this.trialConfig();
 
     if (tenant.trialFeePaid) {
-      throw new BadRequestException('7-Day trial fee (₹11) has already been paid for this account.');
+      throw new BadRequestException(
+        `${trial.trialDurationDays}-day trial fee (₹${trial.trialFeeAmountINR}) has already been paid for this account.`,
+      );
     }
 
     const receipt = `trial_${tenant.slug}_${Date.now().toString(36)}`;
-    const order = await this.razorpay.createOrder(11, receipt, {
+    const order = await this.razorpay.createOrder(trial.trialFeeAmountINR, receipt, {
       companyId: u.companyId,
       paymentType: 'trial_activation',
     });
@@ -359,8 +1015,8 @@ export class SaasTenantBillingService {
       companyId: u.companyId,
       adminEmail: u.email,
       paymentType: 'trial_activation',
-      amountINR: 11,
-      amountPaise: order.amount,
+      amountINR: trial.trialFeeAmountINR,
+      amountPaise: Number(order.amount),
       currency: 'INR',
       razorpayOrderId: order.id,
       status: 'created',
@@ -369,10 +1025,11 @@ export class SaasTenantBillingService {
     return {
       success: true,
       orderId: order.id,
-      amountINR: 11,
-      amountPaise: 1100,
+      amountINR: trial.trialFeeAmountINR,
+      amountPaise: Math.round(trial.trialFeeAmountINR * 100),
       currency: 'INR',
       keyId: order.keyId,
+      trialDurationDays: trial.trialDurationDays,
     };
   }
 
@@ -397,9 +1054,10 @@ export class SaasTenantBillingService {
     // Phase 3: real HMAC verification (missing signature fails) + amount match.
     const valid = this.razorpay.verifySignature(dto.razorpayOrderId, dto.razorpayPaymentId, dto.razorpaySignature);
     if (!valid) throw new BadRequestException('Razorpay payment signature verification failed');
+    const trial = await this.trialConfig();
     const expectedPaise = Math.round(Number(payment.amountINR) * 100);
-    if (Number(payment.amountPaise) !== expectedPaise || expectedPaise !== 1100) {
-      throw new BadRequestException('Payment amount mismatch for trial activation (expected ₹11)');
+    if (Number(payment.amountPaise) !== expectedPaise || expectedPaise !== Math.round(trial.trialFeeAmountINR * 100)) {
+      throw new BadRequestException(`Payment amount mismatch for trial activation (expected ₹${trial.trialFeeAmountINR})`);
     }
 
     payment.status = 'paid';
@@ -413,13 +1071,14 @@ export class SaasTenantBillingService {
     if (tenant) {
       tenant.trialFeePaid = true;
       tenant.status = 'trial_active';
-      tenant.trialExpiresAt = new Date(Date.now() + 7 * 24 * 3600 * 1000);
+      tenant.trialExpiresAt = new Date(Date.now() + trial.trialDurationDays * 24 * 3600 * 1000);
       await tenant.save();
+      invalidateTenantCache(tenant.companyId);
     }
 
     return {
       success: true,
-      message: '₹11 payment verified successfully! Your 7-Day Restriction-Free Trial is now active.',
+      message: `₹${trial.trialFeeAmountINR} payment verified successfully! Your ${trial.trialDurationDays}-day restriction-free trial is now active.`,
       tenantStatus: tenant?.status,
       trialExpiresAt: tenant?.trialExpiresAt,
     };
@@ -502,7 +1161,7 @@ export class SaasTenantBillingService {
       paymentType: 'plan_subscription',
       planId: dto.planId,
       amountINR: calculation.finalPrice,
-      amountPaise: order.amount,
+      amountPaise: Number(order.amount),
       currency: 'INR',
       razorpayOrderId: order.id,
       billingCycle: dto.billingCycle,
@@ -553,38 +1212,24 @@ export class SaasTenantBillingService {
     payment.paidAt = new Date();
     await payment.save();
 
-    // Increment promo code usage count if applied
-    if (payment.appliedPromoCode && !payment.appliedPromoCode.startsWith('CUSTOM_VIP_')) {
-      await this.promoModel.updateOne({ code: payment.appliedPromoCode }, { $inc: { usedCount: 1 } });
+    const activated = await this.activatePaidPlan(payment);
+    if (!activated) {
+      throw new BadRequestException('Plan or tenant record is missing; payment was captured but not activated');
     }
-
-    // Activate/Extend SaaS Plan Subscription
-    const plan = await this.planModel.findById(payment.planId);
-    const tenant = await this.tenantModel.findOne({ companyId: u.companyId });
-    if (tenant && plan) {
-      const days = payment.billingCycle === 'yearly' ? 365 : 30;
-      const currentExpiry = tenant.subscriptionExpiresAt && new Date(tenant.subscriptionExpiresAt) > new Date()
-        ? new Date(tenant.subscriptionExpiresAt).getTime()
-        : Date.now();
-
-      tenant.status = 'active';
-      tenant.trialFeePaid = true;
-      tenant.currentPlanId = String(plan._id);
-      tenant.locationAccessMode = plan.locationAccessMode;
-      tenant.locationLimit = plan.maxLocations;
-      tenant.subscriptionExpiresAt = new Date(currentExpiry + days * 24 * 3600 * 1000);
-      await tenant.save();
-    }
+    const { plan, tenant, invoice, subscription } = activated;
 
     return {
       success: true,
-      message: `SaaS Plan '${plan?.name}' Subscribed Successfully!`,
+      message: `SaaS Plan '${plan.name}' Subscribed Successfully!`,
+      invoiceId: String(invoice._id),
+      invoiceNumber: invoice.invoiceNumber,
+      subscriptionId: String(subscription._id),
       tenant: {
-        status: tenant?.status,
-        planName: plan?.name,
-        locationAccessMode: tenant?.locationAccessMode,
-        locationLimit: tenant?.locationLimit,
-        subscriptionExpiresAt: tenant?.subscriptionExpiresAt,
+        status: tenant.status,
+        planName: plan.name,
+        locationAccessMode: tenant.locationAccessMode,
+        locationLimit: tenant.locationLimit,
+        subscriptionExpiresAt: tenant.subscriptionExpiresAt,
       },
     };
   }
@@ -592,11 +1237,14 @@ export class SaasTenantBillingService {
   /**
    * Process Incoming Razorpay Webhook Event (e.g. from Ngrok https://kittenlike-unregardedly-cathy.ngrok-free.dev)
    */
-  async processRazorpayWebhook(payload: any, signature?: string) {
+  async processRazorpayWebhook(payload: any, signature?: string, rawBody?: Buffer | string) {
     const event = payload?.event;
     // Phase 3: webhook HMAC is mandatory — reject unsigned payloads.
-    const raw = JSON.stringify(payload ?? {});
-    if (!this.razorpay.verifyWebhookSignature(raw, signature)) {
+    if (!rawBody) {
+      return { success: false, message: 'Raw webhook body is required for signature verification' };
+    }
+    if (!this.razorpay.verifyWebhookSignature(rawBody, signature)) {
+      await this.recordWebhook(payload, 'failed', false, 'Invalid webhook signature');
       return { success: false, message: 'Invalid webhook signature' };
     }
     const entity = payload?.payload?.payment?.entity || payload?.payload?.order?.entity;
@@ -607,40 +1255,41 @@ export class SaasTenantBillingService {
     const paymentId = entity.id;
 
     const payment = await this.paymentModel.findOne({ razorpayOrderId: orderId });
-    if (!payment) return { success: true, message: 'Order not found for webhook' };
+    if (!payment) {
+      await this.recordWebhook(payload, 'ignored', true, 'Order not found');
+      return { success: true, message: 'Order not found for webhook' };
+    }
+    await this.recordWebhook(payload, 'received', true, undefined, payment.companyId);
     // Paid-once: never re-apply.
-    if (payment.status === 'paid') return { success: true, message: 'Already processed', event, processed: false };
+    if (payment.status === 'paid') {
+      await this.recordWebhook(payload, 'processed', true, 'Already processed', payment.companyId);
+      return { success: true, message: 'Already processed', event, processed: false };
+    }
 
     payment.status = 'paid';
     payment.razorpayPaymentId = paymentId;
     payment.paidAt = new Date();
     await payment.save();
 
-    const tenant = await this.tenantModel.findOne({ companyId: payment.companyId });
-    if (tenant) {
-      if (payment.paymentType === 'trial_activation') {
+    if (payment.paymentType === 'trial_activation') {
+      const tenant = await this.tenantModel.findOne({ companyId: payment.companyId });
+      if (tenant) {
+        const trial = await this.trialConfig();
         tenant.trialFeePaid = true;
         tenant.status = 'trial_active';
-        tenant.trialExpiresAt = new Date(Date.now() + 7 * 24 * 3600 * 1000);
+        tenant.trialExpiresAt = new Date(Date.now() + trial.trialDurationDays * 24 * 3600 * 1000);
         await tenant.save();
-      } else if (payment.paymentType === 'plan_subscription') {
-        const plan = await this.planModel.findById(payment.planId);
-        if (plan) {
-          const days = payment.billingCycle === 'yearly' ? 365 : 30;
-          const currentExpiry = tenant.subscriptionExpiresAt && new Date(tenant.subscriptionExpiresAt) > new Date()
-            ? new Date(tenant.subscriptionExpiresAt).getTime()
-            : Date.now();
-
-          tenant.status = 'active';
-          tenant.currentPlanId = String(plan._id);
-          tenant.locationAccessMode = plan.locationAccessMode;
-          tenant.locationLimit = plan.maxLocations;
-          tenant.subscriptionExpiresAt = new Date(currentExpiry + days * 24 * 3600 * 1000);
-          await tenant.save();
-        }
+        invalidateTenantCache(tenant.companyId);
+      }
+    } else if (payment.paymentType === 'plan_subscription') {
+      const activated = await this.activatePaidPlan(payment);
+      if (!activated) {
+        await this.recordWebhook(payload, 'failed', true, 'Plan/tenant missing', payment.companyId);
+        return { success: false, message: 'Plan or tenant missing' };
       }
     }
 
+    await this.recordWebhook(payload, 'processed', true, undefined, payment.companyId);
     return { success: true, event, processed: true };
   }
 }
