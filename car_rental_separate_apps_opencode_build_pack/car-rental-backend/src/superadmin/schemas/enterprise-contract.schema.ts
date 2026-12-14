@@ -23,6 +23,13 @@ export class EnterpriseContract {
   @Prop() terminationReason?: string;
   @Prop({ type: [Object], default: [] }) renewalHistory?: Record<string, any>[];
   @Prop({ default: 0 }) slaCreditINR?: number;
+  @Prop({ type: [String], default: [] }) linkedInvoiceIds?: string[];
+  @Prop({ type: [String], default: [] }) linkedCreditNoteIds?: string[];
+  @Prop({ type: [Object], default: [] }) reminders?: Record<string, any>[];
+  @Prop() slaCreditReason?: string;
+  @Prop() slaCreditIssuedAt?: Date;
+  @Prop() slaCreditNoteId?: string;
 }
 
 export const EnterpriseContractSchema = SchemaFactory.createForClass(EnterpriseContract);
+EnterpriseContractSchema.index({ status: 1, endDate: 1 });

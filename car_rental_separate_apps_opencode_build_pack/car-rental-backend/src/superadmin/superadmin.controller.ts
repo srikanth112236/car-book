@@ -344,9 +344,43 @@ export class SuperadminController {
     return this.superadminService.getEnterpriseContracts();
   }
 
+  @Get('enterprise-contracts/:id')
+  getEnterpriseContract(@Param('id') id: string) {
+    return this.superadminService.getEnterpriseContract(id);
+  }
+
   @Post('enterprise-contracts')
   createEnterpriseContract(@Body() body: any) {
     return this.superadminService.createEnterpriseContract(body);
+  }
+
+  @Post('enterprise-contracts/run-reminders')
+  runContractReminders() {
+    return this.superadminService.runContractRenewalReminders();
+  }
+
+  @Post('enterprise-contracts/:id/link-invoice')
+  linkContractInvoice(@Param('id') id: string, @Body() body: { invoiceId: string }) {
+    return this.superadminService.linkContractInvoice(id, body?.invoiceId);
+  }
+
+  @Get('enterprise-contracts/:id/sla-credit/preview')
+  previewContractSlaCredit(@Param('id') id: string, @Query('invoiceId') invoiceId?: string) {
+    return this.superadminService.previewContractSlaCredit(id, invoiceId);
+  }
+
+  @Post('enterprise-contracts/:id/sla-credit/issue')
+  issueContractSlaCredit(
+    @CurrentUser() u: AuthUser,
+    @Param('id') id: string,
+    @Body() body: { invoiceId: string; reason?: string },
+  ) {
+    return this.superadminService.issueContractSlaCredit(id, body?.invoiceId, body?.reason, u);
+  }
+
+  @Delete('enterprise-contracts/:id')
+  deleteEnterpriseContract(@Param('id') id: string) {
+    return this.superadminService.deleteEnterpriseContract(id);
   }
 
   @Post('enterprise-contracts/:id/renew')

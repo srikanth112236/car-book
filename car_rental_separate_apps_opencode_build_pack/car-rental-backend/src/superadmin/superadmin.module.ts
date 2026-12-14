@@ -24,6 +24,9 @@ import { Customer, CustomerSchema } from '../crm/schemas/customer.schema';
 import { SuperadminTeam, SuperadminTeamSchema } from './schemas/superadmin-team.schema';
 import { SupportTicket, SupportTicketSchema } from './schemas/support-ticket.schema';
 import { EnterpriseContract, EnterpriseContractSchema } from './schemas/enterprise-contract.schema';
+import { SaasInvoice, SaasInvoiceSchema } from '../saas-billing/schemas/saas-invoice.schema';
+import { SaasCreditNote, SaasCreditNoteSchema } from '../saas-billing/schemas/saas-credit-note.schema';
+import { VehicleIncident, VehicleIncidentSchema } from '../fleet/schemas/vehicle-incident.schema';
 import { Settlement, SettlementSchema } from './schemas/settlement.schema';
 import { PlatformOffer, PlatformOfferSchema } from './schemas/platform-offer.schema';
 import { PlatformSettings, PlatformSettingsSchema } from './schemas/platform-settings.schema';
@@ -59,6 +62,9 @@ import { RevenueSnapshot, RevenueSnapshotSchema } from './schemas/revenue-snapsh
       { name: SuperadminTeam.name, schema: SuperadminTeamSchema },
       { name: SupportTicket.name, schema: SupportTicketSchema },
       { name: EnterpriseContract.name, schema: EnterpriseContractSchema },
+      { name: SaasInvoice.name, schema: SaasInvoiceSchema },
+      { name: SaasCreditNote.name, schema: SaasCreditNoteSchema },
+      { name: VehicleIncident.name, schema: VehicleIncidentSchema },
       { name: Settlement.name, schema: SettlementSchema },
       { name: PlatformOffer.name, schema: PlatformOfferSchema },
       { name: TenantCustomDiscount.name, schema: TenantCustomDiscountSchema },

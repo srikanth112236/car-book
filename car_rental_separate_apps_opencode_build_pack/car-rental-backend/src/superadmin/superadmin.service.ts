@@ -25,6 +25,12 @@ import { Customer, CustomerDocument } from '../crm/schemas/customer.schema';
 import { SuperadminTeam, SuperadminTeamDocument } from './schemas/superadmin-team.schema';
 import { SupportTicket, SupportTicketDocument } from './schemas/support-ticket.schema';
 import { EnterpriseContract, EnterpriseContractDocument } from './schemas/enterprise-contract.schema';
+import { SaasInvoice, SaasInvoiceDocument } from '../saas-billing/schemas/saas-invoice.schema';
+import { SaasCreditNote, SaasCreditNoteDocument } from '../saas-billing/schemas/saas-credit-note.schema';
+import {
+  VehicleIncident,
+  VehicleIncidentDocument,
+} from '../fleet/schemas/vehicle-incident.schema';
 import { Settlement, SettlementDocument } from './schemas/settlement.schema';
 import { PlatformOffer, PlatformOfferDocument } from './schemas/platform-offer.schema';
 import { TenantCustomDiscount, TenantCustomDiscountDocument } from '../saas-billing/schemas/tenant-custom-discount.schema';
@@ -46,6 +52,42 @@ import { MetricsService } from '../common/metrics/metrics.service';
 import { hostname } from 'os';
 import { RevenueSnapshot, RevenueSnapshotDocument } from './schemas/revenue-snapshot.schema';
 
+export function parseSlaUptime(value?: string): number {
+  const parsed = Number.parseFloat(String(value ?? '99.9').replace('%', '').trim());
+  if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 100) return 99.9;
+  return parsed;
+}
+
+function round2(value: number): number {
+  return Math.round((Number(value) || 0) * 100) / 100;
+}
+
+/**
+ * SLA credit is the contract value prorated by downtime above the uptime
+ * allowance, capped at the contract value. Pure so it is testable without a DB.
+ */
+export function computeSlaCredit(input: {
+  contractValueINR: number;
+  totalMinutes: number;
+  downtimeMinutes: number;
+  slaUptime?: string;
+}) {
+  const total = Math.max(1, Number(input.totalMinutes) || 0);
+  const allowed = Math.max(0, total * (1 - parseSlaUptime(input.slaUptime) / 100));
+  const downtime = Math.max(0, Number(input.downtimeMinutes) || 0);
+  const excess = Math.max(0, downtime - allowed);
+  const contractValue = Math.max(0, Number(input.contractValueINR) || 0);
+  const uncappedINR = contractValue * (excess / total);
+  return {
+    totalMinutes: round2(total),
+    allowedMinutes: round2(allowed),
+    downtimeMinutes: round2(downtime),
+    excessMinutes: round2(excess),
+    uncappedINR: round2(uncappedINR),
+    creditINR: round2(Math.min(contractValue, uncappedINR)),
+  };
+}
+
 @Injectable()
 export class SuperadminService implements OnModuleInit {
   constructor(
@@ -64,6 +106,9 @@ export class SuperadminService implements OnModuleInit {
     @InjectModel(SuperadminTeam.name) private teamModel: Model<SuperadminTeamDocument>,
     @InjectModel(SupportTicket.name) private ticketModel: Model<SupportTicketDocument>,
     @InjectModel(EnterpriseContract.name) private contractModel: Model<EnterpriseContractDocument>,
+    @InjectModel(SaasInvoice.name) private saasInvoices: Model<SaasInvoiceDocument>,
+    @InjectModel(SaasCreditNote.name) private saasCreditNotes: Model<SaasCreditNoteDocument>,
+    @InjectModel(VehicleIncident.name) private incidents: Model<VehicleIncidentDocument>,
     @InjectModel(Settlement.name) private settlementModel: Model<SettlementDocument>,
     @InjectModel(PlatformOffer.name) private offerModel: Model<PlatformOfferDocument>,
     @InjectModel(TenantCustomDiscount.name) private discountModel: Model<TenantCustomDiscountDocument>,
@@ -2623,14 +2668,215 @@ export class SuperadminService implements OnModuleInit {
    * Enterprise Contract SLA Manager
    */
   async getEnterpriseContracts() {
-    let contracts = await this.contractModel.find().sort({ createdAt: -1 }).lean();
-    if (contracts.length === 0) {
-      await this.contractModel.create([
-        { contractNumber: 'ENT-2026-01', tenantName: 'National Mobility Logistics', companyId: 'COMP-201', adminEmail: 'enterprise@nationalmob.com', contractValueINR: 143988, billingCycle: 'yearly', slaUptime: '99.9%', startDate: new Date(), endDate: new Date(Date.now() + 365 * 86400000), status: 'active', accountManager: 'Rahul Sharma' },
-      ]);
-      contracts = await this.contractModel.find().sort({ createdAt: -1 }).lean();
+    // No synthetic seeding: an empty contract ledger is the truthful state.
+    return this.contractModel.find().sort({ createdAt: -1 }).lean();
+  }
+
+  async getEnterpriseContract(id: string) {
+    const contract: any = await this.contractModel.findById(id).lean();
+    if (!contract) throw new NotFoundException('Enterprise contract not found');
+    const invoiceIds = (contract.linkedInvoiceIds || []).filter(Boolean);
+    const creditIds = (contract.linkedCreditNoteIds || []).filter(Boolean);
+    const [invoices, creditNotes] = await Promise.all([
+      invoiceIds.length
+        ? this.saasInvoices
+            .find({ _id: { $in: invoiceIds }, companyId: contract.companyId })
+            .sort({ issuedAt: -1 })
+            .lean()
+        : [],
+      creditIds.length
+        ? this.saasCreditNotes
+            .find({ _id: { $in: creditIds }, companyId: contract.companyId })
+            .sort({ issuedAt: -1 })
+            .lean()
+        : [],
+    ]);
+    const timeline: any[] = [
+      ...(contract.renewalHistory || []).map((row: any) => ({
+        type: 'renewal',
+        at: row.renewedAt,
+        title: `Renewed for ${row.months} months`,
+        detail: row.previousValue != null ? `Previous value ₹${Number(row.previousValue).toLocaleString('en-IN')}` : '',
+      })),
+      ...(contract.reminders || []).map((row: any) => ({
+        type: 'reminder',
+        at: row.sentAt,
+        title: `Renewal reminder (${row.daysBefore} days before)`,
+        detail: row.status || 'due',
+      })),
+      ...creditNotes.map((row: any) => ({
+        type: 'sla-credit',
+        at: row.issuedAt,
+        title: `Credit note ${row.creditNoteNumber}`,
+        detail: `₹${Number(row.amount || 0).toLocaleString('en-IN')} · ${row.reason || 'SLA credit'}`,
+      })),
+      ...invoices.map((row: any) => ({
+        type: 'invoice',
+        at: row.issuedAt,
+        title: `Invoice ${row.invoiceNumber}`,
+        detail: `₹${Number(row.total || 0).toLocaleString('en-IN')} · ${row.status}`,
+      })),
+    ]
+      .filter((row) => row.at)
+      .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+    const end = new Date(contract.endDate).getTime();
+    return {
+      contract,
+      invoices,
+      creditNotes,
+      timeline,
+      daysToRenewal: Math.ceil((end - Date.now()) / 86_400_000),
+    };
+  }
+
+  async linkContractInvoice(id: string, invoiceId: string) {
+    const contract: any = await this.contractModel.findById(id);
+    if (!contract) throw new NotFoundException('Enterprise contract not found');
+    const invoice: any = await this.saasInvoices.findOne({
+      _id: invoiceId,
+      companyId: contract.companyId,
+    });
+    if (!invoice) throw new NotFoundException('SaaS invoice not found for this contract tenant');
+    contract.linkedInvoiceIds = Array.from(
+      new Set([...(contract.linkedInvoiceIds || []), String(invoice._id)]),
+    );
+    await contract.save();
+    return this.getEnterpriseContract(id);
+  }
+
+  async previewContractSlaCredit(id: string, invoiceId?: string) {
+    const contract: any = await this.contractModel.findById(id).lean();
+    if (!contract) throw new NotFoundException('Enterprise contract not found');
+    const start = new Date(contract.startDate).getTime();
+    const end = new Date(contract.endDate).getTime();
+    const totalMinutes = Math.max(1, Math.ceil((end - start) / 60_000));
+    const incidents: any[] = await this.incidents
+      .find({
+        companyId: contract.companyId,
+        $or: [
+          { downtimeStart: { $gte: new Date(start), $lte: new Date(end) } },
+          { reportedAt: { $gte: new Date(start), $lte: new Date(end) } },
+        ],
+      })
+      .select('downtimeStart downtimeEnd reportedAt updatedAt status')
+      .lean();
+    let downtimeMinutes = 0;
+    for (const incident of incidents) {
+      const from = new Date(incident.downtimeStart || incident.reportedAt || 0).getTime();
+      const to = new Date(incident.downtimeEnd || incident.updatedAt || Date.now()).getTime();
+      if (Number.isFinite(from) && Number.isFinite(to) && to > from) {
+        downtimeMinutes += (to - from) / 60_000;
+      }
     }
-    return contracts;
+    const calc = computeSlaCredit({
+      contractValueINR: contract.contractValueINR,
+      totalMinutes,
+      downtimeMinutes,
+      slaUptime: contract.slaUptime,
+    });
+    let invoiceTotal: number | undefined;
+    let creditINR = calc.creditINR;
+    if (invoiceId) {
+      const invoice: any = await this.saasInvoices
+        .findOne({ _id: invoiceId, companyId: contract.companyId })
+        .lean();
+      if (!invoice) throw new NotFoundException('SaaS invoice not found for this contract tenant');
+      invoiceTotal = Number(invoice.total) || 0;
+      creditINR = round2(Math.min(creditINR, invoiceTotal));
+    }
+    return { ...calc, creditINR, invoiceId, invoiceTotal, incidents: incidents.length };
+  }
+
+  async issueContractSlaCredit(
+    id: string,
+    invoiceId: string,
+    reason: string | undefined,
+    actor: AuthUser,
+  ) {
+    if (!invoiceId) throw new BadRequestException('Link a SaaS invoice before issuing an SLA credit');
+    const contract: any = await this.contractModel.findById(id);
+    if (!contract) throw new NotFoundException('Enterprise contract not found');
+    const preview = await this.previewContractSlaCredit(id, invoiceId);
+    if (preview.creditINR <= 0) {
+      throw new BadRequestException('No SLA credit is due for this contract period');
+    }
+    const existing = await this.saasCreditNotes.exists({
+      companyId: contract.companyId,
+      invoiceId,
+      reason: /^SLA credit/i,
+    });
+    if (existing) {
+      throw new BadRequestException('An SLA credit has already been issued for this invoice');
+    }
+    const note = await this.saasBilling.issueCreditNote(
+      actor,
+      invoiceId,
+      preview.creditINR,
+      reason || `SLA credit: ${preview.excessMinutes} minutes above the ${contract.slaUptime} allowance`,
+      contract.companyId,
+    );
+    contract.slaCreditINR = round2(Number(contract.slaCreditINR || 0) + Number(note.amount || 0));
+    contract.slaCreditReason = reason || 'SLA credit';
+    contract.slaCreditIssuedAt = new Date();
+    contract.slaCreditNoteId = String(note._id);
+    contract.linkedCreditNoteIds = Array.from(
+      new Set([...(contract.linkedCreditNoteIds || []), String(note._id)]),
+    );
+    await contract.save();
+    await this.auditLog.write({
+      companyId: contract.companyId,
+      actorId: actor?.sub,
+      action: 'contract.sla_credit.issued',
+      entity: 'enterprise_contract',
+      entityId: String(contract._id),
+      after: { creditNoteId: String(note._id), amount: note.amount },
+    });
+    return { contract, creditNote: note, preview };
+  }
+
+  /**
+   * Daily renewal-reminder sweep. Records one reminder per contract per UTC day
+   * and expires active contracts whose end date has passed. Safe to re-run.
+   */
+  async runContractRenewalReminders(now = new Date()) {
+    const horizon = new Date(now.getTime() + 60 * 86_400_000);
+    const contracts: any[] = await this.contractModel.find({
+      status: 'active',
+      endDate: { $lte: horizon },
+    });
+    const today = now.toISOString().slice(0, 10);
+    let reminders = 0;
+    let expired = 0;
+    for (const contract of contracts) {
+      const end = new Date(contract.endDate);
+      if (end.getTime() < now.getTime()) {
+        contract.status = 'expired';
+        await contract.save();
+        expired += 1;
+        continue;
+      }
+      const daysBefore = Math.ceil((end.getTime() - now.getTime()) / 86_400_000);
+      const window = Math.max(1, Number(contract.renewalReminderDays ?? 30));
+      if (daysBefore > window) continue;
+      const last = contract.lastReminderAt
+        ? new Date(contract.lastReminderAt).toISOString().slice(0, 10)
+        : null;
+      if (last === today) continue;
+      contract.reminders = [
+        ...(contract.reminders || []),
+        { sentAt: now, daysBefore, status: 'due', channel: 'in-app' },
+      ];
+      contract.lastReminderAt = now;
+      await contract.save();
+      reminders += 1;
+    }
+    return { checked: contracts.length, reminders, expired };
+  }
+
+  async deleteEnterpriseContract(id: string) {
+    const deleted = await this.contractModel.findByIdAndDelete(id);
+    if (!deleted) throw new NotFoundException('Enterprise contract not found');
+    return { success: true, deleted: true };
   }
 
   async renewEnterpriseContract(id: string, body: { months?: number; contractValueINR?: number; accountManager?: string }) {
@@ -2649,7 +2895,7 @@ export class SuperadminService implements OnModuleInit {
       },
     ];
     contract.startDate = now;
-    contract.endDate = new Date(now.getTime() + months * 30 * 86400000);
+    contract.endDate = new Date(now.getTime() + months * 30 * 86_400_000);
     contract.status = 'active';
     contract.lastReminderAt = undefined;
     if (body?.contractValueINR !== undefined) contract.contractValueINR = Math.max(0, Number(body.contractValueINR) || 0);
@@ -2671,16 +2917,25 @@ export class SuperadminService implements OnModuleInit {
 
   async createEnterpriseContract(body: any) {
     const count = await this.contractModel.countDocuments();
+    const startDate = body.startDate ? new Date(body.startDate) : new Date();
+    const endDate = body.endDate
+      ? new Date(body.endDate)
+      : new Date(startDate.getTime() + 365 * 86_400_000);
+    if (!Number.isFinite(startDate.getTime()) || !Number.isFinite(endDate.getTime())) {
+      throw new BadRequestException('startDate and endDate must be valid dates');
+    }
+    if (endDate <= startDate) throw new BadRequestException('endDate must be after startDate');
     return this.contractModel.create({
       contractNumber: `ENT-2026-${count + 1}`,
       tenantName: body.tenantName,
       adminEmail: body.adminEmail,
       companyId: body.companyId,
-      contractValueINR: Number(body.contractValueINR),
+      contractValueINR: Math.max(0, Number(body.contractValueINR) || 0),
       billingCycle: body.billingCycle || 'yearly',
       slaUptime: body.slaUptime || '99.9%',
-      startDate: new Date(),
-      endDate: new Date(Date.now() + 365 * 86400000),
+      startDate,
+      endDate,
+      renewalReminderDays: Math.max(1, Number(body.renewalReminderDays) || 30),
       accountManager: body.accountManager || 'Rahul Sharma',
       status: 'active',
     });

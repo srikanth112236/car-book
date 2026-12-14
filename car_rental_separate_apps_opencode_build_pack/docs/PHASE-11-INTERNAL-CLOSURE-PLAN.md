@@ -135,6 +135,9 @@ Tests:
 
 ## Phase C — M14 contract lifecycle
 
+**Status: DONE 14 Dec 2026.** Evidence:
+`docs/PHASE-11C-CONTRACT-LIFECYCLE-2026-12-14.md`.
+
 - Renewal reminder job from `renewalReminderDays`; dedupe per contract/day.
 - Linked invoice ids on the contract; contract timeline (renew, reminder,
   credit).
@@ -143,8 +146,8 @@ Tests:
 - SuperAdmin contract page shows reminder timeline and linked invoices.
 
 Tests:
-- Unit: reminder window, dedupe, credit rounding/cap.
-- E2E: contract → reminder row → credit note posted once.
+- Unit: reminder window, dedupe, credit rounding/cap, issue-once guard.
+- E2E: contract → reminder row → zero-credit refusal; UI timeline.
 - Scheduler parity includes the new job.
 
 ---

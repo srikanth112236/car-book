@@ -333,6 +333,8 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
         return this.snapshotRevenue();
       case 'customer-health':
         return this.recomputeCustomerHealth();
+      case 'contract-renewals':
+        return this.remindContractRenewals();
       case 'audit-verify':
         return this.verifyAuditChains();
       case 'approval-reminders':
@@ -367,6 +369,17 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
         }
       }
     }).catch((e) => this.logger.warn(`Customer health recompute failed: ${e?.message ?? e}`));
+  }
+
+  private async remindContractRenewals() {
+    await this.locked('platform.contract_renewals', 23 * 3600_000, async () => {
+      const result = await this.superadmin.runContractRenewalReminders();
+      if (result.reminders || result.expired) {
+        this.logger.log(
+          `Contract renewals: ${result.reminders} reminder(s), ${result.expired} expired`,
+        );
+      }
+    }).catch((e) => this.logger.warn(`Contract renewal sweep failed: ${e?.message ?? e}`));
   }
 
   private async snapshotRevenue() {    try {
