@@ -119,6 +119,19 @@ async function main() {
     .map((t) => String(t.adminEmail || '').toLowerCase())
     .filter(Boolean);
 
+  const staleTestStaff = await db
+    .collection('users')
+    .find({ companyId: COMPANY_ID, email: /^e2e\.role\.sync\./i })
+    .project({ _id: 1 })
+    .toArray();
+  const staleTestStaffIds = staleTestStaff.map((u) => String(u._id));
+  const staleTestRoles = await db
+    .collection('roles')
+    .find({ companyId: COMPANY_ID, name: /^E2E Role Sync/i })
+    .project({ _id: 1 })
+    .toArray();
+  const staleTestRoleIds = staleTestRoles.map((r) => r._id);
+
   const plan = {
     customers: staleCustomers.length,
     drivers: staleDrivers.length,
@@ -126,6 +139,8 @@ async function main() {
     vehicles: staleVehicles.length,
     leads: staleLeads.length,
     testTenants: staleTenants.length,
+    testStaff: staleTestStaff.length,
+    testRoles: staleTestRoles.length,
   };
   console.log(`Demo artifact cleanup (${APPLY ? 'APPLY' : 'dry-run'}) for ${COMPANY_ID}`);
   console.log(JSON.stringify(plan));
@@ -194,7 +209,15 @@ async function main() {
     }
   }
 
-  console.log(`Removed ${plan.customers} test customer(s), ${plan.drivers} test driver(s), ${plan.branches} test branch(es), ${plan.vehicles} test vehicle(s), ${plan.leads} test lead(s), ${plan.testTenants} test tenant(s).`);
+  if (staleTestStaffIds.length) {
+    await db.collection('users').deleteMany({ _id: { $in: staleTestStaff.map((u) => u._id) } });
+    await db.collection('workspacememberships').deleteMany({ userId: { $in: staleTestStaffIds } });
+  }
+  if (staleTestRoleIds.length) {
+    await db.collection('roles').deleteMany({ _id: { $in: staleTestRoleIds } });
+  }
+
+  console.log(`Removed ${plan.customers} test customer(s), ${plan.drivers} test driver(s), ${plan.branches} test branch(es), ${plan.vehicles} test vehicle(s), ${plan.leads} test lead(s), ${plan.testTenants} test tenant(s), ${plan.testStaff} test staff, ${plan.testRoles} test role(s).`);
   await mongoose.disconnect();
 }
 

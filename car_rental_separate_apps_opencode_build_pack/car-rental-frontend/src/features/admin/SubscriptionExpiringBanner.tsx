@@ -58,8 +58,14 @@ export function SubscriptionExpiringBanner() {
   const location = useLocation();
   const { user } = useAuthStore();
 
-  // Superadmins or users without tenant don't get restricted by tenant billing
-  const enabled = Boolean(user && !user.isPlatformSuperAdmin && user.companyId);
+  // Platform staff (SuperAdmin, Support, Partner, Billing) are not tenant
+  // subscribers, so the tenant billing/lock banner must never apply to them.
+  const enabled = Boolean(
+    user &&
+      !user.isPlatformSuperAdmin &&
+      user.companyId &&
+      user.companyId !== 'platform_global',
+  );
 
   // Fetch subscription info
   const { data: subData, isLoading } = useQuery<MySubscriptionResponse>({

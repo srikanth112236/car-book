@@ -338,7 +338,32 @@ async function main() {
     console.log('Created demo-tenant support ticket TK-DEMO-1001');
   }
 
-  console.log(`Done. company=${COMPANY_ID} tenants=${tenant.companyId} branches=${branches.length}`);
+  // Keep workspacememberships in sync with the repaired user roleIds/branches;
+  // auth resolves active workspace permissions from memberships when present.
+  const tenantUsers = await db.collection('users').find({ companyId: COMPANY_ID }).toArray();
+  for (const u of tenantUsers) {
+    await db.collection('workspacememberships').updateOne(
+      { userId: String(u._id), companyId: u.companyId },
+      {
+        $set: {
+          roleIds: (u.roleIds || []).map(String),
+          branchIds: (u.branchIds || []).map(String),
+          allBranches: Boolean(u.allBranches),
+          isOwner: String(u.role || '').toUpperCase() === 'TENANT_ADMIN',
+          status: u.status === 'active' ? 'active' : 'disabled',
+          updatedAt: new Date(),
+        },
+        $setOnInsert: {
+          accountId: u.accountId ? String(u.accountId) : undefined,
+          branchRoleIds: {},
+          createdAt: u.createdAt || new Date(),
+        },
+      },
+      { upsert: true },
+    );
+  }
+
+  console.log(`Done. company=${COMPANY_ID} tenants=${tenant.companyId} branches=${branches.length} memberships=${tenantUsers.length}`);
   await mongoose.disconnect();
 }
 
