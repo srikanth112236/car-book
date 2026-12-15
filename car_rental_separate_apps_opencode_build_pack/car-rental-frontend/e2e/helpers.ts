@@ -135,6 +135,22 @@ export async function apiPatch(
   return { status: res.status(), body };
 }
 
+export async function apiPut(
+  api: APIRequestContext,
+  token: string | undefined,
+  path: string,
+  data: unknown,
+  extraHeaders: Record<string, string> = {},
+) {
+  const res = await api.put(`${API_BASE}${path}`, {
+    headers: { ...auth(token), ...extraHeaders },
+    data: data as any,
+    timeout: 60_000,
+  });
+  const body = await res.json().catch(() => null);
+  return { status: res.status(), body };
+}
+
 export async function apiDelete(
   api: APIRequestContext,
   token: string | undefined,

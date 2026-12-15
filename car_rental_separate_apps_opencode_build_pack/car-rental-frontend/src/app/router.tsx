@@ -120,6 +120,16 @@ const PublicContactPage = lazy(() => import('@/features/public/pages/ContactPage
 const PublicFaqPage = lazy(() => import('@/features/public/pages/FaqPage').then((m) => ({ default: m.FaqPage })));
 const CustomerHomePage = lazy(() => import('@/features/customer/pages/CustomerHomePage').then((m) => ({ default: m.CustomerHomePage })));
 const NotificationsPage = lazy(() => import('@/features/notifications/pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
+const SuperadminNotificationTemplatesPage = lazy(() =>
+  import('@/features/notifications/pages/SuperadminNotificationTemplatesPage').then((m) => ({
+    default: m.SuperadminNotificationTemplatesPage,
+  })),
+);
+const AdminNotificationTemplatesPage = lazy(() =>
+  import('@/features/notifications/pages/AdminNotificationTemplatesPage').then((m) => ({
+    default: m.AdminNotificationTemplatesPage,
+  })),
+);
 const AiOptimizerPage = lazy(() => import('@/features/operations/AiOptimizerPage').then((m) => ({ default: m.AiOptimizerPage })));
 const AdminSubscriptionsPage = lazy(() => import('@/features/finance/AdminSubscriptionsPage').then((m) => ({ default: m.AdminSubscriptionsPage })));
 const AdminContractManager = lazy(() => import('@/features/bookings/AdminContractManager').then((m) => ({ default: m.AdminContractManager })));
@@ -379,6 +389,7 @@ export const router = createBrowserRouter(
       { path: 'subscriptions-roster', element: <SuperadminSubscriptionRosterPage />, handle: { crumb: 'Subscription Roster' } },
       { path: 'payouts-settlements', element: <SuperadminPayoutsSettlementsPage />, handle: { crumb: 'Payouts & Vendor Settlements' } },
       { path: 'broadcast-offers', element: <SuperadminBroadcastOffersPage />, handle: { crumb: 'Broadcast Offers & Alerts' } },
+      { path: 'notification-templates', element: <SuperadminNotificationTemplatesPage />, handle: { crumb: 'Notification Templates' } },
       { path: 'branding', element: <SuperadminBrandingPage />, handle: { crumb: 'Platform Branding' } },
       { path: 'audit-logs', element: <SuperadminAuditLogsPage />, handle: { crumb: 'Security Audit Logs' } },
       { path: 'system-health', element: <SuperadminSystemHealthPage />, handle: { crumb: 'System Health' } },
@@ -1152,6 +1163,15 @@ export const router = createBrowserRouter(
           </RequirePermission>
         ),
         handle: { crumb: 'Notifications' },
+      },
+      {
+        path: 'notification-templates',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.notificationTemplates}>
+            <AdminNotificationTemplatesPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Notification Templates' },
       },
       {
         path: 'ai-optimizer',

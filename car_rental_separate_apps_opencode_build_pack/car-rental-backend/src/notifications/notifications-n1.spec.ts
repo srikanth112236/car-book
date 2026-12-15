@@ -29,6 +29,9 @@ function makeService() {
     find: jest.fn(() => chain([])),
     findOne: jest.fn(() => chain(null)),
   };
+  const templateService: any = {
+    renderForEvent: jest.fn(async () => null),
+  };
   const svc = new NotificationsService(
     model,
     events,
@@ -42,9 +45,10 @@ function makeService() {
     drivers,
     customers,
     users,
+    templateService,
   );
   svc.onModuleInit();
-  return { svc, model, providers, realtime, queue, drivers, customers, users };
+  return { svc, model, providers, realtime, queue, drivers, customers, users, templateService };
 }
 
 describe('NotificationsService N1 foundation', () => {
@@ -256,5 +260,37 @@ describe('NotificationsService N1 foundation', () => {
       });
     }
     expect(notifySpy).not.toHaveBeenCalled();
+  });
+
+  it('uses the rendered tenant/platform template when available for event notifications', async () => {
+    const { svc, templateService } = makeService();
+    templateService.renderForEvent.mockResolvedValue({
+      title: 'Custom lead title',
+      body: 'Rendered body for Asha',
+      deepLink: '/admin/leads/l1',
+    });
+    const notifySpy = jest.spyOn(svc, 'notify').mockResolvedValue({ _id: 'x' } as any);
+    await (svc as any).fromEvent({
+      id: 'evt-template',
+      type: 'lead.created',
+      companyId: 'comp1',
+      at: new Date().toISOString(),
+      payload: { leadId: 'l1', leadNumber: 'LD-1', name: 'Asha', summary: 'Raw summary' },
+    });
+    expect(templateService.renderForEvent).toHaveBeenCalledWith(
+      'comp1',
+      'lead.created',
+      'in-app',
+      expect.objectContaining({ leadId: 'l1' }),
+      'en-IN',
+    );
+    expect(notifySpy).toHaveBeenCalledWith(
+      'comp1',
+      expect.objectContaining({
+        title: 'Custom lead title',
+        body: 'Rendered body for Asha',
+        data: expect.objectContaining({ deepLink: '/admin/leads/l1' }),
+      }),
+    );
   });
 });

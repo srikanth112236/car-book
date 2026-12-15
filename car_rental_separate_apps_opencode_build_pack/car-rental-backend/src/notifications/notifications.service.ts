@@ -27,6 +27,7 @@ import {
   type NotificationAudience,
   type NotificationEventDefinition,
 } from './notification-events';
+import { NotificationTemplateService } from './notification-template.service';
 
 export interface NotifyInput {
   event: string;
@@ -70,6 +71,7 @@ export class NotificationsService implements OnModuleInit {
     @InjectModel(Driver.name) private readonly drivers: Model<DriverDocument>,
     @InjectModel(Customer.name) private readonly customers: Model<CustomerDocument>,
     @InjectModel(User.name) private readonly users: Model<UserDocument>,
+    private readonly templateService: NotificationTemplateService,
   ) {}
 
   onModuleInit() {
@@ -104,6 +106,24 @@ export class NotificationsService implements OnModuleInit {
     const title = def.title;
     const body = notificationBodyFor(def, e.payload);
     const payload = { ...(e.payload || {}) };
+    let renderedTitle = title;
+    let renderedBody = body;
+    let renderedDeepLink: string | undefined;
+    try {
+      const rendered = await this.templateService?.renderForEvent(
+        e.companyId,
+        e.type,
+        'in-app',
+        payload,
+        String(payload.locale || 'en-IN'),
+      );
+      if (rendered?.title) renderedTitle = rendered.title;
+      if (rendered?.body) renderedBody = rendered.body;
+      if (rendered?.deepLink) renderedDeepLink = rendered.deepLink;
+    } catch (err: any) {
+      this.logger.warn(`Template render fallback for ${e.type}: ${err?.message || err}`);
+    }
+    if (renderedDeepLink) payload.deepLink = renderedDeepLink;
     const targets: Array<{ key: string; userId?: string; customerId?: string }> = [];
     const addTarget = (target: { key: string; userId?: string; customerId?: string }) => {
       if (!targets.some((row) => row.key === target.key)) targets.push(target);
@@ -155,8 +175,8 @@ export class NotificationsService implements OnModuleInit {
           userId: target.userId,
           customerId: target.customerId,
           branchId: payload.branchId,
-          title,
-          body,
+          title: renderedTitle,
+          body: renderedBody,
           data: payload,
           idempotencyKey: `evt:${e.id}:${target.key}`,
           internal: true,

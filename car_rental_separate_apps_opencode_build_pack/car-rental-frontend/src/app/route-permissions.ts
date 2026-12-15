@@ -84,6 +84,7 @@ export const ROUTE_PERMISSIONS = {
   tenantSupport: 'settings.manage',
   platformOffers: 'settings.manage',
   notifications: 'notifications.view',
+  notificationTemplates: 'settings.manage',
 } as const;
 
 export type RoutePermissionKey = keyof typeof ROUTE_PERMISSIONS;

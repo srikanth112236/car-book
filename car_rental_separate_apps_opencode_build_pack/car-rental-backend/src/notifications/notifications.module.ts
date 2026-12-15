@@ -8,6 +8,15 @@ import { Ride, RideSchema } from '../fleet/schemas/ride.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { Customer, CustomerSchema } from '../crm/schemas/customer.schema';
 import { Booking, BookingSchema } from '../bookings/schemas/booking.schema';
+import {
+  NotificationTemplate,
+  NotificationTemplateSchema,
+} from './schemas/notification-template.schema';
+import { NotificationTemplateService } from './notification-template.service';
+import { NotificationTemplatesController } from './notification-templates.controller';
+import { SuperadminNotificationTemplatesController } from './superadmin-notification-templates.controller';
+import { SuperAdminGuard } from '../common/guards/superadmin.guard';
+import { AuditModule } from '../common/audit/audit.module';
 import { NotificationsService } from './notifications.service';
 import { NotificationsController } from './notifications.controller';
 import { RealtimeController } from './realtime.controller';
@@ -27,8 +36,10 @@ import { EmailCredentialsService } from './email-credentials.service';
 @Module({
   imports: [
     RewardsModule,
+    AuditModule,
     MongooseModule.forFeature([
       { name: AppNotification.name, schema: AppNotificationSchema },
+      { name: NotificationTemplate.name, schema: NotificationTemplateSchema },
       { name: FollowUp.name, schema: FollowUpSchema },
       { name: Vehicle.name, schema: VehicleSchema },
       { name: Driver.name, schema: DriverSchema },
@@ -40,6 +51,8 @@ import { EmailCredentialsService } from './email-credentials.service';
   ],
   providers: [
     NotificationsService,
+    NotificationTemplateService,
+    SuperAdminGuard,
     EmailCredentialsService,
     TasksService,
     RealtimeGateway,
@@ -49,7 +62,18 @@ import { EmailCredentialsService } from './email-credentials.service';
     WhatsappProvider,
     PushProvider,
   ],
-  controllers: [NotificationsController, RealtimeController],
-  exports: [NotificationsService, EmailCredentialsService, RealtimeGateway, TasksService],
+  controllers: [
+    NotificationsController,
+    RealtimeController,
+    NotificationTemplatesController,
+    SuperadminNotificationTemplatesController,
+  ],
+  exports: [
+    NotificationsService,
+    NotificationTemplateService,
+    EmailCredentialsService,
+    RealtimeGateway,
+    TasksService,
+  ],
 })
 export class NotificationsModule {}

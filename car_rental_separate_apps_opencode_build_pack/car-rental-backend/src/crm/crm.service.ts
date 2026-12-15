@@ -190,6 +190,7 @@ export class CrmService {
     await this.log(user.companyId, String(lead._id), 'created', `Lead ${leadNumber} created`, user.sub);
     this.events.publish('lead.created', user.companyId, {
       leadId: String(lead._id), leadNumber, branchId: lead.branchId, name: lead.name,
+      phone: lead.phone, source: lead.source, status: lead.status,
       assignedUserId: lead.assignedUserId, summary: `New lead ${leadNumber} (${lead.name})`,
     });
     return lead;
@@ -1378,6 +1379,9 @@ export class CrmService {
       leadNumber,
       branchId: lead.branchId,
       name: lead.name,
+      phone: lead.phone,
+      source: lead.source,
+      status: lead.status,
       summary: `New website quote ${leadNumber} (${lead.name}) - ${dto.tripType || 'Trip'}${routeText ? `: ${routeText}` : ''}`,
     });
 
