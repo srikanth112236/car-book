@@ -18,6 +18,7 @@ import { EmptyState } from '@/shared/components/feedback/EmptyState';
 import { AccessDenied } from '@/shared/components/feedback/AccessDenied';
 import { useToast } from '@/shared/components/feedback/Toast';
 import { ApiError } from '@/lib/api-client';
+import { inr } from '@/lib/format';
 import type { RentalPackage } from '@/features/bookings/types';
 
 /** Effective per-day cost of a plan (base spread over its days + driver/day). */
@@ -155,13 +156,13 @@ export function PackagesPage() {
                 <Badge tone={p.active === false ? 'neutral' : 'ok'}>{p.active === false ? 'Hidden' : 'Live'}</Badge>
               </div>
               <dl className="mt-3 space-y-1.5 text-sm">
-                <div className="flex justify-between"><dt className="text-ink-mute">Base</dt><dd className="font-bold">₹{p.basePrice.toLocaleString()}</dd></div>
+                <div className="flex justify-between"><dt className="text-ink-mute">Base</dt><dd className="font-bold">{inr(p.basePrice)}</dd></div>
                 <div className="flex justify-between"><dt className="text-ink-mute">Includes</dt><dd>{p.hours}h · {p.km}km</dd></div>
-                <div className="flex justify-between"><dt className="text-ink-mute">Per day cost</dt><dd>₹{perDay.basePerDay.toLocaleString()}/day</dd></div>
-                <div className="flex justify-between"><dt className="text-ink-mute">Extra KM</dt><dd>₹{p.extraKmRate}/km</dd></div>
-                <div className="flex justify-between"><dt className="text-ink-mute">Extra hour</dt><dd>₹{p.extraHourRate}/hr</dd></div>
-                <div className="flex justify-between"><dt className="text-ink-mute">Driver allowance</dt><dd>₹{p.driverAllowance ?? 0}</dd></div>
-                <div className="flex justify-between"><dt className="text-ink-mute">Driver per day</dt><dd className="font-semibold">₹{perDay.driverPerDay.toLocaleString()}/day</dd></div>
+                <div className="flex justify-between"><dt className="text-ink-mute">Per day cost</dt><dd>{inr(perDay.basePerDay)}/day</dd></div>
+                <div className="flex justify-between"><dt className="text-ink-mute">Extra KM</dt><dd>{inr(p.extraKmRate)}/km</dd></div>
+                <div className="flex justify-between"><dt className="text-ink-mute">Extra hour</dt><dd>{inr(p.extraHourRate)}/hr</dd></div>
+                <div className="flex justify-between"><dt className="text-ink-mute">Driver allowance</dt><dd>{inr(p.driverAllowance ?? 0)}</dd></div>
+                <div className="flex justify-between"><dt className="text-ink-mute">Driver per day</dt><dd className="font-semibold">{inr(perDay.driverPerDay)}/day</dd></div>
               </dl>
               {canManage && (
                 <div className="mt-3 flex gap-2 border-t border-line pt-3">

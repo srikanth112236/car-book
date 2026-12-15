@@ -1,6 +1,6 @@
 # Remaining non-critical caveats
 
-Last updated: 22 November 2026
+Last updated: 15 December 2026
 
 These items are not P0 blockers. The code-side paths are implemented and verified; the remaining work is provider integration, real-device validation, UX polish, or release operations.
 
@@ -27,9 +27,9 @@ These items are not P0 blockers. The code-side paths are implemented and verifie
 
 ## Release state
 
-- The tree is clean and the current work is committed through `dbddf79`
-  (14 Dec 2026). A pilot tag/rollback record is still pending (see
-  `docs/PENDING-INTERNAL-BACKLOG-2026-12-14.md`, I6).
+- Translation/FX is committed through `v2.1.0-rc.1` (15 Dec 2026). Release
+  promotion, protected-main/CI deploy evidence and the rollback drill remain
+  release-ops work (see `docs/PENDING-INTERNAL-BACKLOG-2026-12-14.md`, I6/M9).
 - The `SEC-01` / `SEC-02` review branch remains local only and has not been pushed.
 - The local app is running at `http://localhost:5173`; the API is running at `http://localhost:4100` (`/api/v1`).
 

@@ -4,6 +4,7 @@ import { usePortalStore } from '@/features/customer-portal/store';
 import { CustomerNotificationsPopover } from '@/features/customer-portal/components/CustomerNotificationsPopover';
 import { cn } from '@/lib/cn';
 import { Icon } from '@/shared/components/ui/Icon';
+import { LocaleCurrencyControls } from '@/shared/components/i18n/LocaleCurrencyControls';
 
 const appName = import.meta.env.VITE_APP_NAME ?? 'WheelHouse';
 
@@ -279,6 +280,8 @@ export function CustomerLayout() {
                 <span>+ Book a Trip</span>
               </button>
             </Link>
+
+            <LocaleCurrencyControls compact className="hidden sm:flex" />
 
             {/* Real-time Customer Notifications Popover */}
             <CustomerNotificationsPopover />

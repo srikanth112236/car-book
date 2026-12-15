@@ -42,6 +42,8 @@ const DEFAULT_SETTINGS = {
   address: 'Main Corporate Hub, Financial District, Nanakramguda, Hyderabad, TG - 500032',
   taxId: '36AAAAA0000A1Z5',
   currency: 'INR',
+  displayCurrency: 'INR',
+  locale: 'en-IN',
   timezone: 'Asia/Kolkata',
 };
 
@@ -171,6 +173,8 @@ function SettingsFormInner({
     taxRate: num(data.taxRate) || '18',
     doorstepFee: data.doorstepFee !== undefined && data.doorstepFee !== null ? num(data.doorstepFee) : '499',
     currency: str(data.currency) || 'INR',
+    displayCurrency: str(data.displayCurrency) || str(data.currency) || 'INR',
+    locale: str(data.locale) || 'en-IN',
     timezone: str(data.timezone) || 'Asia/Kolkata',
     turnaroundMinutes: num((data.bookingRules as Record<string, unknown> | undefined)?.turnaroundMinutes) || '0',
     googleReviewUrl: str((data.integrations as Record<string, unknown> | undefined)?.googleReviewUrl),
@@ -204,7 +208,18 @@ function SettingsFormInner({
       }
     }
     if (form.currency && !['INR', 'USD'].includes(form.currency.trim().toUpperCase())) {
-      return 'Currency must be INR or USD.';
+      return 'Settlement currency must be INR or USD.';
+    }
+    if (
+      form.displayCurrency &&
+      !['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'AUD', 'CAD'].includes(
+        form.displayCurrency.trim().toUpperCase(),
+      )
+    ) {
+      return 'Display currency is not supported.';
+    }
+    if (form.locale && !['en-IN', 'en-US', 'en-GB', 'hi-IN'].includes(form.locale)) {
+      return 'Language is not supported.';
     }
     if (form.taxRate) {
       const t = Number(form.taxRate);
@@ -246,6 +261,8 @@ function SettingsFormInner({
       taxRate: form.taxRate ? Number(form.taxRate) : undefined,
       doorstepFee: form.doorstepFee ? Number(form.doorstepFee) : 499,
       currency: form.currency || undefined,
+      displayCurrency: form.displayCurrency || undefined,
+      locale: form.locale || undefined,
       timezone: form.timezone || undefined,
       bookingRules: {
         ...((data.bookingRules as Record<string, unknown>) ?? {}),
@@ -338,9 +355,36 @@ function SettingsFormFields({
           label: 'Billing Defaults',
           content: (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <Field id="st-cur" label="Currency" value={form.currency} onChange={set('currency')} />
+              <Field id="st-cur" label="Settlement currency (ledger/payments)" value={form.currency} onChange={set('currency')} />
               <Field id="st-tax" label="Default tax % (e.g. 18)" value={form.taxRate} onChange={set('taxRate')} />
               <Field id="st-tz" label="Timezone" value={form.timezone} onChange={set('timezone')} />
+              <div>
+                <label htmlFor="st-display-cur" className="field-label">Default display currency</label>
+                <select
+                  id="st-display-cur"
+                  className="input h-11 w-full"
+                  value={form.displayCurrency}
+                  onChange={(e) => set('displayCurrency')(e.target.value)}
+                >
+                  {['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'AUD', 'CAD'].map((code) => (
+                    <option key={code} value={code}>{code}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="st-locale" className="field-label">Default language</label>
+                <select
+                  id="st-locale"
+                  className="input h-11 w-full"
+                  value={form.locale}
+                  onChange={(e) => set('locale')(e.target.value)}
+                >
+                  <option value="en-IN">English (India)</option>
+                  <option value="en-US">English (US)</option>
+                  <option value="en-GB">English (UK)</option>
+                  <option value="hi-IN">हिन्दी</option>
+                </select>
+              </div>
               <Field
                 id="st-turnaround"
                 label="Vehicle turnaround buffer (minutes)"
@@ -353,7 +397,9 @@ function SettingsFormFields({
                 value={form.doorstepFee}
                 onChange={set('doorstepFee')}
               />
-              <p className="text-xs text-ink-mute sm:col-span-2">
+              <p className="text-xs text-ink-mute sm:col-span-3">
+                Display currency is indicative FX only and is managed from the platform FX console. Ledger entries,
+                invoices and online payments always use the settlement currency; online charging is INR-only.
                 Applied between bookings for the same vehicle: 30 minutes means a car returning at 10:00 is blocked
                 until 10:30. Availability blocks always take precedence.
               </p>

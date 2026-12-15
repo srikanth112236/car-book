@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { LocaleCurrencyControls } from '@/shared/components/i18n/LocaleCurrencyControls';
 
 interface AuthLayoutProps {
   title: string;
@@ -35,6 +36,7 @@ export function AuthLayout({ title, subtitle, children, footerLink }: AuthLayout
                 </span>
                 <span className="text-xs font-bold tracking-tight text-slate-800">{appName}</span>
               </Link>
+              <LocaleCurrencyControls compact />
             </div>
 
             {/* Title & Subtitle */}

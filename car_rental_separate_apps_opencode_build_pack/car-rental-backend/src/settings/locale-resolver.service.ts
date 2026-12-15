@@ -12,15 +12,19 @@ import {
   normalizeLocale,
   PAYMENT_CURRENCIES,
 } from './locale.constants';
+import { normalizeDisplayCurrency } from '../fx/fx.constants';
 
 export interface ResolvedLocale {
   companyId: string;
   branchId: string | null;
   locale: string;
+  /** Settlement/ledger currency. */
   currency: string;
+  /** Optional tenant default for display-only FX. */
+  displayCurrency: string;
   timezone: string;
   paymentCurrency: string;
-  sources: { locale: string; currency: string; timezone: string };
+  sources: { locale: string; currency: string; displayCurrency: string; timezone: string };
 }
 
 /**
@@ -70,6 +74,9 @@ export class LocaleResolverService {
     const branchCurrency = normalizeCurrency(branchOverrides.currency);
     const companyCurrency = normalizeCurrency(company?.currency);
     const currency = normalizeCurrency(branchEffective.currency) || companyCurrency || DEFAULT_CURRENCY;
+    const branchDisplayCurrency = normalizeDisplayCurrency(branchOverrides.displayCurrency);
+    const companyDisplayCurrency = normalizeDisplayCurrency(company?.displayCurrency);
+    const displayCurrency = branchDisplayCurrency || companyDisplayCurrency || currency;
 
     const branchLocale = normalizeLocale(branchOverrides.locale);
     const companyLocale = normalizeLocale(company?.locale);
@@ -84,10 +91,16 @@ export class LocaleResolverService {
       branchId: branchId ? String(branchId) : null,
       locale,
       currency,
+      displayCurrency,
       timezone,
       paymentCurrency: PAYMENT_CURRENCIES[0],
       sources: {
         currency: branchCurrency ? 'branch' : companyCurrency ? 'company' : 'default',
+        displayCurrency: branchDisplayCurrency
+          ? 'branch'
+          : companyDisplayCurrency
+            ? 'company'
+            : 'settlement',
         locale: branchLocale ? 'branch' : companyLocale ? 'company' : 'default',
         timezone: branchTimezone ? 'branch' : companyTimezone ? 'company' : 'default',
       },

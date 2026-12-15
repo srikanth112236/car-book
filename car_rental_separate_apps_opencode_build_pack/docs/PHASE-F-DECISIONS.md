@@ -1,33 +1,41 @@
 # Phase F owner decisions
 
-Date: 14 Dec 2026
+Date: 14 Dec 2026 (translation/FX closed 15 Dec 2026)
 
-These are product/commercial decisions, not code gaps. Nothing below is counted
-as fixed until an owner chooses an option.
+These are product/commercial decisions, not code gaps. Sections 1 and 2 are now
+closed by the 15 Dec translation/FX implementation; the remaining sections are
+still owner/external decisions.
 
-## 1. Translation and FX
+## 1. Translation and FX — DECIDED 15 Dec 2026
 
 Today: locale resolver (branch > company > default), money/i18n scaffolding,
 currency snapshots on bookings/quotes/invoices, payments guarded to INR.
-No page translation and no FX conversion.
+Full UI translation and display-only FX are now implemented.
 
 | Option | Scope | Effort | Trade-off |
 |---|---|---|---|
-| **A. INR-only pilot (recommended)** | English UI, INR display/payments, document the limitation | 0 | Fastest pilot; no FX risk |
-| B. Display-only FX | Show an approximate foreign currency using a daily rate snapshot; ledger and payments stay INR | 1–2 weeks | Needs a rate source and a clear “indicative only” notice |
+| A. INR-only pilot | English UI, INR display/payments, document the limitation | 0 | Fastest pilot; no FX risk |
+| **B. Display-only FX — SELECTED** | Show an approximate foreign currency using a daily rate snapshot; ledger and payments stay INR | 1–2 weeks | Needs a rate source and a clear "indicative only" notice |
 | C. Full multi-currency ledger | Per-branch/plan/invoice currency, FX snapshots, provider support, reporting | 4–6 weeks | Highest correctness burden; Razorpay supports limited currencies |
 
-Decision owner: finance/product. If A, no further code is required for pilot.
+Decision owner: finance/product. **Selected B:** platform-managed daily FX
+rates, INR pivot, tenant settlement currency unchanged, payments/ledger/reporting
+remain in settlement currency, online charging remains INR-only. Implementation:
+`docs/TRANSLATION-FX-2026-12-15.md`.
 
-## 2. Translation depth
+## 2. Translation depth — DECIDED 15 Dec 2026
 
 | Option | Scope | Effort |
 |---|---|---|
-| **A. English pilot (recommended)** | English-only UI, i18n keys already scaffolded | 0 |
+| A. English pilot | English-only UI, i18n keys already scaffolded | 0 |
 | B. English + Hindi | Extract customer/public strings and translate; staff console later | 2–3 weeks |
-| C. All supported locales | Customer, staff, driver and admin surfaces | 4–6 weeks |
+| **C. All supported locales — SELECTED** | Customer, staff, driver and admin surfaces | 4–6 weeks |
 
-Decision owner: product/marketing.
+Decision owner: product/marketing. **Selected C:** the runtime translation
+bridge covers all rendered surfaces, with English + Hindi shipped across public,
+customer, driver, staff and admin consoles. Unknown tenant-authored strings fall
+back to English. Additional supported locales can be added to the catalog.
+Implementation: `docs/TRANSLATION-FX-2026-12-15.md`.
 
 ## 3. Mobile parity
 

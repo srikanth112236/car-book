@@ -18,6 +18,7 @@ export const SUPERADMIN_NAV: NavItem[] = [
   { label: 'Broadcast Offers & Alerts', to: '/superadmin/broadcast-offers', icon: 'bell' },
   { label: 'Notification Templates', to: '/superadmin/notification-templates', icon: 'bell' },
   { label: 'Notification Operations', to: '/superadmin/notification-ops', icon: 'bell' },
+  { label: 'FX & Currency Desk', to: '/superadmin/fx', icon: 'finance' },
   { label: 'SaaS Plans & Feature Matrix', to: '/superadmin/plans', icon: 'finance' },
   { label: 'Unified Catalogue', to: '/superadmin/catalogue', icon: 'finance' },
   { label: 'Cost governance', to: '/superadmin/cost-governance', icon: 'finance' },

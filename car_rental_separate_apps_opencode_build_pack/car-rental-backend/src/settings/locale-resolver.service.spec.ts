@@ -19,6 +19,7 @@ describe('LocaleResolverService (S14)', () => {
     const resolved = await svc.resolve('c1', 'b1');
     expect(resolved).toMatchObject({
       currency: 'INR',
+      displayCurrency: 'INR',
       locale: 'hi-IN',
       timezone: 'Asia/Kolkata',
       paymentCurrency: 'INR',

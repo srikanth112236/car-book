@@ -7,6 +7,7 @@ import { useRealtimeSocket } from '@/shared/providers/RealtimeSocketProvider';
 import { api } from '@/lib/api-client';
 import { useBranchStore } from '@/app/branch-store';
 import { usePartnerPromoCode } from '@/features/partner/usePartnerPromoCode';
+import { LocaleCurrencyControls } from '@/shared/components/i18n/LocaleCurrencyControls';
 
 export function Header({ onOpenMobile }: { onOpenMobile: () => void }) {
   const user = useAuthStore((s) => s.user);
@@ -315,6 +316,7 @@ export function Header({ onOpenMobile }: { onOpenMobile: () => void }) {
             ))}
           </select>
         )}
+        <LocaleCurrencyControls compact className="hidden sm:flex" />
         <NotificationsPopover />
         <div className="hidden text-right sm:block">
           <p className="max-w-48 truncate text-sm font-semibold text-ink flex items-center gap-1 justify-end">

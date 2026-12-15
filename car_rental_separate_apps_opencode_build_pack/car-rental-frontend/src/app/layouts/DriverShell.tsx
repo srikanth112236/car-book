@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/app/store';
 import { cn } from '@/lib/cn';
 import { Icon } from '@/shared/components/ui/Icon';
+import { LocaleCurrencyControls } from '@/shared/components/i18n/LocaleCurrencyControls';
 
 const appName = import.meta.env.VITE_APP_NAME ?? 'WheelHouse';
 
@@ -225,6 +226,7 @@ export function DriverShell() {
                 Install app
               </button>
             )}
+            <LocaleCurrencyControls compact className="hidden sm:flex" />
             <Link
               to="/driver/notifications"
               aria-label="Duty notifications"

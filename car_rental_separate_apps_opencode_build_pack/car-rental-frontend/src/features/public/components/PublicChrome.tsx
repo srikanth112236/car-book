@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { PubIcon } from './primitives';
 import { NewsletterForm } from './NewsletterForm';
+import { LocaleCurrencyControls } from '@/shared/components/i18n/LocaleCurrencyControls';
 
 const LINKS = [
   { label: 'Home', to: '/' },
@@ -69,6 +70,7 @@ export function PublicNav() {
           </nav>
 
           <div className="pub-nav-actions">
+            <LocaleCurrencyControls compact tone="public" className="hidden lg:flex" />
             <Link to="/login" className="pub-nav-login">
               Staff login
             </Link>
@@ -136,6 +138,7 @@ export function PublicNav() {
             </nav>
 
             <div className="mt-auto space-y-4">
+              <LocaleCurrencyControls compact tone="public" className="justify-center" />
               <Link to="/contact" className="pub-btn pub-btn-primary w-full">
                 Get a quote
                 <PubIcon name="arrow" size={17} />
