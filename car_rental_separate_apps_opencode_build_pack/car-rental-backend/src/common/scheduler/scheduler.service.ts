@@ -499,7 +499,11 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     await this.locked('platform.privacy_retention', 23 * 3600_000, async () => {
       for (const companyId of await this.companyIds()) {
         const result = await this.privacy.runRetentionForCompany(companyId);
-        if (result.preview?.total) {
+        if (result.deleted) {
+          this.logger.log(
+            `Privacy retention deleted ${result.deleted} item(s) for ${companyId} under owner sign-off`,
+          );
+        } else if (result.preview?.total) {
           this.logger.log(
             `Privacy retention dry-run for ${companyId}: ${result.preview.total} item(s), ${result.preview.legalHoldSkipped} legal-hold skipped`,
           );

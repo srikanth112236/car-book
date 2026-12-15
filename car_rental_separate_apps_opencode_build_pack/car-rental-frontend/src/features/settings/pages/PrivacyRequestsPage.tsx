@@ -40,6 +40,22 @@ interface RetentionPreview {
   categories: { category: string; count: number; bytes: number; legalHoldSkipped: number }[];
 }
 
+interface RetentionPolicy {
+  destructiveDeletionApproved: boolean;
+  deletionRequiresOwnerApproval: boolean;
+  approvedBy?: string;
+  approvedAt?: string;
+  approvalNote?: string;
+  expiresAt?: string;
+  revokedBy?: string;
+  revokedAt?: string;
+  lastExecutedAt?: string;
+  lastDeleted?: number;
+  totalDeleted?: number;
+  approvalDays?: number;
+  maxDeleteBatch?: number;
+}
+
 const STATUS_TONE: Record<string, 'ok' | 'warn' | 'danger' | 'neutral'> = {
   completed: 'ok',
   pending: 'warn',
@@ -52,6 +68,7 @@ export function PrivacyRequestsPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [form, setForm] = useState({ customerId: '', type: 'erasure', notes: '' });
+  const [signOff, setSignOff] = useState({ confirmation: '', notes: '' });
 
   const requestsQuery = useQuery({
     queryKey: ['privacy-requests'],
@@ -69,12 +86,17 @@ export function PrivacyRequestsPage() {
     queryKey: ['privacy-retention-runs'],
     queryFn: () => api<any[]>('/privacy/retention/runs'),
   });
+  const policyQuery = useQuery({
+    queryKey: ['privacy-retention-policy'],
+    queryFn: () => api<RetentionPolicy>('/privacy/retention/policy'),
+  });
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['privacy-requests'] });
     void queryClient.invalidateQueries({ queryKey: ['privacy-summary'] });
     void queryClient.invalidateQueries({ queryKey: ['privacy-retention'] });
     void queryClient.invalidateQueries({ queryKey: ['privacy-retention-runs'] });
+    void queryClient.invalidateQueries({ queryKey: ['privacy-retention-policy'] });
   };
 
   const create = useMutation({
@@ -115,9 +137,43 @@ export function PrivacyRequestsPage() {
     onError: (err: any) => toast(err?.message || 'Could not run retention', 'danger'),
   });
 
+  const approveRetention = useMutation({
+    mutationFn: () =>
+      api('/privacy/retention/approve', {
+        method: 'POST',
+        body: { confirmation: signOff.confirmation, notes: signOff.notes },
+      }),
+    onSuccess: () => {
+      toast('Destructive retention deletion approved', 'ok');
+      setSignOff({ confirmation: '', notes: '' });
+      refresh();
+    },
+    onError: (err: any) => toast(err?.message || 'Could not record owner sign-off', 'danger'),
+  });
+
+  const revokeRetention = useMutation({
+    mutationFn: () => api('/privacy/retention/revoke', { method: 'POST' }),
+    onSuccess: () => {
+      toast('Owner sign-off revoked', 'ok');
+      refresh();
+    },
+    onError: (err: any) => toast(err?.message || 'Could not revoke owner sign-off', 'danger'),
+  });
+
+  const executeRetention = useMutation({
+    mutationFn: () => api<any>('/privacy/retention/run', { method: 'POST', body: { dryRun: false } }),
+    onSuccess: (result: any) => {
+      toast(`Retention deletion removed ${result?.deleted ?? 0} item(s)`, 'ok');
+      refresh();
+    },
+    onError: (err: any) => toast(err?.message || 'Could not execute retention deletion', 'danger'),
+  });
+
   const summary = summaryQuery.data;
   const rows = requestsQuery.data ?? [];
   const retention = retentionQuery.data;
+  const policy = policyQuery.data;
+  const approved = Boolean(policy?.destructiveDeletionApproved);
 
   const assignOwner = (row: PrivacyRequestRow) => {
     const owner = window.prompt('Owner email (DPO / privacy lead)', row.ownerEmail || '');
@@ -129,7 +185,7 @@ export function PrivacyRequestsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Privacy and data requests"
-        description="DPDP / GDPR request queue, owner and SLA tracking, legal holds and retention dry-runs."
+        description="DPDP / GDPR request queue, owner and SLA tracking, legal holds, retention preview and owner-signed destructive deletion."
         actions={
           <Button loading={runRetention.isPending} onClick={() => runRetention.mutate()}>
             Run retention dry-run
@@ -274,7 +330,7 @@ export function PrivacyRequestsPage() {
         <Card>
           <CardTitle>Retention preview</CardTitle>
           <p className="mt-1 text-xs text-slate-500">
-            Items past their retention date. Legal-hold items are excluded. Deletion needs owner sign-off.
+            Items past their retention date. Legal-hold items are excluded. Deletion requires owner sign-off below.
           </p>
           <dl className="mt-3 grid grid-cols-3 gap-3 text-xs">
             <div><dt className="text-slate-500">Items</dt><dd className="text-lg font-black">{retention?.total ?? 0}</dd></div>
@@ -299,13 +355,113 @@ export function PrivacyRequestsPage() {
                   <span className="font-semibold">{run.runAt ? new Date(run.runAt).toLocaleString() : '—'}</span>
                   <Badge tone={run.dryRun ? 'warn' : 'ok'}>{run.dryRun ? 'Dry run' : 'Executed'}</Badge>
                 </div>
-                <p className="text-slate-500">{run.total} item(s) · {run.legalHoldSkipped} hold(s) skipped</p>
+                <p className="text-slate-500">
+                  {run.total} item(s) · {run.legalHoldSkipped} hold(s) skipped
+                  {run.dryRun ? '' : ` · ${run.deleted ?? 0} deleted`}
+                </p>
               </li>
             ))}
             {(runsQuery.data ?? []).length === 0 && <li className="text-slate-500">No runs yet.</li>}
           </ul>
         </Card>
       </div>
+
+      <Card>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <CardTitle>Owner sign-off for destructive deletion</CardTitle>
+            <p className="mt-1 max-w-2xl text-xs text-slate-500">
+              Once signed off, the daily retention sweep permanently deletes media past its retention
+              date, excluding legal holds. Approval is audited, expires after {policy?.approvalDays ?? 90} days
+              and can be revoked at any time. Up to {policy?.maxDeleteBatch ?? 500} items are deleted per run.
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+              <span data-testid="retention-policy-status">
+                <Badge tone={approved ? 'danger' : 'neutral'}>
+                  {approved ? 'Deletion approved' : 'Deletion not approved'}
+                </Badge>
+              </span>
+              {approved && policy?.approvedBy && (
+                <span className="text-slate-500">
+                  by {policy.approvedBy}
+                  {policy.approvedAt ? ` · ${new Date(policy.approvedAt).toLocaleString()}` : ''}
+                  {policy.expiresAt ? ` · expires ${new Date(policy.expiresAt).toLocaleDateString()}` : ''}
+                </span>
+              )}
+              {!approved && policy?.revokedAt && (
+                <span className="text-slate-500">
+                  revoked by {policy.revokedBy} · {new Date(policy.revokedAt).toLocaleString()}
+                </span>
+              )}
+              {(policy?.totalDeleted ?? 0) > 0 && (
+                <span className="text-slate-500">Total deleted: {policy?.totalDeleted}</span>
+              )}
+            </div>
+          </div>
+          {approved ? (
+            <Button
+              variant="secondary"
+              loading={revokeRetention.isPending}
+              onClick={() => revokeRetention.mutate()}
+            >
+              Revoke sign-off
+            </Button>
+          ) : null}
+        </div>
+
+        {!approved ? (
+          <div className="mt-4 grid gap-3 md:grid-cols-[220px_1fr_auto] md:items-end">
+            <label className="space-y-1 text-xs font-semibold text-slate-600">
+              <span>Type DELETE to confirm</span>
+              <Input
+                data-testid="retention-confirmation"
+                value={signOff.confirmation}
+                onChange={(event) => setSignOff((prev) => ({ ...prev, confirmation: event.target.value }))}
+                placeholder="DELETE"
+              />
+            </label>
+            <label className="space-y-1 text-xs font-semibold text-slate-600">
+              <span>Sign-off note (optional)</span>
+              <Input
+                data-testid="retention-note"
+                value={signOff.notes}
+                onChange={(event) => setSignOff((prev) => ({ ...prev, notes: event.target.value }))}
+                placeholder="DPO / owner reference"
+              />
+            </label>
+            <Button
+              data-testid="retention-approve"
+              variant="danger"
+              disabled={signOff.confirmation.trim().toUpperCase() !== 'DELETE'}
+              loading={approveRetention.isPending}
+              onClick={() => approveRetention.mutate()}
+            >
+              Approve deletion
+            </Button>
+          </div>
+        ) : (
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Button
+              data-testid="retention-execute"
+              variant="danger"
+              loading={executeRetention.isPending}
+              disabled={(retention?.total ?? 0) === 0}
+              onClick={() => {
+                if (window.confirm(
+                  `Permanently delete ${retention?.total ?? 0} expired item(s)? Legal holds stay protected.`,
+                )) {
+                  executeRetention.mutate();
+                }
+              }}
+            >
+              Delete {retention?.total ?? 0} expired item(s) now
+            </Button>
+            <p className="text-xs text-slate-500">
+              The daily scheduler performs the same destructive sweep automatically while this sign-off is active.
+            </p>
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

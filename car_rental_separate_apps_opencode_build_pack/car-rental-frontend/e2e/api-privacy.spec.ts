@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
-import { apiDelete, apiGet, apiPatch, apiPost, loginAs, uniqueToken } from './helpers';
+import { API_BASE, apiDelete, apiGet, apiPatch, apiPost, auth, loginAs, uniqueToken } from './helpers';
+
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -65,6 +67,48 @@ test.describe('Privacy / DPDP operations (M8)', () => {
 
     const runs = await apiGet(request, tenant.token, '/privacy/retention/runs');
     expect(runs.body.some((item: any) => String(item._id) === String(run.body.run._id))).toBe(true);
+
+    // Owner sign-off is required before destructive deletion.
+    const policyBefore = await apiGet(request, tenant.token, '/privacy/retention/policy');
+    expect(policyBefore.status).toBe(200);
+    expect(policyBefore.body.destructiveDeletionApproved).toBe(false);
+    const denied = await apiPost(request, tenant.token, '/privacy/retention/run', { dryRun: false });
+    expect(denied.status).toBe(400);
+
+    const uploadRes = await request.post(`${API_BASE}/uploads`, {
+      headers: auth(tenant.token),
+      multipart: {
+        file: { name: 'e2e-retention.png', mimeType: 'image/png', buffer: PNG },
+        purpose: 'e2e-retention',
+      },
+    });
+    expect(uploadRes.status()).toBe(201);
+    const upload = await uploadRes.json();
+    const expired = await apiPatch(request, tenant.token, `/uploads/${encodeURIComponent(upload.id)}/evidence`, {
+      retentionUntil: new Date(Date.now() - 86_400_000).toISOString(),
+    });
+    expect(expired.status).toBe(200);
+
+    const approve = await apiPost(request, tenant.token, '/privacy/retention/approve', {
+      confirmation: 'DELETE',
+      notes: 'E2E owner sign-off',
+    });
+    expect(approve.status, JSON.stringify(approve.body).slice(0, 300)).toBe(201);
+    expect(approve.body.destructiveDeletionApproved).toBe(true);
+    expect(approve.body.approvedBy).toBe(tenant.user.email);
+    expect(Date.parse(approve.body.expiresAt)).toBeGreaterThan(Date.now());
+
+    const executedRetention = await apiPost(request, tenant.token, '/privacy/retention/run', { dryRun: false });
+    expect(executedRetention.status, JSON.stringify(executedRetention.body).slice(0, 300)).toBeLessThan(400);
+    expect(executedRetention.body.deleted).toBeGreaterThanOrEqual(1);
+    expect(executedRetention.body.deletionRequiresOwnerApproval).toBe(false);
+    expect(executedRetention.body.run.dryRun).toBe(false);
+    const gone = await apiGet(request, tenant.token, `/uploads/${encodeURIComponent(upload.id)}`);
+    expect(gone.status).toBe(404);
+
+    const revoke = await apiPost(request, tenant.token, '/privacy/retention/revoke', {});
+    expect(revoke.status).toBe(201);
+    expect(revoke.body.destructiveDeletionApproved).toBe(false);
 
     await apiDelete(request, tenant.token, `/customers/${customerId}`);
   });

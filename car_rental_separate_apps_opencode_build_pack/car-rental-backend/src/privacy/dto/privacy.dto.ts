@@ -56,3 +56,18 @@ export class RunRetentionDto {
   @MaxLength(500)
   notes?: string;
 }
+
+export class ApproveRetentionDeletionDto {
+  @ApiProperty({
+    enum: ['DELETE'],
+    description: 'Type DELETE to confirm destructive retention deletion.',
+  })
+  @IsIn(['DELETE'])
+  confirmation: 'DELETE';
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+}

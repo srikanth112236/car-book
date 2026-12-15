@@ -4,6 +4,7 @@ import { PrivacyService } from './privacy.service';
 import { RequirePermissions } from '../common/decorators/auth.decorators';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 import {
+  ApproveRetentionDeletionDto,
   CreatePrivacyRequestDto,
   RunRetentionDto,
   UpdatePrivacyRequestDto,
@@ -43,6 +44,24 @@ export class PrivacyController {
   @Post('requests/:id/execute')
   execute(@CurrentUser() u: AuthUser, @Param('id') id: string) {
     return this.privacy.execute(u, id);
+  }
+
+  @RequirePermissions('settings.manage')
+  @Get('retention/policy')
+  retentionPolicy(@CurrentUser() u: AuthUser) {
+    return this.privacy.retentionPolicy(u);
+  }
+
+  @RequirePermissions('settings.manage')
+  @Post('retention/approve')
+  approveRetention(@CurrentUser() u: AuthUser, @Body() dto: ApproveRetentionDeletionDto) {
+    return this.privacy.approveRetentionDeletion(u, dto);
+  }
+
+  @RequirePermissions('settings.manage')
+  @Post('retention/revoke')
+  revokeRetention(@CurrentUser() u: AuthUser) {
+    return this.privacy.revokeRetentionDeletion(u);
   }
 
   @RequirePermissions('settings.manage')

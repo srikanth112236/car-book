@@ -21,14 +21,22 @@ Closes M8, C4 and B12/C6 in `docs/PENDING-INTERNAL-BACKLOG-2026-12-14.md`.
 - `POST /privacy/requests/:id/execute` — refuses legal hold/completed; erasure
   anonymises the customer (name, phone, email, address, KYC, addresses, GST,
   emergency contact, preferences) and keeps statutory financial records.
-- `GET /privacy/retention/preview` — uploads past `retentionUntil`, grouped by
+- `GET /privacy/retention/preview` - uploads past `retentionUntil`, grouped by
   purpose, legal-hold items excluded.
-- `POST /privacy/retention/run` — always records a **dry run**; returns
-  `deletionRequiresOwnerApproval: true` and `deleted: 0`.
-- `GET /privacy/retention/runs` — recent sweep reports.
+- `GET /privacy/retention/policy` - owner sign-off state, approver, expiry,
+  last executed run and delete limits.
+- `POST /privacy/retention/approve` - tenant administrator signs off destructive
+  deletion (`confirmation: "DELETE"`), audited with a 90-day default expiry.
+- `POST /privacy/retention/revoke` - immediate revocation, audited.
+- `POST /privacy/retention/run` - dry run by default; `dryRun: false` performs
+  owner-approved deletion of expired, non-legal-hold media and records
+  deleted/remaining counts. Without active sign-off it returns `400`.
+- `GET /privacy/retention/runs` - recent sweep reports.
 
-A daily `privacy-retention` scheduler job records a dry-run report per company.
-Destructive deletion remains behind an explicit owner sign-off.
+A daily `privacy-retention` scheduler job records dry runs for tenants without a
+sign-off and executes the destructive sweep automatically for tenants with an
+active, unexpired owner sign-off. Legal holds are always excluded
+(`docs/PRIVACY-RETENTION-DELETION-2026-12-15.md`).
 
 ### UI
 

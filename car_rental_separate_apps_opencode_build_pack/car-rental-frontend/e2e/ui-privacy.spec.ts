@@ -12,6 +12,8 @@ test.describe('Privacy operations page', () => {
     await expect(page.getByRole('heading', { name: /Request queue/i })).toBeVisible();
     await expect(page.getByRole('heading', { name: /Retention preview/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /Run retention dry-run/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Owner sign-off for destructive deletion/i })).toBeVisible();
+    await expect(page.getByTestId('retention-confirmation')).toBeVisible();
     await expect(page.locator('body')).not.toContainText('Something went wrong');
   });
 });

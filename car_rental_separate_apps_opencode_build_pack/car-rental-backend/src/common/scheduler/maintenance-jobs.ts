@@ -29,7 +29,7 @@ export const MAINTENANCE_JOBS: MaintenanceJob[] = [
   { name: 'revenue-snapshot', every: 24 * 3600_000, description: 'Upsert the platform revenue snapshot' },
   { name: 'customer-health', every: 24 * 3600_000, description: 'Recompute customer health scores and daily snapshots' },
   { name: 'contract-renewals', every: 24 * 3600_000, description: 'Record enterprise contract renewal reminders and expire ended contracts' },
-  { name: 'privacy-retention', every: 24 * 3600_000, description: 'Record daily privacy retention dry-run reports' },
+  { name: 'privacy-retention', every: 24 * 3600_000, description: 'Run daily privacy retention sweeps (destructive only with owner sign-off)' },
   { name: 'maintenance-preventive', every: 24 * 3600_000, description: 'Generate preventive maintenance work orders for due plans' },
   { name: 'tenant-usage-snapshot', every: 24 * 3600_000, description: 'Snapshot tenant usage and cost governance metrics' },
   { name: 'audit-verify', every: 24 * 3600_000, description: 'Verify every tenant audit hash chain' },
