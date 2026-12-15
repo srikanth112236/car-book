@@ -171,7 +171,18 @@ export class RateCardService {
   }
 
   /** Server-side rate-card quote. Supports unit pricing plus extras and tax. */
-  quote(input: RateCardQuoteInput, card: any): PricingResult & { rateCardId: string; ruleUnit: string } {
+  quote(input: RateCardQuoteInput, card: any): PricingResult & {
+    rateCardId: string;
+    ruleUnit: string;
+    usageTerms: {
+      source: string;
+      unit: string;
+      includedUnits: number;
+      extraKmRate: number;
+      extraHourRate: number;
+      overtimeRate: number;
+    };
+  } {
     const rules: any[] = Array.isArray(card?.rules) ? card.rules : [];
     if (!rules.length) throw new BadRequestException('Rate card has no rules');
     const wanted = input.rateUnit ? String(input.rateUnit).toLowerCase() : '';
@@ -205,6 +216,13 @@ export class RateCardService {
       taxRate: input.taxRate,
       taxInclusive: Boolean(card.taxInclusive),
     });
-    return { ...result, rateCardId: String(card._id), ruleUnit: rule.unit };
+    return { ...result, rateCardId: String(card._id), ruleUnit: rule.unit, usageTerms: {
+      source: 'rate_card',
+      unit: rule.unit,
+      includedUnits: Number(rule.includedUnits) || 0,
+      extraKmRate: Number(rule.extraKmRate) || 0,
+      extraHourRate: Number(rule.extraHourRate) || 0,
+      overtimeRate: Number(rule.overtimeRate) || 0,
+    } };
   }
 }

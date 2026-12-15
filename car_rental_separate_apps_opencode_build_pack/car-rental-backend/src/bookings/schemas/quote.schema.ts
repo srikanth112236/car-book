@@ -22,6 +22,7 @@ export class Quote {
   @Prop() packageId?: string;
   @Prop({ default: true }) withDriver: boolean;
   @Prop({ type: [Object], default: [] }) lineItems: any[];
+  @Prop({ type: Object }) usageTerms?: Record<string, any>;
   @Prop({ default: 0 }) subtotal: number;
   @Prop({ default: 0 }) discount: number;
   @Prop() discountCode?: string;

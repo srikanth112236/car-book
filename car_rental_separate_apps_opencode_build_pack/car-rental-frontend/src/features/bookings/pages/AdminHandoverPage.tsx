@@ -215,6 +215,7 @@ export function AdminHandoverPage() {
       ? 'hours'
       : 'km';
   const meterLabel = meterUnit === 'hours' ? 'engine hours' : 'odometer reading';
+  const usageSettlement = (selectedBooking as any)?.usageSettlement;
 
   const activeTemplate = useMemo(() => {
     const list = Array.isArray(inspectionTemplates) ? inspectionTemplates : [];
@@ -1328,6 +1329,7 @@ export function AdminHandoverPage() {
     const checklistValues: Record<string, any> = { ...pickupChecklist };
     const hasKey = (key: string) => templateItems.some((item) => String(item.key) === key);
     if (hasKey('odometerKm')) checklistValues.odometerKm = meter;
+    if (hasKey('meterReading')) checklistValues.meterReading = meter;
     if (hasKey('fuelLevelPct') && pickupFuel !== '') checklistValues.fuelLevelPct = Number(pickupFuel);
     const missing = templateItems
       .filter(
@@ -1557,7 +1559,7 @@ export function AdminHandoverPage() {
       setReturnError(`Enter the ending ${meterLabel} before submitting.`);
       return;
     }
-    if (pickupOdo !== '' && meterUnit === 'km' && meter < Number(pickupOdo)) {
+    if (pickupOdo !== '' && meter < Number(pickupOdo)) {
       setReturnError('The ending reading cannot be lower than the starting reading.');
       return;
     }
@@ -1569,6 +1571,7 @@ export function AdminHandoverPage() {
     const checklistValues: Record<string, any> = { ...returnChecklist };
     const hasKey = (key: string) => templateItems.some((item) => String(item.key) === key);
     if (hasKey('odometerKm')) checklistValues.odometerKm = meter;
+    if (hasKey('meterReading')) checklistValues.meterReading = meter;
     if (hasKey('fuelLevelPct') && returnFuel !== '') checklistValues.fuelLevelPct = Number(returnFuel);
     const missing = templateItems
       .filter(
@@ -3219,6 +3222,40 @@ export function AdminHandoverPage() {
                 {pickupNotes && <span>Pickup notes: <em>{pickupNotes}</em></span>}
               </div>
             </div>
+
+            {usageSettlement && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 text-xs text-ink-soft">
+                <div className="font-bold text-ink">Trip usage settlement</div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <span>
+                    Used:{' '}
+                    <strong className="text-ink">
+                      {usageSettlement.usedUnits} {usageSettlement.unit === 'hours' ? 'hrs' : 'km'}
+                    </strong>
+                  </span>
+                  <span>
+                    Included:{' '}
+                    <strong className="text-ink">
+                      {usageSettlement.includedUnits != null
+                        ? `${usageSettlement.includedUnits} ${usageSettlement.unit === 'hours' ? 'hrs' : 'km'}`
+                        : 'not metered'}
+                    </strong>
+                  </span>
+                  {Number(usageSettlement.extraUnits) > 0 && (
+                    <span>
+                      Excess:{' '}
+                      <strong className="text-ink">
+                        {usageSettlement.extraUnits} {usageSettlement.unit === 'hours' ? 'hrs' : 'km'} ·{' '}
+                        {inr(Number(usageSettlement.extraAmount || 0))}
+                      </strong>
+                    </span>
+                  )}
+                  <Badge tone={usageSettlement.status === 'pending_review' ? 'warn' : 'ok'}>
+                    {usageSettlement.status === 'pending_review' ? 'Excess pending review' : 'Settled'}
+                  </Badge>
+                </div>
+              </div>
+            )}
 
             <Section
               title="Readings"

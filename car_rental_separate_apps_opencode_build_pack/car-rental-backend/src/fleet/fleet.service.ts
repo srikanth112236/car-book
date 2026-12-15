@@ -330,9 +330,11 @@ export class FleetService {
     }
     // `as any`: the vehicle `model` field (e.g. "Honda City") collides with
     // Mongoose 9's Model.create() options typing; runtime behavior is unchanged.
+    const classDef: any = await this.assetClasses.get(user.companyId, assetClass).catch(() => null);
     return this.vehicles.create({
       companyId: user.companyId,
       ...dto,
+      meterType: dto.meterType || classDef?.meterType || 'km',
       branchId,
       featureIds: dto.featureIds ?? [],
       images: dto.images ?? [],
@@ -372,6 +374,10 @@ export class FleetService {
       }
     }
     Object.assign(v, dto);
+    if (dto.assetClass && !dto.meterType) {
+      const classDef: any = await this.assetClasses.get(user.companyId, nextClass).catch(() => null);
+      if (classDef?.meterType) v.meterType = classDef.meterType;
+    }
     await v.save();
     return v;
   }

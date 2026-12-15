@@ -19,6 +19,8 @@ export class Inspection {
   @Prop({ type: Object, default: {} }) media: Record<string, any>;
   @Prop({ type: Object, default: {} }) signatures: Record<string, any>;
   @Prop() odometer?: number;
+  @Prop() meterReading?: number;
+  @Prop({ enum: ['km', 'hours'] }) meterType?: string;
   @Prop() fuelLevel?: number;
   @Prop() notes?: string;
   @Prop({ type: [Object], default: [] }) damage: any[];

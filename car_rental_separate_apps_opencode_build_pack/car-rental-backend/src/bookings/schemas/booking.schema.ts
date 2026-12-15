@@ -85,6 +85,7 @@ export class Booking {
   @Prop({ type: Object }) kycDocuments?: Record<string, any>;
   @Prop({ type: Object }) pickupHandover?: Record<string, any>;
   @Prop({ type: Object }) returnHandover?: Record<string, any>;
+  @Prop({ type: Object }) usageSettlement?: Record<string, any>;
   @Prop({ type: Object }) digitalContract?: Record<string, any>;
   @Prop({ type: Object, default: {} }) delivery?: Record<string, any>;
   @Prop({ type: Object }) damageWaiver?: Record<string, any>;

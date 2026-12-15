@@ -59,6 +59,7 @@ import { Payment, PaymentDocument } from '../finance/schemas/payment.schema';
 import { FleetComplianceService } from '../fleet/fleet-compliance.service';
 import { RateCardService } from './rate-card.service';
 import { BookingTemplateService } from './booking-templates.service';
+import { evaluateVehicleFit } from '../fleet/asset-class-operations';
 import { WaitlistService } from './waitlist.service';
 import { AssetAllocationService } from '../common/allocation/asset-allocation.service';
 import { BookingStateService } from './booking-state.service';
@@ -545,6 +546,19 @@ export class BookingsService implements OnModuleInit {
             }))
       : pricedBase;
 
+    const usageTerms = card
+      ? (priced as any).usageTerms || (pricedBase as any).usageTerms
+      : pkg
+        ? {
+            source: 'package',
+            unit: pkg.rateUnit,
+            includedKm: Number(pkg.km) || 0,
+            includedHours: Number(pkg.hours) || 0,
+            extraKmRate: Number(pkg.extraKmRate) || 0,
+            extraHourRate: Number(pkg.extraHourRate) || 0,
+          }
+        : null;
+
     const quoteTaxCtx = await this.taxContext(user.companyId, targetBranchId, customerId);
     let maxExisting = 0;
     const existingQuotes = await this.quotes.find({ companyId: user.companyId }).select('quoteNumber').lean();
@@ -585,6 +599,7 @@ export class BookingsService implements OnModuleInit {
       projectSiteId: dto.projectSiteId,
       loadDetails: dto.loadDetails,
       packageId: dto.packageId,
+      usageTerms,
       withDriver: dto.withDriver !== false,
       lineItems: priced.lineItems,
       subtotal: priced.subtotal,
@@ -1467,6 +1482,7 @@ export class BookingsService implements OnModuleInit {
         isInterstate: Boolean((quote as any).isInterstate),
         placeOfSupplyStateCode: (quote as any).placeOfSupplyStateCode,
         quoteId: dto.quoteId,
+        ...((quote as any).usageTerms ? { usageTerms: (quote as any).usageTerms } : {}),
       };
       if (Number(quote.discount || 0) > 0) {
         discountSnapshot = (quote as any).discountSnapshot || {
@@ -1605,6 +1621,19 @@ export class BookingsService implements OnModuleInit {
       if (coupon.snapshot) discountSnapshot = coupon.snapshot;
       bookingRateCardId = card ? String(card._id) : undefined;
       pricingSnapshot = priced;
+      const bookingUsageTerms = card
+        ? (priced as any).usageTerms || (pricedBase as any).usageTerms
+        : pkg
+          ? {
+              source: 'package',
+              unit: pkg.rateUnit,
+              includedKm: Number(pkg.km) || 0,
+              includedHours: Number(pkg.hours) || 0,
+              extraKmRate: Number(pkg.extraKmRate) || 0,
+              extraHourRate: Number(pkg.extraHourRate) || 0,
+            }
+          : null;
+      if (bookingUsageTerms) pricingSnapshot.usageTerms = bookingUsageTerms;
     }
 
     // Doorstep handover and damage waiver are server-priced add-ons. Both are
@@ -1746,6 +1775,21 @@ export class BookingsService implements OnModuleInit {
       }).code;
     }
     if (vehicleDoc) {
+      const fit = evaluateVehicleFit(
+        {
+          assetClass: bookingAssetClass,
+          trip: { ...(quote?.trip ?? {}), ...(dto.trip ?? {}) },
+          manifest: dto.manifest ?? quote?.manifest ?? [],
+          loadDetails: dto.loadDetails ?? quote?.loadDetails ?? dto.trip?.loadDetails,
+          projectSiteId: dto.projectSiteId ?? quote?.projectSiteId ?? dto.trip?.siteId,
+        },
+        vehicleDoc,
+      );
+      if (!fit.allowed) {
+        throw new BadRequestException(
+          `Selected vehicle is not suitable for this booking: ${fit.reasons.join('; ')}`,
+        );
+      }
       await this.compliance.assertVehicleDispatchable(user.companyId, vehicleDoc);
     }
     if (driverDoc) {
@@ -2584,8 +2628,12 @@ export class BookingsService implements OnModuleInit {
     applyBranchFence(branchFilter, user);
     const [vehicles, drivers] = await Promise.all([
       this.vehicles
-        .find({ ...branchFilter, status: 'Available' })
-        .select('make model registrationNumber assetClass pricePerDay currentKm')
+        .find({
+          ...branchFilter,
+          status: 'Available',
+          assetClass: booking.assetClass || 'car',
+        })
+        .select('make model registrationNumber assetClass pricePerDay currentKm meterType attrs seats')
         .limit(50)
         .lean(),
       this.drivers
@@ -2598,10 +2646,13 @@ export class BookingsService implements OnModuleInit {
         .limit(50)
         .lean(),
     ]);
+    const eligibleVehicles = (vehicles as any[]).filter(
+      (vehicle) => evaluateVehicleFit(booking, vehicle).allowed,
+    );
     return {
       bookingId: String(booking._id),
       current: { vehicleId: booking.vehicleId || null, driverId: booking.driverId || null },
-      vehicles,
+      vehicles: eligibleVehicles,
       drivers,
     };
   }
@@ -2896,6 +2947,18 @@ export class BookingsService implements OnModuleInit {
         `Passenger manifest has ${manifest.length} entries but ${declaredPassengers} passengers were declared`,
       );
     }
+    if (booking.vehicleId) {
+      const vehicle: any = await this.vehicles
+        .findOne({ _id: booking.vehicleId, companyId: booking.companyId })
+        .select('assetClass meterType attrs seats')
+        .lean();
+      if (vehicle) {
+        const fit = evaluateVehicleFit({ ...booking.toObject?.(), manifest }, vehicle);
+        if (!fit.allowed) {
+          throw new BadRequestException(`Manifest cannot be applied: ${fit.reasons.join('; ')}`);
+        }
+      }
+    }
 
     const previous = Array.isArray(booking.manifest) ? booking.manifest : [];
     const entry = {
@@ -3023,8 +3086,21 @@ export class BookingsService implements OnModuleInit {
     const targetDriver: any = (driverId ?? b.driverId)
       ? await this.drivers.findOne({ _id: driverId ?? b.driverId, companyId: b.companyId }).lean()
       : null;
-    if (targetVehicle) await this.compliance.assertVehicleDispatchable(b.companyId, targetVehicle);
-    if (targetDriver) this.compliance.assertDriverEligible(targetVehicle?.assetClass || 'car', targetDriver);
+    if (targetVehicle) {
+      const fit = evaluateVehicleFit(b, targetVehicle);
+      if (!fit.allowed) {
+        throw new BadRequestException(
+          `Selected vehicle is not suitable for this booking: ${fit.reasons.join('; ')}`,
+        );
+      }
+      await this.compliance.assertVehicleDispatchable(b.companyId, targetVehicle);
+    }
+    if (targetDriver) {
+      this.compliance.assertDriverEligible(
+        targetVehicle?.assetClass || b.assetClass || 'car',
+        targetDriver,
+      );
+    }
       const avail = await this.checkAvailability(b.companyId, vehicleId ?? b.vehicleId, driverId ?? b.driverId, b.scheduledAt, String(b._id), estHrs, session);
       if (!avail.available && !force) {
         throw new BadRequestException({ message: 'Availability conflict', conflicts: avail.conflicts });

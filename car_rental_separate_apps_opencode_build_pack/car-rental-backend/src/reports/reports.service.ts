@@ -20,6 +20,7 @@ import { FuelLog, FuelLogDocument } from '../fleet/schemas/fuel-log.schema';
 import { Tyre, TyreDocument } from '../fleet/schemas/tyre.schema';
 import { VehicleIncident, VehicleIncidentDocument } from '../fleet/schemas/vehicle-incident.schema';
 import { FleetComplianceService } from '../fleet/fleet-compliance.service';
+import { opsProfile } from '../fleet/asset-class-operations';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { applyBranchFence, assertBranchAccess, assertResourceBranch, mergeOrFilter } from '../common/utils/scope.util';
 
@@ -323,30 +324,135 @@ export class ReportsService {
 
   async assetClassUtilization(user: AuthUser, q: any) {
     const filter = this.scope(user, q);
-    const vehicles: any[] = await this.vehicles.find(filter).select('assetClass status').lean();
+    const vehicles: any[] = await this.vehicles
+      .find(filter)
+      .select('assetClass status meterType')
+      .lean();
     const activeStatuses = ['Driver Assigned', 'Driver Accepted', 'Driver Arrived', 'Ride Started', 'Ride In Progress'];
     const bookingFilter: any = {
       companyId: user.companyId,
       status: { $in: activeStatuses },
     };
-    applyBranchFence(bookingFilter, user);
-    const activeBookings: any[] = await this.bookings.find(bookingFilter).select('vehicleId').lean();
-    const busy = new Set(activeBookings.map((b) => String(b.vehicleId)).filter(Boolean));
-    const map = new Map<string, { assetClass: string; total: number; available: number; onTrip: number; maintenance: number }>();
+    if (q.branchId && q.branchId !== 'all') {
+      assertBranchAccess(user, q.branchId);
+      bookingFilter.branchId = q.branchId;
+    } else {
+      applyBranchFence(bookingFilter, user);
+    }
+    const days = Math.min(Math.max(Number(q.days) || 30, 1), 365);
+    const since = new Date(Date.now() - days * 86400000);
+    const completedFilter: any = {
+      companyId: user.companyId,
+      demoSeed: { $ne: true },
+      status: 'Completed',
+      completedAt: { $gte: since },
+    };
+    if (q.branchId && q.branchId !== 'all') {
+      completedFilter.branchId = q.branchId;
+    } else {
+      applyBranchFence(completedFilter, user);
+    }
+    const [activeBookings, completedBookings] = await Promise.all([
+      this.bookings.find(bookingFilter).select('assetClass vehicleId').lean(),
+      this.bookings
+        .find(completedFilter)
+        .select('assetClass vehicleId pricingSnapshot usageSettlement')
+        .lean(),
+    ]);
+    const vehicleClassById = new Map<string, string>();
     for (const v of vehicles) {
-      const key = v.assetClass || 'car';
-      const row = map.get(key) ?? { assetClass: key, total: 0, available: 0, onTrip: 0, maintenance: 0 };
+      vehicleClassById.set(String(v._id), String(v.assetClass || 'car'));
+    }
+    const busy = new Set(activeBookings.map((b) => String(b.vehicleId)).filter(Boolean));
+
+    type ClassOpsRow = {
+      assetClass: string;
+      meterType: 'km' | 'hours';
+      meterLabel: string;
+      total: number;
+      available: number;
+      onTrip: number;
+      maintenance: number;
+      activeBookings: number;
+      completedTrips: number;
+      revenue: number;
+      usedUnits: number;
+      extraUnits: number;
+      extraAmount: number;
+    };
+    const map = new Map<string, ClassOpsRow>();
+    const ensureRow = (key: string): ClassOpsRow => {
+      let row = map.get(key);
+      if (!row) {
+        const profile = opsProfile(key);
+        row = {
+          assetClass: key,
+          meterType: profile.meterType,
+          meterLabel: profile.meterType === 'hours' ? 'Engine hours' : 'Kilometres',
+          total: 0,
+          available: 0,
+          onTrip: 0,
+          maintenance: 0,
+          activeBookings: 0,
+          completedTrips: 0,
+          revenue: 0,
+          usedUnits: 0,
+          extraUnits: 0,
+          extraAmount: 0,
+        };
+        map.set(key, row);
+      }
+      return row;
+    };
+    for (const v of vehicles) {
+      const key = String(v.assetClass || 'car');
+      const row = ensureRow(key);
       row.total += 1;
       if (v.status === 'Available' && !busy.has(String(v._id))) row.available += 1;
       if (v.status === 'On Trip' || v.status === 'Assigned' || busy.has(String(v._id))) row.onTrip += 1;
       if (v.status === 'Maintenance') row.maintenance += 1;
-      map.set(key, row);
+    }
+    for (const b of activeBookings as any[]) {
+      const key =
+        String(b.assetClass || '') ||
+        vehicleClassById.get(String(b.vehicleId)) ||
+        'car';
+      ensureRow(key).activeBookings += 1;
+    }
+    for (const b of completedBookings as any[]) {
+      const key =
+        String(b.assetClass || '') ||
+        vehicleClassById.get(String(b.vehicleId)) ||
+        'car';
+      const row = ensureRow(key);
+      row.completedTrips += 1;
+      row.revenue = round2(row.revenue + Number(b.pricingSnapshot?.total || 0));
+      const settlement = b.usageSettlement;
+      if (settlement && Number.isFinite(Number(settlement.usedUnits))) {
+        row.usedUnits = round2(row.usedUnits + Number(settlement.usedUnits || 0));
+        row.extraUnits = round2(row.extraUnits + Number(settlement.extraUnits || 0));
+        row.extraAmount = round2(row.extraAmount + Number(settlement.extraAmount || 0));
+      }
     }
     const data = [...map.values()].map((r) => ({
       ...r,
       utilizationPct: r.total ? Math.round(((r.onTrip + r.maintenance) / r.total) * 100) : 0,
     }));
-    return { success: true, data, summary: { assetClasses: data.length, total: vehicles.length } };
+    return {
+      success: true,
+      data,
+      summary: {
+        assetClasses: data.length,
+        total: vehicles.length,
+        activeBookings: data.reduce((s, r) => s + r.activeBookings, 0),
+        completedTrips: data.reduce((s, r) => s + r.completedTrips, 0),
+        revenue: round2(data.reduce((s, r) => s + r.revenue, 0)),
+        usedUnits: round2(data.reduce((s, r) => s + r.usedUnits, 0)),
+        extraUnits: round2(data.reduce((s, r) => s + r.extraUnits, 0)),
+        extraAmount: round2(data.reduce((s, r) => s + r.extraAmount, 0)),
+        windowDays: days,
+      },
+    };
   }
 
   private branchFilter(user: AuthUser, q: any) {

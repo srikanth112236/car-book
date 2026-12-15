@@ -13,6 +13,12 @@ import { AuditLogService } from '../common/audit/audit-log.service';
 import { EventsService } from '../events/events.service';
 import { StorageProvider, sniffVideoContainer } from '../uploads/storage.provider';
 import { BookingStateService } from '../bookings/booking-state.service';
+import { Vehicle, VehicleDocument } from '../fleet/schemas/vehicle.schema';
+import {
+  computeUsageSettlement,
+  opsProfile,
+  resolveHandoverMeter,
+} from '../fleet/asset-class-operations';
 import { round2 } from '../common/utils/money.util';
 import { withNamedLock } from '../common/utils/named-lock.util';
 
@@ -24,6 +30,10 @@ export interface InspectionSubmission {
   media?: Record<string, any>;
   signatures?: Record<string, any>;
   odometer?: number;
+  meterReading?: number;
+  meterUnit?: 'km' | 'hours' | string;
+  meterType?: 'km' | 'hours' | string;
+  engineHours?: number;
   fuelLevel?: number;
   notes?: string;
   damage?: any[];
@@ -94,6 +104,7 @@ export class InspectionsService {
     @InjectModel(Booking.name) private bookings: Model<BookingDocument>,
     @InjectModel(Customer.name) private customers: Model<CustomerDocument>,
     @InjectModel(Payment.name) private payments: Model<PaymentDocument>,
+    @InjectModel(Vehicle.name) private vehicles: Model<VehicleDocument>,
     private readonly auditLog: AuditLogService,
     private readonly events: EventsService,
     private readonly storage: StorageProvider,
@@ -138,6 +149,9 @@ export class InspectionsService {
       signatures: clean(dto.signatures || {}),
       notes: dto.notes,
       damage: Array.isArray(dto.damage) ? dto.damage : [],
+      meterReading: dto.meterReading,
+      meterUnit: dto.meterUnit,
+      meterType: dto.meterType,
     };
   }
 
@@ -167,16 +181,100 @@ export class InspectionsService {
     }
   }
 
+  /** Prefer the exact asset-class checklist, then a generic fallback. */
+  private async activeTemplateFor(booking: any) {
+    const companyId = booking.companyId;
+    const assetClass = booking.assetClass || 'car';
+    const exact: any = await this.templates
+      .findOne({ companyId, active: true, assetClass })
+      .sort({ createdAt: -1 })
+      .lean();
+    if (exact) return exact;
+    return this.templates
+      .findOne({
+        companyId,
+        active: true,
+        $or: [{ assetClass: { $exists: false } }, { assetClass: null }],
+      })
+      .sort({ createdAt: -1 })
+      .lean();
+  }
+
+  private async resolveInspectionMeter(
+    booking: any,
+    type: string,
+    dto: InspectionSubmission,
+  ) {
+    const vehicle: any = booking.vehicleId
+      ? await this.vehicles
+          .findOne({ _id: booking.vehicleId, companyId: booking.companyId })
+          .select('assetClass meterType currentKm engineHours')
+          .lean()
+      : null;
+    const profile = opsProfile(booking.assetClass || vehicle?.assetClass, vehicle?.meterType);
+    const handoverType =
+      type === 'pickup' || type === 'return' ? (type as 'pickup' | 'return') : 'kyc';
+    const pickup = booking.pickupHandover || {};
+    const pickupRaw = pickup.meterReading ?? pickup.odometer;
+    const pickupReading = Number.isFinite(Number(pickupRaw)) && pickupRaw !== null && pickupRaw !== undefined
+      ? Number(pickupRaw)
+      : null;
+    if (
+      handoverType === 'return' &&
+      pickup.meterType &&
+      pickup.meterType !== profile.meterType
+    ) {
+      throw new BadRequestException(
+        `Pickup was recorded in ${pickup.meterType === 'hours' ? 'engine hours' : 'kilometres'}, but this asset is metered in ${profile.meterLabel}`,
+      );
+    }
+    const vehicleMeterRaw =
+      profile.meterType === 'hours' ? vehicle?.engineHours : vehicle?.currentKm;
+    const vehicleReading =
+      Number.isFinite(Number(vehicleMeterRaw)) && vehicleMeterRaw !== null
+        ? Number(vehicleMeterRaw)
+        : null;
+    const resolved = resolveHandoverMeter({
+      meterType: profile.meterType,
+      handoverType,
+      meterUnit: dto.meterUnit ?? dto.meterType,
+      meterReading: dto.meterReading,
+      engineHours: dto.engineHours,
+      odometer: dto.odometer,
+      checklist: dto.checklist,
+      vehicleReading,
+      pickupReading,
+    });
+    if (resolved.error) throw new BadRequestException(resolved.error);
+    return resolved;
+  }
+
+  private async advanceVehicleMeter(booking: any, inspection: any) {
+    if (!booking.vehicleId) return;
+    const meterType =
+      inspection.meterType === 'hours' || inspection.meterType === 'km'
+        ? inspection.meterType
+        : opsProfile(booking.assetClass).meterType;
+    const raw = inspection.meterReading ?? inspection.odometer;
+    const reading = Number(raw);
+    if (raw === undefined || raw === null || !Number.isFinite(reading) || reading < 0) return;
+    const field = meterType === 'hours' ? 'engineHours' : 'currentKm';
+    const vehicle: any = await this.vehicles
+      .findOne({ _id: booking.vehicleId, companyId: booking.companyId })
+      .select(field)
+      .lean();
+    if (!vehicle) return;
+    const current = Number(vehicle[field] ?? 0);
+    if (!Number.isFinite(current) || reading > current) {
+      await this.vehicles.updateOne(
+        { _id: booking.vehicleId, companyId: booking.companyId },
+        { $set: { [field]: reading } },
+      );
+    }
+  }
+
   private async assertRequiredChecklist(booking: any, type: string, dto: InspectionSubmission) {
-    const template: any = await this.templates.findOne({
-      companyId: booking.companyId,
-      active: true,
-      $or: [
-        { assetClass: booking.assetClass || 'car' },
-        { assetClass: { $exists: false } },
-        { assetClass: null },
-      ],
-    }).sort({ assetClass: -1, createdAt: -1 }).lean();
+    const template: any = await this.activeTemplateFor(booking);
     const required = (template?.items || []).filter((item: any) => item?.required);
     if (required.length === 0) return;
     const checklist: any = dto.checklist || {};
@@ -200,6 +298,7 @@ export class InspectionsService {
     submittedById?: string,
   ) {
     await this.assertRequiredChecklist(booking, type, dto);
+    const meter = await this.resolveInspectionMeter(booking, type, dto);
     const payload: any = {
       companyId: booking.companyId,
       branchId: booking.branchId,
@@ -213,7 +312,9 @@ export class InspectionsService {
       checklist: dto.checklist || {},
       media: dto.media || {},
       signatures: dto.signatures || {},
-      odometer: dto.odometer,
+      odometer: meter.meterType === 'km' ? meter.reading ?? dto.odometer : undefined,
+      meterReading: meter.reading ?? dto.meterReading,
+      meterType: meter.meterType,
       fuelLevel: dto.fuelLevel,
       notes: dto.notes,
       damage: Array.isArray(dto.damage) ? dto.damage : [],
@@ -372,15 +473,7 @@ export class InspectionsService {
   }
 
   async returnRequirementsForBooking(booking: any) {
-    const template: any = await this.templates.findOne({
-      companyId: booking.companyId,
-      active: true,
-      $or: [
-        { assetClass: booking.assetClass || 'car' },
-        { assetClass: { $exists: false } },
-        { assetClass: null },
-      ],
-    }).sort({ assetClass: -1, createdAt: -1 }).lean();
+    const template: any = await this.activeTemplateFor(booking);
     return (template?.items || [])
       .filter((item: any) => item?.required)
       .map((item: any) => ({
@@ -697,12 +790,18 @@ export class InspectionsService {
       }
       updated = { ...booking, kycDocuments: kyc };
     } else if (inspection.type === 'pickup') {
+      const pickupMeterType =
+        inspection.meterType === 'hours' || inspection.meterType === 'km'
+          ? inspection.meterType
+          : opsProfile(booking.assetClass).meterType;
       const pickupHandover = {
         ...(booking.pickupHandover || {}),
         ...(inspection.checklist || {}),
         ...(inspection.media || {}),
         ...(inspection.signatures || {}),
-        odometer: inspection.odometer,
+        odometer: pickupMeterType === 'hours' ? undefined : inspection.odometer ?? inspection.meterReading,
+        meterReading: inspection.meterReading ?? inspection.odometer,
+        meterType: pickupMeterType,
         fuelLevel: inspection.fuelLevel,
         notes: inspection.notes,
         status: 'approved',
@@ -724,14 +823,21 @@ export class InspectionsService {
         );
         updated = { ...booking, pickupHandover };
       }
+      await this.advanceVehicleMeter(booking, inspection);
     } else if (inspection.type === 'return') {
       await this.assertPaymentSettled(booking);
+      const returnMeterType =
+        inspection.meterType === 'hours' || inspection.meterType === 'km'
+          ? inspection.meterType
+          : opsProfile(booking.assetClass).meterType;
       const returnHandover = {
         ...(booking.returnHandover || {}),
         ...(inspection.checklist || {}),
         ...(inspection.media || {}),
         ...(inspection.signatures || {}),
-        odometer: inspection.odometer,
+        odometer: returnMeterType === 'hours' ? undefined : inspection.odometer ?? inspection.meterReading,
+        meterReading: inspection.meterReading ?? inspection.odometer,
+        meterType: returnMeterType,
         fuelLevel: inspection.fuelLevel,
         notes: inspection.notes,
         damage: inspection.damage || [],
@@ -740,23 +846,36 @@ export class InspectionsService {
         verifiedAt: new Date(),
         verifiedBy: actorId,
       };
+      const pickup = booking.pickupHandover || {};
+      const usageSettlement = computeUsageSettlement({
+        meterType: returnMeterType,
+        startReading: pickup.meterReading ?? pickup.odometer ?? null,
+        endReading: inspection.meterReading ?? inspection.odometer ?? null,
+        usageTerms: booking.pricingSnapshot?.usageTerms,
+      });
+      const patch: Record<string, any> = {
+        returnHandover,
+        ...(usageSettlement ? { usageSettlement } : {}),
+      };
       if (['Ride Started', 'Ride In Progress', 'Driver Arrived'].includes(booking.status)) {
         updated = await this.state.transition(booking, 'Completed', {
           actorId,
           actorRole: 'STAFF',
           source: 'inspection.return_approved',
-          patch: { returnHandover },
+          patch,
           // A staff-approved return for a trip that never recorded a start is
           // still a valid close, but it is audited via the source above.
           allowInvalidTransition: booking.status === 'Driver Arrived',
         });
+        if (usageSettlement) updated = { ...updated, usageSettlement };
       } else {
         await this.bookings.updateOne(
           { _id: booking._id, companyId: booking.companyId },
-          { $set: { returnHandover } },
+          { $set: patch },
         );
-        updated = { ...booking, returnHandover };
+        updated = { ...booking, ...patch };
       }
+      await this.advanceVehicleMeter(booking, inspection);
     }
 
     this.events.publish('inspection.approved', booking.companyId, {

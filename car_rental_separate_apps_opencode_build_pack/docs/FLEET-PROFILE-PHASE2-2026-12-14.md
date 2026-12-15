@@ -117,5 +117,5 @@ Test hardening:
 
 ## Not in this phase
 
-- Custom asset classes beyond the 10 (Phase 3).
+- Custom asset classes beyond the 10 (future phase).
 - KYC / DL / RC verification and live provider integrations (later track).

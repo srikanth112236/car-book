@@ -17,6 +17,7 @@ function makeService(inspection: any, booking: any) {
     bookings,
     {} as any,
     {} as any,
+    {} as any,
     auditLog as any,
     events as any,
     {} as any,

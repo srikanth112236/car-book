@@ -73,4 +73,4 @@ New tests:
 
 - Per-class readiness dashboard and one-click seeding of rate cards/driver
   rules (Phase 2).
-- Custom asset classes beyond the 10 (Phase 3).
+- Custom asset classes beyond the 10 (future phase).

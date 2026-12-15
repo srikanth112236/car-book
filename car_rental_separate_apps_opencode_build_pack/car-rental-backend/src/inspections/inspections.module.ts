@@ -5,6 +5,7 @@ import { InspectionTemplate, InspectionTemplateSchema } from './schemas/inspecti
 import { Booking, BookingSchema } from '../bookings/schemas/booking.schema';
 import { Customer, CustomerSchema } from '../crm/schemas/customer.schema';
 import { Payment, PaymentSchema } from '../finance/schemas/payment.schema';
+import { Vehicle, VehicleSchema } from '../fleet/schemas/vehicle.schema';
 import { InspectionsController } from './inspections.controller';
 import { InspectionsService } from './inspections.service';
 import { UploadsModule } from '../uploads/uploads.module';
@@ -18,6 +19,7 @@ import { BookingStateModule } from '../bookings/booking-state.module';
       { name: Booking.name, schema: BookingSchema },
       { name: Customer.name, schema: CustomerSchema },
       { name: Payment.name, schema: PaymentSchema },
+      { name: Vehicle.name, schema: VehicleSchema },
     ]),
     UploadsModule,
     BookingStateModule,
