@@ -20,6 +20,7 @@ import { PilotReconciliationService } from '../../pilot/pilot-reconciliation.ser
 import { CatalogueProjectionService } from '../../catalogue/catalogue-projection.service';
 import { CustomerSuccessService } from '../../crm/customer-success.service';
 import { PrivacyService } from '../../privacy/privacy.service';
+import { MetaWebhookService } from '../../meta-webhook/meta-webhook.service';
 import { FleetOpsService } from '../../fleet/fleet-ops.service';
 import { EventsService } from '../../events/events.service';
 
@@ -59,6 +60,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly catalogue: CatalogueProjectionService,
     private readonly customerSuccess: CustomerSuccessService,
     private readonly privacy: PrivacyService,
+    private readonly metaWebhook: MetaWebhookService,
     private readonly fleetOps: FleetOpsService,
     @Optional() @InjectConnection() private readonly conn?: Connection,
     @Optional() private readonly events?: EventsService,
@@ -384,6 +386,8 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
         return this.remindContractRenewals();
       case 'privacy-retention':
         return this.runPrivacyRetention();
+      case 'meta-lead-retry':
+        return this.retryMetaLeadEvents();
       case 'maintenance-preventive':
         return this.generatePreventiveWorkOrders();
       case 'tenant-usage-snapshot':
@@ -510,6 +514,15 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
         }
       }
     }).catch((e) => this.logger.warn(`Privacy retention sweep failed: ${e?.message ?? e}`));
+  }
+
+  private async retryMetaLeadEvents() {
+    await this.locked('meta.leads_retry', 14 * 60_000, async () => {
+      const result = await this.metaWebhook.retryPendingAllCompanies();
+      if (result.created > 0) {
+        this.logger.log(`Meta lead retry created ${result.created} lead(s) of ${result.retried} event(s)`);
+      }
+    }).catch((e) => this.logger.warn(`Meta lead retry failed: ${e?.message ?? e}`));
   }
 
   private async generatePreventiveWorkOrders() {

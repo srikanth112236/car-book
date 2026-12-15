@@ -1,46 +1,102 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Res,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
-import { MetaConnection, MetaConnectionDocument } from './schemas/meta-connection.schema';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
-import { RequirePermissions } from '../common/decorators/auth.decorators';
+import { Public, RequirePermissions } from '../common/decorators/auth.decorators';
 import { RequireFeature } from '../common/decorators/feature.decorator';
+import { MetaOAuthService } from './meta-oauth.service';
 
 @ApiTags('meta')
 @ApiBearerAuth()
 @RequireFeature('whatsappSms')
-@Controller('meta-connections')
+@Controller('meta')
 export class MetaConnectionsController {
-  constructor(
-    @InjectModel(MetaConnection.name) private readonly connections: Model<MetaConnectionDocument>,
-  ) {}
+  constructor(private readonly oauth: MetaOAuthService) {}
 
   @RequirePermissions('settings.manage')
-  @Get()
-  list(@CurrentUser() u: AuthUser) {
-    return this.connections.find({ companyId: u.companyId }).sort({ createdAt: -1 }).lean();
+  @Get('oauth/start')
+  oauthStart(@CurrentUser() u: AuthUser) {
+    return this.oauth.oauthStart(u);
+  }
+
+  /** Browser redirect target from Meta; redirects back into the SPA. */
+  @Public()
+  @Get('oauth/callback')
+  async oauthCallback(@Query() query: Record<string, any>, @Res() res: any) {
+    const webUrl = String(process.env.WEB_URL || 'http://localhost:5174').replace(/\/$/, '');
+    try {
+      const target = await this.oauth.handleCallback(query || {});
+      return res.redirect(target);
+    } catch (err: any) {
+      const message = String(err?.message || 'Meta connection failed').slice(0, 140);
+      return res.redirect(`${webUrl}/admin/meta?metaError=${encodeURIComponent(message)}`);
+    }
   }
 
   @RequirePermissions('settings.manage')
-  @Post()
-  create(
+  @Get('oauth/session/:sessionId')
+  oauthSession(@CurrentUser() u: AuthUser, @Param('sessionId') sessionId: string) {
+    return this.oauth.getSession(u, sessionId);
+  }
+
+  @RequirePermissions('settings.manage')
+  @Get('connections')
+  list(@CurrentUser() u: AuthUser) {
+    return this.oauth.listConnections(u);
+  }
+
+  @RequirePermissions('settings.manage')
+  @Post('connections')
+  connect(@CurrentUser() u: AuthUser, @Body() body: Record<string, any>) {
+    return this.oauth.connect(u, body || {});
+  }
+
+  @RequirePermissions('settings.manage')
+  @Patch('connections/:id')
+  update(
     @CurrentUser() u: AuthUser,
-    @Body() body: { pageId: string; formId?: string; name?: string },
+    @Param('id') id: string,
+    @Body() body: Record<string, any>,
   ) {
-    return this.connections.findOneAndUpdate(
-      { companyId: u.companyId, pageId: String(body.pageId), formId: body.formId ? String(body.formId) : undefined },
-      {
-        $set: {
-          companyId: u.companyId,
-          pageId: String(body.pageId),
-          formId: body.formId ? String(body.formId) : undefined,
-          name: body.name ? String(body.name).slice(0, 120) : undefined,
-          active: true,
-          createdBy: u.email,
-        },
-      },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
-    );
+    return this.oauth.updateConnection(u, id, body || {});
+  }
+
+  @RequirePermissions('settings.manage')
+  @Delete('connections/:id')
+  disable(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.oauth.disableConnection(u, id);
+  }
+
+  @RequirePermissions('settings.manage')
+  @Post('connections/:id/forms/refresh')
+  refreshForms(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.oauth.refreshForms(u, id);
+  }
+
+  @RequirePermissions('settings.manage')
+  @Post('connections/:id/sync')
+  sync(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.oauth.syncConnection(u, id);
+  }
+
+  @RequirePermissions('settings.manage')
+  @Get('lead-events')
+  leadEvents(@CurrentUser() u: AuthUser, @Query() q: Record<string, any>) {
+    return this.oauth.listLeadEvents(u, q || {});
+  }
+
+  @RequirePermissions('settings.manage')
+  @Post('lead-events/:id/retry')
+  retryEvent(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.oauth.retryEvent(u, id);
   }
 }

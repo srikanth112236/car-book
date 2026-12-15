@@ -80,6 +80,7 @@ const AccountConsolePage = lazy(() => import('@/features/settings/pages/AccountC
 const OutboxPage = lazy(() => import('@/features/settings/pages/OutboxPage').then((m) => ({ default: m.OutboxPage })));
 const PrivacyRequestsPage = lazy(() => import('@/features/settings/pages/PrivacyRequestsPage').then((m) => ({ default: m.PrivacyRequestsPage })));
 const AdminMessagingPage = lazy(() => import('@/features/settings/pages/AdminMessagingPage').then((m) => ({ default: m.AdminMessagingPage })));
+const AdminMetaPage = lazy(() => import('@/features/settings/pages/AdminMetaPage').then((m) => ({ default: m.AdminMetaPage })));
 const TenantControlCenterPage = lazy(() => import('@/features/settings/pages/TenantControlCenterPage').then((m) => ({ default: m.TenantControlCenterPage })));
 const TenantEntitlementsPage = lazy(() => import('@/features/settings/pages/TenantEntitlementsPage').then((m) => ({ default: m.TenantEntitlementsPage })));
 const TenantIntegrationsPage = lazy(() => import('@/features/settings/pages/TenantIntegrationsPage').then((m) => ({ default: m.TenantIntegrationsPage })));
@@ -495,6 +496,15 @@ export const router = createBrowserRouter(
           </RequirePermission>
         ),
         handle: { crumb: 'Messaging and delivery' },
+      },
+      {
+        path: 'meta',
+        element: (
+          <RequirePermission permission="settings.manage">
+            <AdminMetaPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Meta lead ads' },
       },
       {
         path: 'audit-logs',

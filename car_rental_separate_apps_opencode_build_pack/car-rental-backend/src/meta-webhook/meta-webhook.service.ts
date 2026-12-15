@@ -1,29 +1,78 @@
-import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { CrmService } from '../crm/crm.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
+import { decryptValue } from '../common/security/field-encryption';
 import { MetaConnection, MetaConnectionDocument } from './schemas/meta-connection.schema';
 import { MetaLeadEvent, MetaLeadEventDocument } from './schemas/meta-lead-event.schema';
 
 interface WebhookReceiveOptions {
-  /** Raw request bytes captured by the JSON parser verify callback (for future X-Hub-Signature-256 checks). */
+  /** Raw request bytes captured by the JSON parser verify callback. */
   rawBody?: Buffer;
   /** Value of X-Hub-Signature-256 (or legacy X-Hub-Signature) header, if present. Never logged. */
   signature?: string;
 }
 
+interface ProcessLeadgenInput {
+  pageId: string;
+  formId?: string;
+  leadgenId: string;
+  value: any;
+}
+
+interface ProcessLeadgenOptions {
+  retry?: boolean;
+  connection?: any;
+}
+
+const GRAPH_BASE = 'https://graph.facebook.com/v20.0';
+
+function normalizePhone(raw: string): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+/** Map Meta lead field names to CRM lead fields using the connection map + safe defaults. */
+export function mapMetaLeadFields(
+  fields: Record<string, string>,
+  fieldMap: Record<string, string> = {},
+) {
+  const mapped: Record<string, string> = {};
+  for (const [source, target] of Object.entries(fieldMap || {})) {
+    if (fields[source] !== undefined && !mapped[target]) mapped[target] = String(fields[source]);
+  }
+  const name =
+    mapped.name ||
+    fields.full_name ||
+    fields.name ||
+    [fields.first_name, fields.last_name].filter(Boolean).join(' ') ||
+    'Meta lead';
+  const phoneRaw = mapped.phone || fields.phone_number || fields.phone || fields.mobile || '';
+  const email = String(mapped.email || fields.email || fields.email_address || '').trim();
+  const city = String(mapped.city || fields.city || fields.city_name || '').trim();
+  const campaign = String(mapped.campaign || fields.campaign_name || fields.campaign || '').trim();
+  const notesExtra = String(mapped.notes || fields.notes || '').trim();
+  return {
+    name,
+    phone: normalizePhone(phoneRaw),
+    email,
+    city,
+    campaign,
+    notesExtra,
+    source: mapped.source || 'meta',
+  };
+}
+
 /**
- * Receiver for Meta platform webhooks (Page leadgen, WhatsApp Business Account).
+ * Receiver and processor for Meta platform webhooks (Page leadgen, WhatsApp).
  *
- * Scope of this implementation (deliberate):
- * - GET verification + POST acknowledgement only.
- * - NO lead retrieval, NO CRM writes, NO OAuth/Marketing API calls.
- * - Tenant ownership must NEVER come from company_id/branch_id in the webhook
- *   payload. Future tenant resolution must use trusted Meta asset identifiers
- *   (page ID / form ID / WABA ID) mapped server-side via MetaConnection/company mapping.
+ * Tenant ownership is resolved only through trusted Meta asset identifiers
+ * (page ID + form ID) mapped server-side in MetaConnection; company/branch ids
+ * in the webhook payload are never trusted. Page access tokens come from the
+ * OAuth connection when present, otherwise the legacy META_ACCESS_TOKEN env.
  */
 @Injectable()
 export class MetaWebhookService {
@@ -36,12 +85,6 @@ export class MetaWebhookService {
     private readonly crm: CrmService,
   ) {}
 
-  /**
-   * Meta webhook verification (GET /webhook).
-   * Returns hub.challenge as plain text when hub.mode === 'subscribe' and the
-   * verify token matches META_WEBHOOK_VERIFY_TOKEN. Otherwise throws 403.
-   * Never exposes or logs the expected token.
-   */
   verifySubscription(mode?: string, verifyToken?: string, challenge?: string): string {
     const expected = this.config.get<string>('app.metaWebhookVerifyToken') ?? '';
 
@@ -66,7 +109,6 @@ export class MetaWebhookService {
     const b = Buffer.from(expected, 'utf8');
     const match = a.length === b.length && timingSafeEqual(a, b);
     if (!match) {
-      // Do NOT log either token value.
       this.logger.warn('Meta webhook verification failed: token mismatch');
       throw new ForbiddenException('Webhook verification failed');
     }
@@ -75,14 +117,7 @@ export class MetaWebhookService {
     return challenge;
   }
 
-  /**
-   * Handle incoming Meta webhook events (POST /webhook).
-   * Validates structure, dispatches to safe structured handlers, and returns
-   * quickly with { success: true } so Meta does not retry on slow processing.
-   */
   async handleEvent(payload: any, opts: WebhookReceiveOptions = {}): Promise<{ success: boolean; ignored?: boolean; message?: string }> {
-    // Verify Meta's X-Hub-Signature-256 before processing anything. Fail closed
-    // in production when META_APP_SECRET is not configured.
     if (!this.verifySignature(opts.rawBody, opts.signature)) {
       this.logger.warn('Meta webhook rejected: invalid or missing signature');
       throw new ForbiddenException('Invalid webhook signature');
@@ -96,7 +131,6 @@ export class MetaWebhookService {
     const objectType = typeof payload.object === 'string' ? payload.object : 'unknown';
     const entries = Array.isArray(payload.entry) ? payload.entry : [];
 
-    // Safe diagnostics only: object type + counts. Never log tokens/secrets/bodies.
     this.logger.log(`Meta webhook received: object=${objectType} entries=${entries.length}`);
 
     if (objectType === 'page') {
@@ -122,62 +156,130 @@ export class MetaWebhookService {
         const leadgenId = String(value?.leadgen_id || '');
         const formId = value?.form_id ? String(value.form_id) : undefined;
         if (!leadgenId) continue;
-        await this.processLeadgen({ pageId, formId, leadgenId, value });
+        await this.processLeadgen({ pageId, formId, leadgenId, value }).catch((err: any) => {
+          this.logger.warn(`Meta leadgen ${leadgenId} processing failed: ${err?.message || err}`);
+        });
       }
     }
     this.logger.log(`Meta webhook page event: entries=${entries.length} leadgenChanges=${leadgenCount}`);
   }
 
-  private async processLeadgen(input: { pageId: string; formId?: string; leadgenId: string; value: any }) {
-    const existing = await this.leadEvents.findOne({ leadgenId: input.leadgenId }).lean();
-    if (existing) return;
-    const connection: any = input.formId
-      ? await this.connections.findOne({ pageId: input.pageId, formId: input.formId, active: true }).lean()
-      : await this.connections.findOne({ pageId: input.pageId, active: true }).lean();
+  private async saveEvent(leadgenId: string, fields: Record<string, any>) {
+    try {
+      return await this.leadEvents.findOneAndUpdate(
+        { leadgenId },
+        { $set: fields },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      );
+    } catch (err: any) {
+      if (err?.code === 11000) {
+        await this.leadEvents.updateOne({ leadgenId }, { $set: fields });
+        return this.leadEvents.findOne({ leadgenId });
+      }
+      throw err;
+    }
+  }
+
+  private async resolveConnection(pageId: string, formId?: string): Promise<any> {
+    const pageWide = { $or: [{ formId: { $exists: false } }, { formId: null }] };
+    if (formId) {
+      const exact = await this.connections
+        .findOne({ pageId, formId, active: true })
+        .lean();
+      if (exact) return exact;
+      const fallback = await this.connections
+        .findOne({ pageId, active: true, ...pageWide })
+        .lean();
+      if (fallback) return fallback;
+    }
+    const anyPage = await this.connections
+      .findOne({ pageId, active: true })
+      .sort({ formId: 1 })
+      .lean();
+    return anyPage || null;
+  }
+
+  /** Safely fetch a leadgen record from Graph for a given token. */
+  async fetchLeadgen(leadgenId: string, token: string): Promise<Record<string, any>> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const res = await fetch(
+        `${GRAPH_BASE}/${encodeURIComponent(leadgenId)}?fields=${encodeURIComponent('field_data,created_time,form_id,page_id')}`,
+        {
+          headers: { authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        },
+      );
+      if (!res.ok) throw new Error(`Meta lead fetch failed (${res.status})`);
+      return (await res.json()) as Record<string, any>;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async processLeadgen(
+    input: ProcessLeadgenInput,
+    opts: ProcessLeadgenOptions = {},
+  ): Promise<{ status: string; leadId?: string }> {
+    const existing: any = await this.leadEvents.findOne({ leadgenId: input.leadgenId }).lean();
+    if (existing?.status === 'created') {
+      return { status: 'created', leadId: existing.leadId };
+    }
+    if (existing && !opts.retry) return { status: existing.status, leadId: existing.leadId };
+
+    const connection =
+      opts.connection || (await this.resolveConnection(input.pageId, input.formId));
     if (!connection) {
-      await this.leadEvents.create({
-        leadgenId: input.leadgenId,
+      await this.saveEvent(input.leadgenId, {
         pageId: input.pageId,
         formId: input.formId,
         status: 'unmapped',
         payload: input.value,
         error: 'No Meta page/form mapping for this tenant',
       });
-      return;
+      return { status: 'unmapped' };
     }
-    const token = String(process.env.META_ACCESS_TOKEN || '').trim();
+
+    const storedToken = connection.pageAccessTokenEnc
+      ? String(decryptValue(connection.pageAccessTokenEnc) || '')
+      : '';
+    const token = storedToken || String(process.env.META_ACCESS_TOKEN || '').trim();
     if (!token) {
-      await this.leadEvents.create({
-        leadgenId: input.leadgenId,
+      await this.saveEvent(input.leadgenId, {
         companyId: connection.companyId,
         pageId: input.pageId,
         formId: input.formId,
         status: 'pending_token',
         payload: input.value,
-        error: 'META_ACCESS_TOKEN is not configured',
+        error: connection.pageAccessTokenEnc
+          ? 'Stored Meta token could not be used; reconnect the page'
+          : 'Connect the page with Meta OAuth or configure META_ACCESS_TOKEN',
       });
-      return;
+      return { status: 'pending_token' };
     }
 
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 7000);
-      const res = await fetch(
-        `https://graph.facebook.com/v20.0/${encodeURIComponent(input.leadgenId)}?fields=field_data,created_time&access_token=${encodeURIComponent(token)}`,
-        { signal: controller.signal },
-      );
-      clearTimeout(timer);
-      if (!res.ok) throw new Error(`Meta lead fetch failed (${res.status})`);
-      const body: any = await res.json();
-      const fields: Record<string, string> = {};
-      for (const item of Array.isArray(body?.field_data) ? body.field_data : []) {
-        const key = String(item?.name || '');
-        const value = Array.isArray(item?.values) ? String(item.values[0] ?? '') : '';
-        if (key) fields[key] = value;
+      let fieldData = Array.isArray(input.value?.field_data) ? input.value.field_data : null;
+      let createdTime = input.value?.created_time;
+      if (!fieldData) {
+        const body = await this.fetchLeadgen(input.leadgenId, token);
+        fieldData = Array.isArray(body?.field_data) ? body.field_data : [];
+        createdTime = body?.created_time || createdTime;
       }
-      const name = fields.full_name || fields.name || fields.first_name || 'Meta lead';
-      const phone = (fields.phone_number || fields.phone || '').replace(/\D/g, '').slice(-10);
-      if (!phone || !/^[6-9]\d{9}$/.test(phone)) throw new Error('Meta lead has no valid Indian phone number');
+      const fields: Record<string, string> = {};
+      for (const item of fieldData || []) {
+        const key = String(item?.name || '').trim();
+        if (!key) continue;
+        const raw = Array.isArray(item?.values)
+          ? item.values.map((v: any) => String(v ?? '')).filter(Boolean).join(', ')
+          : String(item?.values ?? '');
+        fields[key] = raw;
+      }
+      const mapped = mapMetaLeadFields(fields, connection.fieldMap || {});
+      if (!mapped.phone || !/^[6-9]\d{9}$/.test(mapped.phone)) {
+        throw new Error('Meta lead has no valid Indian phone number');
+      }
       const system: AuthUser = {
         sub: 'system:meta-webhook',
         email: 'meta@system.local',
@@ -188,49 +290,179 @@ export class MetaWebhookService {
         permissions: ['leads.create'],
         isTenantAdmin: true,
       } as AuthUser;
+      const noteParts = [
+        `Meta leadgen ${input.leadgenId} / page ${connection.pageName || input.pageId} / form ${connection.formName || input.formId || 'n/a'}`,
+      ];
+      if (mapped.city) noteParts.push(`City: ${mapped.city}`);
+      if (mapped.campaign) noteParts.push(`Campaign: ${mapped.campaign}`);
+      if (mapped.notesExtra) noteParts.push(mapped.notesExtra);
+      if (createdTime) noteParts.push(`Meta created: ${createdTime}`);
       const lead: any = await this.crm.createLead(system, {
-        name,
-        phone,
-        email: fields.email,
-        source: 'meta',
-        notes: `Meta leadgen ${input.leadgenId} / page ${input.pageId} / form ${input.formId || 'n/a'}`,
-        tags: ['meta'],
+        name: mapped.name,
+        phone: mapped.phone,
+        email: mapped.email || undefined,
+        pickup: mapped.city || undefined,
+        source: mapped.source || 'meta',
+        notes: noteParts.join('\n'),
+        tags: ['meta', ...(mapped.campaign ? [mapped.campaign.slice(0, 40)] : [])],
       } as any);
-      await this.leadEvents.create({
-        leadgenId: input.leadgenId,
+      await this.saveEvent(input.leadgenId, {
         companyId: connection.companyId,
-        pageId: input.pageId,
-        formId: input.formId,
+        pageId: input.pageId || connection.pageId,
+        formId: input.formId || connection.formId || undefined,
         status: 'created',
         leadId: String(lead._id),
+        error: undefined,
         payload: input.value,
         processedAt: new Date(),
       });
+      await this.connections
+        .updateOne(
+          { _id: connection._id },
+          { $set: { lastLeadAt: new Date() }, $inc: { leadCount: 1 } },
+        )
+        .catch(() => undefined);
+      return { status: 'created', leadId: String(lead._id) };
     } catch (err: any) {
-      await this.leadEvents.create({
-        leadgenId: input.leadgenId,
+      const message = String(err?.message || 'Meta lead processing failed').slice(0, 500);
+      await this.saveEvent(input.leadgenId, {
         companyId: connection.companyId,
         pageId: input.pageId,
         formId: input.formId,
         status: 'failed',
-        error: String(err?.message || 'Meta lead processing failed').slice(0, 500),
+        error: message,
         payload: input.value,
         processedAt: new Date(),
       }).catch(() => null);
+      return { status: 'failed', leadId: undefined };
     }
   }
 
-  /** Placeholder for future WhatsApp Business Account webhooks (acknowledge only). */
-  private handleWhatsappEvent(entries: any[]): void {
-    this.logger.log(`Meta webhook whatsapp event: entries=${entries.length} (not processed yet)`);
-    // Future: handle WABA message/status payloads here.
+  /** Pulls recent leads for a connection's form(s) and imports them through the same path. */
+  async pullConnectionLeads(connection: any, token: string) {
+    if (!token) throw new BadRequestException('Meta page token is required');
+    const graphGet = async (path: string, params: Record<string, string> = {}) => {
+      const url = new URL(`${GRAPH_BASE}${path}`);
+      for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const res = await fetch(url.toString(), {
+          headers: { authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          const text = await res.text();
+          throw new Error(`Meta Graph ${res.status}: ${text.slice(0, 200)}`);
+        }
+        return res.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    let forms: Array<{ id: string; name?: string }> = [];
+    if (connection.formId) {
+      forms = [{ id: String(connection.formId), name: connection.formName }];
+    } else {
+      const listed: any = await graphGet(
+        `/${encodeURIComponent(connection.pageId)}/leadgen_forms`,
+        { fields: 'id,name,status', limit: '25' },
+      );
+      forms = (Array.isArray(listed?.data) ? listed.data : []).map((form: any) => ({
+        id: String(form.id),
+        name: form.name,
+      }));
+    }
+    let pulled = 0;
+    let created = 0;
+    let skipped = 0;
+    let failed = 0;
+    for (const form of forms.slice(0, 25)) {
+      const body: any = await graphGet(`/${encodeURIComponent(form.id)}/leads`, {
+        fields: 'id,created_time,field_data',
+        limit: '100',
+      });
+      for (const lead of Array.isArray(body?.data) ? body.data : []) {
+        const leadgenId = String(lead?.id || '');
+        if (!leadgenId) continue;
+        pulled += 1;
+        const result = await this.processLeadgen(
+          {
+            pageId: String(connection.pageId),
+            formId: form.id,
+            leadgenId,
+            value: {
+              leadgen_id: leadgenId,
+              form_id: form.id,
+              page_id: connection.pageId,
+              created_time: lead.created_time,
+              field_data: Array.isArray(lead.field_data) ? lead.field_data : [],
+            },
+          },
+          { retry: true, connection },
+        );
+        if (result.status === 'created') created += 1;
+        else if (result.status === 'failed') failed += 1;
+        else skipped += 1;
+      }
+    }
+    return { forms: forms.length, pulled, created, skipped, failed };
   }
 
-  /** Verifies X-Hub-Signature-256 over the raw request bytes. */
+  async retryEvent(user: AuthUser, id: string) {
+    const event: any = await this.leadEvents.findOne({ _id: id, companyId: user.companyId });
+    if (!event) throw new NotFoundException('Meta lead event not found');
+    if (event.status === 'created') return event;
+    if (!event.pageId) throw new BadRequestException('Meta lead event has no page mapping context');
+    await this.processLeadgen(
+      {
+        pageId: String(event.pageId),
+        formId: event.formId ? String(event.formId) : undefined,
+        leadgenId: String(event.leadgenId),
+        value: event.payload || {},
+      },
+      { retry: true },
+    );
+    return this.leadEvents.findOne({ _id: event._id, companyId: user.companyId }).lean();
+  }
+
+  /** Scheduler sweep for failed / previously unmapped lead events (bounded). */
+  async retryPendingAllCompanies(limit = 100) {
+    const cutoff = new Date(Date.now() - 7 * 24 * 3600_000);
+    const rows: any[] = await this.leadEvents
+      .find({
+        status: { $in: ['failed', 'pending_token', 'unmapped', 'received'] },
+        createdAt: { $gte: cutoff },
+      })
+      .sort({ createdAt: 1 })
+      .limit(limit)
+      .lean();
+    let retried = 0;
+    let created = 0;
+    for (const row of rows) {
+      if (!row.pageId || !row.leadgenId) continue;
+      const result = await this.processLeadgen(
+        {
+          pageId: String(row.pageId),
+          formId: row.formId ? String(row.formId) : undefined,
+          leadgenId: String(row.leadgenId),
+          value: row.payload || {},
+        },
+        { retry: true },
+      );
+      retried += 1;
+      if (result.status === 'created') created += 1;
+    }
+    return { retried, created };
+  }
+
+  private handleWhatsappEvent(entries: any[]): void {
+    this.logger.log(`Meta webhook whatsapp event: entries=${entries.length} (not processed by lead handler)`);
+  }
+
   private verifySignature(rawBody?: Buffer, signature?: string): boolean {
-    const secret = (process.env.META_APP_SECRET || '').trim();
+    const secret = (process.env.META_APP_SECRET || this.config.get('app.metaAppSecret') || '').trim();
     if (!secret) {
-      // No app secret configured: allow only in non-production (local testing).
       return process.env.NODE_ENV !== 'production';
     }
     if (!rawBody || !signature) return false;
@@ -240,13 +472,6 @@ export class MetaWebhookService {
       return clean.length === expected.length && timingSafeEqual(Buffer.from(clean), Buffer.from(expected));
     } catch {
       return false;
-    }
-  }
-
-  /** Documents the future signature-validation hook without logging secrets. */
-  private noteSignatureHook(opts: WebhookReceiveOptions): void {
-    if (opts.signature && !opts.rawBody) {
-      this.logger.warn('Meta webhook: signature header present but rawBody unavailable');
     }
   }
 }

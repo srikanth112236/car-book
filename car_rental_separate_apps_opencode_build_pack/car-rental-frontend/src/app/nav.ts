@@ -177,6 +177,7 @@ export const ADMIN_NAV: NavItem[] = [
       { label: 'History of changes', to: '/admin/audit-logs', icon: 'dot', permission: 'settings.manage' },
       { label: 'Notification templates', to: '/admin/notification-templates', icon: 'bell', permission: 'settings.manage' },
   { label: 'Messaging and delivery', to: '/admin/messaging', icon: 'bell', permission: 'settings.manage' },
+  { label: 'Meta lead ads', to: '/admin/meta', icon: 'crm', permission: 'settings.manage' },
       { label: 'Notification operations', to: '/admin/notification-ops', icon: 'bell', permission: 'notifications.manage' },
       { label: 'Company', to: '/admin/settings', icon: 'dot', permission: 'settings.manage' },
       { label: 'Branches', to: '/admin/branches', icon: 'dot', permission: 'settings.manage', feature: 'multiBranch' },
