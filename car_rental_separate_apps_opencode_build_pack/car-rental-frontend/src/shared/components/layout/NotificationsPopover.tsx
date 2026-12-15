@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { Icon } from '@/shared/components/ui/Icon';
 import { useNotifications, useMarkNotificationRead, useMarkAllNotificationsRead } from '@/features/notifications/hooks/useNotifications';
 import { useRealtime, connectSocket } from '@/lib/socket';
+import { useRealtimeSocket } from '@/shared/providers/RealtimeSocketProvider';
 import { useToast } from '@/shared/components/feedback/Toast';
 import { useAuthStore, readPersistedSession } from '@/app/store';
 import { useQueryClient } from '@tanstack/react-query';
@@ -26,6 +27,8 @@ export function NotificationsPopover() {
   const toast = useToast();
   const qc = useQueryClient();
   const token = readPersistedSession()?.accessToken;
+  const { socket, isConnected } = useRealtimeSocket();
+  const lastToastRef = useRef<{ id: string; at: number } | null>(null);
 
   const { data } = useNotifications(undefined, 1, 10);
   const markReadMutation = useMarkNotificationRead();
@@ -41,7 +44,7 @@ export function NotificationsPopover() {
 
   // Real-time socket event listener for live notifications
   useRealtime<{ id: string; title: string; body?: string; event: string; data?: any }>(
-    'notification',
+    'notification:legacy',
     (payload) => {
       toast(`🔔 ${payload.title}${payload.body ? `: ${payload.body}` : ''}`, 'info');
       void qc.invalidateQueries({ queryKey: ['notifications'] });
@@ -51,6 +54,30 @@ export function NotificationsPopover() {
     },
     Boolean(token),
   );
+
+  const handleIncoming = (payload: any, allowToast: boolean) => {
+    const now = Date.now();
+    const id = String(payload?.id ?? '');
+    const duplicate =
+      id && lastToastRef.current?.id === id && now - lastToastRef.current.at < 1500;
+    if (allowToast && !duplicate && payload?.id) {
+      lastToastRef.current = { id, at: now };
+      toast(`${payload.title}${payload.body ? `: ${payload.body}` : ''}`, 'info');
+    }
+    void qc.invalidateQueries({ queryKey: ['notifications'] });
+    void qc.invalidateQueries({ queryKey: ['sales'] });
+    void qc.invalidateQueries({ queryKey: ['leads'] });
+    void qc.invalidateQueries({ queryKey: ['lead'] });
+  };
+
+  // N4 granular event (toast + refresh); legacy event only refreshes so the
+  // dual emission from older servers never double-toasts.
+  useRealtime<any>('notification:new', (payload) => handleIncoming(payload, true), Boolean(token));
+  useRealtime<any>('notification', (payload) => handleIncoming(payload, false), Boolean(token));
+  useRealtime<any>('notification:read', () => void qc.invalidateQueries({ queryKey: ['notifications'] }), Boolean(token));
+  useRealtime<any>('notification:read_all', () => void qc.invalidateQueries({ queryKey: ['notifications'] }), Boolean(token));
+  useRealtime<any>('notification:cleared', () => void qc.invalidateQueries({ queryKey: ['notifications'] }), Boolean(token));
+  void socket;
 
   // Close popover when clicking outside
   useEffect(() => {
@@ -68,7 +95,15 @@ export function NotificationsPopover() {
   const handleNotificationClick = (id: string, linkData?: any) => {
     markReadMutation.mutate(id);
     setOpen(false);
-    if (linkData?.leadId) {
+    const deepLink =
+      typeof linkData?.deepLink === 'string' &&
+      linkData.deepLink.startsWith('/') &&
+      !linkData.deepLink.startsWith('//')
+        ? linkData.deepLink
+        : '';
+    if (deepLink) {
+      navigate(deepLink);
+    } else if (linkData?.leadId) {
       navigate(`/admin/leads/${linkData.leadId}`);
     } else if (linkData?.bookingId) {
       navigate(`/admin/bookings/${linkData.bookingId}`);
@@ -105,6 +140,21 @@ export function NotificationsPopover() {
                   {unreadCount} unread
                 </span>
               )}
+              <span
+                data-testid="popover-live-status"
+                className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                  isConnected
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : 'bg-amber-50 text-amber-800'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    isConnected ? 'bg-emerald-500' : 'bg-amber-500'
+                  }`}
+                />
+                {isConnected ? 'Live' : 'Offline'}
+              </span>
             </div>
             {unreadCount > 0 && (
               <button
@@ -136,7 +186,14 @@ export function NotificationsPopover() {
                     }`}
                   />
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs font-bold text-ink truncate">{n.title}</p>
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-xs font-bold text-ink truncate">{n.title}</p>
+                      {n.data?.category && (
+                        <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-600">
+                          {String(n.data.category)}
+                        </span>
+                      )}
+                    </div>
                     {n.body && <p className="mt-0.5 text-xs text-ink-soft line-clamp-2">{n.body}</p>}
                     <span className="mt-1 block text-[10px] text-ink-mute">{timeAgo(n.createdAt)}</span>
                   </div>

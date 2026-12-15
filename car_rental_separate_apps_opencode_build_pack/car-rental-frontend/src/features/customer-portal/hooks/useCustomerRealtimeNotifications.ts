@@ -70,12 +70,17 @@ export function useCustomerRealtimeNotifications() {
     window.addEventListener('focus', onFocus);
 
     let socket: ReturnType<typeof connectSocket> | null = null;
+    const reload = () => void load();
     try {
       socket = connectSocket(customerToken());
       setIsConnected(Boolean(socket?.connected));
       socket?.on('connect', () => setIsConnected(true));
       socket?.on('disconnect', () => setIsConnected(false));
-      socket?.on('notification', () => void load());
+      socket?.on('notification:new', reload);
+      socket?.on('notification', reload);
+      socket?.on('notification:read', reload);
+      socket?.on('notification:read_all', reload);
+      socket?.on('notification:cleared', reload);
     } catch {
       socket = null;
       setIsConnected(false);
@@ -86,7 +91,11 @@ export function useCustomerRealtimeNotifications() {
       window.removeEventListener('focus', onFocus);
       socket?.off('connect');
       socket?.off('disconnect');
-      socket?.off('notification');
+      socket?.off('notification:new', reload);
+      socket?.off('notification', reload);
+      socket?.off('notification:read', reload);
+      socket?.off('notification:read_all', reload);
+      socket?.off('notification:cleared', reload);
     };
   }, [phone, load]);
 

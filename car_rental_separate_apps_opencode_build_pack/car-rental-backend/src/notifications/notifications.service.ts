@@ -25,6 +25,7 @@ import { Driver, DriverDocument } from '../fleet/schemas/driver.schema';
 import { Customer, CustomerDocument } from '../crm/schemas/customer.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import {
+  NOTIFICATION_EVENTS,
   isIgnoredNotificationEvent,
   isNotificationEventKey,
   notificationBodyFor,
@@ -540,14 +541,17 @@ export class NotificationsService implements OnModuleInit {
           createdAt: n.createdAt ?? new Date(),
           status: n.status,
         };
-        // A targeted notification must never leak over the whole company room.
-        if (n.userId) {
-          this.realtime.emitToUser(String(n.userId), 'notification', payload);
-        } else if (n.customerId) {
-          this.realtime.emitToCustomerId(String(n.customerId), 'notification', payload);
-        } else {
-          this.realtime.emitToCompany(n.companyId, 'notification', payload);
-        }
+        // Legacy generic event kept for older clients; granular N4 event
+        // carries unread badge count + category/template metadata.
+        this.emitToNotificationPrincipal(n, 'notification', payload);
+        const unreadCount = await this.unreadCountForNotification(n);
+        this.emitToNotificationPrincipal(n, 'notification:new', {
+          ...payload,
+          channel: 'in-app',
+          category: n.data?.category,
+          templateKey: n.data?.templateKey,
+          unreadCount,
+        });
       }
     } catch (err: any) {
       n.lastError = err.message;
@@ -595,18 +599,80 @@ export class NotificationsService implements OnModuleInit {
     return n;
   }
 
-  async list(user: AuthUser, q: any) {
+  private emitToNotificationPrincipal(
+    n: { userId?: string; customerId?: string; companyId: string },
+    event: string,
+    data: any,
+  ) {
+    try {
+      // A targeted notification must never leak over the whole company room.
+      if (n.userId) {
+        this.realtime.emitToUser(String(n.userId), event, data);
+      } else if (n.customerId) {
+        this.realtime.emitToCustomerId(String(n.customerId), event, data);
+      } else {
+        this.realtime.emitToCompany(n.companyId, event, data);
+      }
+    } catch {
+      /* realtime delivery must never break persistence */
+    }
+  }
+
+  private async safeCount(filter: any): Promise<number | undefined> {
+    try {
+      if (typeof (this.model as any).countDocuments !== 'function') return undefined;
+      return await this.model.countDocuments(filter);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async unreadCountForNotification(n: {
+    companyId: string;
+    userId?: string;
+    customerId?: string;
+  }): Promise<number | undefined> {
+    if (n.userId) {
+      return this.safeCount({
+        companyId: n.companyId,
+        channel: 'in-app',
+        status: { $ne: 'read' },
+        $or: [
+          { userId: String(n.userId) },
+          { userId: { $exists: false } },
+          { userId: null },
+        ],
+      });
+    }
+    if (n.customerId) {
+      return this.safeCount({
+        companyId: n.companyId,
+        channel: 'in-app',
+        status: { $ne: 'read' },
+        customerId: String(n.customerId),
+      });
+    }
+    return this.safeCount({
+      companyId: n.companyId,
+      channel: 'in-app',
+      status: { $ne: 'read' },
+    });
+  }
+
+  private buildListBaseFilter(user: AuthUser, q: any = {}): any {
     const filter: any = { companyId: user.companyId };
-    if (q.status && q.status !== 'all') {
-      if (q.status === 'unread') filter.status = { $ne: 'read' };
-      else filter.status = q.status;
+    // Notification centre is an in-app feed; pass channel=all (or another
+    // channel) for delivery inspection/outbox views.
+    if (q.channel && q.channel !== 'all') {
+      filter.channel = String(q.channel);
+    } else if (!q.channel) {
+      filter.channel = 'in-app';
     }
     if (q.userId && String(q.userId) !== String(user.sub)) {
       // Users may only see notifications targeted to them or company-wide.
       filter.userId = user.sub;
     }
-    if (q.event) filter.event = q.event;
-    const and: any[] = filter.$and ?? [];
+    const and: any[] = Array.isArray(filter.$and) ? filter.$and : [];
     and.push({
       $or: [
         { userId: user.sub },
@@ -614,6 +680,25 @@ export class NotificationsService implements OnModuleInit {
         { userId: null },
       ],
     });
+    if (q.event) and.push({ event: String(q.event) });
+    if (q.category) {
+      const keys = NOTIFICATION_EVENTS.filter((def) => def.category === String(q.category)).map(
+        (def) => def.key,
+      );
+      and.push({ event: { $in: keys.length ? keys : ['__none__'] } });
+    }
+    if (q.search && String(q.search).trim()) {
+      const text = String(q.search)
+        .trim()
+        .slice(0, 100)
+        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      and.push({
+        $or: [
+          { title: { $regex: text, $options: 'i' } },
+          { body: { $regex: text, $options: 'i' } },
+        ],
+      });
+    }
     if (q.branchId && q.branchId !== 'all') {
       assertBranchAccess(user, q.branchId);
       filter.branchId = q.branchId;
@@ -627,13 +712,28 @@ export class NotificationsService implements OnModuleInit {
       });
     }
     filter.$and = and;
+    return filter;
+  }
+
+  private async unreadCountForUser(user: AuthUser): Promise<number | undefined> {
+    const base = this.buildListBaseFilter(user, {});
+    return this.safeCount({ ...base, status: { $ne: 'read' } });
+  }
+
+  async list(user: AuthUser, q: any) {
+    const base = this.buildListBaseFilter(user, q);
+    const filter: any = { ...base };
+    if (q.status && q.status !== 'all') {
+      if (q.status === 'unread') filter.status = { $ne: 'read' };
+      else filter.status = String(q.status);
+    }
     const page = parseInt(q.page ?? '1', 10) || 1;
     const limit = Math.min(parseInt(q.limit ?? '20', 10) || 20, 100);
 
     const [items, total, unreadCount] = await Promise.all([
       this.model.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
       this.model.countDocuments(filter),
-      this.model.countDocuments({ ...filter, status: { $ne: 'read' } }),
+      this.model.countDocuments({ ...base, status: { $ne: 'read' } }),
     ]);
 
     return {
@@ -665,16 +765,31 @@ export class NotificationsService implements OnModuleInit {
         },
       ];
     }
-    return this.model.findOneAndUpdate(
+    const updated = await this.model.findOneAndUpdate(
       filter,
       { $set: { status: 'read', readAt: new Date() } },
       { new: true },
     );
+    if (updated) {
+      const unreadCount = await this.unreadCountForUser(user);
+      try {
+        this.realtime.emitToUser(String(user.sub), 'notification:read', {
+          id: String((updated as any)._id),
+          status: 'read',
+          readAt: (updated as any).readAt,
+          unreadCount,
+        });
+      } catch {
+        /* ignore */
+      }
+    }
+    return updated;
   }
 
   async markAllRead(user: AuthUser) {
     const filter: any = {
       companyId: user.companyId,
+      channel: 'in-app',
       status: { $ne: 'read' },
       $or: [
         { userId: user.sub },
@@ -694,12 +809,21 @@ export class NotificationsService implements OnModuleInit {
       ];
     }
     await this.model.updateMany(filter, { $set: { status: 'read', readAt: new Date() } });
+    try {
+      this.realtime.emitToUser(String(user.sub), 'notification:read_all', {
+        success: true,
+        unreadCount: 0,
+      });
+    } catch {
+      /* ignore */
+    }
     return { success: true };
   }
 
   async clearRead(user: AuthUser) {
     const filter: any = {
       companyId: user.companyId,
+      channel: 'in-app',
       status: 'read',
       $or: [
         { userId: user.sub },
@@ -718,7 +842,17 @@ export class NotificationsService implements OnModuleInit {
         },
       ];
     }
-    await this.model.deleteMany(filter);
+    const result: any = await this.model.deleteMany(filter);
+    const unreadCount = await this.unreadCountForUser(user);
+    try {
+      this.realtime.emitToUser(String(user.sub), 'notification:cleared', {
+        success: true,
+        cleared: result?.deletedCount ?? 0,
+        unreadCount,
+      });
+    } catch {
+      /* ignore */
+    }
     return { success: true };
   }
 }

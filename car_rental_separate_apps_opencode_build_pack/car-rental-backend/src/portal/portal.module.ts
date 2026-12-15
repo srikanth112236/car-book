@@ -40,6 +40,7 @@ import { FinanceModule } from '../finance/finance.module';
 import { CrmModule } from '../crm/crm.module';
 import { ContentModule } from '../content/content.module';
 import { RewardsModule } from '../rewards/rewards.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
   imports: [
@@ -80,6 +81,7 @@ import { RewardsModule } from '../rewards/rewards.module';
     RewardsModule,
     UploadsModule,
     ContractsModule,
+    NotificationsModule,
   ],
   providers: [PortalService, PublicBookingService],
   controllers: [PortalController, PublicBookingController],

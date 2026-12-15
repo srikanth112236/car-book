@@ -27,10 +27,24 @@ export interface NotificationsListResponse {
   };
 }
 
+export interface NotificationListFilters {
+  category?: string;
+  search?: string;
+  channel?: string;
+}
+
 export const notificationsApi = {
-  list: (status?: string, page = 1, limit = 50): Promise<NotificationsListResponse> => {
+  list: (
+    status?: string,
+    page = 1,
+    limit = 50,
+    filters: NotificationListFilters = {},
+  ): Promise<NotificationsListResponse> => {
     const params = new URLSearchParams();
     if (status) params.append('status', status);
+    if (filters.category) params.append('category', filters.category);
+    if (filters.search) params.append('search', filters.search);
+    if (filters.channel) params.append('channel', filters.channel);
     params.append('page', String(page));
     params.append('limit', String(limit));
     return api<NotificationsListResponse>(`/notifications?${params.toString()}`).catch(() => ({

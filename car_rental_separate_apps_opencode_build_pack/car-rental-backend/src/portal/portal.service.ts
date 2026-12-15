@@ -1,4 +1,11 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, isValidObjectId } from 'mongoose';
@@ -46,6 +53,7 @@ import {
   notificationPreferenceCatalog,
   sanitizeNotificationPreferences,
 } from '../notifications/notification-preferences';
+import { RealtimeGateway } from '../notifications/realtime.gateway';
 
 /**
  * Public customer-portal APIs. Minimal fields only — never staff data,
@@ -92,6 +100,7 @@ export class PortalService {
     @InjectModel(DepositTransaction.name) private deposits: Model<DepositTransactionDocument>,
     @InjectModel(RefundRequest.name) private refundRequests: Model<RefundRequestDocument>,
     private readonly catalogue: CatalogueProjectionService,
+    @Optional() private readonly realtime?: RealtimeGateway,
   ) {}
 
   private companyOf(explicit?: string): string {
@@ -278,6 +287,23 @@ export class PortalService {
       { new: true },
     ).lean();
     if (!updated) throw new NotFoundException('Notification not found');
+    try {
+      if (updated.customerId) {
+        this.realtime?.emitToCustomerId(String(updated.customerId), 'notification:read', {
+          id,
+          status: 'read',
+          readAt: updated.readAt,
+        });
+      } else if (updated.userId) {
+        this.realtime?.emitToUser(String(updated.userId), 'notification:read', {
+          id,
+          status: 'read',
+          readAt: updated.readAt,
+        });
+      }
+    } catch {
+      /* realtime read sync must not break the HTTP response */
+    }
     return { success: true, id };
   }
 
@@ -316,11 +342,21 @@ export class PortalService {
   }
 
   async markAllCustomerNotificationsRead(payload: any) {
-    const { filter } = await this.notificationScope(payload);
+    const { customer, filter } = await this.notificationScope(payload);
     await this.notifications.updateMany(
       { ...filter, status: { $ne: 'read' }, readAt: { $exists: false } },
       { $set: { status: 'read', readAt: new Date() } },
     );
+    try {
+      if (customer?._id) {
+        this.realtime?.emitToCustomerId(String(customer._id), 'notification:read_all', {
+          success: true,
+          unreadCount: 0,
+        });
+      }
+    } catch {
+      /* ignore */
+    }
     return { success: true };
   }
 
