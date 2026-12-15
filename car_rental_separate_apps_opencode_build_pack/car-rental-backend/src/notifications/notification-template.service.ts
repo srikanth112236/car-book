@@ -280,6 +280,9 @@ export interface TemplateFields {
   body: string;
   htmlBody?: string;
   deepLink?: string;
+  dltTemplateId?: string;
+  whatsappTemplateName?: string;
+  whatsappLanguage?: string;
 }
 
 export function builtInTemplate(
@@ -437,25 +440,97 @@ export class NotificationTemplateService implements OnModuleInit {
         deepLink = rawLink;
       }
     }
+    let dltTemplateId: string | undefined;
+    if (input?.dltTemplateId !== undefined && input.dltTemplateId !== null) {
+      const rawDlt = String(input.dltTemplateId).trim();
+      if (rawDlt) {
+        if (channel !== 'sms') {
+          throw new BadRequestException('dltTemplateId is only supported for sms templates');
+        }
+        if (rawDlt.length > 128 || !/^[A-Za-z0-9_-]+$/.test(rawDlt)) {
+          throw new BadRequestException(
+            'Template dltTemplateId must contain only letters, numbers, underscore or hyphen (max 128)',
+          );
+        }
+        dltTemplateId = rawDlt;
+      }
+    }
+    let whatsappTemplateName: string | undefined;
+    let whatsappLanguage: string | undefined;
+    if (input?.whatsappTemplateName !== undefined && input.whatsappTemplateName !== null) {
+      const rawName = String(input.whatsappTemplateName).trim();
+      if (rawName) {
+        if (channel !== 'whatsapp') {
+          throw new BadRequestException(
+            'whatsappTemplateName is only supported for whatsapp templates',
+          );
+        }
+        if (!/^[a-z0-9_]{1,128}$/.test(rawName)) {
+          throw new BadRequestException(
+            'Template whatsappTemplateName must be lowercase letters, numbers or underscore (max 128)',
+          );
+        }
+        whatsappTemplateName = rawName;
+      }
+    }
+    if (input?.whatsappLanguage !== undefined && input.whatsappLanguage !== null) {
+      const rawLang = String(input.whatsappLanguage).trim();
+      if (rawLang) {
+        if (channel !== 'whatsapp') {
+          throw new BadRequestException(
+            'whatsappLanguage is only supported for whatsapp templates',
+          );
+        }
+        if (!/^[a-z]{2}(_[A-Z]{2})?$/.test(rawLang)) {
+          throw new BadRequestException(
+            'Template whatsappLanguage must be a code such as en_US',
+          );
+        }
+        whatsappLanguage = rawLang;
+      }
+    }
+    if (whatsappTemplateName && !whatsappLanguage) whatsappLanguage = 'en_US';
     for (const text of [title, body, htmlBody, deepLink]) {
       if (text) extractTemplateVariables(text);
     }
     // Preview-time sanity: variables referenced must at least be syntactically valid.
     const sample = samplePayloadFor(def);
-    const missing = this.collectVariables({ title, body, htmlBody, deepLink }).filter(
-      (name) => contextValue(sample, name) === undefined,
-    );
+    const missing = this.collectVariables({
+      title,
+      body,
+      htmlBody,
+      deepLink,
+      dltTemplateId,
+      whatsappTemplateName,
+      whatsappLanguage,
+    }).filter((name) => contextValue(sample, name) === undefined);
     if (missing.length) {
       throw new BadRequestException(
         `Unknown template variable(s) for ${def.key}: ${missing.join(', ')}`,
       );
     }
-    return { title, body, htmlBody, deepLink };
+    return {
+      title,
+      body,
+      ...(htmlBody !== undefined ? { htmlBody } : {}),
+      ...(deepLink !== undefined ? { deepLink } : {}),
+      ...(dltTemplateId !== undefined ? { dltTemplateId } : {}),
+      ...(whatsappTemplateName !== undefined ? { whatsappTemplateName } : {}),
+      ...(whatsappLanguage !== undefined ? { whatsappLanguage } : {}),
+    };
   }
 
   private collectVariables(fields: Partial<TemplateFields>): string[] {
     const names = new Set<string>();
-    for (const text of [fields.title, fields.body, fields.htmlBody, fields.deepLink]) {
+    for (const text of [
+      fields.title,
+      fields.body,
+      fields.htmlBody,
+      fields.deepLink,
+      fields.dltTemplateId,
+      fields.whatsappTemplateName,
+      fields.whatsappLanguage,
+    ]) {
       if (!text) continue;
       for (const name of extractTemplateVariables(String(text))) names.add(name);
     }
@@ -504,6 +579,11 @@ export class NotificationTemplateService implements OnModuleInit {
       body,
       ...(htmlBody ? { htmlBody } : {}),
       ...(deepLink ? { deepLink } : {}),
+      ...(fields.dltTemplateId ? { dltTemplateId: fields.dltTemplateId } : {}),
+      ...(fields.whatsappTemplateName
+        ? { whatsappTemplateName: fields.whatsappTemplateName }
+        : {}),
+      ...(fields.whatsappLanguage ? { whatsappLanguage: fields.whatsappLanguage } : {}),
       variablesUsed: refs,
       missingVariables,
       source: meta.source,
@@ -560,6 +640,11 @@ export class NotificationTemplateService implements OnModuleInit {
           body: doc.body,
           ...(doc.htmlBody ? { htmlBody: doc.htmlBody } : {}),
           ...(doc.deepLink ? { deepLink: doc.deepLink } : {}),
+          ...(doc.dltTemplateId ? { dltTemplateId: doc.dltTemplateId } : {}),
+          ...(doc.whatsappTemplateName
+            ? { whatsappTemplateName: doc.whatsappTemplateName }
+            : {}),
+          ...(doc.whatsappLanguage ? { whatsappLanguage: doc.whatsappLanguage } : {}),
         } as TemplateFields,
         locked: templateIsLocked(def),
         locale: loc,
@@ -616,6 +701,9 @@ export class NotificationTemplateService implements OnModuleInit {
       body: doc.body,
       htmlBody: doc.htmlBody,
       deepLink: doc.deepLink,
+      dltTemplateId: doc.dltTemplateId,
+      whatsappTemplateName: doc.whatsappTemplateName,
+      whatsappLanguage: doc.whatsappLanguage,
       status: doc.status,
       active: Boolean(doc.active),
       version: Number(doc.version) || 1,
@@ -805,6 +893,14 @@ export class NotificationTemplateService implements OnModuleInit {
       body: dto?.body ?? existing.body,
       htmlBody: dto?.htmlBody !== undefined ? dto.htmlBody : existing.htmlBody,
       deepLink: dto?.deepLink !== undefined ? dto.deepLink : existing.deepLink,
+      dltTemplateId:
+        dto?.dltTemplateId !== undefined ? dto.dltTemplateId : existing.dltTemplateId,
+      whatsappTemplateName:
+        dto?.whatsappTemplateName !== undefined
+          ? dto.whatsappTemplateName
+          : existing.whatsappTemplateName,
+      whatsappLanguage:
+        dto?.whatsappLanguage !== undefined ? dto.whatsappLanguage : existing.whatsappLanguage,
     });
     const status =
       dto?.status === 'draft'
@@ -818,6 +914,9 @@ export class NotificationTemplateService implements OnModuleInit {
 
     if (existing.status === 'draft') {
       Object.assign(existing, fields, {
+        dltTemplateId: fields.dltTemplateId,
+        whatsappTemplateName: fields.whatsappTemplateName,
+        whatsappLanguage: fields.whatsappLanguage,
         updatedBy: user.sub,
         status,
         active: status === 'published',
@@ -899,6 +998,11 @@ export class NotificationTemplateService implements OnModuleInit {
         body: doc.body,
         ...(doc.htmlBody ? { htmlBody: doc.htmlBody } : {}),
         ...(doc.deepLink ? { deepLink: doc.deepLink } : {}),
+        ...(doc.dltTemplateId ? { dltTemplateId: doc.dltTemplateId } : {}),
+        ...(doc.whatsappTemplateName
+          ? { whatsappTemplateName: doc.whatsappTemplateName }
+          : {}),
+        ...(doc.whatsappLanguage ? { whatsappLanguage: doc.whatsappLanguage } : {}),
         status: 'published',
         active: true,
         version,
@@ -973,6 +1077,14 @@ export class NotificationTemplateService implements OnModuleInit {
       body: body?.body ?? doc.body,
       htmlBody: body?.htmlBody !== undefined ? body.htmlBody : doc.htmlBody,
       deepLink: body?.deepLink !== undefined ? body.deepLink : doc.deepLink,
+      dltTemplateId:
+        body?.dltTemplateId !== undefined ? body.dltTemplateId : doc.dltTemplateId,
+      whatsappTemplateName:
+        body?.whatsappTemplateName !== undefined
+          ? body.whatsappTemplateName
+          : doc.whatsappTemplateName,
+      whatsappLanguage:
+        body?.whatsappLanguage !== undefined ? body.whatsappLanguage : doc.whatsappLanguage,
     });
     const sampleData = { ...samplePayloadFor(def), ...(body?.sampleData || {}) };
     const rendered = this.renderFields(def, fields, sampleData, {
@@ -1001,6 +1113,14 @@ export class NotificationTemplateService implements OnModuleInit {
       body: body?.body ?? doc.body,
       htmlBody: body?.htmlBody !== undefined ? body.htmlBody : doc.htmlBody,
       deepLink: body?.deepLink !== undefined ? body.deepLink : doc.deepLink,
+      dltTemplateId:
+        body?.dltTemplateId !== undefined ? body.dltTemplateId : doc.dltTemplateId,
+      whatsappTemplateName:
+        body?.whatsappTemplateName !== undefined
+          ? body.whatsappTemplateName
+          : doc.whatsappTemplateName,
+      whatsappLanguage:
+        body?.whatsappLanguage !== undefined ? body.whatsappLanguage : doc.whatsappLanguage,
     });
     return this.dispatchTest(user, def, channel, doc.locale, fields, body?.sampleData);
   }
@@ -1067,6 +1187,9 @@ export class NotificationTemplateService implements OnModuleInit {
               body: platformDoc.body,
               htmlBody: platformDoc.htmlBody,
               deepLink: platformDoc.deepLink,
+              dltTemplateId: platformDoc.dltTemplateId,
+              whatsappTemplateName: platformDoc.whatsappTemplateName,
+              whatsappLanguage: platformDoc.whatsappLanguage,
             }
           : { templateId: null, version: 0, ...built };
         const latestOverride = tenantLatest.get(tuple);
@@ -1084,6 +1207,15 @@ export class NotificationTemplateService implements OnModuleInit {
               body: effectiveDoc.body,
               ...(effectiveDoc.htmlBody ? { htmlBody: effectiveDoc.htmlBody } : {}),
               ...(effectiveDoc.deepLink ? { deepLink: effectiveDoc.deepLink } : {}),
+              ...(effectiveDoc.dltTemplateId
+                ? { dltTemplateId: effectiveDoc.dltTemplateId }
+                : {}),
+              ...(effectiveDoc.whatsappTemplateName
+                ? { whatsappTemplateName: effectiveDoc.whatsappTemplateName }
+                : {}),
+              ...(effectiveDoc.whatsappLanguage
+                ? { whatsappLanguage: effectiveDoc.whatsappLanguage }
+                : {}),
             }
           : built;
         rows.push({
@@ -1139,7 +1271,12 @@ export class NotificationTemplateService implements OnModuleInit {
         : null;
     if (existingDraft) {
       const before = existingDraft.toObject();
-      Object.assign(existingDraft, fields, { updatedBy: user.sub });
+      Object.assign(existingDraft, fields, {
+        dltTemplateId: fields.dltTemplateId,
+        whatsappTemplateName: fields.whatsappTemplateName,
+        whatsappLanguage: fields.whatsappLanguage,
+        updatedBy: user.sub,
+      });
       await existingDraft.save();
       await this.writeAudit(user, 'notification_template.updated', existingDraft, before, existingDraft.toObject());
       return {
@@ -1227,6 +1364,14 @@ export class NotificationTemplateService implements OnModuleInit {
       body: body?.body ?? base.body,
       htmlBody: body?.htmlBody !== undefined ? body.htmlBody : base.htmlBody,
       deepLink: body?.deepLink !== undefined ? body.deepLink : base.deepLink,
+      dltTemplateId:
+        body?.dltTemplateId !== undefined ? body.dltTemplateId : base.dltTemplateId,
+      whatsappTemplateName:
+        body?.whatsappTemplateName !== undefined
+          ? body.whatsappTemplateName
+          : base.whatsappTemplateName,
+      whatsappLanguage:
+        body?.whatsappLanguage !== undefined ? body.whatsappLanguage : base.whatsappLanguage,
     });
     const sampleData = { ...samplePayloadFor(def), ...(body?.sampleData || {}) };
     const rendered = this.renderFields(def, fields, sampleData, {
@@ -1251,6 +1396,14 @@ export class NotificationTemplateService implements OnModuleInit {
       body: body?.body ?? base.body,
       htmlBody: body?.htmlBody !== undefined ? body.htmlBody : base.htmlBody,
       deepLink: body?.deepLink !== undefined ? body.deepLink : base.deepLink,
+      dltTemplateId:
+        body?.dltTemplateId !== undefined ? body.dltTemplateId : base.dltTemplateId,
+      whatsappTemplateName:
+        body?.whatsappTemplateName !== undefined
+          ? body.whatsappTemplateName
+          : base.whatsappTemplateName,
+      whatsappLanguage:
+        body?.whatsappLanguage !== undefined ? body.whatsappLanguage : base.whatsappLanguage,
     });
     return this.dispatchTest(user, def, channel, locale, fields, body?.sampleData);
   }
@@ -1369,6 +1522,11 @@ export class NotificationTemplateService implements OnModuleInit {
       title: rendered.title,
       body: rendered.body,
       ...(rendered.htmlBody ? { htmlBody: rendered.htmlBody } : {}),
+      ...(rendered.dltTemplateId ? { dltTemplateId: rendered.dltTemplateId } : {}),
+      ...(rendered.whatsappTemplateName
+        ? { whatsappTemplateName: rendered.whatsappTemplateName }
+        : {}),
+      ...(rendered.whatsappLanguage ? { whatsappLanguage: rendered.whatsappLanguage } : {}),
       data: {
         ...sampleData,
         ...(rendered.deepLink ? { deepLink: rendered.deepLink } : {}),

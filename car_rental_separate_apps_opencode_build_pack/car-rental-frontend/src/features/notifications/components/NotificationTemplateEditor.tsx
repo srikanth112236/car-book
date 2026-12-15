@@ -62,6 +62,11 @@ export function NotificationTemplateEditor({
   const [body, setBody] = useState(initial.body || '');
   const [htmlBody, setHtmlBody] = useState(initial.htmlBody || '');
   const [deepLink, setDeepLink] = useState(initial.deepLink || '');
+  const [dltTemplateId, setDltTemplateId] = useState(initial.dltTemplateId || '');
+  const [whatsappTemplateName, setWhatsappTemplateName] = useState(
+    initial.whatsappTemplateName || '',
+  );
+  const [whatsappLanguage, setWhatsappLanguage] = useState(initial.whatsappLanguage || '');
   const [preview, setPreview] = useState<TemplatePreview | null>(null);
   const [previewError, setPreviewError] = useState('');
   const [versions, setVersions] = useState<TemplateVersionRow[] | null>(null);
@@ -73,6 +78,8 @@ export function NotificationTemplateEditor({
     body,
     ...(channel === 'email' ? { htmlBody } : {}),
     deepLink,
+    ...(channel === 'sms' ? { dltTemplateId } : {}),
+    ...(channel === 'whatsapp' ? { whatsappTemplateName, whatsappLanguage } : {}),
   });
 
   const runPreview = async () => {
@@ -230,6 +237,48 @@ export function NotificationTemplateEditor({
               disabled={readOnly}
               placeholder="<p>Hello {{customerName}}, ...</p>"
             />
+          </div>
+        )}
+        {channel === 'sms' && (
+          <div>
+            <label htmlFor="tpl-dlt" className="field-label">
+              DLT template ID (optional, India SMS compliance)
+            </label>
+            <Input
+              id="tpl-dlt"
+              value={dltTemplateId}
+              onChange={(e) => setDltTemplateId(e.target.value)}
+              disabled={readOnly}
+              placeholder="1207161234567890123"
+            />
+          </div>
+        )}
+        {channel === 'whatsapp' && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="tpl-wa-name" className="field-label">
+                WhatsApp template name (optional)
+              </label>
+              <Input
+                id="tpl-wa-name"
+                value={whatsappTemplateName}
+                onChange={(e) => setWhatsappTemplateName(e.target.value)}
+                disabled={readOnly}
+                placeholder="booking_confirmed"
+              />
+            </div>
+            <div>
+              <label htmlFor="tpl-wa-lang" className="field-label">
+                WhatsApp template language
+              </label>
+              <Input
+                id="tpl-wa-lang"
+                value={whatsappLanguage}
+                onChange={(e) => setWhatsappLanguage(e.target.value)}
+                disabled={readOnly}
+                placeholder="en_US"
+              />
+            </div>
           </div>
         )}
         <div>

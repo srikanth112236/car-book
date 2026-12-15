@@ -279,6 +279,22 @@ export const portalApi = {
       body: JSON.stringify(input),
     });
   },
+  getNotificationPreferences: () => {
+    return pub<{ preferences: Record<string, any>; catalog: any }>(
+      '/portal/notification-preferences',
+      { headers: authHeaders() },
+    );
+  },
+  updateNotificationPreferences: (preferences: Record<string, any>) => {
+    return pub<{ preferences: Record<string, any>; catalog: any }>(
+      '/portal/notification-preferences',
+      {
+        method: 'PATCH',
+        headers: authHeaders(),
+        body: JSON.stringify({ preferences }),
+      },
+    );
+  },
   saveHandover: async (input: {
     bookingId: string;
     type: 'kyc' | 'pickup' | 'return';

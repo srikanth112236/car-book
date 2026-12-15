@@ -204,6 +204,9 @@ export function SuperadminNotificationTemplatesPage() {
                 body: selected.body,
                 htmlBody: selected.htmlBody || '',
                 deepLink: selected.deepLink || '',
+                dltTemplateId: selected.dltTemplateId || '',
+                whatsappTemplateName: selected.whatsappTemplateName || '',
+                whatsappLanguage: selected.whatsappLanguage || '',
               }}
               variables={selected.variables || (catalog.data?.find((item) => item.key === selected.key)?.variables ?? [])}
               sampleData={selected.sampleData || (catalog.data?.find((item) => item.key === selected.key)?.sampleData ?? {})}

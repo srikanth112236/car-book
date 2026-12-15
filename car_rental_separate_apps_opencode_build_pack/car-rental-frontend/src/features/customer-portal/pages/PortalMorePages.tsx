@@ -19,6 +19,8 @@ import { CameraCaptureModal } from '@/shared/components/ui/CameraCaptureModal';
 import { emitHandoverRealtimeEvent } from '@/shared/lib/realtime-handover';
 import { saveHandoverMedia } from '@/shared/lib/handover-db';
 import { SavedDriversVehiclesCard } from '@/features/customer-portal/components/CustomerP2Panels';
+import { NotificationPreferencesMatrix } from '@/features/notifications/components/NotificationPreferencesMatrix';
+import type { NotificationPreferenceCatalog } from '@/features/notifications/api/preferences.api';
 
 export function resolveImageUrl(url?: string): string {
   if (!url) return '';
@@ -406,6 +408,44 @@ export function PortalProfilePage() {
   const [pushNotify, setPushNotify] = useState<boolean>(true);
   const [marketingNotify, setMarketingNotify] = useState<boolean>(false);
   const [transactionalNotify, setTransactionalNotify] = useState<boolean>(true);
+  const [prefCatalog, setPrefCatalog] = useState<NotificationPreferenceCatalog | null>(null);
+  const [advancedPrefs, setAdvancedPrefs] = useState<Record<string, any>>({});
+
+  useEffect(() => {
+    let active = true;
+    portalApi
+      .getNotificationPreferences()
+      .then((res) => {
+        if (!active) return;
+        setPrefCatalog(res.catalog);
+        const prefs = res.preferences || {};
+        setAdvancedPrefs(prefs);
+        if (typeof prefs.whatsappNotify === 'boolean') setWhatsappNotify(prefs.whatsappNotify);
+        if (typeof prefs.smsNotify === 'boolean') setSmsNotify(prefs.smsNotify);
+        if (typeof prefs.emailNotify === 'boolean') setEmailNotify(prefs.emailNotify);
+        if (typeof prefs.pushNotify === 'boolean') setPushNotify(prefs.pushNotify);
+        if (typeof prefs.marketingNotify === 'boolean') setMarketingNotify(prefs.marketingNotify);
+        if (typeof prefs.transactionalNotify === 'boolean') {
+          setTransactionalNotify(prefs.transactionalNotify);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [customer?._id, customer?.phone]);
+
+  const handlePreferenceMatrixChange = (next: Record<string, any>) => {
+    setAdvancedPrefs(next);
+    if (typeof next.whatsappNotify === 'boolean') setWhatsappNotify(next.whatsappNotify);
+    if (typeof next.smsNotify === 'boolean') setSmsNotify(next.smsNotify);
+    if (typeof next.emailNotify === 'boolean') setEmailNotify(next.emailNotify);
+    if (typeof next.pushNotify === 'boolean') setPushNotify(next.pushNotify);
+    if (typeof next.marketingNotify === 'boolean') setMarketingNotify(next.marketingNotify);
+    if (typeof next.transactionalNotify === 'boolean') {
+      setTransactionalNotify(next.transactionalNotify);
+    }
+  };
 
   // Load from backend / localStorage
   useEffect(() => {
@@ -685,6 +725,7 @@ export function PortalProfilePage() {
         savedAddresses: payload.savedAddresses,
         corporateGst: { companyName: payload.companyName, gstin: payload.gstin, gstAddress: payload.gstAddress },
         preferences: {
+          ...advancedPrefs,
           preferredClass: payload.preferredClass,
           acRequired: payload.acRequired,
           whatsappNotify: payload.whatsappNotify,
@@ -1721,84 +1762,19 @@ export function PortalProfilePage() {
 
                 <div className="space-y-3 pt-2">
                   <span className="text-xs font-bold text-slate-800 uppercase tracking-wider block">Notification Preferences</span>
-
-                  <label className="flex items-center gap-3 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={whatsappNotify}
-                      onChange={(e) => setWhatsappNotify(e.target.checked)}
-                      className="rounded text-sky-600 focus:ring-sky-500 h-4 w-4"
-                    />
-                    <div>
-                      <span className="font-bold text-slate-900 block">WhatsApp Booking & Driver Updates</span>
-                      <span className="text-slate-500">Receive driver details, ETA, and trip tracking links on WhatsApp</span>
-                    </div>
-                  </label>
-
-                  <label className="flex items-center gap-3 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={smsNotify}
-                      onChange={(e) => setSmsNotify(e.target.checked)}
-                      className="rounded text-sky-600 focus:ring-sky-500 h-4 w-4"
-                    />
-                    <div>
-                      <span className="font-bold text-slate-900 block">SMS Alerts & Reminders</span>
-                      <span className="text-slate-500">Receive departure time reminders and OTP verification SMS</span>
-                    </div>
-                  </label>
-
-                  <label className="flex items-center gap-3 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={emailNotify}
-                      onChange={(e) => setEmailNotify(e.target.checked)}
-                      className="rounded text-sky-600 focus:ring-sky-500 h-4 w-4"
-                    />
-                    <div>
-                      <span className="font-bold text-slate-900 block">Email receipts & contract copies</span>
-                      <span className="text-slate-500">Invoices, agreements and trip summaries by email</span>
-                    </div>
-                  </label>
-
-                  <label className="flex items-center gap-3 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={pushNotify}
-                      onChange={(e) => setPushNotify(e.target.checked)}
-                      className="rounded text-sky-600 focus:ring-sky-500 h-4 w-4"
-                    />
-                    <div>
-                      <span className="font-bold text-slate-900 block">Push notifications</span>
-                      <span className="text-slate-500">Driver arrival, trip updates and support replies in the browser</span>
-                    </div>
-                  </label>
-
-                  <label className="flex items-center gap-3 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={transactionalNotify}
-                      onChange={(e) => setTransactionalNotify(e.target.checked)}
-                      className="rounded text-sky-600 focus:ring-sky-500 h-4 w-4"
-                    />
-                    <div>
-                      <span className="font-bold text-slate-900 block">Transactional alerts</span>
-                      <span className="text-slate-500">Booking, payment, safety and contract messages. Recommended.</span>
-                    </div>
-                  </label>
-
-                  <label className="flex items-center gap-3 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={marketingNotify}
-                      onChange={(e) => setMarketingNotify(e.target.checked)}
-                      className="rounded text-sky-600 focus:ring-sky-500 h-4 w-4"
-                    />
-                    <div>
-                      <span className="font-bold text-slate-900 block">Offers & promotions</span>
-                      <span className="text-slate-500">Optional marketing messages and seasonal offers</span>
-                    </div>
-                  </label>
+                  <NotificationPreferencesMatrix
+                    preferences={{
+                      ...advancedPrefs,
+                      whatsappNotify,
+                      smsNotify,
+                      emailNotify,
+                      pushNotify,
+                      marketingNotify,
+                      transactionalNotify,
+                    }}
+                    catalog={prefCatalog}
+                    onChange={handlePreferenceMatrixChange}
+                  />
                 </div>
               </div>
 

@@ -7,6 +7,7 @@ import {
   Get,
   Headers,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -108,6 +109,24 @@ export class PortalController {
   async readAllNotifications(@Headers('authorization') authHeader?: string) {
     const payload = await this.portalUser(authHeader);
     return this.portal.markAllCustomerNotificationsRead(payload);
+  }
+
+  @Get('notification-preferences')
+  async getNotificationPreferences(@Headers('authorization') authHeader?: string) {
+    const payload = await this.portalUser(authHeader);
+    return this.portal.getNotificationPreferences(payload);
+  }
+
+  @Patch('notification-preferences')
+  async updateNotificationPreferences(
+    @Body() dto: { preferences?: Record<string, any> },
+    @Headers('authorization') authHeader?: string,
+  ) {
+    const payload = await this.portalUser(authHeader, true);
+    return this.portal.updateNotificationPreferences(
+      payload,
+      dto?.preferences ?? (dto as any) ?? {},
+    );
   }
 
   @Public()

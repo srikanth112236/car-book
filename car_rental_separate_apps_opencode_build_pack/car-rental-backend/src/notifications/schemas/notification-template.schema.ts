@@ -24,6 +24,14 @@ export class NotificationTemplate {
   htmlBody?: string;
   @Prop()
   deepLink?: string;
+  /** SMS DLT template identifier for provider-side template mapping. */
+  @Prop()
+  dltTemplateId?: string;
+  /** WhatsApp Cloud API template name/language for template messages. */
+  @Prop()
+  whatsappTemplateName?: string;
+  @Prop()
+  whatsappLanguage?: string;
   @Prop({ default: 'published', enum: ['draft', 'published', 'archived'], index: true })
   status: string;
   @Prop({ default: true, index: true })

@@ -7,6 +7,9 @@ export interface TemplateFieldsInput {
   body: string;
   htmlBody?: string;
   deepLink?: string;
+  dltTemplateId?: string;
+  whatsappTemplateName?: string;
+  whatsappLanguage?: string;
 }
 
 export interface TemplateVersionRow {
@@ -22,6 +25,9 @@ export interface TemplateVersionRow {
   body: string;
   htmlBody?: string;
   deepLink?: string;
+  dltTemplateId?: string;
+  whatsappTemplateName?: string;
+  whatsappLanguage?: string;
   status: 'draft' | 'published' | 'archived';
   active: boolean;
   version: number;
@@ -65,6 +71,9 @@ export interface TenantTemplateRow {
     body: string;
     htmlBody?: string;
     deepLink?: string;
+    dltTemplateId?: string;
+    whatsappTemplateName?: string;
+    whatsappLanguage?: string;
   };
   override: TemplateVersionRow | null;
   effective: {
@@ -72,6 +81,9 @@ export interface TenantTemplateRow {
     body: string;
     htmlBody?: string;
     deepLink?: string;
+    dltTemplateId?: string;
+    whatsappTemplateName?: string;
+    whatsappLanguage?: string;
     source: 'tenant' | 'platform' | 'builtin';
     version: number;
     active: boolean;
@@ -88,6 +100,9 @@ export interface TemplatePreview {
   body: string;
   htmlBody?: string;
   deepLink?: string;
+  dltTemplateId?: string;
+  whatsappTemplateName?: string;
+  whatsappLanguage?: string;
   variablesUsed: string[];
   missingVariables: string[];
   source: string;

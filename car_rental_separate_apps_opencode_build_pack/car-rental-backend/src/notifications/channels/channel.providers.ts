@@ -5,11 +5,15 @@ export interface ChannelMessage {
   title: string;
   body?: string;
   html?: string;
+  dltTemplateId?: string;
+  whatsappTemplateName?: string;
+  whatsappLanguage?: string;
   data?: Record<string, any>;
 }
 
 export interface ChannelProvider {
   readonly channel: string;
+  isConfigured?(): boolean;
   send(msg: ChannelMessage): Promise<{ delivered: boolean; reference?: string }>;
 }
 
@@ -17,6 +21,9 @@ export interface ChannelProvider {
 @Injectable()
 export class InAppProvider implements ChannelProvider {
   readonly channel = 'in-app';
+  isConfigured() {
+    return true;
+  }
   async send(_msg: ChannelMessage) {
     return { delivered: true, reference: 'in-app' };
   }
@@ -52,6 +59,14 @@ function escapeHtml(value: string) {
 export class EmailProvider implements ChannelProvider {
   readonly channel = 'email';
   private readonly logger = new Logger('Channel:email');
+
+  isConfigured() {
+    return Boolean(
+      process.env.RESEND_API_KEY ||
+        process.env.SENDGRID_API_KEY ||
+        process.env.EMAIL_WEBHOOK_URL,
+    );
+  }
 
   async send(msg: ChannelMessage) {
     const to = String(msg.to || '').trim();
@@ -133,6 +148,15 @@ export class SmsProvider implements ChannelProvider {
   readonly channel = 'sms';
   private readonly logger = new Logger('Channel:sms');
 
+  isConfigured() {
+    return Boolean(
+      process.env.SMS_WEBHOOK_URL ||
+        (process.env.TWILIO_ACCOUNT_SID &&
+          process.env.TWILIO_AUTH_TOKEN &&
+          process.env.TWILIO_FROM_NUMBER),
+    );
+  }
+
   async send(msg: ChannelMessage) {
     const to = String(msg.to || '').trim();
     if (!to) throw new Error('sms recipient missing');
@@ -140,6 +164,7 @@ export class SmsProvider implements ChannelProvider {
       await postJson(process.env.SMS_WEBHOOK_URL, {
         to,
         message: `${msg.title}${msg.body ? `\n${msg.body}` : ''}`,
+        ...(msg.dltTemplateId ? { dltTemplateId: msg.dltTemplateId } : {}),
         data: msg.data,
       }, process.env.SMS_WEBHOOK_TOKEN ? { authorization: `Bearer ${process.env.SMS_WEBHOOK_TOKEN}` } : {});
       return { delivered: true, reference: 'sms-webhook' };
@@ -176,6 +201,13 @@ export class WhatsappProvider implements ChannelProvider {
   readonly channel = 'whatsapp';
   private readonly logger = new Logger('Channel:whatsapp');
 
+  isConfigured() {
+    return Boolean(
+      process.env.WHATSAPP_WEBHOOK_URL ||
+        (process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID),
+    );
+  }
+
   async send(msg: ChannelMessage) {
     const to = String(msg.to || '').trim();
     if (!to) throw new Error('whatsapp recipient missing');
@@ -183,19 +215,43 @@ export class WhatsappProvider implements ChannelProvider {
       await postJson(process.env.WHATSAPP_WEBHOOK_URL, {
         to,
         text: `${msg.title}${msg.body ? `\n${msg.body}` : ''}`,
+        ...(msg.whatsappTemplateName
+          ? {
+              templateName: msg.whatsappTemplateName,
+              templateLanguage: msg.whatsappLanguage || 'en_US',
+            }
+          : {}),
         data: msg.data,
       }, process.env.WHATSAPP_WEBHOOK_TOKEN ? { authorization: `Bearer ${process.env.WHATSAPP_WEBHOOK_TOKEN}` } : {});
       return { delivered: true, reference: 'whatsapp-webhook' };
     }
     if (process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) {
+      const textBody = `${msg.title}${msg.body ? `\n${msg.body}` : ''}`;
+      const body = msg.whatsappTemplateName
+        ? {
+            messaging_product: 'whatsapp',
+            to,
+            type: 'template',
+            template: {
+              name: msg.whatsappTemplateName,
+              language: { code: msg.whatsappLanguage || 'en_US' },
+              components: [
+                {
+                  type: 'body',
+                  parameters: [{ type: 'text', text: textBody.slice(0, 1000) }],
+                },
+              ],
+            },
+          }
+        : {
+            messaging_product: 'whatsapp',
+            to,
+            type: 'text',
+            text: { body: textBody },
+          };
       const result: any = await postJson(
         `https://graph.facebook.com/v20.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
-        {
-          messaging_product: 'whatsapp',
-          to,
-          type: 'text',
-          text: { body: `${msg.title}${msg.body ? `\n${msg.body}` : ''}` },
-        },
+        body,
         { authorization: `Bearer ${process.env.WHATSAPP_TOKEN}` },
       );
       let reference = 'whatsapp';
@@ -216,6 +272,10 @@ export class WhatsappProvider implements ChannelProvider {
 export class PushProvider implements ChannelProvider {
   readonly channel = 'push';
   private readonly logger = new Logger('Channel:push');
+
+  isConfigured() {
+    return Boolean(process.env.PUSH_WEBHOOK_URL || process.env.PUSH_KEY);
+  }
 
   async send(msg: ChannelMessage) {
     if (process.env.PUSH_WEBHOOK_URL) {

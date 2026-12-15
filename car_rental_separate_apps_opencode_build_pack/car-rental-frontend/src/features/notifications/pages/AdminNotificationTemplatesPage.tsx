@@ -97,12 +97,18 @@ export function AdminNotificationTemplatesPage() {
           body: override.body,
           htmlBody: override.htmlBody || '',
           deepLink: override.deepLink || '',
+          dltTemplateId: override.dltTemplateId || '',
+          whatsappTemplateName: override.whatsappTemplateName || '',
+          whatsappLanguage: override.whatsappLanguage || '',
         }
       : {
           title: selected.effective.title,
           body: selected.effective.body,
           htmlBody: selected.effective.htmlBody || '',
           deepLink: selected.effective.deepLink || '',
+          dltTemplateId: selected.effective.dltTemplateId || '',
+          whatsappTemplateName: selected.effective.whatsappTemplateName || '',
+          whatsappLanguage: selected.effective.whatsappLanguage || '',
         }
     : { title: '', body: '' };
 

@@ -15,6 +15,11 @@ export class AppNotification {
   @Prop({ required: true }) title: string;
   @Prop() body?: string;
   @Prop() htmlBody?: string;
+  /** SMS DLT template identifier (India TRAI compliance) when configured. */
+  @Prop() dltTemplateId?: string;
+  /** WhatsApp Cloud API template metadata when configured. */
+  @Prop() whatsappTemplateName?: string;
+  @Prop() whatsappLanguage?: string;
   @Prop({ type: Object }) data?: Record<string, any>;
   @Prop({ default: 'pending', enum: ['pending', 'sent', 'failed', 'read'] })
   status: string;

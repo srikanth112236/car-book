@@ -28,6 +28,22 @@ export class WebPushService implements OnModuleInit {
   private enabled = false;
   private publicKey = '';
 
+  isEnabled(): boolean {
+    return this.enabled;
+  }
+
+  /** Cheap routing check used before creating a persisted push notification. */
+  async hasActiveSubscription(companyId: string, userId: string): Promise<boolean> {
+    if (!this.enabled || !companyId || !userId) return false;
+    return (
+      (await this.subscriptions.countDocuments({
+        companyId,
+        userId,
+        status: 'active',
+      })) > 0
+    );
+  }
+
   constructor(
     @InjectModel(PushSubscription.name)
     private readonly subscriptions: Model<PushSubscriptionDocument>,

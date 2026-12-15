@@ -12,6 +12,7 @@ import { assertSameCompany, canAccessAnyBranch } from '../common/utils/scope.uti
 import { generateDefaultPassword } from '../common/utils/password.util';
 import { isPlatformRoleName } from '../common/auth/roles';
 import { EventsService } from '../events/events.service';
+import { sanitizeNotificationPreferences } from '../notifications/notification-preferences';
 
 @Injectable()
 export class UsersService {
@@ -285,23 +286,11 @@ export class UsersService {
     if (dto.designation !== undefined) safe.designation = String(dto.designation || '').slice(0, 120);
     if (dto.department !== undefined) safe.department = String(dto.department || '').slice(0, 120);
     if (dto.notificationPreferences !== undefined) {
-      const allowed = [
-        'inAppNotify',
-        'emailNotify',
-        'smsNotify',
-        'whatsappNotify',
-        'pushNotify',
-        'marketingNotify',
-        'dailyDigest',
-      ];
       const current: any = await this.model.findById(me.sub).select('notificationPreferences').lean();
-      const prefs = { ...((current as any)?.notificationPreferences || {}) };
-      for (const key of allowed) {
-        if (typeof dto.notificationPreferences?.[key] === 'boolean') {
-          prefs[key] = dto.notificationPreferences[key];
-        }
-      }
-      safe.notificationPreferences = prefs;
+      safe.notificationPreferences = sanitizeNotificationPreferences(
+        dto.notificationPreferences,
+        (current as any)?.notificationPreferences || {},
+      );
     }
     if (Object.keys(safe).length === 0) {
       throw new BadRequestException('No profile fields to update');

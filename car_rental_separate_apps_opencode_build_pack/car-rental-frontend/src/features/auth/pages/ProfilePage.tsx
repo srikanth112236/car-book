@@ -14,6 +14,8 @@ import { FileUpload, type UploadedFile } from '@/shared/components/ui/FileUpload
 import { resolveMediaUrl } from '@/shared/lib/handover-db';
 import { useBranchStore } from '@/app/branch-store';
 import { useToast } from '@/shared/components/feedback/Toast';
+import { notificationPreferencesApi, type NotificationPreferenceCatalog } from '@/features/notifications/api/preferences.api';
+import { NotificationPreferencesMatrix } from '@/features/notifications/components/NotificationPreferencesMatrix';
 
 export interface DriverProfileState {
   name: string;
@@ -78,11 +80,30 @@ export function ProfilePage() {
     activeHub: activeBranchName || '',
   });
 
-  const [notifPrefs, setNotifPrefs] = useState({
+  const [notifPrefs, setNotifPrefs] = useState<Record<string, any>>(() => ({
     inAppNotify: (user as any)?.notificationPreferences?.inAppNotify !== false,
     emailNotify: (user as any)?.notificationPreferences?.emailNotify !== false,
     dailyDigest: (user as any)?.notificationPreferences?.dailyDigest !== false,
-  });
+    ...((user as any)?.notificationPreferences || {}),
+  }));
+  const [prefCatalog, setPrefCatalog] = useState<NotificationPreferenceCatalog | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    notificationPreferencesApi
+      .getStaff()
+      .then((res) => {
+        if (!active) return;
+        setPrefCatalog(res.catalog);
+        if (res.preferences && Object.keys(res.preferences).length) {
+          setNotifPrefs((prev: Record<string, any>) => ({ ...prev, ...res.preferences }));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [saving, setSaving] = useState(false);
 
@@ -868,49 +889,11 @@ export function ProfilePage() {
                 <CardDescription>Controls approval and operational alerts sent to your account</CardDescription>
               </div>
 
-              <div className="space-y-3 text-xs">
-                <label className="flex items-center gap-3 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={notifPrefs.inAppNotify}
-                    onChange={(e) => setNotifPrefs({ ...notifPrefs, inAppNotify: e.target.checked })}
-                    className="rounded text-teal-600 focus:ring-teal-500 h-4 w-4"
-                  />
-                  <div>
-                    <span className="font-bold text-slate-900 block">In-app approval & operations alerts</span>
-                    <span className="text-slate-500">Approval reminders, escalations and booking events inside the app</span>
-                  </div>
-                </label>
-
-                <label className="flex items-center gap-3 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={notifPrefs.emailNotify}
-                    onChange={(e) => setNotifPrefs({ ...notifPrefs, emailNotify: e.target.checked })}
-                    className="rounded text-teal-600 focus:ring-teal-500 h-4 w-4"
-                  />
-                  <div>
-                    <span className="font-bold text-slate-900 block">Email alerts</span>
-                    <span className="text-slate-500">Approval reminders and operational escalations by email</span>
-                  </div>
-                </label>
-
-                <label className="flex items-center gap-3 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={notifPrefs.dailyDigest}
-                    onChange={(e) => setNotifPrefs({ ...notifPrefs, dailyDigest: e.target.checked })}
-                    className="rounded text-teal-600 focus:ring-teal-500 h-4 w-4"
-                  />
-                  <div>
-                    <span className="font-bold text-slate-900 block">Daily approvals digest</span>
-                    <span className="text-slate-500">One summary email per day of pending and overdue approvals</span>
-                  </div>
-                </label>
-                <p className="text-[11px] text-slate-500">
-                  Security, billing and account notices are always sent. These preferences apply to operational alerts.
-                </p>
-              </div>
+              <NotificationPreferencesMatrix
+                preferences={notifPrefs}
+                catalog={prefCatalog}
+                onChange={(next) => setNotifPrefs(next)}
+              />
 
               <div className="flex justify-end pt-2">
                 <Button onClick={(e) => handleSaveAdmin(e as any)} loading={saving} className="bg-teal-700 hover:bg-teal-800 text-white font-bold text-xs">

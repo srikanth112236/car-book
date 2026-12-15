@@ -1,4 +1,10 @@
-﻿import { BadRequestException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+﻿import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, isValidObjectId } from 'mongoose';
 import { AppNotification, NotificationDocument } from './schemas/notification.schema';
@@ -28,6 +34,8 @@ import {
   type NotificationEventDefinition,
 } from './notification-events';
 import { NotificationTemplateService } from './notification-template.service';
+import { allowsChannelByPreferences } from './notification-preferences';
+import { WebPushService } from '../push/web-push.service';
 
 export interface NotifyInput {
   event: string;
@@ -39,10 +47,20 @@ export interface NotifyInput {
   title: string;
   body?: string;
   htmlBody?: string;
+  dltTemplateId?: string;
+  whatsappTemplateName?: string;
+  whatsappLanguage?: string;
   data?: Record<string, any>;
   idempotencyKey?: string;
   /** Trusted scheduler fan-out. Never accepted from an HTTP request body. */
   internal?: boolean;
+}
+
+interface RoutedTarget {
+  key: string;
+  kind: 'user' | 'customer' | 'company';
+  userId?: string;
+  customerId?: string;
 }
 
 /**
@@ -72,6 +90,7 @@ export class NotificationsService implements OnModuleInit {
     @InjectModel(Customer.name) private readonly customers: Model<CustomerDocument>,
     @InjectModel(User.name) private readonly users: Model<UserDocument>,
     private readonly templateService: NotificationTemplateService,
+    @Optional() private readonly webPush?: WebPushService,
   ) {}
 
   onModuleInit() {
@@ -98,55 +117,127 @@ export class NotificationsService implements OnModuleInit {
     return driver?.userId ? String(driver.userId) : undefined;
   }
 
+  private channelDeliverable(channel: string): boolean {
+    if (channel === 'in-app') return true;
+    if (channel === 'push') return Boolean(this.webPush?.isEnabled?.());
+    const provider = this.providers.get(channel);
+    return Boolean(provider?.isConfigured?.());
+  }
+
+  private async recipientForTarget(
+    companyId: string,
+    target: RoutedTarget,
+    channel: string,
+  ): Promise<{ to?: string; userId?: string; preferences?: Record<string, any> } | null> {
+    if (channel === 'in-app') return {};
+    if (target.kind === 'company' || (!target.customerId && !target.userId)) return null;
+    if (target.kind === 'customer') {
+      if (!isValidObjectId(String(target.customerId))) return null;
+      const customer: any = await this.customers
+        .findOne({ _id: target.customerId, companyId })
+        .select('email phone userId preferences')
+        .lean();
+      if (!customer) return null;
+      const preferences = customer.preferences || {};
+      if (channel === 'email') {
+        return customer.email ? { to: String(customer.email), preferences } : null;
+      }
+      if (channel === 'sms' || channel === 'whatsapp') {
+        return customer.phone ? { to: String(customer.phone), preferences } : null;
+      }
+      if (channel === 'push') {
+        const userId = customer.userId ? String(customer.userId) : undefined;
+        if (!userId || !this.webPush?.isEnabled?.()) return null;
+        const hasSubscription = await this.webPush.hasActiveSubscription(companyId, userId);
+        return hasSubscription ? { userId, preferences } : null;
+      }
+      return null;
+    }
+    const userId = target.userId;
+    if (!userId || !isValidObjectId(userId)) return null;
+    const user: any = await this.users
+      .findOne({ _id: userId, companyId })
+      .select('email phone notificationPreferences')
+      .lean();
+    if (!user) return null;
+    const preferences = user.notificationPreferences || {};
+    if (channel === 'email') {
+      return user.email ? { to: String(user.email), preferences } : null;
+    }
+    if (channel === 'sms' || channel === 'whatsapp') {
+      return user.phone ? { to: String(user.phone), preferences } : null;
+    }
+    if (channel === 'push') {
+      if (!this.webPush?.isEnabled?.()) return null;
+      const hasSubscription = await this.webPush.hasActiveSubscription(companyId, userId);
+      return hasSubscription ? { userId, preferences } : null;
+    }
+    return null;
+  }
+
+  private async renderedEventTemplate(
+    companyId: string,
+    type: string,
+    channel: string,
+    payload: Record<string, any>,
+    locale: string,
+  ): Promise<any | null> {
+    try {
+      return await this.templateService?.renderForEvent(
+        companyId,
+        type,
+        channel,
+        payload,
+        locale,
+      );
+    } catch (err: any) {
+      this.logger.warn(`Template render fallback for ${type} (${channel}): ${err?.message || err}`);
+      return null;
+    }
+  }
+
   private async fromEvent(e: DomainEvent) {
     if (isIgnoredNotificationEvent(e.type)) return;
     const def: NotificationEventDefinition | undefined = notificationEventFor(e.type);
     if (!def || !def.notifyOnPublish) return;
 
-    const title = def.title;
-    const body = notificationBodyFor(def, e.payload);
     const payload = { ...(e.payload || {}) };
-    let renderedTitle = title;
-    let renderedBody = body;
-    let renderedDeepLink: string | undefined;
-    try {
-      const rendered = await this.templateService?.renderForEvent(
-        e.companyId,
-        e.type,
-        'in-app',
-        payload,
-        String(payload.locale || 'en-IN'),
-      );
-      if (rendered?.title) renderedTitle = rendered.title;
-      if (rendered?.body) renderedBody = rendered.body;
-      if (rendered?.deepLink) renderedDeepLink = rendered.deepLink;
-    } catch (err: any) {
-      this.logger.warn(`Template render fallback for ${e.type}: ${err?.message || err}`);
-    }
-    if (renderedDeepLink) payload.deepLink = renderedDeepLink;
-    const targets: Array<{ key: string; userId?: string; customerId?: string }> = [];
-    const addTarget = (target: { key: string; userId?: string; customerId?: string }) => {
+    const locale = String(payload.locale || 'en-IN');
+    const channels = [...new Set<string>(['in-app', ...(def.defaultChannels || [])])];
+    const renderedCache = new Map<string, any>();
+    const renderedFor = async (channel: string) => {
+      if (!renderedCache.has(channel)) {
+        renderedCache.set(
+          channel,
+          await this.renderedEventTemplate(e.companyId, e.type, channel, payload, locale),
+        );
+      }
+      return renderedCache.get(channel);
+    };
+    const targets: RoutedTarget[] = [];
+    const addTarget = (target: RoutedTarget) => {
       if (!targets.some((row) => row.key === target.key)) targets.push(target);
     };
 
     for (const audience of def.audiences as NotificationAudience[]) {
       if (audience === 'company') {
-        addTarget({ key: 'company' });
+        addTarget({ key: 'company', kind: 'company' });
       } else if (audience === 'customer') {
         if (payload.customerId) {
           addTarget({
             key: `customer:${String(payload.customerId)}`,
+            kind: 'customer',
             customerId: String(payload.customerId),
           });
         }
       } else if (audience === 'assignee') {
         const userId = payload.assignedUserId ?? payload.userId;
-        if (userId) addTarget({ key: `user:${String(userId)}`, userId: String(userId) });
-        else addTarget({ key: 'company' });
+        if (userId) addTarget({ key: `user:${String(userId)}`, kind: 'user', userId: String(userId) });
+        else addTarget({ key: 'company', kind: 'company' });
       } else if (audience === 'driver') {
         const userId = await this.driverUserIdFor(payload);
-        if (userId) addTarget({ key: `user:${userId}`, userId });
-        else addTarget({ key: 'company' });
+        if (userId) addTarget({ key: `user:${userId}`, kind: 'user', userId });
+        else addTarget({ key: 'company', kind: 'company' });
       } else if (audience === 'admins') {
         const opsUsers: any[] = await this.users
           .find({
@@ -159,33 +250,77 @@ export class NotificationsService implements OnModuleInit {
         if (opsUsers.length) {
           for (const ops of opsUsers) {
             const userId = String(ops._id);
-            addTarget({ key: `user:${userId}`, userId });
+            addTarget({ key: `user:${userId}`, kind: 'user', userId });
           }
         } else {
-          addTarget({ key: 'company' });
+          addTarget({ key: 'company', kind: 'company' });
         }
       }
     }
 
-    await Promise.all(
-      targets.map((target) =>
-        this.notify(e.companyId, {
-          event: e.type,
-          channel: 'in-app',
-          userId: target.userId,
-          customerId: target.customerId,
-          branchId: payload.branchId,
-          title: renderedTitle,
-          body: renderedBody,
-          data: payload,
-          idempotencyKey: `evt:${e.id}:${target.key}`,
-          internal: true,
-        }).catch((err: any) => {
-          this.logger.warn(`Notification fan-out failed for ${e.type}: ${err?.message || err}`);
-          return null;
-        }),
-      ),
-    );
+    const jobs: Array<Promise<any>> = [];
+    for (const target of targets) {
+      for (const channel of channels) {
+        if (!this.channelDeliverable(channel)) continue;
+        const recipient = await this.recipientForTarget(e.companyId, target, channel);
+        if (!recipient) continue;
+        if (
+          channel !== 'in-app' &&
+          recipient.preferences &&
+          !allowsChannelByPreferences(recipient.preferences, {
+            audience: target.kind === 'customer' ? 'customer' : 'user',
+            channel,
+            event: e.type,
+          })
+        ) {
+          continue;
+        }
+        const rendered = await renderedFor(channel);
+        const channelPayload = {
+          ...payload,
+          ...(rendered?.deepLink ? { deepLink: rendered.deepLink } : {}),
+        };
+        const renderedTitle = rendered?.title || def.title;
+        const renderedBody = rendered?.body || notificationBodyFor(def, payload);
+        jobs.push(
+          this.notify(e.companyId, {
+            event: e.type,
+            channel,
+            userId:
+              channel === 'in-app'
+                ? target.userId
+                : target.kind === 'user'
+                  ? target.userId
+                  : recipient.userId,
+            customerId: target.kind === 'customer' ? target.customerId : undefined,
+            ...(recipient.to ? { to: recipient.to } : {}),
+            branchId: payload.branchId,
+            title: renderedTitle,
+            body: renderedBody,
+            ...(rendered?.htmlBody ? { htmlBody: rendered.htmlBody } : {}),
+            ...(rendered?.dltTemplateId ? { dltTemplateId: rendered.dltTemplateId } : {}),
+            ...(rendered?.whatsappTemplateName
+              ? { whatsappTemplateName: rendered.whatsappTemplateName }
+              : {}),
+            ...(rendered?.whatsappLanguage
+              ? { whatsappLanguage: rendered.whatsappLanguage }
+              : {}),
+            data: channelPayload,
+            idempotencyKey:
+              channel === 'in-app'
+                ? `evt:${e.id}:${target.key}`
+                : `evt:${e.id}:${target.key}:${channel}`,
+            internal: true,
+          }).catch((err: any) => {
+            this.logger.warn(
+              `Notification fan-out failed for ${e.type} (${channel}): ${err?.message || err}`,
+            );
+            return null;
+          }),
+        );
+      }
+    }
+    await Promise.all(jobs);
   }
 
   private async customerAllowsChannel(
@@ -194,26 +329,17 @@ export class NotificationsService implements OnModuleInit {
     channel: string,
     event: string,
   ): Promise<boolean> {
-    if (channel === 'in-app') return true;
     if (!isValidObjectId(customerId)) return true;
     const customer: any = await this.customers
       .findOne({ _id: customerId, companyId })
       .select('preferences')
       .lean();
     if (!customer) return true;
-    const prefs = customer.preferences || {};
-    if (channel === 'email' && prefs.emailNotify === false) return false;
-    if (channel === 'sms' && prefs.smsNotify === false) return false;
-    if (channel === 'whatsapp' && prefs.whatsappNotify === false) return false;
-    if (channel === 'push' && prefs.pushNotify === false) return false;
-    const marketing =
-      event.includes('marketing') ||
-      event.includes('offer') ||
-      event === 'superadmin.broadcast_offer';
-    if (marketing && prefs.marketingNotify === false) return false;
-    const safetyOrSupport = event === 'driver.sos' || event.startsWith('support.');
-    if (prefs.transactionalNotify === false && !safetyOrSupport) return false;
-    return true;
+    return allowsChannelByPreferences(customer.preferences || {}, {
+      audience: 'customer',
+      channel,
+      event,
+    });
   }
 
   private async userAllowsChannel(
@@ -222,19 +348,17 @@ export class NotificationsService implements OnModuleInit {
     channel: string,
     event: string,
   ): Promise<boolean> {
-    if (channel === 'in-app' || !isValidObjectId(userId)) return true;
+    if (!isValidObjectId(userId)) return true;
     const user: any = await this.users
       .findOne({ _id: userId, companyId })
       .select('notificationPreferences')
       .lean();
     if (!user) return true;
-    const prefs = user.notificationPreferences || {};
-    if (channel === 'email' && prefs.emailNotify === false) return false;
-    if (channel === 'sms' && prefs.smsNotify === false) return false;
-    if (channel === 'whatsapp' && prefs.whatsappNotify === false) return false;
-    if (channel === 'push' && prefs.pushNotify === false) return false;
-    if (event === 'approval.digest' && prefs.dailyDigest === false) return false;
-    return true;
+    return allowsChannelByPreferences(user.notificationPreferences || {}, {
+      audience: 'user',
+      channel,
+      event,
+    });
   }
 
   async notify(companyId: string, input: NotifyInput) {
@@ -301,6 +425,11 @@ export class NotificationsService implements OnModuleInit {
         title: input.title,
         body: input.body,
         htmlBody: input.htmlBody,
+        ...(input.dltTemplateId ? { dltTemplateId: input.dltTemplateId } : {}),
+        ...(input.whatsappTemplateName
+          ? { whatsappTemplateName: input.whatsappTemplateName }
+          : {}),
+        ...(input.whatsappLanguage ? { whatsappLanguage: input.whatsappLanguage } : {}),
         data: normalizedData,
         status: 'pending',
         idempotencyKey: input.idempotencyKey,
@@ -371,34 +500,54 @@ export class NotificationsService implements OnModuleInit {
     const provider = this.providers.get(n.channel) ?? this.inApp;
     n.attempts += 1;
     try {
-      await provider.send({
-        to: n.to ?? n.userId ?? n.customerId,
-        title: n.title,
-        body: n.body,
-        html: n.htmlBody,
-        data: n.data,
-      });
+      if (n.channel === 'push' && n.userId && this.webPush?.isEnabled?.()) {
+        const result = await this.webPush.sendToUser(n.companyId, String(n.userId), {
+          title: n.title,
+          body: n.body,
+          deepLink: n.data?.deepLink,
+          event: n.event,
+          tag: n.event,
+        });
+        if (result.enabled && result.failed > 0 && result.sent === 0) {
+          throw new Error('web push delivery failed');
+        }
+      } else {
+        await provider.send({
+          to: n.to ?? n.userId ?? n.customerId,
+          title: n.title,
+          body: n.body,
+          html: n.htmlBody,
+          dltTemplateId: n.dltTemplateId,
+          whatsappTemplateName: n.whatsappTemplateName,
+          whatsappLanguage: n.whatsappLanguage,
+          data: n.data,
+        });
+      }
       n.status = 'sent';
       n.sentAt = new Date();
       await n.save();
 
-      const payload = {
-        id: String(n._id),
-        event: n.event,
-        title: n.title,
-        body: n.body,
-        data: n.data,
-        createdAt: n.createdAt ?? new Date(),
-        status: n.status,
-      };
-
-      // A targeted notification must never leak over the whole company room.
-      if (n.userId) {
-        this.realtime.emitToUser(String(n.userId), 'notification', payload);
-      } else if (n.customerId) {
-        this.realtime.emitToCustomerId(String(n.customerId), 'notification', payload);
-      } else {
-        this.realtime.emitToCompany(n.companyId, 'notification', payload);
+      // Only the in-app channel belongs in the notification-centre feed over
+      // Socket.IO; external channel rows must not fan out duplicate socket
+      // events (Web Push has its own service-worker delivery path).
+      if (n.channel === 'in-app') {
+        const payload = {
+          id: String(n._id),
+          event: n.event,
+          title: n.title,
+          body: n.body,
+          data: n.data,
+          createdAt: n.createdAt ?? new Date(),
+          status: n.status,
+        };
+        // A targeted notification must never leak over the whole company room.
+        if (n.userId) {
+          this.realtime.emitToUser(String(n.userId), 'notification', payload);
+        } else if (n.customerId) {
+          this.realtime.emitToCustomerId(String(n.customerId), 'notification', payload);
+        } else {
+          this.realtime.emitToCompany(n.companyId, 'notification', payload);
+        }
       }
     } catch (err: any) {
       n.lastError = err.message;

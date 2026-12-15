@@ -42,6 +42,10 @@ import { RefundRequest, RefundRequestDocument } from '../finance/schemas/refund-
 import { RewardsService } from '../rewards/rewards.service';
 import { FinanceService } from '../finance/finance.service';
 import { AssetAllocationService } from '../common/allocation/asset-allocation.service';
+import {
+  notificationPreferenceCatalog,
+  sanitizeNotificationPreferences,
+} from '../notifications/notification-preferences';
 
 /**
  * Public customer-portal APIs. Minimal fields only — never staff data,
@@ -275,6 +279,40 @@ export class PortalService {
     ).lean();
     if (!updated) throw new NotFoundException('Notification not found');
     return { success: true, id };
+  }
+
+  /** Customer notification preference matrix (channels, categories, quiet hours). */
+  async getNotificationPreferences(payload: any) {
+    const customer: any = await this.customerForUser(payload);
+    const row: any = await this.customers
+      .findOne({ _id: customer._id, companyId: payload.companyId })
+      .select('preferences')
+      .lean();
+    return {
+      preferences: row?.preferences || {},
+      catalog: notificationPreferenceCatalog(),
+    };
+  }
+
+  async updateNotificationPreferences(payload: any, patch: Record<string, any>) {
+    const customer: any = await this.customerForUser(payload);
+    const row: any = await this.customers
+      .findOne({ _id: customer._id, companyId: payload.companyId })
+      .select('preferences')
+      .lean();
+    const current = row?.preferences || {};
+    const preferences = {
+      ...current,
+      ...sanitizeNotificationPreferences(patch || {}, current),
+    };
+    await this.customers.updateOne(
+      { _id: customer._id, companyId: payload.companyId },
+      { $set: { preferences } },
+    );
+    return {
+      preferences,
+      catalog: notificationPreferenceCatalog(),
+    };
   }
 
   async markAllCustomerNotificationsRead(payload: any) {
@@ -2172,7 +2210,14 @@ export class PortalService {
     if (dto.emergencyContact) customer.emergencyContact = dto.emergencyContact;
     if (dto.savedAddresses) customer.savedAddresses = dto.savedAddresses;
     if (dto.corporateGst) customer.corporateGst = dto.corporateGst;
-    if (dto.preferences) customer.preferences = dto.preferences;
+    if (dto.preferences) {
+      const notificationPatch = sanitizeNotificationPreferences(dto.preferences, {});
+      customer.preferences = {
+        ...(customer.preferences || {}),
+        ...dto.preferences,
+        ...notificationPatch,
+      };
+    }
     if (dto.savedKyc) {
       const safeKyc = { ...dto.savedKyc };
       delete safeKyc.status;

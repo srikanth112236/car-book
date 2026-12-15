@@ -30,12 +30,15 @@ import {
   WhatsappProvider,
 } from './channels/channel.providers';
 import { RewardsModule } from '../rewards/rewards.module';
+import { PushModule } from '../push/push.module';
+import { NotificationPreferencesController } from './notification-preferences.controller';
 
 import { EmailCredentialsService } from './email-credentials.service';
 
 @Module({
   imports: [
     RewardsModule,
+    PushModule,
     AuditModule,
     MongooseModule.forFeature([
       { name: AppNotification.name, schema: AppNotificationSchema },
@@ -64,6 +67,7 @@ import { EmailCredentialsService } from './email-credentials.service';
   ],
   controllers: [
     NotificationsController,
+    NotificationPreferencesController,
     RealtimeController,
     NotificationTemplatesController,
     SuperadminNotificationTemplatesController,
