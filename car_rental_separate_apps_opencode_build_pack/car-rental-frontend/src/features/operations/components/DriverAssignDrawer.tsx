@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useAssignBooking, useCheckAvailability } from '@/features/bookings/hooks/useBookings';
 import { EligibleDriversList } from './EligibleDriversList';
 import { Drawer } from '@/shared/components/ui/Drawer';
-import { ConflictConfirmModal, type Conflict } from '@/shared/components/feedback/ConflictConfirmModal';
+import { ConflictConfirmModal, hasBookingClash, type Conflict } from '@/shared/components/feedback/ConflictConfirmModal';
 import type { DispatchItem } from '@/features/operations/types';
 import type { Driver } from '@/features/drivers/types';
 
@@ -61,8 +61,10 @@ export function DriverAssignDrawer({
         conflicts={pending?.conflicts ?? []}
         confirming={isPending}
         context={
-          item
-            ? `Assigning to ${item.bookingNumber} anyway will double-book the trips below. Confirm only after checking with the team — your name is recorded on the override.`
+          item && pending
+            ? hasBookingClash(pending.conflicts)
+              ? `Assigning to ${item.bookingNumber} anyway will double-book the trips below. Confirm only after checking with the team — your name is recorded on the override.`
+              : `Assigning to ${item.bookingNumber} will override the restrictions below. Confirm only after checking with the team — your name is recorded on the override.`
             : undefined
         }
         onConfirm={() => pending && save(pending.driver._id, true)}

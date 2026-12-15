@@ -104,6 +104,7 @@ export class CreateDriverDto {
   @ApiProperty({ required: false }) @IsOptional() @IsString() preferredShift?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsString() shiftStart?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsString() shiftEnd?: string;
+  @ApiProperty({ required: false }) @IsOptional() @IsNumber() @Min(1) @Max(24) maxDutyHours?: number;
   // Phase 5 harden: Aadhaar strict 12 digits.
   @ApiProperty({ required: false }) @IsOptional() @IsString() @Matches(AADHAAR_RE, { message: 'Aadhaar must be 12 digits' }) aadhaarNumber?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsString() policeVerificationStatus?: string;
@@ -146,6 +147,7 @@ export class UpdateDriverDto {
   @ApiProperty({ required: false }) @IsOptional() @IsString() preferredShift?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsString() shiftStart?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsString() shiftEnd?: string;
+  @ApiProperty({ required: false }) @IsOptional() @IsNumber() @Min(1) @Max(24) maxDutyHours?: number;
   // Phase 5 harden: Aadhaar strict 12 digits.
   @ApiProperty({ required: false }) @IsOptional() @IsString() @Matches(AADHAAR_RE, { message: 'Aadhaar must be 12 digits' }) aadhaarNumber?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsString() policeVerificationStatus?: string;

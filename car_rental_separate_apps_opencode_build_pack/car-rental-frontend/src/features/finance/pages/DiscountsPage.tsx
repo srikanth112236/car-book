@@ -1,6 +1,6 @@
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodResolver } from '@/lib/zod-resolver';
 import { useState, useMemo } from 'react';
 import { useCan } from '@/app/permissions';
 import { useDiscounts, useSaveDiscount, useToggleDiscount } from '@/features/finance/hooks/useFinance';

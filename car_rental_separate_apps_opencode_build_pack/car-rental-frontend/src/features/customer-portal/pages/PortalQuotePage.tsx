@@ -1,6 +1,6 @@
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodResolver } from '@/lib/zod-resolver';
 import { useState, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { portalApi } from '@/features/customer-portal/api/portal.api';

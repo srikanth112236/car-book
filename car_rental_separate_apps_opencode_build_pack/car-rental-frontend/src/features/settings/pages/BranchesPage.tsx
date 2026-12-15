@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodResolver } from '@/lib/zod-resolver';
 import { useCan } from '@/app/permissions';
 import { useBranches, useSaveBranch } from '@/features/settings/hooks/useSettings';
 import { useStaffList } from '@/features/rbac/hooks/useStaff';

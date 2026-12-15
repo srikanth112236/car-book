@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useEffect } from 'react';
 import { useForm, Controller } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodResolver } from '@/lib/zod-resolver';
 import { useCreateDriver, useUpdateDriver } from '@/features/drivers/hooks/useDrivers';
 import { useBranchStore } from '@/app/branch-store';
 import { Button } from '@/shared/components/ui/Button';
@@ -10,7 +10,7 @@ import { Input } from '@/shared/components/ui/Input';
 import { PhoneInput } from '@/shared/components/ui/PhoneInput';
 import { DatePicker } from '@/shared/components/ui/DatePicker';
 import { Select } from '@/shared/components/ui/Select';
-import { phoneSchema, emailRegex } from '@/shared/utils/validation';
+import { phoneSchema, emailRegex, optionalNumber } from '@/shared/utils/validation';
 import { useToast } from '@/shared/components/feedback/Toast';
 import type { Driver } from '@/features/drivers/types';
 
@@ -73,19 +73,19 @@ const driverSchema = z.object({
   licenseClass: z.string().optional(),
   assetClasses: z.array(z.string()).optional(),
   licenseExpiry: futureExpirySchema,
-  drivingExperienceYears: z.coerce.number().min(0).max(60).optional(),
+  drivingExperienceYears: optionalNumber(z.coerce.number().min(0).max(60)),
   preferredShift: z.string().optional(),
   shiftStart: z.string().optional(),
   shiftEnd: z.string().optional(),
-  maxDutyHours: z.coerce.number().min(1).max(24).optional(),
+  maxDutyHours: optionalNumber(z.coerce.number().min(1).max(24)),
 
   aadhaarNumber: aadhaarSchema,
   policeVerificationStatus: z.string().optional(),
 
   branchId: z.string().optional(),
   status: z.string().optional(),
-  baseSalary: z.coerce.number().min(0).optional(),
-  hourlyRate: z.coerce.number().min(0).optional(),
+  baseSalary: optionalNumber(z.coerce.number().min(0)),
+  hourlyRate: optionalNumber(z.coerce.number().min(0)),
   bankAccountNumber: z.string().optional(),
   ifscCode: ifscSchema,
   notes: z.string().optional(),
@@ -255,10 +255,28 @@ export function DriverForm({ initialData, onDone }: DriverFormProps) {
   };
 
   const onSubmit = (values: DriverFormValues) => {
+    const optionalText = (value?: string) => {
+      const trimmed = value?.trim();
+      return trimmed ? trimmed : undefined;
+    };
     const payload = {
       ...values,
-      email: values.email || undefined,
+      email: optionalText(values.email),
+      dob: optionalText(values.dob),
+      address: optionalText(values.address),
+      emergencyContactName: optionalText(values.emergencyContactName),
+      emergencyContactPhone: optionalText(values.emergencyContactPhone),
+      licenseType: optionalText(values.licenseType),
+      licenseClass: optionalText(values.licenseClass),
       licenseExpiry: values.licenseExpiry || undefined,
+      preferredShift: optionalText(values.preferredShift),
+      shiftStart: optionalText(values.shiftStart),
+      shiftEnd: optionalText(values.shiftEnd),
+      aadhaarNumber: optionalText(values.aadhaarNumber),
+      policeVerificationStatus: optionalText(values.policeVerificationStatus),
+      bankAccountNumber: optionalText(values.bankAccountNumber),
+      ifscCode: optionalText(values.ifscCode)?.toUpperCase(),
+      notes: optionalText(values.notes),
       branchIds: values.branchId ? [values.branchId] : [],
     };
 

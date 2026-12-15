@@ -36,7 +36,20 @@ export class Payment {
 export const PaymentSchema = SchemaFactory.createForClass(Payment);
 PaymentSchema.index({ companyId: 1, paymentNumber: 1 }, { unique: true });
 PaymentSchema.index({ companyId: 1, branchId: 1, createdAt: -1 });
-PaymentSchema.index({ companyId: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
-PaymentSchema.index({ companyId: 1, providerReference: 1 }, { unique: true, sparse: true });
+// Compound unique indexes must use a partial filter instead of `sparse`.
+// `companyId` is always present, so a sparse compound index would still index
+// documents with a missing optional key as `null` and reject the second manual
+// payment / refund for the tenant.
+PaymentSchema.index(
+  { companyId: 1, idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } },
+);
+PaymentSchema.index(
+  { companyId: 1, providerReference: 1 },
+  { unique: true, partialFilterExpression: { providerReference: { $type: 'string' } } },
+);
 PaymentSchema.index({ companyId: 1, refundOfPaymentId: 1 });
-PaymentSchema.index({ companyId: 1, refundRequestId: 1 }, { unique: true, sparse: true });
+PaymentSchema.index(
+  { companyId: 1, refundRequestId: 1 },
+  { unique: true, partialFilterExpression: { refundRequestId: { $type: 'string' } } },
+);

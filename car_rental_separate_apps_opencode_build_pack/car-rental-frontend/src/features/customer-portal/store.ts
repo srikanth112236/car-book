@@ -1,11 +1,10 @@
 import { create } from 'zustand';
 import { portalApi } from '@/features/customer-portal/api/portal.api';
 import { api } from '@/lib/api-client';
-import { connectSocket, disconnectSocket } from '@/lib/socket';
-import { queryClient } from '@/lib/query-client';
+import { connectSocket } from '@/lib/socket';
 import type { PortalTrack } from '@/features/customer-portal/types';
-import { setCustomerAccessToken } from '@/lib/session-memory';
-import { clearAllHandoverMedia } from '@/shared/lib/handover-db';
+import { clearAccessTokens, getCustomerAccessToken, setCustomerAccessToken } from '@/lib/session-memory';
+import { clearAllSessions } from '@/app/store';
 
 interface PortalState {
   phone: string | null;
@@ -97,6 +96,7 @@ export const usePortalStore = create<PortalState>((set, get) => ({
       }
 
       // Access tokens stay volatile; refresh is HttpOnly-cookie based.
+      clearAccessTokens();
       setCustomerAccessToken(authData.accessToken);
       localStorage.setItem('wh-customer-identity', JSON.stringify({
         user: authData.user,
@@ -116,7 +116,7 @@ export const usePortalStore = create<PortalState>((set, get) => ({
       set({ phone: input, snapshot, loading: false, error: null });
     } catch (err: unknown) {
       persist(null);
-      setCustomerAccessToken(null);
+      clearAccessTokens();
       localStorage.removeItem('wh-customer-identity');
       set({
         phone: null,
@@ -154,43 +154,20 @@ export const usePortalStore = create<PortalState>((set, get) => ({
   },
 
   logout: () => {
+    const token = getCustomerAccessToken();
+    // Revoke the shared HttpOnly refresh cookie on the server as well as local
+    // state. Otherwise /login revives the CUSTOMER session and bounces back to
+    // the portal, and a stale wh-staff-user blocks staff sign-in.
+    void api('/auth/logout', {
+      method: 'POST',
+      body: { allDevices: false },
+      token: token || undefined,
+    }).catch(() => undefined);
     persist(null);
-    try {
-      queryClient.cancelQueries();
-    } catch {
-      /* ignore */
-    }
-    queryClient.clear();
-    disconnectSocket();
-    setCustomerAccessToken(null);
-    void clearAllHandoverMedia();
-    localStorage.removeItem('wh-customer-session');
-    localStorage.removeItem('wh-customer-identity');
-    localStorage.removeItem('wh-portal');
-    localStorage.removeItem('wh-session');
-    try {
-      const doomed: string[] = [];
-      const prefixes = [
-        'wh-profile-',
-        'wh-esign-',
-        'wh-master-esign-',
-        'wh-handover-',
-        'wh-booking-',
-        'wh-custom-',
-        'driver_onboarded_',
-        'wh-driver-',
-        'wh-admin-',
-        'wh-vehicle-',
-        'wh-contract-',
-      ];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && prefixes.some((p) => k.startsWith(p))) doomed.push(k);
-      }
-      for (const k of doomed) localStorage.removeItem(k);
-    } catch {
-      /* ignore */
-    }
+    clearAccessTokens();
+    // Customer and staff sessions share one browser cookie jar. Wipe both
+    // session sets so signing out of the portal leaves a clean browser.
+    clearAllSessions();
     set({ phone: null, snapshot: null, pendingChangeSession: null, error: null });
   },
 }));

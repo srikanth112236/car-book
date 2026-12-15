@@ -1,6 +1,6 @@
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodResolver } from '@/lib/zod-resolver';
 import { useCan } from '@/app/permissions';
 import { useVehicleMutation } from '@/features/fleet/hooks/useFleet';
 import { Card, CardTitle } from '@/shared/components/ui/Card';

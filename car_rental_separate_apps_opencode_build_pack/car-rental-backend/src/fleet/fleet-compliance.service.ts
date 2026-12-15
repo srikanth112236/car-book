@@ -711,6 +711,15 @@ export class FleetComplianceService implements OnModuleInit {
   private findDoc(vehicle: any, key: string): any {
     const compliance = vehicle.compliance ?? {};
     if (compliance[key] && typeof compliance[key] === 'object') return compliance[key];
+    // Legacy seeded/imported vehicles keep papers in the embedded `documents`
+    // array with human labels ("Registration Certificate (RC)", etc.). Honour
+    // those rows so compliance checks do not report them as missing.
+    if (Array.isArray(vehicle.documents)) {
+      const legacy = vehicle.documents.find(
+        (doc: any) => doc && typeof doc === 'object' && docTypeKey(doc.type || doc.name || doc.docType) === key,
+      );
+      if (legacy) return legacy;
+    }
     if (key === 'gps') return compliance.gpsDevice ?? compliance.gps;
     if (key.startsWith('permit_')) {
       const wanted = PERMIT_MAP[key] ?? [key];

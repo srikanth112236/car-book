@@ -53,6 +53,7 @@
     "seed:rate-cards": "node scripts/seed-rate-cards.js",
     "audit:indexes": "node scripts/audit-indexes.js",
     "sync:index-options": "node scripts/sync-index-options.js",
+    "cleanup:demo-artifacts": "node scripts/cleanup-demo-test-artifacts.js",
     "rehearse:backup-restore": "node scripts/rehearse-backup-restore.js",
     "pilot:uat": "node scripts/pilot-uat.js",
     "pilot:provision": "node scripts/provision-pilot.js",

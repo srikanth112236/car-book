@@ -86,5 +86,8 @@ export class SaasInvoice {
 
 export const SaasInvoiceSchema = SchemaFactory.createForClass(SaasInvoice);
 SaasInvoiceSchema.index({ companyId: 1, invoiceNumber: 1 }, { unique: true });
-SaasInvoiceSchema.index({ companyId: 1, paymentId: 1 }, { unique: true, sparse: true });
+SaasInvoiceSchema.index(
+  { companyId: 1, paymentId: 1 },
+  { unique: true, partialFilterExpression: { paymentId: { $type: 'string' } } },
+);
 SaasInvoiceSchema.index({ companyId: 1, issuedAt: -1 });

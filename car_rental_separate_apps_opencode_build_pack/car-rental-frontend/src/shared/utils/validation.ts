@@ -1,5 +1,17 @@
 import { z } from 'zod';
 
+/**
+ * Optional numeric form field: blank input (`''`) must mean "not provided",
+ * not `0`. `z.coerce.number()` turns `''` into `0`, which then fails `.min()`
+ * constraints and silently blocks optional fields such as lead passengers.
+ */
+export function optionalNumber<T extends z.ZodType<number, any, any>>(schema: T) {
+  return z.preprocess(
+    (value) => (value === '' || value === null || value === undefined ? undefined : value),
+    schema.optional(),
+  );
+}
+
 /** Standard RFC email regex check */
 export const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 

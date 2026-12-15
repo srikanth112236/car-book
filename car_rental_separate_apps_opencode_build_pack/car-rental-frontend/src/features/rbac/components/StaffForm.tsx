@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodResolver } from '@/lib/zod-resolver';
 import { useRoles } from '@/features/rbac/hooks/useRoles';
 import { useSaveStaff } from '@/features/rbac/hooks/useStaff';
 import { useBranches } from '@/features/settings/hooks/useSettings';

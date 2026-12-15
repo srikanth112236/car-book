@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodResolver } from '@/lib/zod-resolver';
 import { Link } from 'react-router-dom';
 import { useLogin } from '@/features/auth/hooks/useLogin';
 import type { WorkspaceOption } from '@/app/store';

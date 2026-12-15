@@ -1,6 +1,6 @@
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodResolver } from '@/lib/zod-resolver';
 import { useSaveLead } from '@/features/leads/hooks/useLeads';
 import { Button } from '@/shared/components/ui/Button';
 import { Input } from '@/shared/components/ui/Input';
@@ -8,7 +8,7 @@ import { PhoneInput } from '@/shared/components/ui/PhoneInput';
 import { Select } from '@/shared/components/ui/Select';
 import { DatePicker } from '@/shared/components/ui/DatePicker';
 import { Textarea } from '@/shared/components/ui/Textarea';
-import { phoneSchema, emailRegex } from '@/shared/utils/validation';
+import { phoneSchema, emailRegex, optionalNumber } from '@/shared/utils/validation';
 import { useBranchStore } from '@/app/branch-store';
 import type { Lead } from '@/features/leads/types';
 
@@ -24,11 +24,11 @@ const schema = z.object({
   pickup: z.string().optional(),
   drop: z.string().optional(),
   travelDate: z.string().optional(),
-  // Phase 5 harden: pax 1–30.
-  passengers: z.coerce.number().min(1, 'Passengers must be ≥ 1').max(30, 'Passengers must be ≤ 30').optional(),
+  // Phase 5 harden: pax 1–30. Blank optional input is omitted, not coerced to 0.
+  passengers: optionalNumber(z.coerce.number().min(1, 'Passengers must be ≥ 1').max(30, 'Passengers must be ≤ 30')),
   vehicleCategory: z.string().optional(),
   tripType: z.string().optional(),
-  estimatedValue: z.coerce.number().optional(),
+  estimatedValue: optionalNumber(z.coerce.number().min(0, 'Estimated value cannot be negative')),
   priority: z.string().optional(),
   notes: z.string().optional(),
 });
@@ -171,7 +171,7 @@ export function LeadForm({ lead, onDone }: { lead?: Lead; onDone: () => void }) 
         </div>
         <div>
           <label htmlFor="ld-pax" className="field-label">Passengers</label>
-          <Input id="ld-pax" type="number" min={1} {...register('passengers')} />
+          <Input id="ld-pax" type="number" min={1} error={errors.passengers?.message} {...register('passengers')} />
         </div>
         <div>
           <label htmlFor="ld-cat" className="field-label">Vehicle category</label>

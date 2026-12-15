@@ -49,5 +49,8 @@ export class Invoice {
 }
 
 export const InvoiceSchema = SchemaFactory.createForClass(Invoice);
-InvoiceSchema.index({ companyId: 1, bookingId: 1 }, { unique: true, sparse: true });
+InvoiceSchema.index(
+  { companyId: 1, bookingId: 1 },
+  { unique: true, partialFilterExpression: { bookingId: { $type: 'string' } } },
+);
 InvoiceSchema.index({ companyId: 1, invoiceNumber: 1 }, { unique: true });

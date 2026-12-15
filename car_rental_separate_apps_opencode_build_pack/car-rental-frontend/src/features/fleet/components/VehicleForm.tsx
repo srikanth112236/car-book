@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodResolver } from '@/lib/zod-resolver';
 import { useCreateVehicle, useUpdateVehicle } from '@/features/fleet/hooks/useFleet';
 import { readSession, api } from '@/lib/api-client';
 import { DynamicAssetFields } from './DynamicAssetFields';
@@ -11,6 +11,7 @@ import { Input } from '@/shared/components/ui/Input';
 import { Select } from '@/shared/components/ui/Select';
 import { Checkbox } from '@/shared/components/ui/Checkbox';
 import { Textarea } from '@/shared/components/ui/Textarea';
+import { optionalNumber } from '@/shared/utils/validation';
 
 const PRESET_CAR_IMAGES = [
   { name: 'SUV / Crysta', url: 'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=800&q=80' },
@@ -25,19 +26,19 @@ const schema = z.object({
   assetClass: z.string().optional(),
   ownership: z.string().optional(),
   meterType: z.string().optional(),
-  engineHours: z.coerce.number().min(0, 'Engine hours cannot be negative').optional(),
+  engineHours: optionalNumber(z.coerce.number().min(0, 'Engine hours cannot be negative')),
   projectSiteId: z.string().optional(),
   make: z.string().optional(),
   model: z.string().optional(),
   variant: z.string().optional(),
-  year: z.coerce.number().min(2000, 'Year must be ≥ 2000').max(2030, 'Year must be ≤ 2030').optional(),
+  year: optionalNumber(z.coerce.number().min(2000, 'Year must be ≥ 2000').max(2030, 'Year must be ≤ 2030')),
   color: z.string().optional(),
   fuelType: z.string().optional(),
   transmission: z.string().optional(),
-  seats: z.coerce.number().min(1, 'Seats must be ≥ 1').max(60, 'Seats must be ≤ 60').optional(),
+  seats: optionalNumber(z.coerce.number().min(1, 'Seats must be ≥ 1').max(60, 'Seats must be ≤ 60')),
   categoryId: z.string().optional(),
-  currentKm: z.coerce.number().min(0, 'KM cannot be negative').optional(),
-  pricePerDay: z.coerce.number().min(0, 'Price cannot be negative').optional(),
+  currentKm: optionalNumber(z.coerce.number().min(0, 'KM cannot be negative')),
+  pricePerDay: optionalNumber(z.coerce.number().min(0, 'Price cannot be negative')),
   status: z.string().optional(),
   notes: z.string().optional(),
   mainImage: z.string().optional(),
@@ -217,9 +218,11 @@ export function VehicleForm({ vehicle, onDone }: VehicleFormProps) {
       transmission: values.transmission || undefined,
       seats: values.seats || undefined,
       categoryId: values.categoryId || undefined,
-      currentKm: values.currentKm || undefined,
-      pricePerDay: values.pricePerDay || undefined,
-      status: values.status || 'Available',
+      currentKm: values.currentKm ?? undefined,
+      pricePerDay: values.pricePerDay ?? undefined,
+      // CreateVehicleDto has no status field; the backend assigns Available on
+      // creation. Only updates may carry the existing status.
+      ...(isEditing ? { status: values.status || 'Available' } : {}),
       notes: values.notes || undefined,
       mainImage: values.mainImage || undefined,
       images: subImages,

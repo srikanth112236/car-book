@@ -56,6 +56,12 @@ export class RefundRequest {
 
 export const RefundRequestSchema = SchemaFactory.createForClass(RefundRequest);
 RefundRequestSchema.index({ companyId: 1, refundNumber: 1 }, { unique: true });
-RefundRequestSchema.index({ companyId: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
+RefundRequestSchema.index(
+  { companyId: 1, idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } },
+);
 RefundRequestSchema.index({ companyId: 1, paymentId: 1, requestedAt: -1 });
-RefundRequestSchema.index({ companyId: 1, providerRefundId: 1 }, { unique: true, sparse: true });
+RefundRequestSchema.index(
+  { companyId: 1, providerRefundId: 1 },
+  { unique: true, partialFilterExpression: { providerRefundId: { $type: 'string' } } },
+);

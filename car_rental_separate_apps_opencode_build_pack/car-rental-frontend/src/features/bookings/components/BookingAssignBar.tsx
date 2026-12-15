@@ -7,7 +7,7 @@ import { Combobox } from '@/shared/components/ui/Combobox';
 import { Button } from '@/shared/components/ui/Button';
 import { Badge } from '@/shared/components/ui/Badge';
 import { Card, CardTitle } from '@/shared/components/ui/Card';
-import { ConflictConfirmModal, type Conflict } from '@/shared/components/feedback/ConflictConfirmModal';
+import { ConflictConfirmModal, hasBookingClash, type Conflict } from '@/shared/components/feedback/ConflictConfirmModal';
 import type { Booking } from '@/features/bookings/types';
 
 export function BookingAssignBar({ booking }: { booking: Booking }) {
@@ -122,7 +122,11 @@ export function BookingAssignBar({ booking }: { booking: Booking }) {
         onClose={() => setConflicts(null)}
         conflicts={conflicts ?? []}
         confirming={saving}
-        context={`Assigning to booking ${booking.bookingNumber} anyway will double-book the trips below. Confirm only after checking with the team — your name is recorded on the override.`}
+        context={
+          hasBookingClash(conflicts ?? [])
+            ? `Assigning to booking ${booking.bookingNumber} anyway will double-book the trips below. Confirm only after checking with the team — your name is recorded on the override.`
+            : `Assigning to booking ${booking.bookingNumber} will override the availability restrictions below. Confirm only after checking with the team — your name is recorded on the override.`
+        }
         onConfirm={() => save(true)}
       />
     </Card>

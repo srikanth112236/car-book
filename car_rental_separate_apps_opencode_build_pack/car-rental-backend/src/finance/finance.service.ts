@@ -190,6 +190,8 @@ export class FinanceService {
         : false;
 
       const paymentNumber = await this.counters.next(`payment:${user.companyId}`, 'PAY-', 6);
+      const provider = (dto.provider || '').trim() || undefined;
+      const providerReference = (dto.providerReference || '').trim() || undefined;
       let payment: any;
       try {
         [payment] = await this.payments.create([{
@@ -201,8 +203,8 @@ export class FinanceService {
           amount,
           currency: booking?.currency || 'INR',
           method: dto.method,
-          provider: dto.provider,
-          providerReference: dto.providerReference,
+          provider,
+          providerReference,
           status: 'Paid',
           paidAt: new Date(),
           notes: dto.notes,
