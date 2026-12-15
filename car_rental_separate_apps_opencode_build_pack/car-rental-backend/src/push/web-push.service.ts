@@ -3,12 +3,14 @@ import {
   Injectable,
   Logger,
   OnModuleInit,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import webpush from 'web-push';
 import { AuthUser } from '../common/decorators/current-user.decorator';
+import { PlatformMessagingService } from '../messaging/platform-messaging.service';
 import {
   PushSubscription,
   PushSubscriptionDocument,
@@ -47,18 +49,39 @@ export class WebPushService implements OnModuleInit {
   constructor(
     @InjectModel(PushSubscription.name)
     private readonly subscriptions: Model<PushSubscriptionDocument>,
+    @Optional() private readonly platform?: PlatformMessagingService,
   ) {}
 
   onModuleInit() {
-    const publicKey =
-      process.env.WEB_PUSH_VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY || '';
-    const privateKey =
-      process.env.WEB_PUSH_VAPID_PRIVATE_KEY || process.env.VAPID_PRIVATE_KEY || '';
-    const subject =
+    this.apply(
+      process.env.WEB_PUSH_VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY || '',
+      process.env.WEB_PUSH_VAPID_PRIVATE_KEY || process.env.VAPID_PRIVATE_KEY || '',
       process.env.WEB_PUSH_VAPID_SUBJECT ||
-      process.env.VAPID_SUBJECT ||
-      process.env.WEB_URL ||
-      'mailto:no-reply@wheelhouse.local';
+        process.env.VAPID_SUBJECT ||
+        process.env.WEB_URL ||
+        'mailto:no-reply@wheelhouse.local',
+    );
+    void this.reload();
+  }
+
+  /** Reload VAPID keys after a SuperAdmin rotation. */
+  async reload(): Promise<void> {
+    if (!this.platform) return;
+    try {
+      const keys = await this.platform.resolveWebPushKeys();
+      if (keys.source === 'none') {
+        this.enabled = false;
+        this.publicKey = '';
+        this.logger.warn('Web Push disabled: no VAPID keys configured');
+        return;
+      }
+      this.apply(keys.publicKey, keys.privateKey, keys.subject);
+    } catch (error: any) {
+      this.logger.warn(`Web Push key reload failed: ${error?.message || error}`);
+    }
+  }
+
+  private apply(publicKey: string, privateKey: string, subject: string) {
     if (!publicKey || !privateKey) {
       this.logger.log('Web Push disabled: VAPID keys are not configured');
       return;

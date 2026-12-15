@@ -1,4 +1,13 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { MessagingSettingsService } from '../../messaging/messaging-settings.service';
+import {
+  sendEmail,
+  sendSms,
+  sendWhatsapp,
+  type EmailTransportConfig,
+  type SmsTransportConfig,
+  type WhatsappTransportConfig,
+} from '../../messaging/messaging-transports';
 
 export interface ChannelMessage {
   to?: string;
@@ -9,6 +18,7 @@ export interface ChannelMessage {
   whatsappTemplateName?: string;
   whatsappLanguage?: string;
   data?: Record<string, any>;
+  companyId?: string;
 }
 
 export interface ChannelProvider {
@@ -60,6 +70,10 @@ export class EmailProvider implements ChannelProvider {
   readonly channel = 'email';
   private readonly logger = new Logger('Channel:email');
 
+  constructor(
+    @Optional() private readonly tenantConfig?: MessagingSettingsService,
+  ) {}
+
   isConfigured() {
     return Boolean(
       process.env.RESEND_API_KEY ||
@@ -69,6 +83,12 @@ export class EmailProvider implements ChannelProvider {
   }
 
   async send(msg: ChannelMessage) {
+    if (msg.companyId && this.tenantConfig) {
+      const config = (await this.tenantConfig.resolve(msg.companyId, 'email')) as
+        | EmailTransportConfig
+        | null;
+      if (config) return sendEmail(config, msg);
+    }
     const to = String(msg.to || '').trim();
     if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) {
       throw new Error('email recipient missing or invalid');
@@ -148,6 +168,10 @@ export class SmsProvider implements ChannelProvider {
   readonly channel = 'sms';
   private readonly logger = new Logger('Channel:sms');
 
+  constructor(
+    @Optional() private readonly tenantConfig?: MessagingSettingsService,
+  ) {}
+
   isConfigured() {
     return Boolean(
       process.env.SMS_WEBHOOK_URL ||
@@ -158,6 +182,12 @@ export class SmsProvider implements ChannelProvider {
   }
 
   async send(msg: ChannelMessage) {
+    if (msg.companyId && this.tenantConfig) {
+      const config = (await this.tenantConfig.resolve(msg.companyId, 'sms')) as
+        | SmsTransportConfig
+        | null;
+      if (config) return sendSms(config, msg);
+    }
     const to = String(msg.to || '').trim();
     if (!to) throw new Error('sms recipient missing');
     if (process.env.SMS_WEBHOOK_URL) {
@@ -201,6 +231,10 @@ export class WhatsappProvider implements ChannelProvider {
   readonly channel = 'whatsapp';
   private readonly logger = new Logger('Channel:whatsapp');
 
+  constructor(
+    @Optional() private readonly tenantConfig?: MessagingSettingsService,
+  ) {}
+
   isConfigured() {
     return Boolean(
       process.env.WHATSAPP_WEBHOOK_URL ||
@@ -209,6 +243,12 @@ export class WhatsappProvider implements ChannelProvider {
   }
 
   async send(msg: ChannelMessage) {
+    if (msg.companyId && this.tenantConfig) {
+      const config = (await this.tenantConfig.resolve(msg.companyId, 'whatsapp')) as
+        | WhatsappTransportConfig
+        | null;
+      if (config) return sendWhatsapp(config, msg);
+    }
     const to = String(msg.to || '').trim();
     if (!to) throw new Error('whatsapp recipient missing');
     if (process.env.WHATSAPP_WEBHOOK_URL) {

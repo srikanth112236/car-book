@@ -1,4 +1,4 @@
-﻿import {
+import {
   BadRequestException,
   Injectable,
   Logger,
@@ -38,6 +38,7 @@ import { NotificationTemplateService } from './notification-template.service';
 import { allowsChannelByPreferences } from './notification-preferences';
 import { WebPushService } from '../push/web-push.service';
 import { AuditLogService } from '../common/audit/audit-log.service';
+import { MessagingSettingsService } from '../messaging/messaging-settings.service';
 
 export interface NotifyInput {
   event: string;
@@ -94,6 +95,7 @@ export class NotificationsService implements OnModuleInit {
     private readonly templateService: NotificationTemplateService,
     @Optional() private readonly webPush?: WebPushService,
     @Optional() private readonly auditLog?: AuditLogService,
+    @Optional() private readonly messaging?: MessagingSettingsService,
   ) {}
 
   onModuleInit() {
@@ -120,11 +122,13 @@ export class NotificationsService implements OnModuleInit {
     return driver?.userId ? String(driver.userId) : undefined;
   }
 
-  private channelDeliverable(channel: string): boolean {
+  private async channelDeliverable(channel: string, companyId: string): Promise<boolean> {
     if (channel === 'in-app') return true;
     if (channel === 'push') return Boolean(this.webPush?.isEnabled?.());
     const provider = this.providers.get(channel);
-    return Boolean(provider?.isConfigured?.());
+    if (provider?.isConfigured?.()) return true;
+    if (this.messaging) return this.messaging.isChannelReady(companyId, channel);
+    return false;
   }
 
   private async recipientForTarget(
@@ -264,7 +268,7 @@ export class NotificationsService implements OnModuleInit {
     const jobs: Array<Promise<any>> = [];
     for (const target of targets) {
       for (const channel of channels) {
-        if (!this.channelDeliverable(channel)) continue;
+        if (!(await this.channelDeliverable(channel, e.companyId))) continue;
         const recipient = await this.recipientForTarget(e.companyId, target, channel);
         if (!recipient) continue;
         if (
@@ -515,7 +519,7 @@ export class NotificationsService implements OnModuleInit {
           throw new Error('web push delivery failed');
         }
       } else {
-        await provider.send({
+        const result = await provider.send({
           to: n.to ?? n.userId ?? n.customerId,
           title: n.title,
           body: n.body,
@@ -524,7 +528,9 @@ export class NotificationsService implements OnModuleInit {
           whatsappTemplateName: n.whatsappTemplateName,
           whatsappLanguage: n.whatsappLanguage,
           data: n.data,
+          companyId: n.companyId,
         });
+        if (result?.reference) n.providerReference = String(result.reference).slice(0, 200);
       }
       n.status = 'sent';
       n.sentAt = new Date();
@@ -627,7 +633,7 @@ export class NotificationsService implements OnModuleInit {
     return n;
   }
 
-  private static readonly OPS_STATUSES = ['pending', 'sent', 'failed', 'read'];
+  private static readonly OPS_STATUSES = ['pending', 'sent', 'delivered', 'failed', 'read'];
   private static readonly OPS_CHANNELS = ['in-app', 'email', 'sms', 'whatsapp', 'push'];
   private static readonly MAX_RANGE_DAYS = 90;
 
@@ -744,7 +750,7 @@ export class NotificationsService implements OnModuleInit {
             _id: '$channel',
             total: { $sum: 1 },
             sent: {
-              $sum: { $cond: [{ $in: ['$status', ['sent', 'read']] }, 1, 0] },
+              $sum: { $cond: [{ $in: ['$status', ['sent', 'delivered', 'read']] }, 1, 0] },
             },
             failed: { $sum: { $cond: [{ $eq: ['$status', 'failed'] }, 1, 0] } },
             pending: { $sum: { $cond: [{ $eq: ['$status', 'pending'] }, 1, 0] } },
@@ -784,7 +790,7 @@ export class NotificationsService implements OnModuleInit {
             },
             total: { $sum: 1 },
             sent: {
-              $sum: { $cond: [{ $in: ['$status', ['sent', 'read']] }, 1, 0] },
+              $sum: { $cond: [{ $in: ['$status', ['sent', 'delivered', 'read']] }, 1, 0] },
             },
             failed: { $sum: { $cond: [{ $eq: ['$status', 'failed'] }, 1, 0] } },
           },
@@ -796,7 +802,7 @@ export class NotificationsService implements OnModuleInit {
     for (const row of statusRows as any[]) {
       byStatusMap.set(String(row._id || 'pending'), Number(row.count || 0));
     }
-    const sent = (byStatusMap.get('sent') || 0) + (byStatusMap.get('read') || 0);
+    const sent = (byStatusMap.get('sent') || 0) + (byStatusMap.get('delivered') || 0) + (byStatusMap.get('read') || 0);
     const failed = byStatusMap.get('failed') || 0;
     const pending = byStatusMap.get('pending') || 0;
     const read = byStatusMap.get('read') || 0;
@@ -914,7 +920,7 @@ export class NotificationsService implements OnModuleInit {
             total: { $sum: 1 },
             failed: { $sum: { $cond: [{ $eq: ['$status', 'failed'] }, 1, 0] } },
             sent: {
-              $sum: { $cond: [{ $in: ['$status', ['sent', 'read']] }, 1, 0] },
+              $sum: { $cond: [{ $in: ['$status', ['sent', 'delivered', 'read']] }, 1, 0] },
             },
           },
         },

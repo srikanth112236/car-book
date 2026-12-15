@@ -1,17 +1,18 @@
-import type { ReactNode } from 'react';
+import type { HTMLAttributes, ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 
 export function Card({
   children,
   className,
   onClick,
+  ...rest
 }: {
   children: ReactNode;
   className?: string;
   onClick?: () => void;
-}) {
+} & Omit<HTMLAttributes<HTMLElement>, 'onClick'>) {
   return (
-    <section onClick={onClick} className={cn('card p-4 md:p-5', className)}>
+    <section onClick={onClick} className={cn('card p-4 md:p-5', className)} {...rest}>
       {children}
     </section>
   );

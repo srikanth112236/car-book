@@ -21,12 +21,18 @@ export class AppNotification {
   @Prop() whatsappTemplateName?: string;
   @Prop() whatsappLanguage?: string;
   @Prop({ type: Object }) data?: Record<string, any>;
-  @Prop({ default: 'pending', enum: ['pending', 'sent', 'failed', 'read'] })
+  @Prop({ default: 'pending', enum: ['pending', 'sent', 'delivered', 'failed', 'read'] })
   status: string;
   @Prop({ default: 0 }) attempts: number;
   @Prop() sentAt?: Date;
+  @Prop() deliveredAt?: Date;
+  @Prop() failedAt?: Date;
   @Prop() readAt?: Date;
   @Prop() lastError?: string;
+  /** Provider message id/sid used to match asynchronous delivery receipts. */
+  @Prop({ index: true }) providerReference?: string;
+  /** Append-only (capped) provider receipt history. */
+  @Prop({ type: [Object], default: [] }) receipts?: Record<string, any>[];
   @Prop({ index: true }) idempotencyKey?: string;
 }
 

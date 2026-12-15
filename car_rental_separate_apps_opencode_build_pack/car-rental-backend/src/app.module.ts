@@ -61,6 +61,7 @@ import { ExternalModule } from './external/external.module';
 import { AccountsModule } from './accounts/accounts.module';
 import { PilotUatModule } from './pilot-uat/pilot-uat.module';
 import { PrivacyModule } from './privacy/privacy.module';
+import { MessagingModule } from './messaging/messaging.module';
 import { PilotModule } from './pilot/pilot.module';
 import { OpsModule } from './operations/ops.module';
 import { UsersService } from './users/users.service';
@@ -142,6 +143,7 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
     RewardsModule,
     NotificationsModule,
     PushModule,
+    MessagingModule,
     ReportsModule,
     AiModule,
     UploadsModule,

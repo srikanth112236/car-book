@@ -69,7 +69,8 @@ async function bootstrap() {
             path === '/api/v1/saas/webhook' ||
             path.startsWith('/api/v1/saas/webhook/') ||
             path === '/api/v1/payments/razorpay/webhook' ||
-            path.startsWith('/api/v1/payments/razorpay/webhook/');
+            path.startsWith('/api/v1/payments/razorpay/webhook/') ||
+            path.startsWith('/api/v1/messaging/receipts/');
           if (isWebhook) {
             req.rawBody = Buffer.from(buf);
           }

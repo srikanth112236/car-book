@@ -79,6 +79,7 @@ const ApprovalsPage = lazy(() => import('@/features/settings/pages/ApprovalsPage
 const AccountConsolePage = lazy(() => import('@/features/settings/pages/AccountConsolePage').then((m) => ({ default: m.AccountConsolePage })));
 const OutboxPage = lazy(() => import('@/features/settings/pages/OutboxPage').then((m) => ({ default: m.OutboxPage })));
 const PrivacyRequestsPage = lazy(() => import('@/features/settings/pages/PrivacyRequestsPage').then((m) => ({ default: m.PrivacyRequestsPage })));
+const AdminMessagingPage = lazy(() => import('@/features/settings/pages/AdminMessagingPage').then((m) => ({ default: m.AdminMessagingPage })));
 const TenantControlCenterPage = lazy(() => import('@/features/settings/pages/TenantControlCenterPage').then((m) => ({ default: m.TenantControlCenterPage })));
 const TenantEntitlementsPage = lazy(() => import('@/features/settings/pages/TenantEntitlementsPage').then((m) => ({ default: m.TenantEntitlementsPage })));
 const TenantIntegrationsPage = lazy(() => import('@/features/settings/pages/TenantIntegrationsPage').then((m) => ({ default: m.TenantIntegrationsPage })));
@@ -144,6 +145,11 @@ const SuperadminNotificationOpsPage = lazy(() =>
 );
 const SuperadminFxPage = lazy(() =>
   import('@/features/superadmin/SuperadminFxPage').then((m) => ({ default: m.SuperadminFxPage })),
+);
+const SuperadminMessagingPage = lazy(() =>
+  import('@/features/superadmin/SuperadminMessagingPage').then((m) => ({
+    default: m.SuperadminMessagingPage,
+  })),
 );
 const AiOptimizerPage = lazy(() => import('@/features/operations/AiOptimizerPage').then((m) => ({ default: m.AiOptimizerPage })));
 const AdminSubscriptionsPage = lazy(() => import('@/features/finance/AdminSubscriptionsPage').then((m) => ({ default: m.AdminSubscriptionsPage })));
@@ -407,6 +413,7 @@ export const router = createBrowserRouter(
       { path: 'notification-templates', element: <SuperadminNotificationTemplatesPage />, handle: { crumb: 'Notification Templates' } },
       { path: 'notification-ops', element: <SuperadminNotificationOpsPage />, handle: { crumb: 'Notification Operations' } },
       { path: 'fx', element: <SuperadminFxPage />, handle: { crumb: 'FX & Currency Desk' } },
+      { path: 'messaging', element: <SuperadminMessagingPage />, handle: { crumb: 'Messaging and push' } },
       { path: 'branding', element: <SuperadminBrandingPage />, handle: { crumb: 'Platform Branding' } },
       { path: 'audit-logs', element: <SuperadminAuditLogsPage />, handle: { crumb: 'Security Audit Logs' } },
       { path: 'system-health', element: <SuperadminSystemHealthPage />, handle: { crumb: 'System Health' } },
@@ -479,6 +486,15 @@ export const router = createBrowserRouter(
           </RequirePermission>
         ),
         handle: { crumb: 'Apps and connections' },
+      },
+      {
+        path: 'messaging',
+        element: (
+          <RequirePermission permission="settings.manage">
+            <AdminMessagingPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Messaging and delivery' },
       },
       {
         path: 'audit-logs',

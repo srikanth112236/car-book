@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
-import { AppNotification, AppNotificationSchema } from './schemas/notification.schema';
-import { FollowUp, FollowUpSchema } from '../crm/schemas/followup.schema';
+import { AppNotification, AppNotificationSchema } from './schemas/notification.schema';import { FollowUp, FollowUpSchema } from '../crm/schemas/followup.schema';
 import { Vehicle, VehicleSchema } from '../fleet/schemas/vehicle.schema';
 import { Driver, DriverSchema } from '../fleet/schemas/driver.schema';
 import { Ride, RideSchema } from '../fleet/schemas/ride.schema';
@@ -38,6 +37,7 @@ import {
 } from './channels/channel.providers';
 import { RewardsModule } from '../rewards/rewards.module';
 import { PushModule } from '../push/push.module';
+import { MessagingModule } from '../messaging/messaging.module';
 import { NotificationPreferencesController } from './notification-preferences.controller';
 
 import { EmailCredentialsService } from './email-credentials.service';
@@ -46,6 +46,7 @@ import { EmailCredentialsService } from './email-credentials.service';
   imports: [
     RewardsModule,
     PushModule,
+    MessagingModule,
     AuditModule,
     MongooseModule.forFeature([
       { name: AppNotification.name, schema: AppNotificationSchema },
