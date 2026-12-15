@@ -33,6 +33,13 @@ test.describe('Customer portal · book a trip', () => {
     await expect(vehicleSelect).toBeVisible({ timeout: 20_000 });
     await expect(vehicleSelect.locator('option')).not.toHaveCount(0);
 
+    // Use a far-future slot so accumulated demo/e2e bookings for today do not
+    // conflict with this test's availability check.
+    const future = new Date(Date.now() + 45 * 24 * 3600_000);
+    await page.locator('#book-date').fill(future.toISOString().slice(0, 10));
+    await page.locator('#book-time').fill('10:30');
+    await page.waitForTimeout(400);
+
     const pickup = page.locator('#book-pickup');
     if (!(await pickup.inputValue())) await pickup.fill('HSR Layout, Bengaluru');
     // The server requires a drop location for car bookings ("Self-drive requires: drop").
@@ -43,12 +50,21 @@ test.describe('Customer portal · book a trip', () => {
     // Some assets listed as available can still conflict at create time (e.g. a
     // vehicle held by another pending booking), so try a few like a real user.
     const heading = page.getByRole('heading', { name: /Booking BK-/i });
-    const optionValues: string[] = await vehicleSelect
+    const options: Array<{ value: string; label: string }> = await vehicleSelect
       .locator('option')
-      .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
+      .evaluateAll((rows) =>
+        rows.map((option) => ({
+          value: (option as HTMLOptionElement).value,
+          label: (option as HTMLOptionElement).textContent || '',
+        })),
+      );
+    // Demo data includes vehicles created by older specs without pricing or
+    // compliance documents. Prefer priced vehicles before falling back to any.
+    const priced = options.filter((o) => o.value && !/\b0\/day\b/.test(o.label));
+    const candidates = (priced.length ? priced : options).slice(0, 10);
     let created = false;
-    for (const value of optionValues.slice(0, 8)) {
-      await vehicleSelect.selectOption(value).catch(() => undefined);
+    for (const option of candidates) {
+      await vehicleSelect.selectOption(option.value).catch(() => undefined);
       await page.getByRole('button', { name: /Continue to secure checkout/i }).click();
       created = await heading
         .waitFor({ state: 'visible', timeout: 15_000 })

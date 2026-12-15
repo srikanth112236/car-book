@@ -1,0 +1,205 @@
+  1/203  e2e\a11y-phase10.spec.ts:28
+  2/203  e2e\a11y-phase10.spec.ts:36
+  3/203  e2e\api-accounting-export.spec.ts:7
+  4/203  e2e\api-api-key-rotation.spec.ts:7
+  6/203  e2e\api-asset-readiness.spec.ts:7
+  7/203  e2e\api-auth.spec.ts:5
+  8/203  e2e\api-auth.spec.ts:15
+  9/203  e2e\api-auth.spec.ts:51
+ 10/203  e2e\api-auth.spec.ts:71
+ 11/203  e2e\api-auth.spec.ts:82
+ 12/203  e2e\api-auth.spec.ts:90
+ 13/203  e2e\api-auth.spec.ts:97
+ 14/203  e2e\api-branch-config-phase1.spec.ts:39
+ 15/203  e2e\api-branch-isolation.spec.ts:20
+ 16/203  e2e\api-branch-isolation.spec.ts:37
+ 17/203  e2e\api-branch-transfer-approval.spec.ts:12
+ 18/203  e2e\api-catalogue.spec.ts:13
+ 19/203  e2e\api-catalogue.spec.ts:61
+ 20/203  e2e\api-catalogue.spec.ts:97
+ 21/203  e2e\api-class-operations.spec.ts:40
+ 22/203  e2e\api-complete-inventory.spec.ts:118
+ 23/203  e2e\api-complete-inventory.spec.ts:147
+ 24/203  e2e\api-complete-inventory.spec.ts:171
+ 25/203  e2e\api-contract-lifecycle.spec.ts:7
+ 26/203  e2e\api-core.spec.ts:22
+ 27/203  e2e\api-core.spec.ts:52
+ 28/203  e2e\api-core.spec.ts:73
+ 29/203  e2e\api-core.spec.ts:91
+ 30/203  e2e\api-core.spec.ts:124
+ 31/203  e2e\api-core.spec.ts:156
+ 32/203  e2e\api-core.spec.ts:191
+ 33/203  e2e\api-core.spec.ts:219
+ 34/203  e2e\api-core.spec.ts:237
+ 35/203  e2e\api-core.spec.ts:275
+ 36/203  e2e\api-core.spec.ts:295
+ 37/203  e2e\api-cost-governance.spec.ts:7
+ 38/203  e2e\api-customer-success.spec.ts:7
+ 39/203  e2e\api-documents-phase11.spec.ts:5
+ 40/203  e2e\api-documents-phase11.spec.ts:78
+ 41/203  e2e\api-entitlements.spec.ts:13
+ 42/203  e2e\api-fleet-booking-phase3.spec.ts:5
+ 43/203  e2e\api-fleet-classes.spec.ts:5
+ 44/203  e2e\api-fleet-ops-phase4.spec.ts:5
+ 45/203  e2e\api-fleet-profile.spec.ts:7
+ 46/203  e2e\api-fx-i18n.spec.ts:7
+ 47/203  e2e\api-inspection-template.spec.ts:7
+ 48/203  e2e\api-insurance-settlement.spec.ts:7
+ 49/203  e2e\api-isolation.spec.ts:5
+ 50/203  e2e\api-isolation.spec.ts:15
+ 51/203  e2e\api-isolation.spec.ts:26
+ 52/203  e2e\api-isolation.spec.ts:37
+ 53/203  e2e\api-isolation.spec.ts:49
+ 54/203  e2e\api-isolation.spec.ts:59
+ 55/203  e2e\api-isolation.spec.ts:77
+ 56/203  e2e\api-isolation.spec.ts:95
+ 57/203  e2e\api-isolation.spec.ts:106
+ 58/203  e2e\api-isolation.spec.ts:129
+ 59/203  e2e\api-media-storage.spec.ts:8
+ 60/203  e2e\api-messaging.spec.ts:7
+ 61/203  e2e\api-messaging.spec.ts:98
+ 62/203  e2e\api-meta-leads.spec.ts:7
+ 63/203  e2e\api-notification-n1.spec.ts:83
+ 64/203  e2e\api-notification-n3.spec.ts:32
+ 65/203  e2e\api-notification-n3.spec.ts:117
+ 66/203  e2e\api-notification-n3.spec.ts:215
+ 67/203  e2e\api-notification-n4.spec.ts:21
+ 68/203  e2e\api-notification-n5.spec.ts:58
+ 69/203  e2e\api-notification-n5.spec.ts:93
+ 70/203  e2e\api-notification-n5.spec.ts:142
+ 71/203  e2e\api-notification-n6.spec.ts:21
+ 72/203  e2e\api-notification-n6.spec.ts:65
+ 73/203  e2e\api-notification-n6.spec.ts:91
+ 74/203  e2e\api-notification-templates.spec.ts:94
+ 75/203  e2e\api-offline-phase11.spec.ts:5
+ 76/203  e2e\api-offline-phase11.spec.ts:23
+ 77/203  e2e\api-outbox.spec.ts:21
+ 78/203  e2e\api-outbox.spec.ts:55
+ 79/203  e2e\api-phase6-reminders.spec.ts:5
+ 80/203  e2e\api-phase6-reminders.spec.ts:31
+ 81/203  e2e\api-phase9.spec.ts:15
+ 82/203  e2e\api-phase9.spec.ts:34
+ 83/203  e2e\api-phase9.spec.ts:62
+ 84/203  e2e\api-phase9.spec.ts:83
+ 85/203  e2e\api-pilot-uat.spec.ts:5
+ 86/203  e2e\api-pilot-uat.spec.ts:123
+ 87/203  e2e\api-privacy.spec.ts:9
+ 88/203  e2e\api-production-readiness.spec.ts:6
+ 89/203  e2e\api-profile.spec.ts:7
+ 90/203  e2e\api-reconciliation.spec.ts:13
+ 91/203  e2e\api-refund-flow.spec.ts:12
+ 92/203  e2e\api-relay-b11.spec.ts:81
+ 93/203  e2e\api-reports-phase5.spec.ts:5
+ 94/203  e2e\api-role-isolation.spec.ts:13
+ 95/203  e2e\api-role-isolation.spec.ts:43
+ 96/203  e2e\api-role-isolation.spec.ts:74
+ 97/203  e2e\api-role-isolation.spec.ts:82
+ 98/203  e2e\api-role-isolation.spec.ts:94
+ 99/203  e2e\api-role-isolation.spec.ts:132
+100/203  e2e\api-role-isolation.spec.ts:147
+101/203  e2e\api-role-isolation.spec.ts:162
+102/203  e2e\api-role-isolation.spec.ts:189
+103/203  e2e\api-role-isolation.spec.ts:212
+104/203  e2e\api-role-isolation.spec.ts:227
+105/203  e2e\api-role-isolation.spec.ts:239
+106/203  e2e\api-security-phase6.spec.ts:13
+107/203  e2e\api-security-phase6.spec.ts:157
+108/203  e2e\api-security-residuals.spec.ts:5
+109/203  e2e\api-smoke.spec.ts:5
+110/203  e2e\api-superadmin.spec.ts:5
+111/203  e2e\api-superadmin.spec.ts:27
+112/203  e2e\api-superadmin.spec.ts:36
+113/203  e2e\api-telematics-adapters.spec.ts:7
+114/203  e2e\api-tenant-isolation.spec.ts:11
+115/203  e2e\customer-booking.spec.ts:14
+116/203  e2e\customer-pwa.spec.ts:9
+117/203  e2e\customer-pwa.spec.ts:22
+118/203  e2e\driver-offline-merge.spec.ts:13
+119/203  e2e\driver-pwa.spec.ts:9
+120/203  e2e\driver-pwa.spec.ts:19
+121/203  e2e\mobile-hardening.spec.ts:61
+122/203  e2e\mobile-hardening.spec.ts:69
+123/203  e2e\mobile-hardening.spec.ts:78
+124/203  e2e\mobile-hardening.spec.ts:87
+125/203  e2e\push-e2e.spec.ts:21
+126/203  e2e\pwa.spec.ts:8
+127/203  e2e\pwa.spec.ts:28
+128/203  e2e\responsive.spec.ts:20
+129/203  e2e\responsive.spec.ts:40
+130/203  e2e\responsive.spec.ts:50
+131/203  e2e\sync.spec.ts:14
+132/203  e2e\sync.spec.ts:36
+133/203  e2e\sync.spec.ts:62
+134/203  e2e\sync.spec.ts:94
+135/203  e2e\ui-admin.spec.ts:36
+136/203  e2e\ui-admin.spec.ts:44
+137/203  e2e\ui-admin.spec.ts:53
+138/203  e2e\ui-admin.spec.ts:63
+139/203  e2e\ui-admin.spec.ts:82
+140/203  e2e\ui-admin.spec.ts:102
+141/203  e2e\ui-admin.spec.ts:120
+142/203  e2e\ui-asset-readiness.spec.ts:7
+143/203  e2e\ui-class-operations.spec.ts:7
+144/203  e2e\ui-complete-admin.spec.ts:104
+145/203  e2e\ui-complete-portals-roles.spec.ts:96
+146/203  e2e\ui-complete-portals-roles.spec.ts:129
+147/203  e2e\ui-complete-portals-roles.spec.ts:135
+148/203  e2e\ui-complete-portals-roles.spec.ts:141
+149/203  e2e\ui-complete-portals-roles.spec.ts:147
+150/203  e2e\ui-complete-public.spec.ts:37
+151/203  e2e\ui-complete-public.spec.ts:53
+152/203  e2e\ui-complete-public.spec.ts:65
+153/203  e2e\ui-complete-superadmin.spec.ts:36
+154/203  e2e\ui-contract-lifecycle.spec.ts:8
+155/203  e2e\ui-customer-success.spec.ts:7
+156/203  e2e\ui-customer.spec.ts:20
+157/203  e2e\ui-fleet-phase11.spec.ts:14
+158/203  e2e\ui-fleet-phase11.spec.ts:27
+159/203  e2e\ui-fx-i18n.spec.ts:7
+160/203  e2e\ui-fx-i18n.spec.ts:30
+161/203  e2e\ui-fx-i18n.spec.ts:44
+162/203  e2e\ui-messaging.spec.ts:7
+163/203  e2e\ui-messaging.spec.ts:22
+164/203  e2e\ui-meta.spec.ts:7
+165/203  e2e\ui-mobile-phase10.spec.ts:14
+166/203  e2e\ui-mobile-phase10.spec.ts:33
+167/203  e2e\ui-mobile-phase10.spec.ts:41
+168/203  e2e\ui-notification-centre.spec.ts:8
+169/203  e2e\ui-notification-ops.spec.ts:8
+170/203  e2e\ui-notification-preferences.spec.ts:8
+171/203  e2e\ui-notification-templates.spec.ts:8
+172/203  e2e\ui-notification-templates.spec.ts:35
+173/203  e2e\ui-phase-f.spec.ts:7
+174/203  e2e\ui-phase-f.spec.ts:15
+175/203  e2e\ui-phase9.spec.ts:16
+176/203  e2e\ui-phase9.spec.ts:25
+177/203  e2e\ui-phase9.spec.ts:32
+178/203  e2e\ui-phase9.spec.ts:43
+179/203  e2e\ui-privacy.spec.ts:7
+180/203  e2e\ui-public.spec.ts:6
+181/203  e2e\ui-public.spec.ts:21
+182/203  e2e\ui-public.spec.ts:38
+183/203  e2e\ui-public.spec.ts:54
+184/203  e2e\ui-public.spec.ts:77
+185/203  e2e\ui-public.spec.ts:103
+186/203  e2e\ui-public.spec.ts:117
+187/203  e2e\ui-public.spec.ts:129
+188/203  e2e\ui-public.spec.ts:143
+189/203  e2e\ui-public.spec.ts:170
+190/203  e2e\ui-relay-b11.spec.ts:14
+191/203  e2e\ui-relay-b11.spec.ts:80
+192/203  e2e\ui-review-moderation.spec.ts:7
+193/203  e2e\ui-roles.spec.ts:16
+194/203  e2e\ui-roles.spec.ts:23
+195/203  e2e\ui-roles.spec.ts:30
+196/203  e2e\ui-roles.spec.ts:37
+197/203  e2e\ui-roles.spec.ts:44
+198/203  e2e\ui-roles.spec.ts:66
+199/203  e2e\ui-roles.spec.ts:73
+200/203  e2e\ui-superadmin.spec.ts:19
+201/203  e2e\ui-superadmin.spec.ts:33
+202/203  e2e\ui-telematics.spec.ts:7
+203/203  e2e\workspace-switch.spec.ts:14
+204/203  e2e\workspace-switch.spec.ts:33
+
+Summary: 203 executed, 202 passed, 1 flaky (api-api-key-rotation.spec.ts passed on retry), 0 failed, 0 skipped. Duration 13.9m.
