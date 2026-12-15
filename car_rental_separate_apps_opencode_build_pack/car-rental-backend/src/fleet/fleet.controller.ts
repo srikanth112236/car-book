@@ -6,6 +6,7 @@ import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorat
 import { RequirePermissions } from '../common/decorators/auth.decorators';
 import { RequireFeature } from '../common/decorators/feature.decorator';
 import { AssetClassRegistryService } from './asset-class-registry.service';
+import { AssetClassReadinessService } from './asset-class-readiness.service';
 import { FleetComplianceService } from './fleet-compliance.service';
 
 @ApiTags('fleet')
@@ -16,6 +17,7 @@ export class FleetController {
   constructor(
     private fleet: FleetService,
     private assetClasses: AssetClassRegistryService,
+    private readiness: AssetClassReadinessService,
     private compliance: FleetComplianceService,
   ) {}
 
@@ -50,9 +52,27 @@ export class FleetController {
   }
 
   @RequirePermissions('vehicles.view')
+  @Get('asset-classes/readiness')
+  assetClassReadiness(@CurrentUser() u: AuthUser, @Query() q: any) {
+    return this.readiness.list(u, q);
+  }
+
+  @RequirePermissions('vehicles.manage')
+  @Post('asset-classes/:code/seed')
+  seedAssetClass(@CurrentUser() u: AuthUser, @Param('code') code: string, @Query() q: any) {
+    return this.readiness.seed(u, code, q);
+  }
+
+  @RequirePermissions('vehicles.view')
   @Get('asset-classes/:code')
   getAssetClass(@CurrentUser() u: AuthUser, @Param('code') code: string) {
     return this.assetClasses.get(u.companyId, code);
+  }
+
+  @RequirePermissions('vehicles.view')
+  @Get('asset-classes/:code/readiness')
+  assetClassReadinessOne(@CurrentUser() u: AuthUser, @Param('code') code: string, @Query() q: any) {
+    return this.readiness.get(u, code, q);
   }
 
   @RequirePermissions('vehicles.view')

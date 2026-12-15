@@ -2,9 +2,10 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
 import { useCan } from '@/app/permissions';
+import { useBranchStore } from '@/app/branch-store';
 import { Card, CardTitle } from '@/shared/components/ui/Card';
+import { Badge, StatusBadge } from '@/shared/components/ui/Badge';
 import { Button } from '@/shared/components/ui/Button';
-import { StatusBadge } from '@/shared/components/ui/Badge';
 import { Skeleton } from '@/shared/components/feedback/Skeleton';
 import { inr } from '@/lib/format';
 
@@ -112,6 +113,60 @@ export function CustomerHealthWidget({ loading }: { loading: boolean }) {
           Open success queue →
         </Link>
       )}
+    </Card>
+  );
+}
+
+export function AssetClassReadinessWidget() {
+  const can = useCan();
+  const { activeBranchId } = useBranchStore();
+  const { data, isLoading } = useQuery({
+    queryKey: ['dashboard', 'asset-class-readiness', activeBranchId],
+    queryFn: () =>
+      api<any>(
+        `/asset-classes/readiness${activeBranchId && activeBranchId !== 'all' ? `?branchId=${encodeURIComponent(activeBranchId)}` : ''}`,
+      ),
+    enabled: can('vehicles.view'),
+    staleTime: 60_000,
+  });
+  if (!can('vehicles.view') || isLoading || !data?.classes?.length) return null;
+  const rows: any[] = data.classes;
+  const shown = rows.slice(0, 6);
+  return (
+    <Card>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <CardTitle>Asset class readiness</CardTitle>
+          <p className="mt-1 text-sm text-ink-soft">
+            {data.ready} of {data.total} classes ready · {data.configured} configured
+          </p>
+        </div>
+        <Link to="/admin/asset-classes" className="text-sm font-semibold text-brand-700 hover:underline">
+          Manage classes →
+        </Link>
+      </div>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        {shown.map((row) => (
+          <Link
+            key={row.code}
+            to={`/admin/asset-classes/${encodeURIComponent(row.code)}`}
+            className="rounded-lg border border-line px-3 py-2 transition hover:border-brand-500"
+          >
+            <div className="flex items-center justify-between gap-2 text-sm font-semibold">
+              <span>{row.label}</span>
+              <span>{row.score}%</span>
+            </div>
+            <div className="mt-1 text-xs text-ink-mute">
+              {row.vehicles} vehicle(s) · {row.documentCoverage}% docs scanned
+            </div>
+            <div className="mt-1.5">
+              <Badge tone={row.ready ? 'ok' : row.configured ? 'warn' : 'danger'}>
+                {row.ready ? 'Ready' : row.configured ? 'Needs vehicles/docs' : 'Setup needed'}
+              </Badge>
+            </div>
+          </Link>
+        ))}
+      </div>
     </Card>
   );
 }

@@ -206,4 +206,25 @@ describe('Operator qualification', () => {
     expect(result.allowed).toBe(false);
     expect(result.reasons.join(' ')).toContain('not qualified for bus');
   });
+
+  it('matches seeded licence patterns against descriptive licence text', () => {
+    const service = makeService([]);
+    (service as any).ruleCache.set('comp1:b1:car', {
+      companyId: 'comp1',
+      branchId: 'b1',
+      assetClass: 'car',
+      licencePatterns: ['LMV', 'HMV'],
+      requiredCertifications: [],
+      active: true,
+    });
+    const driver = { companyId: 'comp1', branchId: 'b1', licenseExpiry: days(300) };
+
+    expect(
+      service.evaluateDriver('car', { ...driver, licenseType: 'Commercial Light & Heavy Vehicle' }).allowed,
+    ).toBe(true);
+    expect(
+      service.evaluateDriver('car', { ...driver, licenseType: 'Light Motor Vehicle' }).allowed,
+    ).toBe(true);
+    expect(service.evaluateDriver('car', { ...driver, licenseType: 'MCWG' }).allowed).toBe(false);
+  });
 });

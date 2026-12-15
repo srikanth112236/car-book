@@ -76,7 +76,7 @@ frontend **13 files / 45 tests**, desktop Playwright **139/139**.
 | C4 | Renewal tasks | **Fixed 14 Dec** | Owner assignment, status and due-date editing from the Compliance Center queue | — |
 | - | Preventive maintenance scheduler | **Fixed 14 Dec** | Daily scheduler generates due work orders with plan/status dedupe and an audit row | — |
 | - | API-key rotation / grace period | **Fixed 14 Dec** | Rotate endpoint with 1–168h grace, old key expiry enforced on authenticate, UI shows the expiry and returns the new secret once | — |
-| - | Fleet profile per business | **Fixed 14 Dec** | Tenant `enabledAssetClasses`, onboarding/settings selection, filtered screens, server enforcement, branch narrowing, all-10 inspection/compliance seeds | Phase 2 readiness dashboard / Phase 3 custom classes remain |
+| - | Fleet profile per business | **Fixed 14 Dec** | Tenant `enabledAssetClasses`, onboarding/settings selection, filtered screens, server enforcement, branch narrowing, all-10 inspection/compliance seeds; Phase 2 per-class readiness API, one-click rule seeding (compliance, inspection, driver rule), rate-card gate, asset-class detail checklist and dashboard readiness widget (`docs/FLEET-PROFILE-PHASE2-2026-12-14.md`) | Phase 3 custom classes remain |
 | B11 | Multi-leg / relay bookings | Single-leg tracking, multi-stop **route plan** (not legs) | Leg/relay model, transitions, per-leg tracking token, dispatch UI. **Product decision required first** | 5-8 d |
 
 ---

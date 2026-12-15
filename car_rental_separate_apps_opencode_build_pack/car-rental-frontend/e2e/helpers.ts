@@ -86,10 +86,10 @@ export async function apiGet(
   path: string,
   extraHeaders: Record<string, string> = {},
 ) {
-  let res = await api.get(`${API_BASE}${path}`, { headers: { ...auth(token), ...extraHeaders } });
+  let res = await api.get(`${API_BASE}${path}`, { headers: { ...auth(token), ...extraHeaders }, timeout: 60_000 });
   if (res.status() === 429) {
     await new Promise((resolve) => setTimeout(resolve, 2_500));
-    res = await api.get(`${API_BASE}${path}`, { headers: { ...auth(token), ...extraHeaders } });
+    res = await api.get(`${API_BASE}${path}`, { headers: { ...auth(token), ...extraHeaders }, timeout: 60_000 });
   }
   const body = await res.json().catch(() => null);
   return { status: res.status(), body };
@@ -105,12 +105,14 @@ export async function apiPost(
   let res = await api.post(`${API_BASE}${path}`, {
     headers: { ...auth(token), ...extraHeaders },
     data: data as any,
+    timeout: 60_000,
   });
   if (res.status() === 429) {
     await new Promise((resolve) => setTimeout(resolve, 2_500));
     res = await api.post(`${API_BASE}${path}`, {
       headers: { ...auth(token), ...extraHeaders },
       data: data as any,
+      timeout: 60_000,
     });
   }
   const body = await res.json().catch(() => null);
@@ -127,6 +129,7 @@ export async function apiPatch(
   const res = await api.patch(`${API_BASE}${path}`, {
     headers: { ...auth(token), ...extraHeaders },
     data: data as any,
+    timeout: 60_000,
   });
   const body = await res.json().catch(() => null);
   return { status: res.status(), body };
@@ -138,7 +141,7 @@ export async function apiDelete(
   path: string,
   extraHeaders: Record<string, string> = {},
 ) {
-  const res = await api.delete(`${API_BASE}${path}`, { headers: { ...auth(token), ...extraHeaders } });
+  const res = await api.delete(`${API_BASE}${path}`, { headers: { ...auth(token), ...extraHeaders }, timeout: 60_000 });
   const body = await res.json().catch(() => null);
   return { status: res.status(), body };
 }

@@ -1,10 +1,12 @@
 import { useParams, Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
 import { Card, CardTitle } from '@/shared/components/ui/Card';
 import { Badge } from '@/shared/components/ui/Badge';
+import { Button } from '@/shared/components/ui/Button';
 import { Skeleton } from '@/shared/components/feedback/Skeleton';
 import { ErrorState } from '@/shared/components/feedback/ErrorState';
+import { useToast } from '@/shared/components/feedback/Toast';
 import { FleetNote, FleetPageHeader } from '@/features/fleet/components/FleetHelp';
 import { bookingTemplateLabel, humanWords, meterLabel } from '@/features/fleet/fleet-copy';
 
@@ -80,9 +82,14 @@ export function AssetClassesPage() {
     queryKey: ['asset-classes'],
     queryFn: () => api<any[]>('/asset-classes'),
   });
+  const { data: readiness } = useQuery({
+    queryKey: ['asset-class-readiness'],
+    queryFn: () => api<any>('/asset-classes/readiness'),
+  });
 
   if (isLoading) return <Skeleton className="h-64 w-full" />;
   if (error) return <ErrorState error={error} />;
+  const readyMap = new Map<string, any>((readiness?.classes ?? []).map((row: any) => [row.code, row]));
 
   return (
     <div className="space-y-5">
@@ -116,13 +123,34 @@ export function AssetClassesPage() {
           ))}
         </div>
       </Card>
+      <Card className="p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <CardTitle>Setup readiness</CardTitle>
+            <p className="mt-1 text-sm text-ink-soft">
+              A class is ready when it has a compliance rule, inspection checklist, rate card and driver rule.
+            </p>
+          </div>
+          <div className="flex gap-4 text-center text-sm">
+            <div><div className="text-xl font-black text-emerald-700">{readiness?.ready ?? 0}</div><div className="text-[10px] uppercase text-ink-mute">Ready</div></div>
+            <div><div className="text-xl font-black text-amber-700">{readiness?.configured ?? 0}</div><div className="text-[10px] uppercase text-ink-mute">Configured</div></div>
+            <div><div className="text-xl font-black text-ink">{readiness?.total ?? 0}</div><div className="text-[10px] uppercase text-ink-mute">Classes</div></div>
+          </div>
+        </div>
+      </Card>
+
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {(data ?? []).map((assetClass) => (
           <Link key={assetClass.code} to={`/admin/asset-classes/${encodeURIComponent(assetClass.code)}`} className="block">
             <Card className="h-full p-5 transition hover:border-brand-500">
               <div className="flex items-start justify-between gap-2">
                 <CardTitle>{assetClass.label}</CardTitle>
-                <Badge tone="info">{meterLabel(assetClass.meterType)}</Badge>
+                <div className="flex flex-col items-end gap-1">
+                  <Badge tone="info">{meterLabel(assetClass.meterType)}</Badge>
+                  <Badge tone={readyMap.get(assetClass.code)?.ready ? 'ok' : 'warn'}>
+                    {readyMap.get(assetClass.code)?.ready ? 'Ready' : `${readyMap.get(assetClass.code)?.score ?? 0}% set up`}
+                  </Badge>
+                </div>
               </div>
               <div className="mt-3 space-y-1 text-sm text-ink-soft">
                 <div>{Object.keys(assetClass.attrSchema?.properties || {}).length} detail fields on each vehicle</div>
@@ -160,6 +188,8 @@ const DETAIL_HELP = {
 
 export function AssetClassDetailPage() {
   const { code = '' } = useParams<{ code: string }>();
+  const toast = useToast();
+  const queryClient = useQueryClient();
   const { data: assetClass, isLoading, error } = useQuery({
     queryKey: ['asset-class', code],
     queryFn: () => api<any>(`/asset-classes/${encodeURIComponent(code)}`),
@@ -169,6 +199,25 @@ export function AssetClassDetailPage() {
     queryKey: ['asset-class-vehicles', code],
     queryFn: () => api<any>(`/vehicles?assetClass=${encodeURIComponent(code)}&limit=100`),
     enabled: Boolean(code),
+  });
+  const { data: readiness } = useQuery({
+    queryKey: ['asset-class-readiness', code],
+    queryFn: () => api<any>(`/asset-classes/${encodeURIComponent(code)}/readiness`),
+    enabled: Boolean(code),
+  });
+  const seed = useMutation({
+    mutationFn: () => api<any>(`/asset-classes/${encodeURIComponent(code)}/seed`, { method: 'POST' }),
+    onSuccess: (result: any) => {
+      toast(
+        result.seeded?.length
+          ? `Added ${result.seeded.join(', ').replace(/_/g, ' ')}${result.requiresRateCard ? '; add a rate card next' : ''}.`
+          : 'This class already has its starter rules.',
+        'ok',
+      );
+      void queryClient.invalidateQueries({ queryKey: ['asset-class-readiness'] });
+      void queryClient.invalidateQueries({ queryKey: ['asset-class-readiness', code] });
+    },
+    onError: (err: any) => toast(err?.message || 'Could not seed this class', 'danger'),
   });
 
   if (isLoading) return <Skeleton className="h-64 w-full" />;
@@ -185,6 +234,41 @@ export function AssetClassDetailPage() {
         description={`Measured by ${meterLabel(assetClass.meterType).toLowerCase()} · booked ${bookingTemplateLabel(assetClass.bookingTemplate).toLowerCase()}`}
         help={DETAIL_HELP}
       />
+      <Card className="p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <CardTitle>Setup readiness</CardTitle>
+            <p className="mt-1 text-sm text-ink-soft">
+              {readiness
+                ? `${readiness.score}% set up · ${readiness.vehicles} vehicle(s) · ${readiness.documentCoverage}% document coverage`
+                : 'Checking this class…'}
+            </p>
+          </div>
+          <Button loading={seed.isPending} onClick={() => seed.mutate()}>Seed compliance, checklist & driver rule</Button>
+        </div>
+        {readiness && (
+          <div className="mt-4 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-5">
+            {[
+              ['Compliance rule', readiness.checks?.complianceTemplate],
+              ['Inspection checklist', readiness.checks?.inspectionTemplate],
+              ['Rate card', readiness.checks?.rateCard],
+              ['Driver rule', readiness.checks?.driverRule],
+              ['Vehicle documents', readiness.checks?.documents],
+            ].map(([label, ok]) => (
+              <div key={String(label)} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
+                <span>{label}</span>
+                <Badge tone={ok ? 'ok' : 'warn'}>{ok ? 'Ready' : 'Missing'}</Badge>
+              </div>
+            ))}
+          </div>
+        )}
+        {readiness && !readiness.ready && (
+          <p className="mt-3 text-xs text-ink-mute">
+            Missing: {(readiness.missing || []).map((item: string) => humanWords(item)).join(', ')}
+          </p>
+        )}
+      </Card>
+
       <div className="grid gap-4 xl:grid-cols-2">
         <Card className="p-5">
           <CardTitle>Detail fields collected for each vehicle</CardTitle>

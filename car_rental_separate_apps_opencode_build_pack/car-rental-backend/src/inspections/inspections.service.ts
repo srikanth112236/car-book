@@ -29,6 +29,61 @@ export interface InspectionSubmission {
   damage?: any[];
 }
 
+export const DEFAULT_INSPECTION_ITEMS: Record<string, any[]> = {
+  car: [
+    { key: 'odometerKm', label: 'Odometer reading', required: true, type: 'number' },
+    { key: 'fuelLevelPct', label: 'Fuel level %', required: true, type: 'number' },
+    { key: 'exteriorOk', label: 'Exterior condition checked', required: true, type: 'boolean' },
+    { key: 'documentsOk', label: 'RC / insurance / PUC present', required: true, type: 'boolean' },
+  ],
+  bike: [
+    { key: 'odometerKm', label: 'Odometer reading', required: true, type: 'number' },
+    { key: 'helmetCount', label: 'Helmets handed over', required: true, type: 'number' },
+    { key: 'exteriorOk', label: 'Exterior condition checked', required: true, type: 'boolean' },
+  ],
+  threeWheeler: [
+    { key: 'odometerKm', label: 'Odometer reading', required: true, type: 'number' },
+    { key: 'permitOk', label: 'Permit present', required: true, type: 'boolean' },
+    { key: 'exteriorOk', label: 'Exterior condition checked', required: true, type: 'boolean' },
+  ],
+  tempo: [
+    { key: 'odometerKm', label: 'Odometer reading', required: true, type: 'number' },
+    { key: 'seatBelts', label: 'Seat belts checked', required: true, type: 'boolean' },
+    { key: 'firstAid', label: 'First-aid kit present', required: true, type: 'boolean' },
+  ],
+  bus: [
+    { key: 'odometerKm', label: 'Odometer reading', required: true, type: 'number' },
+    { key: 'emergencyExit', label: 'Emergency exit checked', required: true, type: 'boolean' },
+    { key: 'fireExtinguisher', label: 'Fire extinguisher checked', required: true, type: 'boolean' },
+    { key: 'passengerCount', label: 'Passenger count verified', required: true, type: 'number' },
+  ],
+  truck: [
+    { key: 'odometerKm', label: 'Odometer reading', required: true, type: 'number' },
+    { key: 'loadSecured', label: 'Load secured', required: true, type: 'boolean' },
+    { key: 'documentsOk', label: 'Documents checked', required: true, type: 'boolean' },
+  ],
+  trailer: [
+    { key: 'odometerKm', label: 'Odometer reading', required: true, type: 'number' },
+    { key: 'couplingOk', label: 'Coupling checked', required: true, type: 'boolean' },
+    { key: 'loadSecured', label: 'Load secured', required: true, type: 'boolean' },
+  ],
+  jcb: [
+    { key: 'odometerKm', label: 'Hour meter / odometer', required: true, type: 'number' },
+    { key: 'siteVerified', label: 'Site verified', required: true, type: 'boolean' },
+    { key: 'operatorPresent', label: 'Operator present', required: true, type: 'boolean' },
+  ],
+  crane: [
+    { key: 'siteVerified', label: 'Site verified', required: true, type: 'boolean' },
+    { key: 'liftPlan', label: 'Lift plan available', required: true, type: 'boolean' },
+    { key: 'outriggers', label: 'Outriggers checked', required: true, type: 'boolean' },
+  ],
+  equipment: [
+    { key: 'meterReading', label: 'Meter / hour reading', required: true, type: 'number' },
+    { key: 'operatorPresent', label: 'Certified operator present', required: true, type: 'boolean' },
+    { key: 'safetyGuard', label: 'Safety guards checked', required: true, type: 'boolean' },
+  ],
+};
+
 @Injectable()
 export class InspectionsService {
   private readonly logger = new Logger(InspectionsService.name);
@@ -1017,76 +1072,29 @@ export class InspectionsService {
   }
 
   async seedDefaultTemplates(user: AuthUser) {
-    const defaults: Record<string, any[]> = {
-      car: [
-        { key: 'odometerKm', label: 'Odometer reading', required: true, type: 'number' },
-        { key: 'fuelLevelPct', label: 'Fuel level %', required: true, type: 'number' },
-        { key: 'exteriorOk', label: 'Exterior condition checked', required: true, type: 'boolean' },
-        { key: 'documentsOk', label: 'RC / insurance / PUC present', required: true, type: 'boolean' },
-      ],
-      bike: [
-        { key: 'odometerKm', label: 'Odometer reading', required: true, type: 'number' },
-        { key: 'helmetCount', label: 'Helmets handed over', required: true, type: 'number' },
-        { key: 'exteriorOk', label: 'Exterior condition checked', required: true, type: 'boolean' },
-      ],
-      threeWheeler: [
-        { key: 'odometerKm', label: 'Odometer reading', required: true, type: 'number' },
-        { key: 'permitOk', label: 'Permit present', required: true, type: 'boolean' },
-        { key: 'exteriorOk', label: 'Exterior condition checked', required: true, type: 'boolean' },
-      ],
-      tempo: [
-        { key: 'odometerKm', label: 'Odometer reading', required: true, type: 'number' },
-        { key: 'seatBelts', label: 'Seat belts checked', required: true, type: 'boolean' },
-        { key: 'firstAid', label: 'First-aid kit present', required: true, type: 'boolean' },
-      ],
-      bus: [
-        { key: 'odometerKm', label: 'Odometer reading', required: true, type: 'number' },
-        { key: 'emergencyExit', label: 'Emergency exit checked', required: true, type: 'boolean' },
-        { key: 'fireExtinguisher', label: 'Fire extinguisher checked', required: true, type: 'boolean' },
-        { key: 'passengerCount', label: 'Passenger count verified', required: true, type: 'number' },
-      ],
-      truck: [
-        { key: 'odometerKm', label: 'Odometer reading', required: true, type: 'number' },
-        { key: 'loadSecured', label: 'Load secured', required: true, type: 'boolean' },
-        { key: 'documentsOk', label: 'Documents checked', required: true, type: 'boolean' },
-      ],
-      trailer: [
-        { key: 'odometerKm', label: 'Odometer reading', required: true, type: 'number' },
-        { key: 'couplingOk', label: 'Coupling checked', required: true, type: 'boolean' },
-        { key: 'loadSecured', label: 'Load secured', required: true, type: 'boolean' },
-      ],
-      jcb: [
-        { key: 'odometerKm', label: 'Hour meter / odometer', required: true, type: 'number' },
-        { key: 'siteVerified', label: 'Site verified', required: true, type: 'boolean' },
-        { key: 'operatorPresent', label: 'Operator present', required: true, type: 'boolean' },
-      ],
-      crane: [
-        { key: 'siteVerified', label: 'Site verified', required: true, type: 'boolean' },
-        { key: 'liftPlan', label: 'Lift plan available', required: true, type: 'boolean' },
-        { key: 'outriggers', label: 'Outriggers checked', required: true, type: 'boolean' },
-      ],
-      equipment: [
-        { key: 'meterReading', label: 'Meter / hour reading', required: true, type: 'number' },
-        { key: 'operatorPresent', label: 'Certified operator present', required: true, type: 'boolean' },
-        { key: 'safetyGuard', label: 'Safety guards checked', required: true, type: 'boolean' },
-      ],
-    };
     let created = 0;
-    for (const [assetClass, items] of Object.entries(defaults)) {
-      const existing = await this.templates.findOne({ companyId: user.companyId, assetClass, version: 'v1' });
-      if (existing) continue;
-      await this.templates.create({
-        companyId: user.companyId,
-        name: `${assetClass} handover checklist`,
-        assetClass,
-        rentalType: 'rental',
-        version: 'v1',
-        items,
-        active: true,
-      });
-      created += 1;
+    for (const assetClass of Object.keys(DEFAULT_INSPECTION_ITEMS)) {
+      const result = await this.seedTemplateForClass(user, assetClass);
+      created += result.created;
     }
     return { success: true, created };
+  }
+
+  async seedTemplateForClass(user: AuthUser, assetClass: string) {
+    const items = DEFAULT_INSPECTION_ITEMS[assetClass];
+    if (!items) return { success: true, created: 0 };
+    const existing = await this.templates.findOne({ companyId: user.companyId, assetClass, version: 'v1' });
+    if (existing) return { success: true, created: 0, templateId: String(existing._id) };
+    const template = await this.templates.create({
+      companyId: user.companyId,
+      name: `${assetClass} handover checklist`,
+      assetClass,
+      rentalType: 'rental',
+      version: 'v1',
+      items,
+      active: true,
+    });
+    return { success: true, created: 1, templateId: String(template._id) };
   }
 
   async listTemplates(user: AuthUser) {

@@ -37,7 +37,10 @@ import { ComplianceAuditPack, ComplianceAuditPackSchema } from './schemas/compli
 import { Upload, UploadSchema } from '../uploads/schemas/upload.schema';
 import { Expense, ExpenseSchema } from '../finance/schemas/expense.schema';
 import { InsuranceSettlement, InsuranceSettlementSchema } from '../finance/schemas/insurance-settlement.schema';
+import { RateCard, RateCardSchema } from '../bookings/schemas/rate-card.schema';
+import { InspectionTemplate, InspectionTemplateSchema } from '../inspections/schemas/inspection-template.schema';
 import { AssetClassRegistryService } from './asset-class-registry.service';
+import { AssetClassReadinessService } from './asset-class-readiness.service';
 import { FleetComplianceService } from './fleet-compliance.service';
 import { Ride, RideSchema } from './schemas/ride.schema';
 import { Booking, BookingSchema } from '../bookings/schemas/booking.schema';
@@ -83,6 +86,8 @@ import { BookingStateModule } from '../bookings/booking-state.module';
       { name: VehicleIncident.name, schema: VehicleIncidentSchema },
       { name: InsuranceClaim.name, schema: InsuranceClaimSchema },
       { name: InsuranceSettlement.name, schema: InsuranceSettlementSchema },
+      { name: RateCard.name, schema: RateCardSchema },
+      { name: InspectionTemplate.name, schema: InspectionTemplateSchema },
       { name: Vendor.name, schema: VendorSchema },
       { name: Part.name, schema: PartSchema },
       { name: PurchaseOrder.name, schema: PurchaseOrderSchema },
@@ -106,8 +111,8 @@ import { BookingStateModule } from '../bookings/booking-state.module';
     InspectionsModule,
     BookingStateModule,
   ],
-  providers: [FleetService, FleetOpsService, CounterService, AssetClassRegistryService, FleetComplianceService, PayrollPayoutGateway],
+  providers: [FleetService, FleetOpsService, CounterService, AssetClassRegistryService, AssetClassReadinessService, FleetComplianceService, PayrollPayoutGateway],
   controllers: [FleetController, FleetOpsController],
-  exports: [FleetService, FleetOpsService, AssetClassRegistryService, FleetComplianceService, MongooseModule],
+  exports: [FleetService, FleetOpsService, AssetClassRegistryService, AssetClassReadinessService, FleetComplianceService, MongooseModule],
 })
 export class FleetModule {}

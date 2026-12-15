@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { apiGet, apiPatch, apiPost, loginAs } from './helpers';
+import { apiDelete, apiGet, apiPatch, apiPost, loginAs, uniqueToken } from './helpers';
 import { staffGoto, staffLogin } from './helpers/ui';
 
 /**
@@ -25,44 +25,49 @@ test('driver trip accept saved offline merges to the server when back online', a
   const customer = (customers.body?.data ?? customers.body ?? [])[0];
   expect(customer?._id, 'seeded customer exists').toBeTruthy();
 
-  // Deterministically prepare one Available car: cars are compliance-enforced,
-  // so upload rc/insurance/puc (+365d) before booking (same pattern as Phase 3).
-  const vehicles = await apiGet(request, tenant.token, `/vehicles?branchId=${encodeURIComponent(branchId)}&limit=50`);
-  const vehicleRows = (vehicles.body?.data ?? vehicles.body ?? []).filter(
-    (v: any) => v._id && String(v.assetClass || 'car') === 'car' && String(v.status) === 'Available',
-  );
-  expect(vehicleRows.length, 'an Available car exists in the driver branch').toBeGreaterThan(0);
+  // Deterministically provision one Available car in the driver's branch. Seed
+  // vehicles get consumed by earlier suites, so relying on leftover availability
+  // made this spec fail once the demo fleet was exhausted.
+  const carToken = uniqueToken('off').slice(-5).toUpperCase();
+  const vehicleRes = await apiPost(request, tenant.token, '/vehicles', {
+    registrationNumber: `TS09OFF${carToken}`,
+    assetClass: 'car',
+    branchId: String(branchId),
+    make: 'E2E',
+    model: 'Offline Merge',
+    year: 2024,
+    seats: 4,
+    fuelType: 'Petrol',
+    transmission: 'Manual',
+  });
+  expect([200, 201], JSON.stringify(vehicleRes.body)?.slice(0, 400)).toContain(vehicleRes.status);
+  const vehicleId = String(vehicleRes.body?._id || vehicleRes.body?.data?._id || '');
+  expect(vehicleId, 'provisioned car has an id').toBeTruthy();
+
+  // Cars are compliance-enforced, so upload rc/insurance/puc (+365d) before booking.
+  for (const type of ['rc', 'insurance', 'puc']) {
+    await apiPost(request, tenant.token, `/vehicles/${vehicleId}/compliance`, {
+      type,
+      policyNo: `E2E-${type.toUpperCase()}`,
+      provider: 'E2E Provider',
+      validTo: new Date(Date.now() + 365 * 86400000).toISOString(),
+    });
+  }
 
   const scheduledAt = new Date(Date.now() + 3 * 3600_000).toISOString();
-  let bookingId = '';
-  let bookingNumber = '';
-  let lastError = '';
-  for (const vehicle of vehicleRows.slice(0, 6)) {
-    for (const type of ['rc', 'insurance', 'puc']) {
-      await apiPost(request, tenant.token, `/vehicles/${vehicle._id}/compliance`, {
-        type,
-        policyNo: `E2E-${type.toUpperCase()}`,
-        provider: 'E2E Provider',
-        validTo: new Date(Date.now() + 365 * 86400000).toISOString(),
-      });
-    }
-    const created = await apiPost(request, tenant.token, '/bookings', {
-      bookingType: 'one-way',
-      branchId: String(branchId),
-      customerId: String(customer._id),
-      vehicleId: String(vehicle._id),
-      withDriver: true,
-      scheduledAt,
-      trip: { pickup: 'Hyderabad', drop: 'Secunderabad' },
-    });
-    if ([200, 201].includes(created.status)) {
-      bookingId = String(created.body?._id || created.body?.data?._id);
-      bookingNumber = String(created.body?.bookingNumber || created.body?.data?.bookingNumber || '');
-      break;
-    }
-    lastError = JSON.stringify(created.body)?.slice(0, 300) || String(created.status);
-  }
-  expect(bookingId, `a booking could be created for the driver branch (last: ${lastError})`).toBeTruthy();
+  const created = await apiPost(request, tenant.token, '/bookings', {
+    bookingType: 'one-way',
+    branchId: String(branchId),
+    customerId: String(customer._id),
+    vehicleId,
+    withDriver: true,
+    scheduledAt,
+    trip: { pickup: 'Hyderabad', drop: 'Secunderabad' },
+  });
+  expect([200, 201], JSON.stringify(created.body)?.slice(0, 400)).toContain(created.status);
+  const bookingId = String(created.body?._id || created.body?.data?._id || '');
+  const bookingNumber = String(created.body?.bookingNumber || created.body?.data?.bookingNumber || '');
+  expect(bookingId, 'a booking could be created for the driver branch').toBeTruthy();
 
   const assigned = await apiPatch(request, tenant.token, `/bookings/${bookingId}/assign`, {
     driverId: String(driver._id),
@@ -118,4 +123,7 @@ test('driver trip accept saved offline merges to the server when back online', a
   expect([rideStatus, bookingStatus].join('|')).toMatch(/accepted/i);
 
   await context.setOffline(false);
+
+  // Release the car so repeated runs do not leave growing active assignments.
+  await apiDelete(request, tenant.token, `/vehicles/${vehicleId}`);
 });

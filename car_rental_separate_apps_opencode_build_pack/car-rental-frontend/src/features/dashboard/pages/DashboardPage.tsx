@@ -7,6 +7,7 @@ import { PageHeader } from '@/shared/components/layout/PageHeader';
 import { KpiGrid, money } from '@/features/dashboard/components/KpiGrid';
 import { BookingTrendChart, RevenueChart } from '@/features/dashboard/components/DashboardCharts';
 import {
+  AssetClassReadinessWidget,
   DashboardActions,
   CustomerHealthWidget,
   FleetUtilizationWidget,
@@ -473,6 +474,9 @@ export function DashboardPage() {
 
       {/* Vehicle Level P&L & ROI Tracker Widget */}
       <VehiclePandLTracker />
+
+      {/* Per-asset-class readiness summary */}
+      <AssetClassReadinessWidget />
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <BookingTrendChart data={data?.trend ?? []} loading={isLoading} />

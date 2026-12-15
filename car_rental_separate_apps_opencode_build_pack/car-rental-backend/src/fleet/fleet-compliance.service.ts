@@ -259,25 +259,32 @@ export class FleetComplianceService implements OnModuleInit {
     const classes: any[] = await this.registry.list(user.companyId);
     let created = 0;
     for (const def of classes) {
-      const existing = await this.templates.findOne({
-        companyId: user.companyId,
-        assetClass: def.code,
-        $or: [{ branchId: { $exists: false } }, { branchId: null }],
-      });
-      if (existing) continue;
-      await this.templates.create({
-        companyId: user.companyId,
-        assetClass: def.code,
-        requiredDocs: def.requiredCompliance || [],
-        alertDays: 30,
-        blockDispatch: true,
-        active: true,
-        createdBy: user.sub,
-        updatedBy: user.sub,
-      });
-      created += 1;
+      const result = await this.seedTemplateForClass(user, def.code);
+      created += result.created;
     }
     return { success: true, created };
+  }
+
+  async seedTemplateForClass(user: AuthUser, assetClass: string) {
+    const def = await this.registry.get(user.companyId, assetClass).catch(() => null);
+    if (!def) return { success: true, created: 0 };
+    const existing = await this.templates.findOne({
+      companyId: user.companyId,
+      assetClass,
+      $or: [{ branchId: { $exists: false } }, { branchId: null }],
+    });
+    if (existing) return { success: true, created: 0, templateId: String(existing._id) };
+    const template = await this.templates.create({
+      companyId: user.companyId,
+      assetClass,
+      requiredDocs: def.requiredCompliance || [],
+      alertDays: 30,
+      blockDispatch: true,
+      active: true,
+      createdBy: user.sub,
+      updatedBy: user.sub,
+    });
+    return { success: true, created: 1, templateId: String(template._id) };
   }
 
   async listDocuments(user: AuthUser, q: any = {}) {
@@ -773,12 +780,11 @@ export class FleetComplianceService implements OnModuleInit {
       }
     }
 
-    const enforced = template?.blockDispatch !== undefined
-      ? Boolean(template.blockDispatch)
-      : await memo(
-          `enf:${vehicle.branchId || ''}:${vehicle.assetClass || 'car'}`,
-          () => this.complianceEnforced(companyId, vehicle),
-        );
+    const branchEnforced = await memo(
+      `enf:${vehicle.branchId || ''}:${vehicle.assetClass || 'car'}`,
+      () => this.complianceEnforced(companyId, vehicle),
+    );
+    const enforced = branchEnforced && template?.blockDispatch !== false;
     const allowed = !enforced || (missing.length === 0 && expired.length === 0);
     return {
       assetClass: vehicle.assetClass || 'car',
@@ -804,11 +810,23 @@ export class FleetComplianceService implements OnModuleInit {
     }
   }
 
+  /** Normalise licence text so seeded rules match descriptive Indian classes. */
+  private licenceMatchText(value: string) {
+    const text = String(value || '').toUpperCase();
+    const extra: string[] = [];
+    if (/LMV|LIGHT(\s+MOTOR)?\s+VEHICLE|LIGHT\b/.test(text)) extra.push('LMV');
+    if (/HMV|HGMV|HEAVY|TRANSPORT/.test(text)) extra.push('HMV');
+    if (/MCWG|MOTOR\s*CYCLE|MOTORCYCLE/.test(text)) extra.push('MCWG');
+    if (/MCWOG/.test(text)) extra.push('MCWOG');
+    return [text, ...extra].join(' ');
+  }
+
   /** Qualification check for the selected asset class. */
   evaluateDriver(assetClass: string, driver: any) {
     const reasons: string[] = [];
     const cls = String(assetClass || 'car');
     const licenceClass = String(driver?.licenseClass || driver?.licenseType || '').toUpperCase();
+    const licenceMatch = this.licenceMatchText(licenceClass);
     const qualifications = Array.isArray(driver?.assetClasses) ? driver.assetClasses.map(String) : [];
     if (qualifications.length > 0 && !qualifications.includes(cls)) {
       reasons.push(`not qualified for ${cls}`);
@@ -819,7 +837,7 @@ export class FleetComplianceService implements OnModuleInit {
       const patterns: string[] = Array.isArray(rule.licencePatterns) ? rule.licencePatterns : [];
       if (patterns.length > 0 && !patterns.some((pattern) => {
         try {
-          return new RegExp(String(pattern), 'i').test(licenceClass);
+          return new RegExp(String(pattern), 'i').test(licenceMatch);
         } catch {
           return licenceClass.includes(String(pattern).toUpperCase());
         }
@@ -857,7 +875,7 @@ export class FleetComplianceService implements OnModuleInit {
     }
 
     if (cls === 'bike') {
-      if (!licenceClass.includes('MCWG') && !licenceClass.includes('MCWOG')) {
+      if (!licenceMatch.includes('MCWG') && !licenceMatch.includes('MCWOG')) {
         reasons.push('MCWG licence required');
       }
     } else if (['tempo', 'bus', 'truck', 'trailer'].includes(cls)) {
@@ -1012,10 +1030,11 @@ export class FleetComplianceService implements OnModuleInit {
       this.auditLog.verifyChain(user.companyId, 5000).catch(() => ({ valid: false, checked: 0, error: 'verification unavailable' })),
     ]);
     const vehiclesWithStatus: any[] = [];
+    const lookupCache = new Map<string, any>();
     for (const vehicle of vehicles as any[]) {
       vehiclesWithStatus.push({
         ...vehicle,
-        complianceStatus: await this.evaluateVehicle(user.companyId, vehicle),
+        complianceStatus: await this.evaluateVehicle(user.companyId, vehicle, lookupCache),
       });
     }
     const generatedAt = new Date();
@@ -1118,9 +1137,10 @@ export class FleetComplianceService implements OnModuleInit {
     }
     const vehicles: any[] = await this.vehicles.find(filter).lean();
     const rows = [];
+    const lookupCache = new Map<string, any>();
     const byClass = new Map<string, { assetClass: string; total: number; compliant: number; blocked: number; expiring: number }>();
     for (const v of vehicles) {
-      const evalResult = await this.evaluateVehicle(user.companyId, v);
+      const evalResult = await this.evaluateVehicle(user.companyId, v, lookupCache);
       const status = !evalResult.allowed ? 'blocked' : evalResult.expiring.length ? 'expiring' : 'compliant';
       rows.push({
         vehicleId: String(v._id),
@@ -1159,8 +1179,9 @@ export class FleetComplianceService implements OnModuleInit {
     applyBranchFence(filter, user);
     const vehicles: any[] = await this.vehicles.find(filter).lean();
     const out: any[] = [];
+    const lookupCache = new Map<string, any>();
     for (const v of vehicles) {
-      const evaluation = await this.evaluateVehicle(user.companyId, v);
+      const evaluation = await this.evaluateVehicle(user.companyId, v, lookupCache);
       const rows = [
         ...evaluation.missing.map((key) => ({ key, state: 'missing' as const, expiry: null })),
         ...evaluation.expired.map((key) => ({ key, state: 'expired' as const, expiry: null })),
