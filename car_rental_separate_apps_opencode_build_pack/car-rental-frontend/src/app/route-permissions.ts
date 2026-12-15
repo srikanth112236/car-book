@@ -47,6 +47,7 @@ export const ROUTE_PERMISSIONS = {
   calendar: 'bookings.view',
   availability: 'bookings.view',
   dispatch: 'bookings.view',
+  relay: 'bookings.view',
 
   // Fleet & Drivers
   fleet: 'vehicles.view',

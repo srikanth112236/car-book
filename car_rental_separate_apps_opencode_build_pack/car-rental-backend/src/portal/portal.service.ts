@@ -54,6 +54,7 @@ import {
   sanitizeNotificationPreferences,
 } from '../notifications/notification-preferences';
 import { RealtimeGateway } from '../notifications/realtime.gateway';
+import { RelayService } from '../relay/relay.service';
 
 /**
  * Public customer-portal APIs. Minimal fields only — never staff data,
@@ -100,6 +101,7 @@ export class PortalService {
     @InjectModel(DepositTransaction.name) private deposits: Model<DepositTransactionDocument>,
     @InjectModel(RefundRequest.name) private refundRequests: Model<RefundRequestDocument>,
     private readonly catalogue: CatalogueProjectionService,
+    private readonly relay: RelayService,
     @Optional() private readonly realtime?: RealtimeGateway,
   ) {}
 
@@ -871,7 +873,7 @@ export class PortalService {
       .find(bookingFilter)
       .sort({ scheduledAt: -1 })
       .limit(50)
-      .select('bookingNumber bookingType status trip scheduledAt estimatedHours packageId branchId vehicleId driverId pricingSnapshot paymentSummary withDriver createdAt kycDocuments pickupHandover returnHandover qrPassToken qrPickupToken qrReturnToken qrPickupVerifiedAt qrReturnVerifiedAt digitalContract depositAmount depositStatus depositHeldAt depositReleasedAt cancellation delivery damageWaiver')
+      .select('bookingNumber bookingType status trip scheduledAt estimatedHours packageId branchId vehicleId driverId pricingSnapshot paymentSummary withDriver createdAt kycDocuments pickupHandover returnHandover qrPassToken qrPickupToken qrReturnToken qrPickupVerifiedAt qrReturnVerifiedAt digitalContract depositAmount depositStatus depositHeldAt depositReleasedAt cancellation delivery damageWaiver isRelay relay')
       .lean();
 
     const bookingIds = bookings.map((b) => String(b._id));
@@ -1380,6 +1382,12 @@ export class PortalService {
         ? 'Latest telematics position returned.'
         : 'Live telematics position is not available for this vehicle yet.',
     };
+  }
+
+  async customerRelayJourney(payload: any, bookingId: string) {
+    const customer: any = await this.customerForUser(payload);
+    await this.assertBookingOwned(bookingId, String(customer._id), payload.companyId);
+    return this.relay.customerRelayJourney(String(payload.companyId), bookingId);
   }
 
   async customerBookingShare(payload: any, bookingId: string) {

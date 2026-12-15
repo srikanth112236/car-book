@@ -130,6 +130,8 @@ export interface Booking {
   status: string;
   scheduledAt?: string;
   notes?: string;
+  isRelay?: boolean;
+  relay?: Record<string, any>;
   assignmentOverride?: { by: string; at: string; conflicts: { message: string }[] };
   createdAt: string;
 }

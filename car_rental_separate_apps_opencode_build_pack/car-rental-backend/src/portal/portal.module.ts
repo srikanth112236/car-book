@@ -41,6 +41,7 @@ import { CrmModule } from '../crm/crm.module';
 import { ContentModule } from '../content/content.module';
 import { RewardsModule } from '../rewards/rewards.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { RelayModule } from '../relay/relay.module';
 
 @Module({
   imports: [
@@ -82,6 +83,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     UploadsModule,
     ContractsModule,
     NotificationsModule,
+    RelayModule,
   ],
   providers: [PortalService, PublicBookingService],
   controllers: [PortalController, PublicBookingController],

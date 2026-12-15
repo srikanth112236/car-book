@@ -420,6 +420,10 @@ export const portalApi = {
     pub<any>(`/portal/bookings/${encodeURIComponent(bookingId)}/tracking`, {
       headers: authHeaders(),
     }),
+  relayBooking: (bookingId: string) =>
+    pub<any>(`/portal/bookings/${encodeURIComponent(bookingId)}/relay`, {
+      headers: authHeaders(),
+    }),
   shareBooking: (bookingId: string) =>
     pub<{ success: boolean; path: string; token: string; expiresAt: string }>(
       `/portal/bookings/${encodeURIComponent(bookingId)}/share`,

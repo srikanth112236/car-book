@@ -57,6 +57,7 @@ const DocumentsPage = lazy(() => import('@/features/fleet/pages/DocumentsPage').
 const DriversPage = lazy(() => import('@/features/drivers/pages/DriversPage').then((m) => ({ default: m.DriversPage })));
 const DriverDetailPage = lazy(() => import('@/features/drivers/pages/DriverDetailPage').then((m) => ({ default: m.DriverDetailPage })));
 const DispatchBoardPage = lazy(() => import('@/features/operations/pages/DispatchBoardPage').then((m) => ({ default: m.DispatchBoardPage })));
+const RelayDispatchPage = lazy(() => import('@/features/relay/pages/RelayDispatchPage').then((m) => ({ default: m.RelayDispatchPage })));
 const PaymentsPage = lazy(() => import('@/features/finance/pages/PaymentsPage').then((m) => ({ default: m.PaymentsPage })));
 const ReconciliationPage = lazy(() => import('@/features/finance/pages/ReconciliationPage').then((m) => ({ default: m.ReconciliationPage })));
 const GstReconciliationPage = lazy(() => import('@/features/finance/pages/GstReconciliationPage').then((m) => ({ default: m.GstReconciliationPage })));
@@ -113,6 +114,7 @@ const SuperadminGovernancePage = lazy(() => import('@/features/superadmin/Supera
 const SuperadminTenant360Page = lazy(() => import('@/features/superadmin/SuperadminTenant360Page').then((m) => ({ default: m.SuperadminTenant360Page })));
 const BillingOperationsPage = lazy(() => import('@/features/superadmin/BillingOperationsPage').then((m) => ({ default: m.BillingOperationsPage })));
 const PublicTrackingPage = lazy(() => import('@/features/public/pages/PublicTrackingPage').then((m) => ({ default: m.PublicTrackingPage })));
+const PublicRelayTrackingPage = lazy(() => import('@/features/public/pages/PublicRelayTrackingPage').then((m) => ({ default: m.PublicRelayTrackingPage })));
 const PublicGuestRecoveryPage = lazy(() => import('@/features/public/pages/PublicGuestRecoveryPage').then((m) => ({ default: m.PublicGuestRecoveryPage })));
 const PublicPricingPage = lazy(() => import('@/features/public/pages/PricingPage').then((m) => ({ default: m.PricingPage })));
 const PublicAboutPage = lazy(() => import('@/features/public/pages/AboutPage').then((m) => ({ default: m.AboutPage })));
@@ -734,6 +736,15 @@ export const router = createBrowserRouter(
           </RequirePermission>
         ),
         handle: { crumb: 'Dispatch' },
+      },
+      {
+        path: 'relay',
+        element: (
+          <RequirePermission permission="bookings.view">
+            <RelayDispatchPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Relay dispatch' },
       },
       {
         path: 'ai-optimizer',
@@ -1507,6 +1518,7 @@ export const router = createBrowserRouter(
       { path: 'book', element: <PublicBookingPage /> },
       { path: 'book/recover', element: <PublicGuestRecoveryPage /> },
       { path: 'book/track/:id', element: <PublicTrackingPage /> },
+      { path: 'book/relay/:legId', element: <PublicRelayTrackingPage /> },
       { path: 'pricing', element: <PublicPricingPage /> },
       { path: 'about', element: <PublicAboutPage /> },
       { path: 'contact', element: <PublicContactPage /> },

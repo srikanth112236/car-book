@@ -286,6 +286,17 @@ export class PortalController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @Get('bookings/:bookingId/relay')
+  async bookingRelay(
+    @Param('bookingId') bookingId: string,
+    @Headers('authorization') authHeader?: string,
+  ) {
+    const payload = await this.portalUser(authHeader);
+    return this.portal.customerRelayJourney(payload, bookingId);
+  }
+
+  @Public()
   @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Get('bookings/:bookingId/share')
   async shareBooking(

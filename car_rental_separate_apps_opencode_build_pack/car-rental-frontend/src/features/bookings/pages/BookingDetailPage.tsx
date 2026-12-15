@@ -21,6 +21,7 @@ import { ImagePreviewModal } from '@/shared/components/ui/ImagePreviewModal';
 import { DoorstepPanel } from '@/features/bookings/components/DoorstepPanel';
 import { EvidenceChainCard } from '@/features/bookings/components/EvidenceChainCard';
 import { DamageClaimPanel } from '@/features/bookings/components/DamageClaimPanel';
+import { RelayJourneyPanel } from '@/features/relay/components/RelayJourneyPanel';
 
 export function BookingDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -50,6 +51,7 @@ export function BookingDetailPage() {
         description={`${booking.bookingType} · ${trip.pickup ?? ''} → ${trip.drop ?? ''}`}
         actions={<StatusBadge status={booking.status} />}
       />
+      {booking.isRelay && <RelayJourneyPanel bookingId={booking._id} />}
       <DoorstepPanel booking={booking} />
       <DamageClaimPanel bookingId={booking._id} bookingNumber={booking.bookingNumber} />
       <EvidenceChainCard bookingId={booking._id} />
@@ -61,9 +63,13 @@ export function BookingDetailPage() {
       <Card>
         <BookingStatusTimeline status={booking.status} withDriver={booking.withDriver !== false} />
         <p className="mt-2 text-xs text-ink-mute">
-          {booking.withDriver === false ? 'Self-drive booking — driver steps are hidden' : 'Chauffeur booking — driver will be assigned from the pool'}
+          {booking.isRelay
+            ? 'Relay journey — progress each leg from the relay journey panel above.'
+            : booking.withDriver === false
+              ? 'Self-drive booking — driver steps are hidden'
+              : 'Chauffeur booking — driver will be assigned from the pool'}
         </p>
-        {can('bookings.edit') && next.length > 0 && (
+        {!booking.isRelay && can('bookings.edit') && next.length > 0 && (
           <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
             {next.map((s) => (
               <Button key={s} variant="secondary" size="sm" disabled={transitioning} onClick={() => setTarget(s)}>

@@ -81,6 +81,7 @@ export const ADMIN_NAV: NavItem[] = [
       { label: 'Availability', to: '/admin/availability', icon: 'dot', permission: 'bookings.view' },
       { label: 'Allocation Ledger', to: '/admin/allocations', icon: 'dot', permission: 'vehicles.view' },
       { label: 'Dispatch', to: '/admin/dispatch', icon: 'dot', permission: 'bookings.view', feature: 'dispatchDriverDuty' },
+      { label: 'Relay dispatch', to: '/admin/relay', icon: 'dot', permission: 'bookings.view' },
     ],
   },
   {

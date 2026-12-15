@@ -158,7 +158,9 @@ export class BookingStateService {
         `Booking balance of ${balance} must be settled before completion`,
       );
     }
-    if (booking.returnHandover?.status !== 'approved') {
+    // Relay journeys complete per-leg QR handovers; the parent has no single
+    // return handover of its own. The leg workflow still enforces both QR gates.
+    if (!booking.isRelay && booking.returnHandover?.status !== 'approved') {
       throw new BadRequestException(
         'A staff-approved return handover is required before completion',
       );

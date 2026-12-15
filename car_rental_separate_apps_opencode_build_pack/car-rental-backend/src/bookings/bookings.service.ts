@@ -3017,6 +3017,11 @@ export class BookingsService implements OnModuleInit {
       }
     }
     assertResourceBranch(user, b.branchId);
+    if (b.isRelay) {
+      throw new BadRequestException(
+        'Relay journeys are progressed through their relay legs; use the relay journey actions',
+      );
+    }
     // Re-check availability at final confirmation.
     if (b.status === 'Pending' && to === 'Confirmed') {
       const avail = await this.checkAvailability(b.companyId, b.vehicleId, b.driverId, b.scheduledAt, String(b._id));
@@ -3064,6 +3069,9 @@ export class BookingsService implements OnModuleInit {
       if (!b) throw new NotFoundException('Booking not found');
       assertSameCompany(user, b.companyId);
       assertResourceBranch(user, b.branchId);
+      if (b.isRelay) {
+        throw new BadRequestException('Assign vehicles and drivers per relay leg, not on the parent journey');
+      }
       if (vehicleId) {
         const v: any = await this.vehicles.findOne({ _id: vehicleId, companyId: b.companyId }).lean();
         if (!v) throw new NotFoundException('Vehicle not found');

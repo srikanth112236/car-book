@@ -13,6 +13,7 @@ import { inr, fmtDateTime } from '@/lib/format';
 import { CustomerTripPremium } from '@/features/customer-portal/components/CustomerTripPremium';
 import { DamageDisputePanel } from '@/features/customer-portal/components/DamageDisputePanel';
 import { TripChatPanel, TripEvidenceTimeline } from '@/features/customer-portal/components/CustomerP2Panels';
+import { CustomerRelayPanel } from '@/features/customer-portal/components/CustomerRelayPanel';
 
 const TRIP_STEPS = [
   { key: 'DRAFT', label: 'Booking Placed' },
@@ -125,6 +126,8 @@ export function PortalBookingDetailPage() {
         tracking={tracking}
         onChanged={() => void refresh()}
       />
+
+      {(booking as any).isRelay && <CustomerRelayPanel bookingId={booking._id} />}
 
       <DamageDisputePanel bookingId={booking._id} />
       <div className="grid gap-4 lg:grid-cols-2">

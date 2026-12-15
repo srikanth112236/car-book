@@ -74,6 +74,10 @@ export class Booking {
   @Prop() depositNotes?: string;
   @Prop({ type: [Object], default: [] }) pendingPaymentOrders?: Record<string, any>[];
   @Prop({ default: 'Draft' }) status: string;
+  /** Multi-leg / relay journey parent flag. */
+  @Prop({ default: false }) isRelay?: boolean;
+  /** Relay journey metadata: hubs, totals, leg summary and completion state. */
+  @Prop({ type: Object }) relay?: Record<string, any>;
   /** Optimistic concurrency counter for status changes. */
   @Prop({ default: 0 }) statusVersion?: number;
   /** Guest self-service booking (held Pending until payment). */

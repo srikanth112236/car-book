@@ -40,6 +40,7 @@ import { RolesModule } from './roles/roles.module';
 import { CrmModule } from './crm/crm.module';
 import { BookingsModule } from './bookings/bookings.module';
 import { BookingStateModule } from './bookings/booking-state.module';
+import { RelayModule } from './relay/relay.module';
 import { InspectionsModule } from './inspections/inspections.module';
 import { FleetModule } from './fleet/fleet.module';
 import { FinanceModule } from './finance/finance.module';
@@ -132,6 +133,7 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
     CrmModule,
     BookingStateModule,
     BookingsModule,
+    RelayModule,
     InspectionsModule,
     FleetModule,
     FinanceModule,
