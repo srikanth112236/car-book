@@ -21,6 +21,7 @@ import {
 import { NotificationTemplateService } from './notification-template.service';
 import { NotificationTemplatesController } from './notification-templates.controller';
 import { SuperadminNotificationTemplatesController } from './superadmin-notification-templates.controller';
+import { SuperadminNotificationOpsController } from './superadmin-notification-ops.controller';
 import { SuperAdminGuard } from '../common/guards/superadmin.guard';
 import { AuditModule } from '../common/audit/audit.module';
 import { NotificationsService } from './notifications.service';
@@ -80,6 +81,7 @@ import { EmailCredentialsService } from './email-credentials.service';
     RealtimeController,
     NotificationTemplatesController,
     SuperadminNotificationTemplatesController,
+    SuperadminNotificationOpsController,
   ],
   exports: [
     NotificationsService,

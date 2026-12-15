@@ -237,6 +237,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       case 'audit-verify':
       case 'approval-reminders':
       case 'approval-digest':
+      case 'notification-retention':
       case 'booking-reminders':
       case 'invoice-overdue':
       case 'subscription-renewals':

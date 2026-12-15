@@ -33,6 +33,15 @@ export class AppNotification {
 export const AppNotificationSchema = SchemaFactory.createForClass(AppNotification);
 AppNotificationSchema.index({ companyId: 1, status: 1 });
 AppNotificationSchema.index(
+  { companyId: 1, channel: 1, status: 1, createdAt: -1 },
+  { name: 'notification_ops_channel_status' },
+);
+AppNotificationSchema.index(
+  { companyId: 1, event: 1, createdAt: -1 },
+  { name: 'notification_ops_event' },
+);
+AppNotificationSchema.index({ createdAt: -1 }, { name: 'notification_ops_created' });
+AppNotificationSchema.index(
   { companyId: 1, idempotencyKey: 1 },
   {
     name: 'uniq_company_idempotency_key',

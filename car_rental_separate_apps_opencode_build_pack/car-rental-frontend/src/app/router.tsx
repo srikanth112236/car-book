@@ -130,6 +130,16 @@ const AdminNotificationTemplatesPage = lazy(() =>
     default: m.AdminNotificationTemplatesPage,
   })),
 );
+const AdminNotificationOpsPage = lazy(() =>
+  import('@/features/notifications/pages/AdminNotificationOpsPage').then((m) => ({
+    default: m.AdminNotificationOpsPage,
+  })),
+);
+const SuperadminNotificationOpsPage = lazy(() =>
+  import('@/features/notifications/pages/SuperadminNotificationOpsPage').then((m) => ({
+    default: m.SuperadminNotificationOpsPage,
+  })),
+);
 const AiOptimizerPage = lazy(() => import('@/features/operations/AiOptimizerPage').then((m) => ({ default: m.AiOptimizerPage })));
 const AdminSubscriptionsPage = lazy(() => import('@/features/finance/AdminSubscriptionsPage').then((m) => ({ default: m.AdminSubscriptionsPage })));
 const AdminContractManager = lazy(() => import('@/features/bookings/AdminContractManager').then((m) => ({ default: m.AdminContractManager })));
@@ -390,6 +400,7 @@ export const router = createBrowserRouter(
       { path: 'payouts-settlements', element: <SuperadminPayoutsSettlementsPage />, handle: { crumb: 'Payouts & Vendor Settlements' } },
       { path: 'broadcast-offers', element: <SuperadminBroadcastOffersPage />, handle: { crumb: 'Broadcast Offers & Alerts' } },
       { path: 'notification-templates', element: <SuperadminNotificationTemplatesPage />, handle: { crumb: 'Notification Templates' } },
+      { path: 'notification-ops', element: <SuperadminNotificationOpsPage />, handle: { crumb: 'Notification Operations' } },
       { path: 'branding', element: <SuperadminBrandingPage />, handle: { crumb: 'Platform Branding' } },
       { path: 'audit-logs', element: <SuperadminAuditLogsPage />, handle: { crumb: 'Security Audit Logs' } },
       { path: 'system-health', element: <SuperadminSystemHealthPage />, handle: { crumb: 'System Health' } },
@@ -1172,6 +1183,15 @@ export const router = createBrowserRouter(
           </RequirePermission>
         ),
         handle: { crumb: 'Notification Templates' },
+      },
+      {
+        path: 'notification-ops',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.notificationOps}>
+            <AdminNotificationOpsPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Notification Operations' },
       },
       {
         path: 'ai-optimizer',

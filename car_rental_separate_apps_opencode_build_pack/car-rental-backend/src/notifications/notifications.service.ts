@@ -37,6 +37,7 @@ import {
 import { NotificationTemplateService } from './notification-template.service';
 import { allowsChannelByPreferences } from './notification-preferences';
 import { WebPushService } from '../push/web-push.service';
+import { AuditLogService } from '../common/audit/audit-log.service';
 
 export interface NotifyInput {
   event: string;
@@ -92,6 +93,7 @@ export class NotificationsService implements OnModuleInit {
     @InjectModel(User.name) private readonly users: Model<UserDocument>,
     private readonly templateService: NotificationTemplateService,
     @Optional() private readonly webPush?: WebPushService,
+    @Optional() private readonly auditLog?: AuditLogService,
   ) {}
 
   onModuleInit() {
@@ -587,16 +589,399 @@ export class NotificationsService implements OnModuleInit {
     return rows.length;
   }
 
-  /** Manual retry for failed items. */
-  async retry(id: string, companyId: string) {
+  /** Manual retry for failed/pending delivery rows. */
+  async retry(
+    id: string,
+    companyId: string,
+    actorId?: string,
+  ) {
+    if (!isValidObjectId(id)) return null;
     const n: any = await this.model.findOne({ _id: id, companyId });
     if (!n) return null;
-    n.status = 'pending';
+    if (n.status === 'sent' || n.status === 'read') {
+      throw new BadRequestException('Delivered or read notifications cannot be retried');
+    }
+    const before = {
+      status: n.status,
+      attempts: n.attempts,
+      lastError: n.lastError,
+    };
+    if (n.status !== 'pending') n.status = 'pending';
     n.attempts = 0;
     n.lastError = undefined;
     await n.save();
+    try {
+      await this.auditLog?.write({
+        companyId,
+        actorId,
+        action: 'notification.retried',
+        entity: 'notification',
+        entityId: String(n._id),
+        before,
+        after: { status: n.status, attempts: n.attempts, channel: n.channel, event: n.event },
+      });
+    } catch {
+      /* audit failure must not block retry */
+    }
     await this.enqueue(String(n._id));
     return n;
+  }
+
+  private static readonly OPS_STATUSES = ['pending', 'sent', 'failed', 'read'];
+  private static readonly OPS_CHANNELS = ['in-app', 'email', 'sms', 'whatsapp', 'push'];
+  private static readonly MAX_RANGE_DAYS = 90;
+
+  private escapeRegex(value: string): string {
+    return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  private dateRangeStart(days: number): Date {
+    const start = new Date();
+    start.setUTCHours(0, 0, 0, 0);
+    start.setUTCDate(start.getUTCDate() - (days - 1));
+    return start;
+  }
+
+  private opsWindowDays(value: any): number {
+    const parsed = parseInt(String(value ?? '14'), 10) || 14;
+    return Math.min(Math.max(parsed, 1), NotificationsService.MAX_RANGE_DAYS);
+  }
+
+  private buildOpsFilter(companyId: string | undefined, q: any = {}): any {
+    const filter: any = {};
+    if (companyId) filter.companyId = companyId;
+    if (q.channel && q.channel !== 'all') {
+      const channel = String(q.channel);
+      if (NotificationsService.OPS_CHANNELS.includes(channel)) filter.channel = channel;
+    }
+    if (q.status && q.status !== 'all') {
+      const status = String(q.status);
+      if (NotificationsService.OPS_STATUSES.includes(status)) filter.status = status;
+    }
+    if (q.event) filter.event = String(q.event);
+    if (q.search && String(q.search).trim()) {
+      const text = this.escapeRegex(String(q.search).trim().slice(0, 100));
+      filter.$or = [
+        { title: { $regex: text, $options: 'i' } },
+        { body: { $regex: text, $options: 'i' } },
+        { to: { $regex: text, $options: 'i' } },
+        { event: { $regex: text, $options: 'i' } },
+        { lastError: { $regex: text, $options: 'i' } },
+      ];
+    }
+    const createdAt: any = {};
+    if (q.from) {
+      const from = new Date(String(q.from));
+      if (Number.isFinite(from.getTime())) createdAt.$gte = from;
+    }
+    if (q.to) {
+      const to = new Date(String(q.to));
+      if (Number.isFinite(to.getTime())) createdAt.$lte = to;
+    }
+    if (Object.keys(createdAt).length) filter.createdAt = createdAt;
+    return filter;
+  }
+
+  async opsDeliveries(user: AuthUser, q: any = {}) {
+    const filter = this.buildOpsFilter(user.companyId, q);
+    const page = Math.max(parseInt(q.page ?? '1', 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(q.limit ?? '25', 10) || 25, 1), 100);
+    const [items, total] = await Promise.all([
+      this.model
+        .find(filter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .select(
+          'companyId branchId userId customerId to event channel title status attempts sentAt readAt lastError createdAt updatedAt data.templateKey data.category data.deepLink',
+        )
+        .lean(),
+      this.model.countDocuments(filter),
+    ]);
+    return {
+      success: true,
+      data: items,
+      meta: { total, page, limit, pages: Math.ceil(total / limit) },
+    };
+  }
+
+  async superadminDeliveries(q: any = {}) {
+    const filter = this.buildOpsFilter(
+      q.companyId ? String(q.companyId) : undefined,
+      q,
+    );
+    const page = Math.max(parseInt(q.page ?? '1', 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(q.limit ?? '25', 10) || 25, 1), 100);
+    const [items, total] = await Promise.all([
+      this.model
+        .find(filter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .select(
+          'companyId branchId userId customerId to event channel title status attempts sentAt readAt lastError createdAt updatedAt data.templateKey data.category data.deepLink',
+        )
+        .lean(),
+      this.model.countDocuments(filter),
+    ]);
+    return {
+      success: true,
+      data: items,
+      meta: { total, page, limit, pages: Math.ceil(total / limit) },
+    };
+  }
+
+  private async analyticsForMatch(match: any, days: number) {
+    const [statusRows, channelRows, categoryRows, eventRows, trendRows] = await Promise.all([
+      this.model.aggregate([
+        { $match: match },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+      ]),
+      this.model.aggregate([
+        { $match: match },
+        {
+          $group: {
+            _id: '$channel',
+            total: { $sum: 1 },
+            sent: {
+              $sum: { $cond: [{ $in: ['$status', ['sent', 'read']] }, 1, 0] },
+            },
+            failed: { $sum: { $cond: [{ $eq: ['$status', 'failed'] }, 1, 0] } },
+            pending: { $sum: { $cond: [{ $eq: ['$status', 'pending'] }, 1, 0] } },
+            attempts: { $sum: '$attempts' },
+          },
+        },
+      ]),
+      this.model.aggregate([
+        { $match: match },
+        {
+          $group: {
+            _id: { $ifNull: ['$data.category', 'uncategorized'] },
+            count: { $sum: 1 },
+            failed: { $sum: { $cond: [{ $eq: ['$status', 'failed'] }, 1, 0] } },
+          },
+        },
+        { $sort: { count: -1 } },
+      ]),
+      this.model.aggregate([
+        { $match: match },
+        {
+          $group: {
+            _id: '$event',
+            count: { $sum: 1 },
+            failed: { $sum: { $cond: [{ $eq: ['$status', 'failed'] }, 1, 0] } },
+          },
+        },
+        { $sort: { count: -1 } },
+        { $limit: 10 },
+      ]),
+      this.model.aggregate([
+        { $match: match },
+        {
+          $group: {
+            _id: {
+              $dateToString: { format: '%Y-%m-%d', date: '$createdAt' },
+            },
+            total: { $sum: 1 },
+            sent: {
+              $sum: { $cond: [{ $in: ['$status', ['sent', 'read']] }, 1, 0] },
+            },
+            failed: { $sum: { $cond: [{ $eq: ['$status', 'failed'] }, 1, 0] } },
+          },
+        },
+      ]),
+    ]);
+
+    const byStatusMap = new Map<string, number>();
+    for (const row of statusRows as any[]) {
+      byStatusMap.set(String(row._id || 'pending'), Number(row.count || 0));
+    }
+    const sent = (byStatusMap.get('sent') || 0) + (byStatusMap.get('read') || 0);
+    const failed = byStatusMap.get('failed') || 0;
+    const pending = byStatusMap.get('pending') || 0;
+    const read = byStatusMap.get('read') || 0;
+    const total = [...byStatusMap.values()].reduce((sum, value) => sum + value, 0);
+    const byStatus = NotificationsService.OPS_STATUSES.map((status) => ({
+      status,
+      count: byStatusMap.get(status) || 0,
+    }));
+    const byChannel = (channelRows as any[])
+      .map((row) => {
+        const channelSent = Number(row.sent || 0);
+        const channelFailed = Number(row.failed || 0);
+        const attempts = channelSent + channelFailed;
+        return {
+          channel: String(row._id || 'unknown'),
+          total: Number(row.total || 0),
+          sent: channelSent,
+          failed: channelFailed,
+          pending: Number(row.pending || 0),
+          attempts: Number(row.attempts || 0),
+          successRate: attempts ? Math.round((channelSent / attempts) * 1000) / 10 : 0,
+        };
+      })
+      .sort((a, b) => b.total - a.total);
+    const byCategory = (categoryRows as any[]).map((row) => ({
+      category: String(row._id || 'uncategorized'),
+      count: Number(row.count || 0),
+      failed: Number(row.failed || 0),
+    }));
+    const topEvents = (eventRows as any[]).map((row) => ({
+      event: String(row._id || 'unknown'),
+      count: Number(row.count || 0),
+      failed: Number(row.failed || 0),
+    }));
+    const trendMap = new Map<string, { total: number; sent: number; failed: number }>();
+    for (const row of trendRows as any[]) {
+      trendMap.set(String(row._id), {
+        total: Number(row.total || 0),
+        sent: Number(row.sent || 0),
+        failed: Number(row.failed || 0),
+      });
+    }
+    const trend: Array<{ date: string; total: number; sent: number; failed: number }> = [];
+    const cursor = this.dateRangeStart(days);
+    for (let i = 0; i < days; i += 1) {
+      const date = cursor.toISOString().slice(0, 10);
+      const point = trendMap.get(date) || { total: 0, sent: 0, failed: 0 };
+      trend.push({ date, ...point });
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+    const attempted = sent + failed;
+    return {
+      totals: {
+        total,
+        sent,
+        failed,
+        pending,
+        read,
+        deliveryRate: attempted ? Math.round((sent / attempted) * 1000) / 10 : 0,
+      },
+      byStatus,
+      byChannel,
+      byCategory,
+      topEvents,
+      trend,
+    };
+  }
+
+  async opsAnalytics(user: AuthUser, q: any = {}) {
+    const days = this.opsWindowDays(q.days);
+    const from = this.dateRangeStart(days);
+    const match = { companyId: user.companyId, createdAt: { $gte: from } };
+    const [base, recentFailures] = await Promise.all([
+      this.analyticsForMatch(match, days),
+      this.model
+        .find({ companyId: user.companyId, status: 'failed' })
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .select(
+          '_id id branchId userId customerId to event channel title body attempts lastError createdAt updatedAt data.templateKey data.category data.deepLink',
+        )
+        .lean(),
+    ]);
+    return {
+      success: true,
+      scope: 'tenant',
+      windowDays: days,
+      from,
+      to: new Date(),
+      generatedAt: new Date(),
+      ...base,
+      recentFailures,
+    };
+  }
+
+  async platformOpsAnalytics(q: any = {}) {
+    const days = this.opsWindowDays(q.days);
+    const from = this.dateRangeStart(days);
+    const match = { createdAt: { $gte: from } };
+    const [base, recentFailures, companyRows] = await Promise.all([
+      this.analyticsForMatch(match, days),
+      this.model
+        .find({ status: 'failed' })
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .select(
+          '_id id companyId branchId userId customerId to event channel title body attempts lastError createdAt updatedAt data.templateKey data.category data.deepLink',
+        )
+        .lean(),
+      this.model.aggregate([
+        { $match: match },
+        {
+          $group: {
+            _id: '$companyId',
+            total: { $sum: 1 },
+            failed: { $sum: { $cond: [{ $eq: ['$status', 'failed'] }, 1, 0] } },
+            sent: {
+              $sum: { $cond: [{ $in: ['$status', ['sent', 'read']] }, 1, 0] },
+            },
+          },
+        },
+        { $sort: { total: -1 } },
+        { $limit: 10 },
+      ]),
+    ]);
+    return {
+      success: true,
+      scope: 'platform',
+      windowDays: days,
+      from,
+      to: new Date(),
+      generatedAt: new Date(),
+      ...base,
+      topCompanies: (companyRows as any[]).map((row) => ({
+        companyId: String(row._id || 'unknown'),
+        total: Number(row.total || 0),
+        sent: Number(row.sent || 0),
+        failed: Number(row.failed || 0),
+      })),
+      recentFailures,
+    };
+  }
+
+  /**
+   * Retention cleanup for delivered/failed rows. Pending rows are never pruned
+   * because they may still be retried by the recovery worker.
+   */
+  async findDeliveryForPlatform(id: string) {
+    if (!isValidObjectId(id)) return null;
+    return this.model.findById(id).select('_id companyId status').lean();
+  }
+
+  async pruneOldNotifications(
+    daysInput?: number,
+    actor?: { companyId?: string; userId?: string },
+  ) {
+    const parsed = parseInt(
+      String(daysInput ?? process.env.NOTIFICATION_RETENTION_DAYS ?? 90),
+      10,
+    );
+    const days = Math.min(Math.max(Number.isFinite(parsed) ? parsed : 90, 1), 365);
+    const cutoff = new Date(Date.now() - days * 86400_000);
+    const result: any = await this.model.deleteMany({
+      status: { $in: ['sent', 'failed', 'read'] },
+      createdAt: { $lt: cutoff },
+    });
+    const deleted = Number(result?.deletedCount || 0);
+    if (deleted > 0) {
+      this.logger.log(`Pruned ${deleted} notification row(s) older than ${days} day(s)`);
+    }
+    if (actor?.companyId) {
+      try {
+        await this.auditLog?.write({
+          companyId: actor.companyId,
+          actorId: actor.userId,
+          action: 'notification.retention_pruned',
+          entity: 'notification',
+          entityId: 'retention',
+          after: { deleted, retentionDays: days, cutoff },
+        });
+      } catch {
+        /* audit failure must not block cleanup */
+      }
+    }
+    return { deleted, retentionDays: days, cutoff };
   }
 
   private emitToNotificationPrincipal(

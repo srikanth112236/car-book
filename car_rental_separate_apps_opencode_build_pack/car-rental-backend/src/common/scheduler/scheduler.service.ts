@@ -121,6 +121,21 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     }
   }
 
+  private async pruneNotifications() {
+    try {
+      await this.locked('notifications.retention', 23 * 3600_000, async () => {
+        const result = await this.notifications.pruneOldNotifications();
+        if (result.deleted > 0) {
+          this.logger.log(
+            `Notification retention pruned ${result.deleted} row(s) older than ${result.retentionDays} day(s)`,
+          );
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Notification retention failed: ${e?.message ?? e}`);
+    }
+  }
+
   private async processOutbox() {
     try {
       await this.locked('outbox.process', 25_000, async () => {
@@ -335,6 +350,8 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     switch (name) {
       case 'notification-recovery':
         return this.recoverNotifications();
+      case 'notification-retention':
+        return this.pruneNotifications();
       case 'outbox':
         return this.processOutbox();
       case 'catalogue-rebuild':

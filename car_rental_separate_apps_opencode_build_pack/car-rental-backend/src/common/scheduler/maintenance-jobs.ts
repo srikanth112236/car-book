@@ -13,6 +13,7 @@ export interface MaintenanceJob {
 
 export const MAINTENANCE_JOBS: MaintenanceJob[] = [
   { name: 'notification-recovery', every: 60_000, description: 'Requeue pending notifications' },
+  { name: 'notification-retention', every: 24 * 3600_000, description: 'Prune old delivered/failed notification rows' },
   { name: 'outbox', every: 30_000, description: 'Deliver tenant webhooks from the outbox' },
   { name: 'catalogue-rebuild', every: 600_000, description: 'Rebuild the unified product catalogue projection' },
   { name: 'finance-reconcile', every: 24 * 3600_000, description: 'Daily booking/payment/invoice reconciliation' },

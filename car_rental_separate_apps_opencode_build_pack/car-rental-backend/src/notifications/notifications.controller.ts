@@ -1,4 +1,15 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  NotFoundException,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { NotificationsService } from './notifications.service';
@@ -48,8 +59,33 @@ export class NotificationsController {
 
   @RequirePermissions('notifications.manage')
   @Post('notifications/:id/retry')
-  retry(@CurrentUser() u: AuthUser, @Param('id') id: string) {
-    return this.notifications.retry(id, u.companyId);
+  async retry(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const result = await this.notifications.retry(id, u.companyId, u.sub);
+    if (!result) throw new NotFoundException('Notification not found');
+    return result;
+  }
+
+  @RequirePermissions('notifications.manage')
+  @Get('notifications/ops/analytics')
+  opsAnalytics(@CurrentUser() u: AuthUser, @Query() q: Record<string, any>) {
+    return this.notifications.opsAnalytics(u, q || {});
+  }
+
+  @RequirePermissions('notifications.manage')
+  @Get('notifications/ops/deliveries')
+  opsDeliveries(@CurrentUser() u: AuthUser, @Query() q: Record<string, any>) {
+    return this.notifications.opsDeliveries(u, q || {});
+  }
+
+  @RequirePermissions('notifications.manage')
+  @Throttle({ default: { limit: 2, ttl: 60000 } })
+  @Post('notifications/ops/prune')
+  async opsPrune(@CurrentUser() u: AuthUser, @Body() body: { days?: number }) {
+    const result = await this.notifications.pruneOldNotifications(
+      body?.days,
+      { companyId: u.companyId, userId: u.sub },
+    );
+    return { success: true, ...result };
   }
 
   @RequirePermissions('notifications.manage')
