@@ -3,6 +3,7 @@ import { EventEmitter } from 'events';
 import { RealtimeGateway } from '../notifications/realtime.gateway';
 import { OutboxService } from '../common/outbox/outbox.service';
 import { RealtimeMetricsService } from '../common/metrics/realtime-metrics.service';
+import { CATALOG_DOMAIN_EVENTS } from '../notifications/notification-events';
 
 export interface DomainEvent {
   /** Unique id for idempotent handling */
@@ -13,17 +14,8 @@ export interface DomainEvent {
   payload: Record<string, any>;
 }
 
-export const DOMAIN_EVENTS = [
-  'lead.created', 'lead.assigned', 'followup.due',
-  'quote.sent', 'quote.accepted',
-  'booking.created', 'booking.confirmed', 'booking.cancelled',
-  'payment.received', 'driver.assigned', 'driver.accepted',
-  'driver.arrived', 'ride.started', 'ride.completed',
-  'invoice.created', 'reward.earned', 'referral.rewarded',
-  'review.requested', 'document.expiring', 'ticket.created',
-  'ticket.comment_added', 'ticket.status_changed', 'tenant.created',
-  'partner.commission', 'subscription.renewed', 'billing.trial_expiring_soon',
-];
+/** Derived from the single notification/event catalogue (no drift). */
+export const DOMAIN_EVENTS = [...CATALOG_DOMAIN_EVENTS];
 
 /**
  * In-process domain event bus with idempotency guard.

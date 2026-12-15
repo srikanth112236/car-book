@@ -36,6 +36,29 @@ describe('notification channel provider guards', () => {
     }
   });
 
+  it('preserves rich template HTML while keeping plain-text fallback separate', async () => {
+    const originalWebhook = process.env.EMAIL_WEBHOOK_URL;
+    process.env.EMAIL_WEBHOOK_URL = 'https://mail.example.com/send';
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue({ ok: true, status: 200, text: async () => 'sent' } as any);
+    try {
+      await new EmailProvider().send({
+        to: 'asha@example.com',
+        title: 'Festive offer',
+        body: 'Hi Asha, use FEST20 for 20% off.',
+        html: '<p>Hi Asha, use <b>FEST20</b> for 20% off.</p>',
+      });
+      const payload = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+      expect(payload.html).toBe('<p>Hi Asha, use <b>FEST20</b> for 20% off.</p>');
+      expect(payload.text).toBe('Hi Asha, use FEST20 for 20% off.');
+    } finally {
+      fetchMock.mockRestore();
+      if (originalWebhook === undefined) delete process.env.EMAIL_WEBHOOK_URL;
+      else process.env.EMAIL_WEBHOOK_URL = originalWebhook;
+    }
+  });
+
   it('rejects WhatsApp without a recipient', async () => {
     await expect(new WhatsappProvider().send({ title: 'Test' })).rejects.toThrow('whatsapp recipient');
   });

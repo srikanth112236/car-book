@@ -487,7 +487,6 @@ export class SubscriptionsService {
       await this.notificationsService.notify(companyId, {
         event: 'subscription.created',
         branchId: (saved as any).branchId,
-        userId: customerId,
         customerId: customerId,
         title: '🎉 Subscription Request Sent!',
         body: `Your CaaS Subscription '${plan.name}' request is submitted. QR Pass: ${qrPassCode}`,
@@ -650,7 +649,6 @@ export class SubscriptionsService {
       await this.notificationsService.notify(companyId, {
         event: 'subscription.assigned',
         branchId: (saved as any).branchId,
-        userId: dto.customerId,
         customerId: dto.customerId,
         title: '🎉 CaaS Subscription Assigned!',
         body: `Admin assigned '${plan.name}' (${dto.durationMonths} Month Lease) with vehicle ${vehName} to your account.`,
@@ -1023,7 +1021,6 @@ export class SubscriptionsService {
       await this.notificationsService.notify(companyId, {
         event: 'subscription.handover_completed',
         branchId: (saved as any).branchId,
-        userId: sub.customerId,
         customerId: sub.customerId,
         title: '🔑 Vehicle Handover Completed!',
         body: `Your vehicle (${sub.currentVehicle || 'CaaS Car'}) has been handed over by ${handoverDetails.conciergeAgent}. Initial Odometer: ${handoverDetails.odometerReading} km.`,
@@ -1182,7 +1179,6 @@ export class SubscriptionsService {
       await this.notificationsService.notify(companyId, {
         event: 'subscription.return_requested',
         branchId: (saved as any).branchId,
-        userId: customerId,
         customerId,
         title: '🔄 CaaS Vehicle Return Requested',
         body: `Customer requested vehicle return & CaaS lease closure. Return Pass: ${returnQrPassCode}`,
@@ -1283,7 +1279,6 @@ export class SubscriptionsService {
     if (this.notificationsService) {
       await this.notificationsService.notify(companyId, {
         event: 'subscription.return_processed',
-        userId: sub.customerId,
         customerId: sub.customerId,
         title: dto.action === 'Rejected' ? '✕ Return Request Declined' : '🏁 CaaS Lease Closed & Inspection Completed',
         body: dto.action === 'ApprovedWithDamage'

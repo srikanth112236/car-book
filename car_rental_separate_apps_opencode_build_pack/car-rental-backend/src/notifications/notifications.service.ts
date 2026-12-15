@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+﻿import { BadRequestException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, isValidObjectId } from 'mongoose';
 import { AppNotification, NotificationDocument } from './schemas/notification.schema';
@@ -18,6 +18,15 @@ import { QueueService } from '../common/queue/queue.service';
 import { Driver, DriverDocument } from '../fleet/schemas/driver.schema';
 import { Customer, CustomerDocument } from '../crm/schemas/customer.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
+import {
+  isIgnoredNotificationEvent,
+  isNotificationEventKey,
+  notificationBodyFor,
+  notificationDeepLinkFor,
+  notificationEventFor,
+  type NotificationAudience,
+  type NotificationEventDefinition,
+} from './notification-events';
 
 export interface NotifyInput {
   event: string;
@@ -28,6 +37,7 @@ export interface NotifyInput {
   branchId?: string;
   title: string;
   body?: string;
+  htmlBody?: string;
   data?: Record<string, any>;
   idempotencyKey?: string;
   /** Trusted scheduler fan-out. Never accepted from an HTTP request body. */
@@ -75,85 +85,87 @@ export class NotificationsService implements OnModuleInit {
     });
   }
 
+  private async driverUserIdFor(payload: Record<string, any>): Promise<string | undefined> {
+    if (payload.driverUserId) return String(payload.driverUserId);
+    const driverId = payload.driverId;
+    if (!driverId || !isValidObjectId(String(driverId))) return undefined;
+    const driver: any = await this.drivers
+      .findById(String(driverId))
+      .select('userId')
+      .lean();
+    return driver?.userId ? String(driver.userId) : undefined;
+  }
+
   private async fromEvent(e: DomainEvent) {
-    const titles: Record<string, string> = {
-      'lead.created': 'New lead received',
-      'lead.assigned': 'Lead assigned to you',
-      'lead.status_changed': 'Lead status updated',
-      'lead.note_added': 'New note added to lead',
-      'followup.due': 'Follow-up due',
-      'booking.created': 'New booking created',
-      'booking.confirmed': 'Booking confirmed',
-      'booking.cancelled': 'Booking cancelled',
-      'payment.received': 'Payment received',
-      'driver.assigned': 'Driver assigned',
-      'driver.accepted': 'Driver accepted the trip',
-      'driver.arrived': 'Driver arrived at pickup',
-      'driver.sos': 'Driver SOS — immediate action required',
-      'ride.started': 'Ride started',
-      'ride.completed': 'Ride completed',
-      'invoice.created': 'Invoice issued',
-      'reward.earned': 'Reward points earned',
-      'referral.rewarded': 'Referral rewarded',
-      'document.expiring': 'Document expiring soon',
-      'billing.trial_expiring_soon': 'Your trial or subscription expires soon',
-      'marketing.promotional_offer': 'Special promotional offer',
+    if (isIgnoredNotificationEvent(e.type)) return;
+    const def: NotificationEventDefinition | undefined = notificationEventFor(e.type);
+    if (!def || !def.notifyOnPublish) return;
+
+    const title = def.title;
+    const body = notificationBodyFor(def, e.payload);
+    const payload = { ...(e.payload || {}) };
+    const targets: Array<{ key: string; userId?: string; customerId?: string }> = [];
+    const addTarget = (target: { key: string; userId?: string; customerId?: string }) => {
+      if (!targets.some((row) => row.key === target.key)) targets.push(target);
     };
-    const title = titles[e.type];
-    if (!title) return;
 
-    // SOS is a control-room alert, not a notification to the driver who raised
-    // it. Fan out to every active tenant admin/ops user and keep the incident
-    // idempotency key so retries do not duplicate the page.
-    if (e.type === 'driver.sos') {
-      const opsUsers = await this.users
-        .find({
-          companyId: e.companyId,
-          status: 'active',
-          role: { $in: ['TENANT_ADMIN', 'STAFF'] },
-        })
-        .select('_id')
-        .lean();
-      const targets: any[] = opsUsers.length ? opsUsers : [{ _id: null }];
-      await Promise.all(
-        targets.map((ops: any) =>
-          this.notify(e.companyId, {
-            event: e.type,
-            channel: 'in-app',
-            userId: ops?._id ? String(ops._id) : undefined,
-            branchId: e.payload.branchId,
-            title,
-            body: e.payload.summary ?? e.payload.ticketNumber,
-            data: e.payload,
-            idempotencyKey: `evt:${e.id}:${ops?._id ? String(ops._id) : 'company'}`,
-          }).catch((err: any) => {
-            this.logger.warn(`SOS notification fan-out failed: ${err?.message || err}`);
-            return null;
-          }),
-        ),
-      );
-      return;
+    for (const audience of def.audiences as NotificationAudience[]) {
+      if (audience === 'company') {
+        addTarget({ key: 'company' });
+      } else if (audience === 'customer') {
+        if (payload.customerId) {
+          addTarget({
+            key: `customer:${String(payload.customerId)}`,
+            customerId: String(payload.customerId),
+          });
+        }
+      } else if (audience === 'assignee') {
+        const userId = payload.assignedUserId ?? payload.userId;
+        if (userId) addTarget({ key: `user:${String(userId)}`, userId: String(userId) });
+        else addTarget({ key: 'company' });
+      } else if (audience === 'driver') {
+        const userId = await this.driverUserIdFor(payload);
+        if (userId) addTarget({ key: `user:${userId}`, userId });
+        else addTarget({ key: 'company' });
+      } else if (audience === 'admins') {
+        const opsUsers: any[] = await this.users
+          .find({
+            companyId: e.companyId,
+            status: 'active',
+            role: { $in: ['TENANT_ADMIN', 'STAFF'] },
+          })
+          .select('_id')
+          .lean();
+        if (opsUsers.length) {
+          for (const ops of opsUsers) {
+            const userId = String(ops._id);
+            addTarget({ key: `user:${userId}`, userId });
+          }
+        } else {
+          addTarget({ key: 'company' });
+        }
+      }
     }
 
-    let userId = e.payload.assignedUserId ?? e.payload.userId;
-    if (!userId && e.payload.driverId) {
-      const driver: any = await this.drivers
-        .findById(String(e.payload.driverId))
-        .select('userId')
-        .lean();
-      userId = driver?.userId;
-    }
-    await this.notify(e.companyId, {
-      event: e.type,
-      channel: 'in-app',
-      userId,
-      customerId: e.payload.customerId,
-      branchId: e.payload.branchId,
-      title,
-      body: e.payload.summary ?? e.payload.bookingNumber ?? e.payload.leadNumber,
-      data: e.payload,
-      idempotencyKey: `evt:${e.id}`,
-    });
+    await Promise.all(
+      targets.map((target) =>
+        this.notify(e.companyId, {
+          event: e.type,
+          channel: 'in-app',
+          userId: target.userId,
+          customerId: target.customerId,
+          branchId: payload.branchId,
+          title,
+          body,
+          data: payload,
+          idempotencyKey: `evt:${e.id}:${target.key}`,
+          internal: true,
+        }).catch((err: any) => {
+          this.logger.warn(`Notification fan-out failed for ${e.type}: ${err?.message || err}`);
+          return null;
+        }),
+      ),
+    );
   }
 
   private async customerAllowsChannel(
@@ -206,18 +218,10 @@ export class NotificationsService implements OnModuleInit {
   }
 
   async notify(companyId: string, input: NotifyInput) {
-    // Phase 5 harden: whitelist event templates + channels, throttle manual sends.
-    const ALLOWED_EVENTS = new Set([
-      'manual', 'lead.created', 'lead.assigned', 'lead.status_changed', 'lead.note_added',
-      'followup.due', 'booking.created', 'booking.confirmed', 'booking.cancelled',
-      'payment.received', 'driver.assigned', 'driver.sos', 'ride.completed', 'invoice.created',
-      'reward.earned', 'referral.rewarded', 'document.expiring', 'review.requested',
-      'support.new_ticket', 'support.ticket_reply', 'support.ticket_status_update',
-      'superadmin.broadcast_offer', 'marketing.promotional_offer', 'billing.trial_expiring_soon',
-      'approval.overdue', 'approval.escalated', 'approval.digest',
-    ]);
+    // Single source of truth: the notification event catalogue.
+    const def = notificationEventFor(input.event);
     const ALLOWED_CHANNELS = new Set(['in-app', 'email', 'sms', 'whatsapp', 'push']);
-    if (!ALLOWED_EVENTS.has(input.event)) {
+    if (!isNotificationEventKey(input.event) || !def) {
       throw new BadRequestException(`Event template '${input.event}' is not whitelisted`);
     }
     const channel = input.channel ?? 'in-app';
@@ -253,20 +257,45 @@ export class NotificationsService implements OnModuleInit {
     ) {
       return null;
     }
-    const n = await this.model.create({
-      companyId,
-      branchId: input.branchId,
-      userId: input.userId,
-      customerId: input.customerId,
-      to: input.to,
-      event: input.event,
-      channel: input.channel ?? 'in-app',
-      title: input.title,
-      body: input.body,
-      data: input.data,
-      status: 'pending',
-      idempotencyKey: input.idempotencyKey,
-    });
+    const payloadData = input.data ? { ...input.data } : {};
+    const deepLink = notificationDeepLinkFor(def, payloadData);
+    const normalizedData = {
+      ...payloadData,
+      ...(deepLink ? { deepLink } : {}),
+      templateKey: def.key,
+      category: def.category,
+      ...(payloadData.summary === undefined
+        ? { summary: input.body || input.title }
+        : {}),
+    };
+    let n: any;
+    try {
+      n = await this.model.create({
+        companyId,
+        branchId: input.branchId,
+        userId: input.userId,
+        customerId: input.customerId,
+        to: input.to,
+        event: input.event,
+        channel: input.channel ?? 'in-app',
+        title: input.title,
+        body: input.body,
+        htmlBody: input.htmlBody,
+        data: normalizedData,
+        status: 'pending',
+        idempotencyKey: input.idempotencyKey,
+      });
+    } catch (err: any) {
+      // The unique partial index can reject a concurrent duplicate; return the
+      // winning row so callers stay idempotent.
+      if (err?.code === 11000 && input.idempotencyKey) {
+        const existing = await this.model
+          .findOne({ companyId, idempotencyKey: input.idempotencyKey })
+          .lean();
+        if (existing) return existing;
+      }
+      throw err;
+    }
     void this.enqueue(String(n._id));
     return n;
   }
@@ -322,7 +351,13 @@ export class NotificationsService implements OnModuleInit {
     const provider = this.providers.get(n.channel) ?? this.inApp;
     n.attempts += 1;
     try {
-      await provider.send({ to: n.to ?? n.userId ?? n.customerId, title: n.title, body: n.body, data: n.data });
+      await provider.send({
+        to: n.to ?? n.userId ?? n.customerId,
+        title: n.title,
+        body: n.body,
+        html: n.htmlBody,
+        data: n.data,
+      });
       n.status = 'sent';
       n.sentAt = new Date();
       await n.save();
@@ -337,12 +372,13 @@ export class NotificationsService implements OnModuleInit {
         status: n.status,
       };
 
-      this.realtime.emitToCompany(n.companyId, 'notification', payload);
+      // A targeted notification must never leak over the whole company room.
       if (n.userId) {
-        this.realtime.emitToUser(n.userId, 'notification', payload);
-      }
-      if (n.customerId) {
-        this.realtime.emitToCustomerId(n.customerId, 'notification', payload);
+        this.realtime.emitToUser(String(n.userId), 'notification', payload);
+      } else if (n.customerId) {
+        this.realtime.emitToCustomerId(String(n.customerId), 'notification', payload);
+      } else {
+        this.realtime.emitToCompany(n.companyId, 'notification', payload);
       }
     } catch (err: any) {
       n.lastError = err.message;

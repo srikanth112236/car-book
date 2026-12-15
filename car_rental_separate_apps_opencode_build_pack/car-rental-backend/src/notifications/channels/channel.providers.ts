@@ -4,6 +4,7 @@ export interface ChannelMessage {
   to?: string;
   title: string;
   body?: string;
+  html?: string;
   data?: Record<string, any>;
 }
 
@@ -70,11 +71,14 @@ export class EmailProvider implements ChannelProvider {
     } catch {
       link = '';
     }
-    const html =
+    const generatedHtml =
       `<h2>${escapeHtml(msg.title)}</h2><p>${escapeHtml(text)}</p>` +
       (link
         ? `<p><a href="${escapeHtml(link)}">Open in WheelHouse</a></p>`
         : '');
+    // Rich templates (campaigns) supply sanitized HTML; plain notifications
+    // keep the escaped default so user/system text can never inject markup.
+    const html = msg.html ? String(msg.html) : generatedHtml;
     const textBody = link ? `${text}\n\nOpen in WheelHouse: ${link}` : text;
 
     if (process.env.RESEND_API_KEY) {

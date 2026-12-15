@@ -14,6 +14,7 @@ export class AppNotification {
   @Prop({ required: true }) channel: string; // in-app | email | sms | whatsapp | push
   @Prop({ required: true }) title: string;
   @Prop() body?: string;
+  @Prop() htmlBody?: string;
   @Prop({ type: Object }) data?: Record<string, any>;
   @Prop({ default: 'pending', enum: ['pending', 'sent', 'failed', 'read'] })
   status: string;
@@ -25,6 +26,13 @@ export class AppNotification {
 }
 
 export const AppNotificationSchema = SchemaFactory.createForClass(AppNotification);
-AppNotificationSchema.index({ companyId: 1, idempotencyKey: 1 }, { sparse: true });
 AppNotificationSchema.index({ companyId: 1, status: 1 });
+AppNotificationSchema.index(
+  { companyId: 1, idempotencyKey: 1 },
+  {
+    name: 'uniq_company_idempotency_key',
+    unique: true,
+    partialFilterExpression: { idempotencyKey: { $type: 'string' } },
+  },
+);
 AppNotificationSchema.index({ readAt: 1 }, { expireAfterSeconds: 604800, sparse: true });

@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -14,6 +15,7 @@ import {
 } from '../tenants/schemas/tenant-usage-snapshot.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { EmailCredentialsService } from '../notifications/email-credentials.service';
+import type { NotificationsService } from '../notifications/notifications.service';
 import { Role, RoleDocument } from '../roles/schemas/role.schema';
 import { SaaSPlan, SaaSPlanDocument } from '../saas-billing/schemas/saas-plan.schema';
 import { SaasSubscriptionPayment, SaasSubscriptionPaymentDocument } from '../saas-billing/schemas/saas-subscription-payment.schema';
@@ -136,7 +138,14 @@ export class SuperadminService implements OnModuleInit {
     private readonly accounts: AccountsService,
     private readonly auditLog: AuditLogService,
     private readonly metrics: MetricsService,
+    private readonly moduleRef: ModuleRef,
   ) {}
+
+  /** Lazy lookup breaks the QueueService ↔ SuperadminService ↔ NotificationsService cycle. */
+  private async notificationDelivery(): Promise<NotificationsService> {
+    const { NotificationsService } = await import('../notifications/notifications.service');
+    return this.moduleRef.get(NotificationsService, { strict: false });
+  }
 
   async onModuleInit() {
     try {
@@ -144,6 +153,131 @@ export class SuperadminService implements OnModuleInit {
     } catch {
       // Legacy index might not exist or already dropped
     }
+  }
+
+  private async platformTeamUserIds(): Promise<string[]> {
+    const users: any[] = await this.users
+      .find({
+        companyId: 'platform_global',
+        status: 'active',
+        role: { $in: ['SUPERADMIN', 'SUPPORT_ENGINEER', 'BILLING_MANAGER'] },
+      })
+      .select('_id')
+      .lean();
+    return users.map((user) => String(user._id));
+  }
+
+  private async notifyPlatformTeam(input: {
+    event: string;
+    title: string;
+    body: string;
+    data?: Record<string, any>;
+    idempotencyKey?: string;
+  }) {
+    const ids = await this.platformTeamUserIds();
+    const targets: Array<string | undefined> = ids.length ? ids : [undefined];
+    const notifications = await this.notificationDelivery();
+    for (const userId of targets) {
+      const suffix = userId || 'all';
+      await notifications
+        .notify('platform_global', {
+          event: input.event,
+          channel: 'in-app',
+          userId,
+          title: input.title,
+          body: input.body,
+          data: input.data,
+          internal: true,
+          idempotencyKey: input.idempotencyKey
+            ? `${input.idempotencyKey}:${suffix}`
+            : undefined,
+        })
+        .catch(() => null);
+    }
+  }
+
+  private async notifyTenantAdmin(
+    companyId: string | undefined,
+    adminEmail: string | undefined,
+    input: {
+      event: string;
+      title: string;
+      body: string;
+      data?: Record<string, any>;
+      idempotencyKey?: string;
+    },
+  ) {
+    const cid = String(companyId || '').trim();
+    if (!cid) return;
+    let userId: string | undefined;
+    try {
+      const tenant: any = await this.tenants
+        .findOne({ companyId: cid })
+        .select('adminUserId adminEmail')
+        .lean();
+      if (tenant?.adminUserId) userId = String(tenant.adminUserId);
+      if (!userId && (adminEmail || tenant?.adminEmail)) {
+        const email = String(adminEmail || tenant.adminEmail).toLowerCase().trim();
+        const user: any = await this.users
+          .findOne({ companyId: cid, email })
+          .select('_id')
+          .lean();
+        if (user?._id) userId = String(user._id);
+      }
+    } catch {
+      userId = undefined;
+    }
+    const notifications = await this.notificationDelivery();
+    await notifications
+      .notify(cid, {
+        event: input.event,
+        channel: 'in-app',
+        userId,
+        title: input.title,
+        body: input.body,
+        data: input.data,
+        internal: true,
+        idempotencyKey: input.idempotencyKey,
+      })
+      .catch(() => null);
+  }
+
+  private async notifyPartnerEmail(
+    partnerEmail: string | undefined,
+    input: {
+      event: string;
+      title: string;
+      body: string;
+      data?: Record<string, any>;
+      idempotencyKey?: string;
+    },
+  ) {
+    const email = String(partnerEmail || '').toLowerCase().trim();
+    let userId: string | undefined;
+    let companyId = 'platform_global';
+    if (email) {
+      const user: any = await this.users
+        .findOne({ email, status: 'active' })
+        .select('_id companyId')
+        .lean();
+      if (user?._id) {
+        userId = String(user._id);
+        if (user.companyId) companyId = String(user.companyId);
+      }
+    }
+    const notifications = await this.notificationDelivery();
+    await notifications
+      .notify(companyId, {
+        event: input.event,
+        channel: 'in-app',
+        userId,
+        title: input.title,
+        body: input.body,
+        data: { ...(input.data || {}), partnerEmail: email || undefined },
+        internal: true,
+        idempotencyKey: input.idempotencyKey,
+      })
+      .catch(() => null);
   }
 
   /**
@@ -1078,18 +1212,17 @@ export class SuperadminService implements OnModuleInit {
     }
 
     // Broadcast to all active tenant admins
+    const notifications = await this.notificationDelivery();
     const tenants = await this.tenants.find({ status: { $ne: 'deleted' } }).lean();
     for (const t of tenants) {
-      await this.notifications.create({
-        companyId: t.companyId,
-        userId: String(t.adminUserId),
+      await notifications.notify(t.companyId, {
+        userId: t.adminUserId ? String(t.adminUserId) : undefined,
         event: 'superadmin.broadcast_offer',
         channel: 'in-app',
+        internal: true,
         title: `📢 Special Offer: ${dto.title}`,
         body: dto.description || dto.body || `Use code ${code} for ${dto.discountPercent}% OFF!`,
         data: { code, discountPercent: dto.discountPercent, broadcastAt: new Date() },
-        status: 'sent',
-        sentAt: new Date(),
       });
     }
 
@@ -1795,16 +1928,11 @@ export class SuperadminService implements OnModuleInit {
     });
     await this.emailCredentials.sendPartnerApplicationReceived(email, body.name);
     try {
-      await this.notifications.create({
-        companyId: 'SUPERADMIN',
-        userId: 'ALL',
+      await this.notifyPlatformTeam({
         event: 'partner.application',
-        channel: 'in-app',
         title: 'New Sales Partner application',
         body: `${body.name} (${email}) applied to become a sales partner. Review and activate from Team Roster.`,
         data: { applicationId: String(member._id), email },
-        status: 'sent',
-        sentAt: new Date(),
       });
     } catch {
       /* notification is non-blocking */
@@ -2493,20 +2621,12 @@ export class SuperadminService implements OnModuleInit {
     }
 
     // Notify SuperAdmin & Support Team of new ticket
-    const teamMembers = await this.teamModel.find({ status: 'active' }).lean();
-    for (const m of teamMembers) {
-      await this.notifications.create({
-        companyId: 'SUPERADMIN',
-        userId: String(m._id),
+    await this.notifyPlatformTeam({
         event: 'support.new_ticket',
-        channel: 'in-app',
         title: `🎟️ New Support Ticket (${newTicket.ticketId})`,
         body: `New ${body.priority || 'MEDIUM'} priority ticket from ${body.tenantName || 'Tenant Admin'}: ${body.subject}`,
-        data: { ticketId: newTicket.ticketId, tenantId: body.tenantId || 'COMP-101' },
-        status: 'sent',
-        sentAt: new Date(),
-      });
-    }
+        data: { ticketId: newTicket.ticketId, tenantId: body.tenantId || 'COMP-101', deepLink: '/superadmin/support-tickets' },
+    });
 
     return newTicket;
   }
@@ -2571,28 +2691,18 @@ export class SuperadminService implements OnModuleInit {
 
     // Trigger bidirectional notification
     if (senderRole === 'TENANT_ADMIN') {
-      await this.notifications.create({
-        companyId: 'SUPERADMIN',
-        userId: 'ALL',
+      await this.notifyPlatformTeam({
         event: 'support.ticket_reply',
-        channel: 'in-app',
         title: `💬 Tenant Reply on Ticket ${ticket.ticketId}`,
         body: `${senderName}: ${text}`,
-        data: { ticketId: ticket.ticketId },
-        status: 'sent',
-        sentAt: now,
+        data: { ticketId: ticket.ticketId, deepLink: '/superadmin/support-tickets' },
       });
     } else {
-      await this.notifications.create({
-        companyId: ticket.tenantId,
-        userId: ticket.adminEmail,
+      await this.notifyTenantAdmin(ticket.companyId || ticket.tenantId, ticket.adminEmail, {
         event: 'support.ticket_reply',
-        channel: 'in-app',
         title: `💬 Support Reply on Ticket ${ticket.ticketId}`,
         body: `${senderName}: ${text}`,
-        data: { ticketId: ticket.ticketId },
-        status: 'sent',
-        sentAt: now,
+        data: { ticketId: ticket.ticketId, deepLink: '/admin/tenant-support' },
       });
     }
 
@@ -2631,16 +2741,11 @@ export class SuperadminService implements OnModuleInit {
     await ticket.save();
 
     // Notify Tenant Admin of status update
-    await this.notifications.create({
-      companyId: ticket.tenantId,
-      userId: ticket.adminEmail,
+    await this.notifyTenantAdmin(ticket.companyId || ticket.tenantId, ticket.adminEmail, {
       event: 'support.ticket_status_update',
-      channel: 'in-app',
       title: `✅ Ticket ${ticket.ticketId || id} Updated`,
       body: `Your support ticket '${ticket.subject}' status has been updated to '${(status || ticket.status).replace('_', ' ').toUpperCase()}'.`,
-      data: { ticketId: ticket.ticketId || id, status: status || ticket.status },
-      status: 'sent',
-      sentAt: new Date(),
+      data: { ticketId: ticket.ticketId || id, status: status || ticket.status, deepLink: '/admin/tenant-support' },
     });
 
     return { success: true, message: `Ticket ${ticket.ticketId || id} updated successfully` };
@@ -3621,20 +3726,12 @@ export class SuperadminService implements OnModuleInit {
     });
 
     // Notify SuperAdmin team of pending payout approval task
-    const teamMembers = await this.teamModel.find({ status: 'active' }).lean();
-    for (const m of teamMembers) {
-      await this.notifications.create({
-        companyId: 'SUPERADMIN',
-        userId: String(m._id),
+    await this.notifyPlatformTeam({
         event: 'partner.payout_requested',
-        channel: 'in-app',
         title: `💸 New Payout Request: ${ledger.partnerName}`,
         body: `${ledger.partnerName} requested ₹${amount.toLocaleString('en-IN')} withdrawal. SuperAdmin approval required before Razorpay transfer.`,
         data: { settlementId, partnerEmail: email, amount },
-        status: 'sent',
-        sentAt: new Date(),
-      });
-    }
+    });
 
     return {
       success: true,
@@ -3671,16 +3768,11 @@ export class SuperadminService implements OnModuleInit {
     await settlement.save();
 
     // Send confirmation notification to Sales Partner
-    await this.notifications.create({
-      companyId: settlement.companyId,
-      userId: settlement.companyId,
+    await this.notifyPartnerEmail(settlement.partnerEmail, {
       event: 'partner.payout_approved',
-      channel: 'in-app',
       title: '✅ Payout Request Approved & Transferred',
       body: `Your payout request of ₹${settlement.netPayout.toLocaleString('en-IN')} was approved by SuperAdmin and processed via Razorpay Route. Reference ID: ${trfId}`,
       data: { settlementId: settlement.settlementId, amount: settlement.netPayout, referenceId: trfId },
-      status: 'sent',
-      sentAt: new Date(),
     });
 
     return {
@@ -3708,16 +3800,11 @@ export class SuperadminService implements OnModuleInit {
     await settlement.save();
 
     // Send rejection notification & release hold
-    await this.notifications.create({
-      companyId: settlement.companyId,
-      userId: settlement.companyId,
+    await this.notifyPartnerEmail(settlement.partnerEmail, {
       event: 'partner.payout_rejected',
-      channel: 'in-app',
       title: '❌ Payout Request Declined',
       body: `Your payout request of ₹${settlement.netPayout.toLocaleString('en-IN')} was rejected by SuperAdmin. ${body?.reason ? `Reason: ${body.reason}` : 'The pending hold has been released back to your available balance.'}`,
       data: { settlementId: settlement.settlementId, amount: settlement.netPayout },
-      status: 'sent',
-      sentAt: new Date(),
     });
 
     return {

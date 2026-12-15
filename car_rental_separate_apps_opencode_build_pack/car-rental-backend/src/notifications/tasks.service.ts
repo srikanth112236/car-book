@@ -7,6 +7,7 @@ import { Driver, DriverDocument } from '../fleet/schemas/driver.schema';
 import { Ride, RideDocument } from '../fleet/schemas/ride.schema';
 import { EventsService } from '../events/events.service';
 import { RewardsService } from '../rewards/rewards.service';
+import { Booking, BookingDocument } from '../bookings/schemas/booking.schema';
 
 /**
  * Scheduled jobs (follow-ups, document expiry, reward expiry, review requests).
@@ -22,6 +23,7 @@ export class TasksService {
     @InjectModel(Vehicle.name) private vehicles: Model<VehicleDocument>,
     @InjectModel(Driver.name) private drivers: Model<DriverDocument>,
     @InjectModel(Ride.name) private rides: Model<RideDocument>,
+    @InjectModel(Booking.name) private bookings: Model<BookingDocument>,
     private events: EventsService,
     private rewards: RewardsService,
   ) {}
@@ -101,7 +103,7 @@ export class TasksService {
           `docexp:${v._id}:${d.type}:${expiry.toISOString().slice(0, 10)}`,
           'vehicle',
           `${d.type} ${expiry < new Date() ? 'EXPIRED' : 'expiring'} for ${v.registrationNumber}`,
-          { vehicleId: String(v._id), registrationNumber: v.registrationNumber, documentType: d.type, expiry },
+          { vehicleId: String(v._id), registrationNumber: v.registrationNumber, branchId: v.branchId, documentType: d.type, expiry },
         );
       }
     }
@@ -126,7 +128,7 @@ export class TasksService {
           `drcexp:${d._id}:${type}:${expiry.toISOString().slice(0, 10)}`,
           'driver',
           `${type} ${expiry < new Date() ? 'EXPIRED' : 'expiring'} for driver ${d.name}`,
-          { driverId: String(d._id), driverName: d.name, documentType: type, expiry },
+          { driverId: String(d._id), driverName: d.name, branchId: d.branchId, documentType: type, expiry },
         );
       }
     }
@@ -139,9 +141,22 @@ export class TasksService {
     const rides = await this.rides
       .find({ companyId, status: 'Completed', endedAt: { $gte: since } })
       .limit(200).lean();
+    const bookingIds = [...new Set(rides.map((r: any) => String(r.bookingId || '')).filter(Boolean))];
+    const bookings: any[] = bookingIds.length
+      ? await this.bookings
+          .find({ _id: { $in: bookingIds }, companyId })
+          .select('customerId branchId')
+          .lean()
+      : [];
+    const bookingMap = new Map(bookings.map((b: any) => [String(b._id), b]));
     for (const r of rides as any[]) {
+      const booking = bookingMap.get(String(r.bookingId || '')) as any;
       this.events.publish('review.requested', companyId, {
-        rideId: String(r._id), bookingId: r.bookingId, summary: 'Request ride review',
+        rideId: String(r._id),
+        bookingId: r.bookingId,
+        customerId: booking?.customerId,
+        branchId: booking?.branchId ?? r.branchId,
+        summary: 'Request ride review',
       }, `review:${r._id}`);
     }
     return { notified: rides.length };

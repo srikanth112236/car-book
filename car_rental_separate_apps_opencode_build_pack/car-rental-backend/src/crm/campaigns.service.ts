@@ -193,21 +193,31 @@ export class CampaignsService {
       if (!cust.email) continue;
 
       // Dynamic variable substitution
-      let personalizedHtml = dto.htmlContent
+      const personalizedHtml = dto.htmlContent
         .replace(/{{customer_name}}/gi, cust.name || 'Valued Customer')
         .replace(/{{discount_code}}/gi, dto.discountCode)
         .replace(/{{discount_value}}/gi, discountFormatted)
         .replace(/{{valid_until}}/gi, formattedExpiry)
         .replace(/{{booking_link}}/gi, 'https://rental.domain/booking');
+      const plainText =
+        personalizedHtml
+          .replace(/<[^>]*>/g, ' ')
+          .replace(/&nbsp;/gi, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 1900) || dto.subject;
 
-      // Dispatch via NotificationsService
+      // Dispatch via NotificationsService (trusted fan-out bypasses manual throttle).
       try {
         const delivered = await this.notificationsService.notify(user.companyId, {
           event: 'marketing.promotional_offer',
           channel: 'email',
+          to: cust.email,
           customerId: String(cust._id),
           title: dto.subject.replace(/{{customer_name}}/gi, cust.name || 'Valued Customer'),
-          body: personalizedHtml,
+          body: plainText,
+          htmlBody: personalizedHtml,
+          internal: true,
           data: {
             recipientEmail: cust.email,
             discountCode: dto.discountCode,
