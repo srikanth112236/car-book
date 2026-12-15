@@ -30,8 +30,9 @@ These items are not P0 blockers. The code-side paths are implemented and verifie
 ## Release state
 
 - Translation/FX is committed through `v2.1.0-rc.1`, owner-approved privacy
-  retention through `v2.2.0-rc.1`, live messaging through `v2.3.0-rc.1` and Meta
-  lead OAuth/retrieval through `v2.4.0-rc.1` (15 Dec 2026).
+  retention through `v2.2.0-rc.1`, live messaging through `v2.3.0-rc.1`, Meta
+  lead OAuth/retrieval through `v2.4.0-rc.1` and telematics OEM/TLS/MQTT plus
+  live immobilizer controls through `v2.5.0-rc.1` (15 Dec 2026).
   Release promotion, protected-main/CI deploy evidence and the rollback drill
   remain release-ops work (see `docs/PENDING-INTERNAL-BACKLOG-2026-12-14.md`,
   I6/M9).

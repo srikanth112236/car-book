@@ -52,6 +52,7 @@ import { FleetService } from './fleet.service';
 import { FleetController } from './fleet.controller';
 import { FleetOpsService } from './fleet-ops.service';
 import { PayrollPayoutGateway } from './payroll-payout.provider';
+import { TelematicsAdapterService } from './telematics-adapter.service';
 import { FleetOpsController } from './fleet-ops.controller';
 import { CounterService } from '../common/utils/counter.service';
 import { SettingsModule } from '../settings/settings.module';
@@ -111,7 +112,7 @@ import { BookingStateModule } from '../bookings/booking-state.module';
     InspectionsModule,
     BookingStateModule,
   ],
-  providers: [FleetService, FleetOpsService, CounterService, AssetClassRegistryService, AssetClassReadinessService, FleetComplianceService, PayrollPayoutGateway],
+  providers: [FleetService, FleetOpsService, TelematicsAdapterService, CounterService, AssetClassRegistryService, AssetClassReadinessService, FleetComplianceService, PayrollPayoutGateway],
   controllers: [FleetController, FleetOpsController],
   exports: [FleetService, FleetOpsService, AssetClassRegistryService, AssetClassReadinessService, FleetComplianceService, MongooseModule],
 })

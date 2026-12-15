@@ -388,6 +388,18 @@ export class FleetOpsController {
     return this.ops.sendImmobilizerCommand(u, id, dto || {});
   }
 
+  @Public()
+  @Post('telematics/command-ack')
+  commandAck(@Body() dto: any) {
+    return this.ops.acknowledgeTelematicsCommand(dto || {});
+  }
+
+  @RequirePermissions('vehicles.view')
+  @Get('telematics/commands')
+  commands(@CurrentUser() u: AuthUser, @Query() q: any) {
+    return this.ops.listTelematicsCommands(u, q || {});
+  }
+
   @RequirePermissions('vehicles.view')
   @Get('telematics/status')
   status(@CurrentUser() u: AuthUser) {

@@ -42,6 +42,7 @@ export function TelematicsPage() {
   const [live, setLive] = useState<any>(null);
   const [alerts, setAlerts] = useState<any[]>([]);
   const [devices, setDevices] = useState<any[]>([]);
+  const [commands, setCommands] = useState<any[]>([]);
   const [geofences, setGeofences] = useState<any[]>([]);
   const [scores, setScores] = useState<any>(null);
   const [status, setStatus] = useState<any>(null);
@@ -57,7 +58,7 @@ export function TelematicsPage() {
   const load = async () => {
     setBusy(true);
     try {
-      const [l, a, d, g, s, st, r] = await Promise.all([
+      const [l, a, d, g, s, st, r, c] = await Promise.all([
         api<any>('/telematics/live').catch(() => null),
         api<any[]>('/telematics/alerts?status=open').catch(() => []),
         api<any[]>('/telematics/devices').catch(() => []),
@@ -65,8 +66,10 @@ export function TelematicsPage() {
         api<any>('/telematics/scores?days=30').catch(() => null),
         api<any>('/telematics/status').catch(() => null),
         api<any>('/telematics/rules').catch(() => null),
+        api<any[]>('/telematics/commands').catch(() => []),
       ]);
       setLive(l); setAlerts(a ?? []); setDevices(d ?? []); setGeofences(g ?? []); setScores(s); setStatus(st);
+      setCommands(c ?? []);
       if (r) setRules(r);
     } finally { setBusy(false); }
   };
@@ -142,19 +145,38 @@ export function TelematicsPage() {
   };
 
   const immobilize = async (vehicleId: string, command: 'immobilize' | 'restore') => {
-    const message =
+    const expected = command === 'immobilize' ? 'IMMOBILIZE' : 'RESTORE';
+    const reason = window.prompt(
       command === 'immobilize'
-        ? 'This asks the tracker to stop the engine. Only do this when the vehicle is parked and you are authorised. Continue?'
-        : 'This asks the tracker to allow the engine to start again. Continue?';
-    if (!window.confirm(message)) return;
+        ? 'Reason for stopping this engine remotely (minimum 5 characters):'
+        : 'Reason for allowing this engine to start again (minimum 5 characters):',
+    );
+    if (reason === null) return;
+    if (reason.trim().length < 5) {
+      toast('Enter a reason of at least 5 characters.', 'danger');
+      return;
+    }
+    const confirmation = window.prompt(
+      command === 'immobilize'
+        ? 'This stops the engine once the tracker confirms. Only when the vehicle is parked. Type IMMOBILIZE to continue:'
+        : 'This allows the engine to start again once the tracker confirms. Type RESTORE to continue:',
+    );
+    if (String(confirmation || '').trim().toUpperCase() !== expected) {
+      toast(`Confirmation did not match ${expected}. Nothing was sent.`, 'danger');
+      return;
+    }
     setBusy(true);
     try {
-      await api(`/vehicles/${vehicleId}/immobilizer`, { method: 'POST', body: { command, reason: 'Dispatch safety action' } });
+      const result = await api<any>(`/vehicles/${vehicleId}/immobilizer`, {
+        method: 'POST',
+        body: { command, reason: reason.trim(), confirm: expected },
+      });
       toast(
-        command === 'immobilize'
-          ? 'Request sent. The engine stops once the tracker confirms.'
-          : 'Request sent. The engine can start once the tracker confirms.',
-        'ok',
+        result?.message ||
+          (result?.delivered
+            ? 'Command sent. The tracker must confirm before the engine state changes.'
+            : 'The tracker adapter did not accept the command.'),
+        result?.delivered ? 'ok' : 'danger',
       );
       await load();
     } catch (err: any) {
@@ -392,6 +414,32 @@ export function TelematicsPage() {
             </label>
             <Button type="submit" loading={busy} className="font-bold sm:mt-5">Save limits</Button>
           </form>
+        </Card>
+      )}
+
+      {can('vehicles.manage') && (
+        <Card data-testid="telematics-commands">
+          <CardTitle>Remote engine control history</CardTitle>
+          <p className="mt-1 text-xs text-ink-mute">
+            Commands require confirmation and are only complete after the tracker acknowledges them.
+          </p>
+          <div className="mt-3 max-h-64 space-y-2 overflow-y-auto text-sm">
+            {commands.slice(0, 20).map((row: any) => (
+              <div key={row._id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-line p-2">
+                <span className="font-semibold text-ink">
+                  {row.command === 'immobilize' ? 'Stop engine' : 'Allow engine'} · {row.deviceId || 'device'}
+                </span>
+                <Badge tone={row.status === 'acknowledged' ? 'ok' : row.status === 'failed' ? 'danger' : 'warn'}>
+                  {row.status}
+                </Badge>
+                <span className="text-xs text-ink-mute">
+                  {row.createdAt ? new Date(row.createdAt).toLocaleString() : ''}
+                  {row.metadata?.dispatchError ? ` · ${row.metadata.dispatchError}` : ''}
+                </span>
+              </div>
+            ))}
+            {commands.length === 0 && <div className="text-sm text-ink-mute">No remote engine commands sent yet.</div>}
+          </div>
         </Card>
       )}
 

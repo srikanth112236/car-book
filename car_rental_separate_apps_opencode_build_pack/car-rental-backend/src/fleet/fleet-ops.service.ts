@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  OnModuleInit,
   Optional,
 } from '@nestjs/common';
 import { EventsService } from '../events/events.service';
@@ -13,6 +14,12 @@ import { AuthUser } from '../common/decorators/current-user.decorator';
 import { applyBranchFence, assertBranchAccess, assertResourceBranch, mergeOrFilter } from '../common/utils/scope.util';
 import { CounterService } from '../common/utils/counter.service';
 import { AuditLogService } from '../common/audit/audit-log.service';
+import { encryptValue } from '../common/security/field-encryption';
+import {
+  TelematicsAdapterService,
+  normalizeCertFingerprint,
+  normalizeTelematicsPayload,
+} from './telematics-adapter.service';
 import { Vehicle, VehicleDocument } from './schemas/vehicle.schema';
 import { VehicleBlock, VehicleBlockDocument } from './schemas/vehicle-block.schema';
 import { MaintenanceOrder, MaintenanceOrderDocument } from './schemas/maintenance-order.schema';
@@ -49,7 +56,7 @@ function dateOr(value: any, fallback?: Date) {
 }
 
 @Injectable()
-export class FleetOpsService {
+export class FleetOpsService implements OnModuleInit {
   constructor(
     @InjectModel(Vehicle.name) private vehicles: Model<VehicleDocument>,
     @InjectModel(VehicleBlock.name) private blocks: Model<VehicleBlockDocument>,
@@ -73,8 +80,46 @@ export class FleetOpsService {
     private counters: CounterService,
     private auditLog: AuditLogService,
     private readonly allocations: AssetAllocationService,
+    private readonly telematicsAdapter: TelematicsAdapterService,
     @Optional() private readonly events?: EventsService,
   ) {}
+
+  onModuleInit() {
+    this.telematicsAdapter.setIngestHandler(async (auth, records) => {
+      let accepted = 0;
+      if (auth.kind === 'tls') {
+        const device = auth.device;
+        const vehicle: any = await this.vehicles
+          .findOne({ _id: device.vehicleId, companyId: device.companyId })
+          .lean();
+        if (!vehicle) throw new NotFoundException('Device vehicle not found');
+        await this.telematicsDevices.updateOne(
+          { _id: device._id, companyId: device.companyId },
+          { $set: { lastSeenAt: new Date() } },
+        );
+        for (const record of records) {
+          await this.persistTelemetry(
+            device.companyId,
+            vehicle,
+            { ...record, provider: device.provider || 'oem_tls' },
+            device,
+          );
+          accepted += 1;
+        }
+        return accepted;
+      }
+      for (const record of records) {
+        await this.ingestDeviceTelematics({
+          deviceId: auth.deviceId,
+          token: auth.token,
+          ...record,
+        });
+        accepted += 1;
+      }
+      return accepted;
+    });
+    this.telematicsAdapter.start();
+  }
 
   private scope(filter: any, user: AuthUser, q: any = {}) {
     if (q.branchId && q.branchId !== 'all') {
@@ -1316,11 +1361,30 @@ export class FleetOpsService {
     return crypto.createHash('sha256').update(String(secret)).digest('hex');
   }
 
+  private telematicsSecretMatches(stored: string | undefined, token: string) {
+    const expected = this.telematicsSecretHash(token);
+    const a = Buffer.from(String(stored || ''));
+    const b = Buffer.from(expected);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+
   async listTelematicsDevices(user: AuthUser, q: any = {}) {
     const filter = this.scope({ companyId: user.companyId }, user, q);
     if (q.vehicleId) filter.vehicleId = String(q.vehicleId);
     if (q.status) filter.status = String(q.status);
-    return this.telematicsDevices.find(filter).sort({ createdAt: -1 }).limit(300).lean();
+    return this.telematicsDevices
+      .find(filter)
+      .select('-secretHash -secretEnc')
+      .sort({ createdAt: -1 })
+      .limit(300)
+      .lean();
+  }
+
+  private safeDevice(device: any, extra: Record<string, any> = {}) {
+    if (!device) return device;
+    const raw = typeof device.toObject === 'function' ? device.toObject() : { ...device };
+    const { secretHash: _hash, secretEnc: _enc, ...safe } = raw;
+    return { ...safe, ...extra };
   }
 
   async createTelematicsDevice(user: AuthUser, dto: any) {
@@ -1329,6 +1393,12 @@ export class FleetOpsService {
     if (!deviceId) throw new BadRequestException('deviceId is required');
     const exists = await this.telematicsDevices.exists({ companyId: user.companyId, deviceId });
     if (exists) throw new BadRequestException('A device with this deviceId already exists');
+    let tlsFingerprint: string | undefined;
+    try {
+      tlsFingerprint = normalizeCertFingerprint(dto?.tlsFingerprint);
+    } catch (err: any) {
+      throw new BadRequestException(err?.message || 'Invalid TLS fingerprint');
+    }
     const secret = String(dto?.secret || crypto.randomBytes(24).toString('hex'));
     const device = await this.telematicsDevices.create({
       companyId: user.companyId,
@@ -1340,13 +1410,15 @@ export class FleetOpsService {
       provider: dto?.provider ? String(dto.provider).slice(0, 80) : undefined,
       firmware: dto?.firmware ? String(dto.firmware).slice(0, 80) : undefined,
       simNumber: dto?.simNumber ? String(dto.simNumber).slice(0, 40) : undefined,
+      tlsFingerprint,
       status: 'active',
       secretHash: this.telematicsSecretHash(secret),
+      secretEnc: String(encryptValue(secret)),
       installedAt: dateOr(dto?.installedAt, new Date()),
       metadata: dto?.metadata && typeof dto.metadata === 'object' ? dto.metadata : {},
       createdBy: user.sub,
     });
-    return { ...device.toObject(), secret };
+    return this.safeDevice(device, { secret });
   }
 
   async updateTelematicsDevice(user: AuthUser, id: string, dto: any) {
@@ -1356,15 +1428,23 @@ export class FleetOpsService {
     for (const key of ['serialNumber', 'provider', 'firmware', 'simNumber', 'metadata']) {
       if (dto?.[key] !== undefined) device[key] = dto[key];
     }
+    if (dto?.tlsFingerprint !== undefined) {
+      try {
+        device.tlsFingerprint = normalizeCertFingerprint(dto.tlsFingerprint);
+      } catch (err: any) {
+        throw new BadRequestException(err?.message || 'Invalid TLS fingerprint');
+      }
+    }
     if (dto?.protocol && ['webhook', 'oem_tls', 'mqtt', 'obd'].includes(dto.protocol)) device.protocol = dto.protocol;
     if (dto?.status && ['active', 'inactive', 'retired'].includes(dto.status)) device.status = dto.status;
     let secret: string | undefined;
     if (dto?.rotateSecret) {
       secret = crypto.randomBytes(24).toString('hex');
       device.secretHash = this.telematicsSecretHash(secret);
+      device.secretEnc = String(encryptValue(secret));
     }
     await device.save();
-    return { ...device.toObject(), ...(secret ? { secret } : {}) };
+    return this.safeDevice(device, secret ? { secret } : {});
   }
 
   async deleteTelematicsDevice(user: AuthUser, id: string) {
@@ -1670,14 +1750,26 @@ export class FleetOpsService {
     const token = String(dto?.token || '');
     if (!deviceId || !token) throw new ForbiddenException('deviceId and token are required');
     const device: any = await this.telematicsDevices.findOne({ deviceId, status: 'active' });
-    if (!device || device.secretHash !== this.telematicsSecretHash(token)) {
+    if (!device || !this.telematicsSecretMatches(device.secretHash, token)) {
       throw new ForbiddenException('Invalid device credentials');
     }
     const vehicle: any = await this.vehicles.findOne({ _id: device.vehicleId, companyId: device.companyId }).lean();
     if (!vehicle) throw new NotFoundException('Device vehicle not found');
+    let records;
+    try {
+      records = normalizeTelematicsPayload(dto);
+    } catch (err: any) {
+      throw new BadRequestException(String(err?.message || 'Invalid telemetry payload').slice(0, 200));
+    }
     device.lastSeenAt = new Date();
     await device.save();
-    return this.persistTelemetry(device.companyId, vehicle, { ...dto, provider: device.provider || device.protocol }, device);
+    const normalized = records[0];
+    return this.persistTelemetry(
+      device.companyId,
+      vehicle,
+      { ...normalized, provider: device.provider || device.protocol },
+      device,
+    );
   }
 
   async listTelematics(user: AuthUser, vehicleId: string) {
@@ -1821,35 +1913,98 @@ export class FleetOpsService {
     return { days, from, vehicles: [...vehicleScores.values()].sort((a, b) => a.score - b.score), drivers: driverScores };
   }
 
-  async sendImmobilizerCommand(user: AuthUser, vehicleId: string, dto: { command?: 'immobilize' | 'restore'; reason?: string }) {
-    const vehicle: any = await this.vehicle(user, vehicleId);
+  async sendImmobilizerCommand(
+    user: AuthUser,
+    vehicleId: string,
+    dto: { command?: 'immobilize' | 'restore'; reason?: string; confirm?: string },
+  ) {
+    const vehicle: any = await this.vehicle(user, vehicleId, true);
     const command = dto?.command === 'restore' ? 'restore' : 'immobilize';
-    const device: any = await this.telematicsDevices.findOne({
+    const expectedConfirm = command === 'immobilize' ? 'IMMOBILIZE' : 'RESTORE';
+    if (String(dto?.confirm || '').trim().toUpperCase() !== expectedConfirm) {
+      throw new BadRequestException(`Type ${expectedConfirm} to confirm the ${command} command`);
+    }
+    const reasonRaw = String(dto?.reason || '').trim();
+    if (reasonRaw.length < 5) {
+      throw new BadRequestException('A reason of at least 5 characters is required for remote engine control');
+    }
+    const reason = reasonRaw.slice(0, 500);
+    const device: any = await this.telematicsDevices
+      .findOne({
+        companyId: user.companyId,
+        vehicleId: String(vehicle._id),
+        status: 'active',
+      })
+      .lean();
+    if (!device) {
+      throw new BadRequestException('No active telematics device is linked to this vehicle');
+    }
+    if (command === 'immobilize') {
+      const latest: any = await this.positions
+        .findOne({ companyId: user.companyId, vehicleId: String(vehicle._id) })
+        .sort({ at: -1 })
+        .lean();
+      if (
+        latest &&
+        Number(latest.speedKph || 0) > 5 &&
+        Date.now() - new Date(latest.at).getTime() <= 10 * 60_000
+      ) {
+        throw new BadRequestException(
+          `Vehicle is moving (${Number(latest.speedKph).toFixed(0)} km/h reported ${new Date(latest.at).toLocaleString()}); remote immobilization is blocked while moving`,
+        );
+      }
+    }
+    const pending: any = await this.telematicsCommands
+      .findOne({
+        companyId: user.companyId,
+        vehicleId: String(vehicle._id),
+        status: { $in: ['queued', 'sent'] },
+      })
+      .lean();
+    if (pending) {
+      throw new BadRequestException(
+        `A remote engine command (${pending.command}) is already pending for this vehicle`,
+      );
+    }
+    const record: any = await this.telematicsCommands.create({
       companyId: user.companyId,
       vehicleId: String(vehicle._id),
-      status: 'active',
-    }).lean();
-    const record = await this.telematicsCommands.create({
-      companyId: user.companyId,
-      vehicleId: String(vehicle._id),
-      deviceId: device?.deviceId,
+      deviceId: device.deviceId,
       command,
       status: 'queued',
-      reason: dto?.reason ? String(dto.reason).slice(0, 500) : undefined,
+      reason: reason.slice(0, 500),
       requestedBy: user.sub,
-      metadata: { providerCommandPending: true },
+      metadata: { protocol: device.protocol, provider: device.provider },
     });
+    let dispatch: { sent: boolean; reference?: string; error?: string };
+    try {
+      dispatch = await this.telematicsAdapter.dispatchCommand(device, record);
+    } catch (err: any) {
+      dispatch = { sent: false, error: String(err?.message || 'Command dispatch failed').slice(0, 300) };
+    }
+    record.status = dispatch.sent ? 'sent' : 'failed';
+    record.providerReference = dispatch.reference;
+    record.metadata = {
+      ...(record.metadata || {}),
+      dispatchedAt: new Date(),
+      dispatchError: dispatch.sent ? undefined : dispatch.error,
+      awaitingDeviceAck: dispatch.sent,
+    };
+    await record.save();
+    const alertMessage = dispatch.sent
+      ? `Immobilizer ${command} command sent to tracker; awaiting device confirmation`
+      : `Immobilizer ${command} command could not be delivered: ${dispatch.error || 'adapter error'}`;
     await this.telematicsAlerts.create({
       companyId: user.companyId,
       branchId: vehicle.branchId,
       vehicleId: String(vehicle._id),
-      deviceId: device?.deviceId,
+      deviceId: device.deviceId,
       type: 'immobilizer',
       severity: command === 'immobilize' ? 'critical' : 'info',
-      message: `Immobilizer ${command} command queued`,
+      message: alertMessage,
       at: new Date(),
       status: 'open',
-      metadata: { commandId: String(record._id) },
+      metadata: { commandId: String(record._id), delivered: dispatch.sent },
     });
     await this.auditLog.write({
       companyId: user.companyId,
@@ -1857,29 +2012,127 @@ export class FleetOpsService {
       action: `telematics.immobilizer.${command}`,
       entity: 'telematicsCommand',
       entityId: String(record._id),
-      after: { vehicleId, reason: record.reason, providerCommandPending: true },
+      after: {
+        vehicleId,
+        reason: record.reason,
+        delivered: dispatch.sent,
+        providerReference: dispatch.reference,
+        error: dispatch.error,
+        protocol: device.protocol,
+      },
     });
-    return { success: true, command: record, message: 'Command queued. Device/provider acknowledgement is required before the vehicle is actually immobilized.' };
+    return {
+      success: dispatch.sent,
+      delivered: dispatch.sent,
+      command: record,
+      message: dispatch.sent
+        ? 'Command sent to the tracker. The vehicle state changes only after the device acknowledges it.'
+        : `Command was not delivered: ${dispatch.error || 'provider adapter unavailable'}`,
+    };
+  }
+
+  async acknowledgeTelematicsCommand(dto: {
+    commandId?: string;
+    deviceId?: string;
+    token?: string;
+    status?: 'acknowledged' | 'failed';
+    detail?: string;
+  }) {
+    const commandId = String(dto?.commandId || '').trim();
+    const deviceId = String(dto?.deviceId || '').trim();
+    const token = String(dto?.token || '');
+    if (!commandId || !deviceId || !token) {
+      throw new ForbiddenException('commandId, deviceId and token are required');
+    }
+    const command: any = await this.telematicsCommands.findById(commandId).catch(() => null);
+    if (!command) throw new NotFoundException('Telematics command not found');
+    const device: any = await this.telematicsDevices.findOne({
+      companyId: command.companyId,
+      deviceId,
+      status: 'active',
+    });
+    if (!device || !this.telematicsSecretMatches(device.secretHash, token)) {
+      throw new ForbiddenException('Invalid device credentials');
+    }
+    if (command.deviceId && String(command.deviceId) !== deviceId) {
+      throw new ForbiddenException('Command does not belong to this device');
+    }
+    const nextStatus = dto?.status === 'failed' ? 'failed' : 'acknowledged';
+    if (command.status === 'acknowledged' && nextStatus === 'acknowledged') return command;
+    if (!['queued', 'sent'].includes(String(command.status))) {
+      throw new BadRequestException(`Command is already ${command.status}`);
+    }
+    const now = new Date();
+    command.status = nextStatus;
+    command.metadata = {
+      ...(command.metadata || {}),
+      awaitingDeviceAck: false,
+      ackDetail: dto?.detail ? String(dto.detail).slice(0, 500) : undefined,
+      ackAt: now,
+    };
+    if (nextStatus === 'acknowledged') command.acknowledgedAt = now;
+    await command.save();
+    await this.telematicsAlerts.updateMany(
+      {
+        companyId: command.companyId,
+        vehicleId: command.vehicleId,
+        type: 'immobilizer',
+        'metadata.commandId': String(command._id),
+      },
+      {
+        $set: {
+          message:
+            nextStatus === 'acknowledged'
+              ? `Immobilizer ${command.command} confirmed by device`
+              : `Immobilizer ${command.command} failed on device`,
+          ...(nextStatus === 'acknowledged'
+            ? { status: 'resolved', resolvedAt: now, resolvedBy: `device:${deviceId}` }
+            : {}),
+        },
+      },
+    );
+    await this.auditLog.write({
+      companyId: command.companyId,
+      actorId: `device:${deviceId}`,
+      action: `telematics.immobilizer.ack.${nextStatus}`,
+      entity: 'telematicsCommand',
+      entityId: String(command._id),
+      after: { status: nextStatus, detail: dto?.detail ? String(dto.detail).slice(0, 200) : undefined },
+    });
+    return command;
+  }
+
+  async listTelematicsCommands(user: AuthUser, q: any = {}) {
+    const filter: any = { companyId: user.companyId };
+    if (q.vehicleId) filter.vehicleId = String(q.vehicleId);
+    if (q.status) filter.status = String(q.status);
+    return this.telematicsCommands.find(filter).sort({ createdAt: -1 }).limit(100).lean();
   }
 
   async telematicsStatus(user: AuthUser) {
-    const [total, latest, devices, openAlerts, commands] = await Promise.all([
+    const [total, latest, devices, openAlerts, commands, pending, failed] = await Promise.all([
       this.positions.countDocuments({ companyId: user.companyId }),
       this.positions.findOne({ companyId: user.companyId }).sort({ at: -1 }).lean(),
       this.telematicsDevices.countDocuments({ companyId: user.companyId, status: 'active' }),
       this.telematicsAlerts.countDocuments({ companyId: user.companyId, status: 'open' }),
       this.telematicsCommands.countDocuments({ companyId: user.companyId, status: 'queued' }),
+      this.telematicsCommands.countDocuments({ companyId: user.companyId, status: 'sent' }),
+      this.telematicsCommands.countDocuments({ companyId: user.companyId, status: 'failed' }),
     ]);
     return {
       enabled: true,
-      provider: 'webhook',
+      provider: 'multi-adapter',
       totalPositions: total,
       activeDevices: devices,
       openAlerts,
       queuedCommands: commands,
+      awaitingAckCommands: pending,
+      sentCommands: pending,
+      failedCommands: failed,
       retentionDays: 180,
       lastIngestAt: latest?.at ?? null,
       lastVehicleId: latest?.vehicleId ?? null,
+      adapters: this.telematicsAdapter.status(),
     };
   }
 }

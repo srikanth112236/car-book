@@ -16,6 +16,10 @@ export class TelematicsDevice {
   @Prop() simNumber?: string;
   @Prop({ default: 'active', enum: ['active', 'inactive', 'retired'] }) status: string;
   @Prop() secretHash?: string;
+  /** AES-256-GCM encrypted device secret used to sign outbound commands. */
+  @Prop() secretEnc?: string;
+  /** Normalised SHA-256 fingerprint of the device client certificate (mTLS adapter). */
+  @Prop({ index: true }) tlsFingerprint?: string;
   @Prop() installedAt?: Date;
   @Prop() lastSeenAt?: Date;
   @Prop({ type: Object, default: {} }) metadata?: Record<string, any>;
