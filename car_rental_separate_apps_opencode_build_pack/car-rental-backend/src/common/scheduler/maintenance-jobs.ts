@@ -34,6 +34,10 @@ export const MAINTENANCE_JOBS: MaintenanceJob[] = [
   { name: 'audit-verify', every: 24 * 3600_000, description: 'Verify every tenant audit hash chain' },
   { name: 'approval-reminders', every: 3600_000, description: 'Overdue approval reminders and escalation' },
   { name: 'approval-digest', every: 24 * 3600_000, description: 'Daily approvals digest' },
+  { name: 'booking-reminders', every: 15 * 60_000, description: 'Upcoming booking reminders to customers, drivers and staff' },
+  { name: 'invoice-overdue', every: 6 * 3600_000, description: 'Overdue invoice balance reminders' },
+  { name: 'subscription-renewals', every: 6 * 3600_000, description: 'CaaS subscription renewal due reminders' },
+  { name: 'rewards-expiring', every: 24 * 3600_000, description: 'Reward points expiry reminders' },
 ];
 
 export const MAINTENANCE_JOB_NAMES = MAINTENANCE_JOBS.map((job) => job.name);

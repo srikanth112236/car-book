@@ -32,6 +32,7 @@ const PUBLISHED_EVENT_KEYS = [
   'booking.waitlist_offered',
   'booking.assets_released',
   'booking.delivery_updated',
+  'booking.reminder',
   'booking.handover_updated',
   'booking.message',
   'driver.assigned',
@@ -51,6 +52,12 @@ const PUBLISHED_EVENT_KEYS = [
   'document.expiring',
   'payment.received',
   'invoice.created',
+  'invoice.overdue',
+  'maintenance.due',
+  'incident.sla_breached',
+  'contract.renewal_due',
+  'subscription.renewal_due',
+  'reward.expiring',
   'booking.deposit.held',
   'refund.requested',
   'refund.approved',
@@ -148,11 +155,6 @@ describe('notification event catalogue', () => {
 
   it('does not double-notify direct-only events from the event subscriber', () => {
     const directOnly = [
-      'subscription.created',
-      'subscription.assigned',
-      'subscription.handover_completed',
-      'subscription.return_requested',
-      'subscription.return_processed',
       'support.new_ticket',
       'support.ticket_reply',
       'support.ticket_status_update',
@@ -165,6 +167,17 @@ describe('notification event catalogue', () => {
     ];
     for (const key of directOnly) {
       expect(`${key}:${notificationEventFor(key)?.notifyOnPublish}`).toBe(`${key}:false`);
+    }
+    // N5: subscription CaaS lifecycle events are now event-driven so template
+    // overrides, preferences and multi-channel fan-out apply consistently.
+    for (const key of [
+      'subscription.created',
+      'subscription.assigned',
+      'subscription.handover_completed',
+      'subscription.return_requested',
+      'subscription.return_processed',
+    ]) {
+      expect(`${key}:${notificationEventFor(key)?.notifyOnPublish}`).toBe(`${key}:true`);
     }
   });
 

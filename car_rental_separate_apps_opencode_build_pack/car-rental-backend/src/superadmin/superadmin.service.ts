@@ -1,4 +1,11 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { ConfigService } from '@nestjs/config';
@@ -15,6 +22,7 @@ import {
 } from '../tenants/schemas/tenant-usage-snapshot.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { EmailCredentialsService } from '../notifications/email-credentials.service';
+import { EventsService } from '../events/events.service';
 import type { NotificationsService } from '../notifications/notifications.service';
 import { Role, RoleDocument } from '../roles/schemas/role.schema';
 import { SaaSPlan, SaaSPlanDocument } from '../saas-billing/schemas/saas-plan.schema';
@@ -139,6 +147,7 @@ export class SuperadminService implements OnModuleInit {
     private readonly auditLog: AuditLogService,
     private readonly metrics: MetricsService,
     private readonly moduleRef: ModuleRef,
+    @Optional() private readonly events?: EventsService,
   ) {}
 
   /** Lazy lookup breaks the QueueService ↔ SuperadminService ↔ NotificationsService cycle. */
@@ -3109,6 +3118,7 @@ export class SuperadminService implements OnModuleInit {
     const today = now.toISOString().slice(0, 10);
     let reminders = 0;
     let expired = 0;
+    let notifications = 0;
     for (const contract of contracts) {
       const end = new Date(contract.endDate);
       if (end.getTime() < now.getTime()) {
@@ -3131,8 +3141,24 @@ export class SuperadminService implements OnModuleInit {
       contract.lastReminderAt = now;
       await contract.save();
       reminders += 1;
+      if (contract.companyId) {
+        this.events?.publish(
+          'contract.renewal_due',
+          String(contract.companyId),
+          {
+            contractId: String(contract._id),
+            contractNumber: contract.contractNumber,
+            tenantName: contract.tenantName,
+            endDate: end.toISOString(),
+            daysBefore,
+            summary: `Contract ${contract.contractNumber} for ${contract.tenantName} ends in ${daysBefore} day${daysBefore === 1 ? '' : 's'}.`,
+          },
+          `contract-renewal:${String(contract._id)}:${today}`,
+        );
+        notifications += 1;
+      }
     }
-    return { checked: contracts.length, reminders, expired };
+    return { checked: contracts.length, reminders, expired, notifications };
   }
 
   async deleteEnterpriseContract(id: string) {

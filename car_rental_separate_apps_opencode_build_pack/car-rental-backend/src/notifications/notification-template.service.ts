@@ -169,6 +169,9 @@ export function samplePayloadFor(def: NotificationEventDefinition): Record<strin
       qrPassCode: 'CAAS-QR-SAMPLE',
       vehicleName: 'Toyota Innova',
       returnQrPassCode: 'CAAS-QR-RETURN',
+      currentPeriodEnd: '31 Dec 2026',
+      daysLeft: '5',
+      monthlyFee: '25000',
     };
   }
   if (key.startsWith('support.') || key.startsWith('ticket.')) {
@@ -212,6 +215,39 @@ export function samplePayloadFor(def: NotificationEventDefinition): Record<strin
       documentType: 'Insurance',
       expiry: '31 Dec 2026',
       driverName: 'Ramesh Kumar',
+      ...(key === 'contract.renewal_due'
+        ? {
+            contractId: 'sample-contract-id',
+            contractNumber: 'ENT-2026-0001',
+            tenantName: 'Demo City Rentals',
+            endDate: '31 Dec 2026',
+            daysBefore: '15',
+          }
+        : {}),
+    };
+  }
+  if (key === 'maintenance.due') {
+    return {
+      ...base,
+      workOrderId: 'sample-work-order-id',
+      planId: 'sample-plan-id',
+      vehicleId: 'sample-vehicle-id',
+      registrationNumber: 'TS09AB1234',
+      planName: 'Periodic service',
+      summary: 'Preventive maintenance due for TS09AB1234: Periodic service',
+    };
+  }
+  if (key === 'incident.sla_breached') {
+    return {
+      ...base,
+      incidentId: 'sample-incident-id',
+      ticketNumber: 'INC-000001',
+      vehicleId: 'sample-vehicle-id',
+      registrationNumber: 'TS09AB1234',
+      driverId: 'sample-driver-id',
+      driverName: 'Ramesh Kumar',
+      location: 'Outer Ring Road, Bengaluru',
+      summary: 'Incident INC-000001 breached its response SLA',
     };
   }
   if (key.startsWith('inspection.') || key.includes('damage') || key.startsWith('contract.')) {
@@ -243,6 +279,9 @@ export function samplePayloadFor(def: NotificationEventDefinition): Record<strin
       invoiceNumber: 'INV-2026-0001',
       refundNumber: 'RF-2026-0001',
       points: '120',
+      expiresAt: '31 Dec 2026',
+      balance: '2500',
+      overdueDays: '10',
       discountCode: 'FEST20',
       discountValue: '20%',
     };

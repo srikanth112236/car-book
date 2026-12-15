@@ -21,6 +21,7 @@ import { CatalogueProjectionService } from '../../catalogue/catalogue-projection
 import { CustomerSuccessService } from '../../crm/customer-success.service';
 import { PrivacyService } from '../../privacy/privacy.service';
 import { FleetOpsService } from '../../fleet/fleet-ops.service';
+import { EventsService } from '../../events/events.service';
 
 /**
  * Lightweight in-process scheduler.
@@ -60,6 +61,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly privacy: PrivacyService,
     private readonly fleetOps: FleetOpsService,
     @Optional() @InjectConnection() private readonly conn?: Connection,
+    @Optional() private readonly events?: EventsService,
   ) {}
 
   async onApplicationBootstrap() {
@@ -214,14 +216,38 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     if (!this.conn) return;
     try {
       await this.locked('fleet.incident_sla', 14 * 60_000, async () => {
-        const result = await this.conn!.db.collection('vehicleincidents').updateMany(
-          {
-            status: { $in: ['Open', 'Dispatched'] },
-            slaDueAt: { $lt: new Date() },
-            slaBreached: { $ne: true },
-          },
-          { $set: { slaBreached: true, escalatedAt: new Date(), status: 'Dispatched' } },
-        );
+        const now = new Date();
+        const filter = {
+          status: { $in: ['Open', 'Dispatched'] },
+          slaDueAt: { $lt: now },
+          slaBreached: { $ne: true },
+        };
+        const due = await this.conn!.db
+          .collection('vehicleincidents')
+          .find(filter)
+          .limit(200)
+          .toArray();
+        const result = await this.conn!.db.collection('vehicleincidents').updateMany(filter, {
+          $set: { slaBreached: true, escalatedAt: now, status: 'Dispatched' },
+        });
+        for (const incident of due) {
+          if (!incident.companyId) continue;
+          this.events?.publish(
+            'incident.sla_breached',
+            String(incident.companyId),
+            {
+              incidentId: String(incident._id),
+              ticketNumber: incident.ticketNumber,
+              vehicleId: incident.vehicleId ? String(incident.vehicleId) : undefined,
+              driverId: incident.driverId ? String(incident.driverId) : undefined,
+              bookingId: incident.bookingId ? String(incident.bookingId) : undefined,
+              branchId: incident.branchId ? String(incident.branchId) : undefined,
+              location: incident.location,
+              summary: `Incident ${incident.ticketNumber || String(incident._id)} breached its response SLA.`,
+            },
+            `incident-sla:${String(incident._id)}`,
+          );
+        }
         if (result.modifiedCount > 0) {
           this.logger.warn(`Incident SLA sweep escalated ${result.modifiedCount} incident(s)`);
         }
@@ -351,8 +377,68 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
         return this.sendApprovalReminders();
       case 'approval-digest':
         return this.sendApprovalDigest();
+      case 'booking-reminders':
+        return this.runBookingReminders();
+      case 'invoice-overdue':
+        return this.runInvoiceOverdue();
+      case 'subscription-renewals':
+        return this.runSubscriptionRenewals();
+      case 'rewards-expiring':
+        return this.runRewardsExpiring();
       default:
         throw new Error(`Unknown maintenance job: ${name}`);
+    }
+  }
+
+  private async runBookingReminders() {
+    try {
+      await this.locked('notifications.booking_reminders', 14 * 60_000, async () => {
+        const result = await this.tasks.runGlobalBookingReminders();
+        if (result.notified) {
+          this.logger.log(`Booking reminders: ${result.notified} scheduled booking(s)`);
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Booking reminder sweep failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async runInvoiceOverdue() {
+    try {
+      await this.locked('notifications.invoice_overdue', 6 * 3600_000, async () => {
+        const result = await this.tasks.runGlobalInvoicesOverdue();
+        if (result.notified) {
+          this.logger.log(`Invoice overdue reminders: ${result.notified} invoice(s)`);
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Invoice overdue sweep failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async runSubscriptionRenewals() {
+    try {
+      await this.locked('notifications.subscription_renewals', 6 * 3600_000, async () => {
+        const result = await this.tasks.runGlobalSubscriptionRenewals();
+        if (result.notified) {
+          this.logger.log(`Subscription renewal reminders: ${result.notified} subscription(s)`);
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Subscription renewal sweep failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async runRewardsExpiring() {
+    try {
+      await this.locked('notifications.rewards_expiring', 23 * 3600_000, async () => {
+        const result = await this.tasks.runGlobalRewardsExpiring();
+        if (result.notified) {
+          this.logger.log(`Reward expiry reminders: ${result.notified} customer(s)`);
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Reward expiry sweep failed: ${e?.message ?? e}`);
     }
   }
 

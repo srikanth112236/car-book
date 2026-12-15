@@ -250,7 +250,7 @@ describe('NotificationsService N1 foundation', () => {
   it('skips ignored and direct-only events in the event subscriber', async () => {
     const { svc } = makeService();
     const notifySpy = jest.spyOn(svc, 'notify').mockResolvedValue({ _id: 'x' } as any);
-    for (const type of ['booking.handover_updated', 'booking.message', 'subscription.created', 'support.new_ticket']) {
+    for (const type of ['booking.handover_updated', 'booking.message', 'support.new_ticket', 'manual']) {
       await (svc as any).fromEvent({
         id: `evt-${type}`,
         type,

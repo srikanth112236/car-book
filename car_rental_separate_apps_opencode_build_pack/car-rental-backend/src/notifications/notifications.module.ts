@@ -8,6 +8,12 @@ import { Ride, RideSchema } from '../fleet/schemas/ride.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { Customer, CustomerSchema } from '../crm/schemas/customer.schema';
 import { Booking, BookingSchema } from '../bookings/schemas/booking.schema';
+import { Invoice, InvoiceSchema } from '../finance/schemas/invoice.schema';
+import {
+  CustomerSubscription,
+  CustomerSubscriptionSchema,
+} from '../subscriptions/schemas/customer-subscription.schema';
+import { RewardTxn, RewardTxnSchema } from '../rewards/schemas/reward-txn.schema';
 import {
   NotificationTemplate,
   NotificationTemplateSchema,
@@ -50,6 +56,9 @@ import { EmailCredentialsService } from './email-credentials.service';
       { name: User.name, schema: UserSchema },
       { name: Customer.name, schema: CustomerSchema },
       { name: Booking.name, schema: BookingSchema },
+      { name: Invoice.name, schema: InvoiceSchema },
+      { name: CustomerSubscription.name, schema: CustomerSubscriptionSchema },
+      { name: RewardTxn.name, schema: RewardTxnSchema },
     ]),
   ],
   providers: [

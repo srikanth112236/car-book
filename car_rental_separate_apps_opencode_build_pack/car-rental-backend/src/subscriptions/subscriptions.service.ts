@@ -166,11 +166,48 @@ export class SubscriptionsService {
   /** Every CaaS mutation broadcasts with its branchId so branch rooms stay live. */
   private emitCaas(sub: any, event: string, extra: Record<string, any> = {}) {
     if (!sub?.companyId) return;
+    const planName = extra.planName || sub.planName || sub.agreementSummary?.planName || 'plan';
+    const vehicleName = extra.vehicleName || sub.currentVehicle || sub.currentVehicleId || 'vehicle';
+    let summary = extra.summary;
+    if (!summary) {
+      switch (event) {
+        case 'created':
+          summary = `CaaS subscription '${planName}' requested. QR pass ${extra.qrPassCode || sub.qrPassCode || ''}.`;
+          break;
+        case 'assigned':
+          summary = `CaaS subscription '${planName}' assigned with vehicle ${vehicleName}.`;
+          break;
+        case 'handover_completed':
+          summary = `Vehicle ${vehicleName} handed over. Initial odometer ${extra.handoverDetails?.odometerReading ?? '-'} km.`;
+          break;
+        case 'return_requested':
+          summary = `CaaS vehicle return requested. Return pass ${extra.returnQrPassCode || ''}.`;
+          break;
+        case 'return_processed':
+          summary =
+            extra.action === 'Rejected'
+              ? 'CaaS vehicle return request was declined.'
+              : `CaaS return processed${extra.action === 'ApprovedWithDamage' ? ` with damage charge ${extra.damageCharges ?? 0}` : ''}. Net deposit refund ${extra.netRefund ?? 0}.`;
+          break;
+        case 'swap_requested':
+          summary = `Customer requested a vehicle swap to ${extra.toVehicleId || 'another vehicle'}.`;
+          break;
+        case 'swap_processed':
+          summary = `Vehicle swap ${String(extra.action || 'processed').toLowerCase()}${extra.currentVehicle ? `; active vehicle ${extra.currentVehicle}` : ''}.`;
+          break;
+        case 'payment_approved':
+          summary = 'CaaS subscription payment approved.';
+          break;
+        default:
+          summary = `CaaS subscription update for ${planName}.`;
+      }
+    }
     this.events?.publish(`subscription.${event}`, String(sub.companyId), {
       subscriptionId: String(sub._id),
       customerId: sub.customerId,
       customerPhone: sub.customerPhone,
       branchId: sub.branchId,
+      summary,
       ...extra,
     });
   }
@@ -483,16 +520,6 @@ export class SubscriptionsService {
     await this.syncVehicleStatus(companyId, initialVehicleId || (saved as any).currentVehicleId, 'Assigned');
     await this.reserveCaasAllocation(saved);
 
-    if (this.notificationsService) {
-      await this.notificationsService.notify(companyId, {
-        event: 'subscription.created',
-        branchId: (saved as any).branchId,
-        customerId: customerId,
-        title: '🎉 Subscription Request Sent!',
-        body: `Your CaaS Subscription '${plan.name}' request is submitted. QR Pass: ${qrPassCode}`,
-        data: { subscriptionId: saved._id, planName: plan.name, qrPassCode },
-      });
-    }
 
     if (this.realtimeGateway) {
       this.realtimeGateway.emitToCompany(companyId, 'subscription.created', {
@@ -645,23 +672,6 @@ export class SubscriptionsService {
     await this.reserveCaasAllocation(saved);
 
     // Persistent in-app notification in MongoDB
-    if (this.notificationsService) {
-      await this.notificationsService.notify(companyId, {
-        event: 'subscription.assigned',
-        branchId: (saved as any).branchId,
-        customerId: dto.customerId,
-        title: '🎉 CaaS Subscription Assigned!',
-        body: `Admin assigned '${plan.name}' (${dto.durationMonths} Month Lease) with vehicle ${vehName} to your account.`,
-        data: {
-          subscriptionId: saved._id,
-          planName: plan.name,
-          monthlyFee: plan.monthlyFee,
-          qrPassCode: saved.qrPassCode,
-          durationMonths: dto.durationMonths,
-          vehicleName: vehName,
-        },
-      });
-    }
 
     if (this.realtimeGateway) {
       this.realtimeGateway.emitToUser(dto.customerId, 'subscription.assigned', {
@@ -1017,16 +1027,6 @@ export class SubscriptionsService {
     const saved = await sub.save();
     this.emitCaas(saved, 'handover_completed', { handoverDetails });
 
-    if (this.notificationsService) {
-      await this.notificationsService.notify(companyId, {
-        event: 'subscription.handover_completed',
-        branchId: (saved as any).branchId,
-        customerId: sub.customerId,
-        title: '🔑 Vehicle Handover Completed!',
-        body: `Your vehicle (${sub.currentVehicle || 'CaaS Car'}) has been handed over by ${handoverDetails.conciergeAgent}. Initial Odometer: ${handoverDetails.odometerReading} km.`,
-        data: { subscriptionId: saved._id, handoverDetails },
-      });
-    }
 
     if (this.realtimeGateway) {
       this.realtimeGateway.emitToUser(sub.customerId, 'subscription.handover_completed', {
@@ -1175,16 +1175,6 @@ export class SubscriptionsService {
     const saved = await sub.save();
     this.emitCaas(saved, 'return_requested', { returnQrPassCode });
 
-    if (this.notificationsService) {
-      await this.notificationsService.notify(companyId, {
-        event: 'subscription.return_requested',
-        branchId: (saved as any).branchId,
-        customerId,
-        title: '🔄 CaaS Vehicle Return Requested',
-        body: `Customer requested vehicle return & CaaS lease closure. Return Pass: ${returnQrPassCode}`,
-        data: { subscriptionId: saved._id, returnQrPassCode },
-      });
-    }
 
     if (this.realtimeGateway) {
       this.realtimeGateway.emitToCompany(companyId, 'subscription.return_requested', {
@@ -1276,17 +1266,6 @@ export class SubscriptionsService {
       await this.syncVehicleStatus(companyId, veh, 'Available');
     }
 
-    if (this.notificationsService) {
-      await this.notificationsService.notify(companyId, {
-        event: 'subscription.return_processed',
-        customerId: sub.customerId,
-        title: dto.action === 'Rejected' ? '✕ Return Request Declined' : '🏁 CaaS Lease Closed & Inspection Completed',
-        body: dto.action === 'ApprovedWithDamage'
-          ? `Return approved with damage charge ₹${damageCharges}. Net deposit refund: ₹${netRefund}.`
-          : `Return approved! Full security deposit refund of ₹${securityDeposit} processed.`,
-        data: { subscriptionId: saved._id, returnInspectionDetails },
-      });
-    }
 
     if (this.realtimeGateway) {
       this.realtimeGateway.emitToUser(sub.customerId, 'subscription.return_processed', {

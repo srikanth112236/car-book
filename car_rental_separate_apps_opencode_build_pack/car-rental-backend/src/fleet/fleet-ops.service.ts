@@ -1,4 +1,11 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
+import { EventsService } from '../events/events.service';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import * as crypto from 'crypto';
@@ -66,6 +73,7 @@ export class FleetOpsService {
     private counters: CounterService,
     private auditLog: AuditLogService,
     private readonly allocations: AssetAllocationService,
+    @Optional() private readonly events?: EventsService,
   ) {}
 
   private scope(filter: any, user: AuthUser, q: any = {}) {
@@ -365,6 +373,22 @@ export class FleetOpsService {
       });
       created.push(order);
       generated += 1;
+      this.events?.publish(
+        'maintenance.due',
+        user.companyId,
+        {
+          workOrderId: String(order._id),
+          planId: String(plan._id),
+          vehicleId: String(vehicle._id),
+          registrationNumber: vehicle.registrationNumber,
+          title: order.title,
+          planName: plan.name,
+          branchId: order.branchId,
+          scheduledAt: start.toISOString(),
+          summary: `Preventive maintenance due for ${vehicle.registrationNumber}: ${plan.name}`,
+        },
+        `maintenance-due:${String(order._id)}`,
+      );
     }
     return { success: true, due: due.length, generated, skipped, workOrders: created };
   }
