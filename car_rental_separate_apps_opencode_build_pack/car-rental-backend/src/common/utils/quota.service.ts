@@ -5,6 +5,7 @@ import { Tenant, TenantDocument } from '../../tenants/schemas/tenant.schema';
 import { PlatformSettings, PlatformSettingsDocument } from '../../superadmin/schemas/platform-settings.schema';
 import { SaaSPlan, SaaSPlanDocument } from '../../saas-billing/schemas/saas-plan.schema';
 import { entitlementsCache } from '../security/tenant-cache';
+import { findLimitByUsageKey, resolveLimitOverride } from '../../saas-billing/feature-catalogue';
 
 export type QuotaResource =
   | 'vehicle'
@@ -77,17 +78,16 @@ export class QuotaService {
     return 0;
   }
 
-  private overrideKey(resource: QuotaResource): string {
-    if (resource === 'booking') return 'bookingsPerMonth';
-    if (resource === 'customer') return 'customers';
-    if (resource === 'lead') return 'leads';
-    if (resource === 'branch') return 'branches';
-    return `${resource}s`;
+  /** Resolve a tenant override using the shared limit catalogue. */
+  private overrideFor(tenant: any, resource: QuotaResource): number | undefined {
+    const limit = findLimitByUsageKey(resource);
+    if (!limit) return undefined;
+    return resolveLimitOverride(tenant?.limitOverrides, limit);
   }
 
   private limitFor(tenant: any, resource: QuotaResource, config: any): number {
-    const override = tenant?.limitOverrides?.[this.overrideKey(resource)];
-    if (Number.isFinite(Number(override)) && Number(override) >= 0) return Number(override);
+    const override = this.overrideFor(tenant, resource);
+    if (override !== undefined) return override;
 
     if (this.isPaidActive(tenant)) {
       // Plan lookup is async and handled by assertCanAdd/snapshot. A paid
@@ -245,9 +245,9 @@ export class QuotaService {
     if (!tenant) return;
     const config: any = await this.platform.findOne({ configKey: 'global_config' }).lean();
 
-    const override = tenant.limitOverrides?.[this.overrideKey(resource)];
-    const hasOverride = Number.isFinite(Number(override)) && Number(override) >= 0;
-    let limit = hasOverride ? Number(override) : this.limitFor(tenant, resource, config);
+    const override = this.overrideFor(tenant, resource);
+    const hasOverride = override !== undefined;
+    let limit = hasOverride ? (override as number) : this.limitFor(tenant, resource, config);
     if (!hasOverride && this.isPaidActive(tenant) && tenant.currentPlanId) {
       const plan: any = await this.plans.findById(tenant.currentPlanId).lean().catch(() => null);
       const planLimit = this.planLimit(plan, resource);
@@ -276,9 +276,9 @@ export class QuotaService {
     const limits: Record<string, number> = {};
     const usage: Record<string, number> = {};
     for (const resource of ['vehicle', 'driver', 'staff', 'branch', 'booking', 'customer', 'lead'] as QuotaResource[]) {
-      const override = tenant?.limitOverrides?.[this.overrideKey(resource)];
-      const hasOverride = Number.isFinite(Number(override)) && Number(override) >= 0;
-      let limit = hasOverride ? Number(override) : this.limitFor(tenant ?? {}, resource, config);
+      const override = this.overrideFor(tenant, resource);
+      const hasOverride = override !== undefined;
+      let limit = hasOverride ? (override as number) : this.limitFor(tenant ?? {}, resource, config);
       if (!hasOverride && this.isPaidActive(tenant) && plan) {
         const p = this.planLimit(plan, resource);
         if (p !== null) limit = p;

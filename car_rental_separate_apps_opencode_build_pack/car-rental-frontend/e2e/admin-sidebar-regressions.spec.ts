@@ -144,4 +144,24 @@ test.describe('Admin sidebar live audit regressions', () => {
       expect(after[channel].from).toBe(before[channel].from);
     }
   });
+
+  test('plan and usage page renders the shared feature catalogue and live usage counts', async ({ page, request }) => {
+    const owner = await loginAs(request, 'tenant');
+    const ent = await apiGet(request, owner.token, '/saas/entitlements');
+    expect(ent.status).toBe(200);
+    expect(ent.body?.catalogue?.features?.length).toBeGreaterThanOrEqual(17);
+    const usedBranches = Number(ent.body?.usage?.branch ?? 0);
+    const branchLimit = Number(ent.body?.limits?.maxLocations ?? 0);
+    expect(usedBranches).toBeGreaterThan(0);
+    expect(branchLimit).toBeGreaterThan(0);
+
+    await staffLogin(page, 'tenant');
+    await staffGoto(page, 'tenant', '/admin/entitlements');
+    await expect(page.getByRole('heading', { name: 'Plan and usage' })).toBeVisible();
+    const main = page.locator('main');
+    await expect(main).toContainText('CRM, quotes & bookings');
+    await expect(main).toContainText('Rewards programme');
+    await expect(main).toContainText('Referral programme');
+    await expect(main).toContainText(`${usedBranches.toLocaleString()} of ${branchLimit.toLocaleString()} used`);
+  });
 });

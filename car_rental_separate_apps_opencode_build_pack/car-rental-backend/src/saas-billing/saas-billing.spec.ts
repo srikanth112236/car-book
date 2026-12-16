@@ -88,6 +88,10 @@ describe('SaaS billing maths', () => {
     }
     expect(result.plan?.code).toBe('gold_multi');
     expect(result.usage?.vehicle).toBe(2);
+    expect(result.planLimits).toBeDefined();
+    expect(result.limits).toBeDefined();
+    expect(result.catalogue.features.some((f: any) => f.key === 'rewards')).toBe(true);
+    expect(result.catalogue.limits.some((l: any) => l.key === 'maxVehicles')).toBe(true);
 
     const restricted: any = { ...user, allBranches: false, branchIds: ['b2'] };
     await expect(svc.getEntitlements(restricted, 'b1')).rejects.toThrow(/Branch access denied/);

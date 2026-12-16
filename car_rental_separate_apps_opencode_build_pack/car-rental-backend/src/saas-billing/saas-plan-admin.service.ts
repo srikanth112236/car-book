@@ -5,55 +5,14 @@ import { SaaSPlan, SaaSPlanDocument } from './schemas/saas-plan.schema';
 import { SaaSPromo, SaaSPromoDocument } from './schemas/saas-promo.schema';
 import { TenantCustomDiscount, TenantCustomDiscountDocument } from './schemas/tenant-custom-discount.schema';
 import { invalidateTenantCache } from '../common/security/tenant-cache';
+import {
+  RECOMMENDED,
+  SUBSCRIPTION_FEATURES,
+  SUBSCRIPTION_LIMITS,
+  getFeatureCataloguePayload,
+} from './feature-catalogue';
 
-export const SUBSCRIPTION_FEATURES = [
-  { key: 'crmBookings', label: 'CRM, quotes & bookings' },
-  { key: 'assetClasses10', label: '10 asset classes + dynamic forms' },
-  { key: 'compliance', label: 'Compliance + expiry alerts' },
-  { key: 'rateCardsAvailability', label: 'Rate cards + availability' },
-  { key: 'dispatchDriverDuty', label: 'Dispatch + driver duty' },
-  { key: 'customerPortal', label: 'Customer portal' },
-  { key: 'onlinePayments', label: 'Online payments' },
-  { key: 'gstInvoices', label: 'GST invoices' },
-  { key: 'eInvoiceEway', label: 'E-invoice / e-way bill' },
-  { key: 'whatsappSms', label: 'WhatsApp / SMS' },
-  { key: 'apiWebhooks', label: 'API / webhooks' },
-  { key: 'multiBranch', label: 'Multi-branch' },
-  { key: 'customBranding', label: 'Custom branding' },
-  { key: 'sso', label: 'SSO / enterprise identity' },
-  { key: 'dedicatedAccountManager', label: 'Dedicated account manager' },
-] as const;
-
-const RECOMMENDED: Record<string, { limits: any; features: Record<string, boolean> }> = {
-  starter_single: {
-    limits: { maxLocations: 1, maxVehicles: 50, maxDrivers: 10, maxStaff: 5, maxBookingsPerMonth: 500, maxCustomers: 1000, maxLeads: 500, storageMb: 10240, apiCallsPerMonth: 100000 },
-    features: { crmBookings: true, assetClasses10: true, compliance: true, rateCardsAvailability: true, customerPortal: true, gstInvoices: true },
-  },
-  pro_multi: {
-    limits: { maxLocations: 5, maxVehicles: 250, maxDrivers: 50, maxStaff: 20, maxBookingsPerMonth: 5000, maxCustomers: 10000, maxLeads: 5000, storageMb: 102400, apiCallsPerMonth: 1000000 },
-    features: { crmBookings: true, assetClasses10: true, compliance: true, rateCardsAvailability: true, dispatchDriverDuty: true, customerPortal: true, onlinePayments: true, gstInvoices: true, whatsappSms: true, apiWebhooks: true, multiBranch: true, customBranding: true },
-  },
-  gold_multi: {
-    limits: { maxLocations: 10, maxVehicles: 1000, maxDrivers: 250, maxStaff: 100, maxBookingsPerMonth: 50000, maxCustomers: 100000, maxLeads: 50000, storageMb: 1048576, apiCallsPerMonth: 10000000 },
-    features: { crmBookings: true, assetClasses10: true, compliance: true, rateCardsAvailability: true, dispatchDriverDuty: true, customerPortal: true, onlinePayments: true, gstInvoices: true, eInvoiceEway: true, whatsappSms: true, apiWebhooks: true, multiBranch: true, customBranding: true },
-  },
-  enterprise_unlimited: {
-    limits: { maxLocations: 999, maxVehicles: 0, maxDrivers: 0, maxStaff: 0, maxBookingsPerMonth: 0, maxCustomers: 0, maxLeads: 0, storageMb: 0, apiCallsPerMonth: 0 },
-    features: SUBSCRIPTION_FEATURES.reduce((acc, f) => ({ ...acc, [f.key]: true }), {} as Record<string, boolean>),
-  },
-};
-
-export const SUBSCRIPTION_LIMITS = [
-  { key: 'maxLocations', label: 'Branches / locations', unlimited: false },
-  { key: 'maxVehicles', label: 'Vehicles', unlimited: true },
-  { key: 'maxDrivers', label: 'Drivers', unlimited: true },
-  { key: 'maxStaff', label: 'Staff accounts', unlimited: true },
-  { key: 'maxBookingsPerMonth', label: 'Bookings / month', unlimited: true },
-  { key: 'maxCustomers', label: 'Customers', unlimited: true },
-  { key: 'maxLeads', label: 'Leads', unlimited: true },
-  { key: 'storageMb', label: 'Storage (MB)', unlimited: true },
-  { key: 'apiCallsPerMonth', label: 'API calls / month', unlimited: true },
-] as const;
+export { RECOMMENDED, SUBSCRIPTION_FEATURES, SUBSCRIPTION_LIMITS } from './feature-catalogue';
 
 @Injectable()
 export class SaasPlanAdminService implements OnModuleInit {
@@ -181,7 +140,8 @@ export class SaasPlanAdminService implements OnModuleInit {
         featureMatrix: Object.fromEntries(features.map((f) => [f.key, Boolean(plan.featureMatrix?.[f.key])])),
       })),
       featureColumns: features,
-      limitColumns: SUBSCRIPTION_LIMITS,
+      limitColumns: SUBSCRIPTION_LIMITS.map((limit) => ({ ...limit })),
+      catalogue: getFeatureCataloguePayload(),
       governance: {
         writeRole: 'SUPERADMIN',
         tenantAccess: 'read-only entitlement resolution',
@@ -213,12 +173,13 @@ export class SaasPlanAdminService implements OnModuleInit {
   }
 
   private normalizePlanPatch(patch: Record<string, any>) {
+    const planLimitKeys = SUBSCRIPTION_LIMITS.map((limit) => limit.key);
     const allowed = new Set([
       'name', 'code', 'description', 'priceMonthlyINR', 'priceYearlyINR',
-      'locationAccessMode', 'maxLocations', 'maxVehicles', 'maxDrivers', 'maxStaff',
-      'maxBookingsPerMonth', 'maxCustomers', 'maxLeads', 'storageMb', 'apiCallsPerMonth',
+      'locationAccessMode', ...planLimitKeys,
       'features', 'featureMatrix', 'active', 'razorpayPlanIdMonthly', 'razorpayPlanIdYearly',
     ]);
+    const numericKeys = new Set(['priceMonthlyINR', 'priceYearlyINR', ...planLimitKeys]);
     const out: Record<string, any> = {};
     for (const [key, value] of Object.entries(patch || {})) {
       if (!allowed.has(key)) continue;
@@ -228,7 +189,7 @@ export class SaasPlanAdminService implements OnModuleInit {
           matrix[feature.key] = Boolean((value as any)?.[feature.key]);
         }
         out.featureMatrix = matrix;
-      } else if (['priceMonthlyINR', 'priceYearlyINR', 'maxLocations', 'maxVehicles', 'maxDrivers', 'maxStaff', 'maxBookingsPerMonth', 'maxCustomers', 'maxLeads', 'storageMb', 'apiCallsPerMonth'].includes(key)) {
+      } else if (numericKeys.has(key)) {
         const num = Number(value);
         if (!Number.isFinite(num) || num < 0) throw new BadRequestException(`${key} must be a non-negative number`);
         out[key] = num;

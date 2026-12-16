@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { KNOWN_FEATURE_KEYS } from '../../saas-billing/feature-catalogue';
 
 /**
  * S6 coverage gate: every premium controller must carry a class-level
@@ -28,25 +29,9 @@ const PREMIUM_CONTROLLERS: Record<string, string> = {
   'rewards.controller.ts': 'rewards',
 };
 
-const KNOWN_FEATURES = new Set([
-  'crmBookings',
-  'assetClasses10',
-  'compliance',
-  'rateCardsAvailability',
-  'dispatchDriverDuty',
-  'customerPortal',
-  'onlinePayments',
-  'gstInvoices',
-  'eInvoiceEway',
-  'whatsappSms',
-  'apiWebhooks',
-  'multiBranch',
-  'customBranding',
-  'sso',
-  'dedicatedAccountManager',
-  'rewards',
-  'referrals',
-]);
+// Keys come from the single feature catalogue used by the runtime guards and
+// the SuperAdmin matrix/editor, so adding a feature only edits one file.
+const KNOWN_FEATURES = KNOWN_FEATURE_KEYS;
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

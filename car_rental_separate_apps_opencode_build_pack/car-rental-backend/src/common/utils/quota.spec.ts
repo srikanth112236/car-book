@@ -70,6 +70,21 @@ describe('QuotaService', () => {
     await expect(svc.assertCanAdd('c1', 'driver')).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('honours a tenant limit override stored under the catalogue override key', async () => {
+    const svc = svcWith({
+      tenant: {
+        status: 'active',
+        companyId: 'c1',
+        subscriptionExpiresAt: new Date(Date.now() + 86_400_000),
+        currentPlanId: 'p1',
+        limitOverrides: { vehicles: 1 },
+      },
+      plan: { maxVehicles: 0 },
+      counts: { vehicles: 1 },
+    });
+    await expect(svc.assertCanAdd('c1', 'vehicle')).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('is a no-op when the tenant is unknown', async () => {
     const svc = svcWith({
       tenant: null,

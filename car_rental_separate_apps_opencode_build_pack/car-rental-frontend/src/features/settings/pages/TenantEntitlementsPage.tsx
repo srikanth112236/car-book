@@ -6,27 +6,11 @@ import { Button } from '@/shared/components/ui/Button';
 import { Badge } from '@/shared/components/ui/Badge';
 import { useToast } from '@/shared/components/feedback/Toast';
 import { inr } from '@/lib/format';
-import { FEATURE_LABELS } from '@/app/feature-labels';
-
-type LimitRow = {
-  key: string;
-  label: string;
-  hint: string;
-};
-
-/** Only business terms a branch manager would use. No internal field names. */
-const LIMIT_ROWS: LimitRow[] = [
-  { key: 'maxLocations', label: 'Branches', hint: 'Offices and pickup points you can run' },
-  { key: 'maxVehicles', label: 'Vehicles', hint: 'Cars, bikes and other assets you can list' },
-  { key: 'maxDrivers', label: 'Drivers', hint: 'Driver profiles you can add' },
-  { key: 'maxStaff', label: 'Staff accounts', hint: 'People who can sign in to this workspace' },
-  { key: 'maxBookingsPerMonth', label: 'Bookings this month', hint: 'New bookings you can take each month' },
-  { key: 'maxCustomers', label: 'Customers', hint: 'Customer records you can keep' },
-  { key: 'maxLeads', label: 'Leads', hint: 'Enquiries you can track in the sales pipeline' },
-  { key: 'storageMb', label: 'File storage', hint: 'Photos and documents uploaded to the workspace' },
-];
-
-const FEATURE_ITEMS = Object.entries(FEATURE_LABELS);
+import {
+  registerFeatureCatalogue,
+  type FeatureCatalogueFeature,
+  type FeatureCatalogueLimit,
+} from '@/app/feature-labels';
 
 /** Turn internal status values into words a business owner understands. */
 const STATUS_LABELS: Record<string, { label: string; tone: 'ok' | 'warn' | 'danger' | 'neutral' }> = {
@@ -52,7 +36,9 @@ export function TenantEntitlementsPage() {
     setLoading(true);
     setFailed(false);
     try {
-      setData(await api<any>('/saas/entitlements'));
+      const res = await api<any>('/saas/entitlements');
+      registerFeatureCatalogue(res?.catalogue);
+      setData(res);
     } catch (err: any) {
       setFailed(true);
       toast(err?.message || 'We could not load your plan. Please try again.', 'danger');
@@ -68,18 +54,22 @@ export function TenantEntitlementsPage() {
   const planName = data?.plan?.name || 'No plan yet';
   const monthlyPrice = Number(data?.plan?.priceMonthlyINR ?? 0);
 
-  const limits = LIMIT_ROWS.map((row) => {
+  // The feature/limit catalogue comes from the backend single source of truth.
+  const catalogueFeatures: FeatureCatalogueFeature[] = data?.catalogue?.features || [];
+  const catalogueLimits: FeatureCatalogueLimit[] = data?.catalogue?.limits || [];
+
+  const limits = catalogueLimits.map((row) => {
     const limit = Number(data?.limits?.[row.key] ?? 0);
-    const used = Number(data?.usage?.[row.key] ?? 0);
-    const percent = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : null;
-    const atLimit = limit > 0 && used >= limit;
+    const metered = Boolean(row.usageKey);
+    const used = metered ? Number(data?.usage?.[row.usageKey as string] ?? 0) : 0;
+    const percent = limit > 0 && metered ? Math.min(100, Math.round((used / limit) * 100)) : null;
+    const atLimit = limit > 0 && metered && used >= limit;
     const almost = !atLimit && percent !== null && percent >= 80;
-    return { ...row, limit, used, percent, atLimit, almost };
+    return { ...row, metered, limit, used, percent, atLimit, almost };
   });
 
-  const features = FEATURE_ITEMS;
-  const included = features.filter(([key]) => data?.features?.[key]);
-  const notIncluded = features.filter(([key]) => !data?.features?.[key]);
+  const included = catalogueFeatures.filter((feature) => data?.features?.[feature.key]);
+  const notIncluded = catalogueFeatures.filter((feature) => !data?.features?.[feature.key]);
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-6">
@@ -138,11 +128,17 @@ export function TenantEntitlementsPage() {
                       <div className="text-xs text-ink-mute">{row.hint}</div>
                     </div>
                     <span className="text-sm text-ink-soft">
-                      <strong className="text-ink">{row.used.toLocaleString()}</strong>
-                      {row.limit > 0 ? ` of ${row.limit.toLocaleString()} used` : ' used · no limit'}
+                      {row.metered ? (
+                        <>
+                          <strong className="text-ink">{row.used.toLocaleString()}</strong>
+                          {row.limit > 0 ? ` of ${row.limit.toLocaleString()} used` : ' used · no limit'}
+                        </>
+                      ) : (
+                        <>{row.limit > 0 ? `${row.limit.toLocaleString()} included` : 'No limit'}</>
+                      )}
                     </span>
                   </div>
-                  {row.limit > 0 ? (
+                  {row.metered && row.limit > 0 ? (
                     <>
                       <div className="mt-2 h-2 overflow-hidden rounded-full bg-line" aria-hidden="true">
                         <div
@@ -157,8 +153,10 @@ export function TenantEntitlementsPage() {
                         </span>
                       </div>
                     </>
-                  ) : (
+                  ) : row.metered ? (
                     <p className="mt-1.5 text-xs text-ink-mute">No limit on this item with your plan.</p>
+                  ) : (
+                    <p className="mt-1.5 text-xs text-ink-mute">Plan-level allowance managed by the platform.</p>
                   )}
                 </div>
               ))}
@@ -170,10 +168,13 @@ export function TenantEntitlementsPage() {
               <CardTitle>Included in your plan</CardTitle>
               <ul className="mt-3 space-y-2 text-sm">
                 {included.length ? (
-                  included.map(([key, label]) => (
-                    <li key={key} className="flex items-center gap-2 rounded-lg border border-line px-3 py-2">
+                  included.map((feature) => (
+                    <li key={feature.key} className="flex items-start gap-2 rounded-lg border border-line px-3 py-2">
                       <span className="text-ok" aria-hidden="true">✓</span>
-                      <span className="text-ink">{label}</span>
+                      <span>
+                        <span className="block text-ink">{feature.label}</span>
+                        {feature.description && <span className="block text-xs text-ink-mute">{feature.description}</span>}
+                      </span>
                     </li>
                   ))
                 ) : (
@@ -187,10 +188,10 @@ export function TenantEntitlementsPage() {
               <p className="mt-1 text-xs text-ink-mute">You can add these at any time from subscription billing.</p>
               <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
                 {notIncluded.length ? (
-                  notIncluded.map(([key, label]) => (
-                    <li key={key} className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-ink-soft">
+                  notIncluded.map((feature) => (
+                    <li key={feature.key} className="flex items-start gap-2 rounded-lg border border-line px-3 py-2 text-ink-soft">
                       <span className="text-ink-mute" aria-hidden="true">—</span>
-                      <span>{label}</span>
+                      <span>{feature.label}</span>
                     </li>
                   ))
                 ) : (

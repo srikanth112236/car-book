@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { api } from '@/lib/api-client';
 import { useAuthStore } from '@/app/store';
+import { registerFeatureCatalogue } from '@/app/feature-labels';
 import { useBranchStore } from '@/app/branch-store';
 import {
   clearEntitlementCache,
@@ -58,6 +59,7 @@ export function useEntitlements() {
       const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : '';
       pending = api<Entitlements>(`/saas/entitlements${query}`)
         .then((res) => {
+          registerFeatureCatalogue(res?.catalogue);
           setCachedEntitlements(cacheKey, res);
           return res;
         })

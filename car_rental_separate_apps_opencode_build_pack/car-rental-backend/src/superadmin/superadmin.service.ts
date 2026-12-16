@@ -60,6 +60,13 @@ import { StorageProvider, assertMagicBytes } from '../uploads/storage.provider';
 import { invalidateTenantCache } from '../common/security/tenant-cache';
 import { WorkspaceMembership, WorkspaceMembershipDocument } from '../auth/schemas/workspace-membership.schema';
 import { SaasTenantBillingService } from '../saas-billing/saas-tenant-billing.service';
+import {
+  KNOWN_FEATURE_KEYS,
+  SUBSCRIPTION_FEATURES,
+  SUBSCRIPTION_LIMITS,
+  canonicalLimitOverrideKey,
+  getFeatureCataloguePayload,
+} from '../saas-billing/feature-catalogue';
 import { AccountsService } from '../accounts/accounts.service';
 import { AuditLogService } from '../common/audit/audit-log.service';
 import { MetricsService } from '../common/metrics/metrics.service';
@@ -1469,7 +1476,22 @@ export class SuperadminService implements OnModuleInit {
 
   async getTenantEntitlements(tenantId: string) {
     const tenant = await this.resolveTenant(tenantId);
-    return this.saasBilling.getEntitlements({ companyId: tenant.companyId } as AuthUser);
+    const entitlements: any = await this.saasBilling.getEntitlements({ companyId: tenant.companyId } as AuthUser);
+    return {
+      ...entitlements,
+      catalogue: getFeatureCataloguePayload(),
+      tenant: {
+        id: String(tenant._id),
+        name: tenant.name,
+        companyId: tenant.companyId,
+        status: tenant.status,
+        planId: tenant.currentPlanId || null,
+        subscriptionExpiresAt: tenant.subscriptionExpiresAt || null,
+        trialExpiresAt: tenant.trialExpiresAt || null,
+        locationAccessMode: tenant.locationAccessMode || 'single',
+        locationLimit: tenant.locationLimit ?? 1,
+      },
+    };
   }
 
   async updateTenantEntitlements(
@@ -1480,11 +1502,31 @@ export class SuperadminService implements OnModuleInit {
     const limits: Record<string, number> = { ...(tenant.limitOverrides || {}) };
     const features: Record<string, boolean> = { ...(tenant.featureOverrides || {}) };
 
-    for (const [key, value] of Object.entries(body?.limitOverrides || {})) {
-      if (value === null || value === undefined) delete limits[key];
-      else if (Number.isFinite(Number(value)) && Number(value) >= 0) limits[key] = Number(value);
+    for (const [rawKey, value] of Object.entries(body?.limitOverrides || {})) {
+      const key = canonicalLimitOverrideKey(rawKey);
+      if (!key) throw new BadRequestException(`Unknown limit override key '${rawKey}'`);
+      const definition = SUBSCRIPTION_LIMITS.find(
+        (limit) => limit.overrideKey === key || limit.key === key,
+      );
+      // Clear any legacy alias (plan column key or canonical override key) so
+      // "inherit plan" cannot leave a stale duplicate behind.
+      delete limits[rawKey];
+      delete limits[key];
+      if (definition?.key) delete limits[definition.key];
+      if (definition?.overrideKey) delete limits[definition.overrideKey];
+      if (value === null || value === undefined) continue;
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric) || numeric < 0) {
+        throw new BadRequestException(`Invalid limit override for '${rawKey}'`);
+      }
+      limits[key] = numeric;
     }
-    for (const [key, value] of Object.entries(body?.featureOverrides || {})) {
+    for (const [rawKey, value] of Object.entries(body?.featureOverrides || {})) {
+      const key = String(rawKey || '').trim();
+      if (!key) continue;
+      if (!KNOWN_FEATURE_KEYS.has(key)) {
+        throw new BadRequestException(`Unknown feature key '${rawKey}'`);
+      }
       if (value === null || value === undefined) delete features[key];
       else features[key] = Boolean(value);
     }
@@ -1558,7 +1600,6 @@ export class SuperadminService implements OnModuleInit {
    * Modular Feature Flag Matrix per SaaS Plan Tier
    */
   async getFeatureMatrix() {
-    const { SUBSCRIPTION_FEATURES } = await import('../saas-billing/saas-plan-admin.service');
     const defaults: Record<string, boolean> = Object.fromEntries(
       SUBSCRIPTION_FEATURES.map((feature) => [feature.key, false]),
     );
@@ -1571,7 +1612,6 @@ export class SuperadminService implements OnModuleInit {
   }
 
   async updateFeatureMatrix(planCode: string, features: any) {
-    const { SUBSCRIPTION_FEATURES } = await import('../saas-billing/saas-plan-admin.service');
     const matrix: Record<string, boolean> = {};
     for (const feature of SUBSCRIPTION_FEATURES) {
       matrix[feature.key] = Boolean(features?.[feature.key]);

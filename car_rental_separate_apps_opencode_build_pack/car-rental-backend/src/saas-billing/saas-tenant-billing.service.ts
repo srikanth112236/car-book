@@ -30,6 +30,12 @@ import { PlatformSettings, PlatformSettingsDocument } from '../superadmin/schema
 import { EventsService } from '../events/events.service';
 import { QuotaService } from '../common/utils/quota.service';
 import { assertBranchAccess } from '../common/utils/scope.util';
+import {
+  SUBSCRIPTION_FEATURES,
+  SUBSCRIPTION_LIMITS,
+  getFeatureCataloguePayload,
+  resolveLimitOverride,
+} from './feature-catalogue';
 
 @Injectable()
 export class SaasTenantBillingService {
@@ -610,6 +616,20 @@ export class SaasTenantBillingService {
     const effectiveBranchId = branchId && branchId !== 'all' ? String(branchId) : undefined;
     if (effectiveBranchId) assertBranchAccess(u, effectiveBranchId);
     const features = await this.quotas.resolveFeatures(u.companyId, effectiveBranchId);
+    const planLimits: Record<string, number> = {};
+    const limits: Record<string, number> = {};
+    for (const limit of SUBSCRIPTION_LIMITS) {
+      const base = limit.key === 'maxLocations'
+        ? Number(plan?.maxLocations ?? tenant?.locationLimit ?? 0)
+        : Number((plan as any)?.[limit.key] ?? 0);
+      planLimits[limit.key] = base;
+      const override = resolveLimitOverride(tenant?.limitOverrides, limit);
+      limits[limit.key] = override !== undefined ? override : base;
+    }
+    const planFeatures: Record<string, boolean> = {};
+    for (const feature of SUBSCRIPTION_FEATURES) {
+      planFeatures[feature.key] = Boolean(plan?.featureMatrix?.[feature.key]);
+    }
     return {
       tenantStatus: tenant?.status || 'unknown',
       plan: plan ? {
@@ -620,17 +640,12 @@ export class SaasTenantBillingService {
         priceYearlyINR: plan.priceYearlyINR,
         version: plan.updatedAt,
       } : null,
-      limits: {
-        maxLocations: Number(plan?.maxLocations ?? tenant?.locationLimit ?? 0),
-        maxVehicles: Number(plan?.maxVehicles ?? 0),
-        maxDrivers: Number(plan?.maxDrivers ?? 0),
-        maxStaff: Number(plan?.maxStaff ?? 0),
-        maxBookingsPerMonth: Number(plan?.maxBookingsPerMonth ?? 0),
-        maxCustomers: Number(plan?.maxCustomers ?? 0),
-        maxLeads: Number(plan?.maxLeads ?? 0),
-        storageMb: Number(plan?.storageMb ?? 0),
-        apiCallsPerMonth: Number(plan?.apiCallsPerMonth ?? 0),
-      },
+      // `limits` is effective (plan default + tenant override); `planLimits`
+      // is the base plan for SuperAdmin editors and comparisons.
+      limits,
+      planLimits,
+      planFeatures,
+      catalogue: getFeatureCataloguePayload(),
       branchId: effectiveBranchId || null,
       features,
       usage: usageSnapshot?.usage || {},

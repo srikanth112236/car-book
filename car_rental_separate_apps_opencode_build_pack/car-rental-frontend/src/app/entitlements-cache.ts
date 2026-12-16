@@ -1,6 +1,11 @@
+import type { FeatureCataloguePayload } from './feature-labels';
+
 export interface Entitlements {
   plan?: { code?: string; name?: string } | null;
   limits?: Record<string, number>;
+  planLimits?: Record<string, number>;
+  planFeatures?: Record<string, boolean>;
+  catalogue?: FeatureCataloguePayload;
   features?: Record<string, boolean>;
   branchId?: string | null;
 }

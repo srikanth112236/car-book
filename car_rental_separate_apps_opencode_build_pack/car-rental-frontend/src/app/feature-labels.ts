@@ -1,28 +1,62 @@
 /**
- * Plain-English names for plan features. Keep these in one place so plan
- * screens, upgrade prompts and access messages never show internal keys.
+ * Plain-English feature labels populated from the backend single feature
+ * catalogue (`GET /saas/entitlements` / SuperAdmin matrix payloads). Before
+ * the first payload arrives, keys are humanised so internal identifiers are
+ * never shown to end users.
  */
-export const FEATURE_LABELS: Record<string, string> = {
-  crmBookings: 'CRM, quotes and bookings',
-  assetClasses10: 'Up to 10 asset types',
-  compliance: 'Compliance and renewals',
-  rateCardsAvailability: 'Rate cards and availability',
-  dispatchDriverDuty: 'Dispatch and driver duty',
-  customerPortal: 'Customer portal',
-  onlinePayments: 'Online payments',
-  gstInvoices: 'GST invoices',
-  eInvoiceEway: 'E-invoice and e-way bill',
-  whatsappSms: 'WhatsApp and SMS',
-  apiWebhooks: 'App connections',
-  multiBranch: 'Multiple branches',
-  customBranding: 'Your own branding',
-  sso: 'Single sign-on',
-  dedicatedAccountManager: 'Dedicated account manager',
-  rewards: 'Rewards programme',
-  referrals: 'Referral programme',
+
+export type FeatureCatalogueFeature = {
+  key: string;
+  label: string;
+  description?: string;
+  category?: string;
 };
+
+export type FeatureCatalogueLimit = {
+  key: string;
+  label: string;
+  hint?: string;
+  unlimited?: boolean;
+  overrideKey?: string;
+  usageKey?: string;
+};
+
+export type FeatureCataloguePayload = {
+  version?: number;
+  features: FeatureCatalogueFeature[];
+  limits: FeatureCatalogueLimit[];
+};
+
+const labels = new Map<string, string>();
+let catalogue: FeatureCataloguePayload | null = null;
+
+export function registerFeatureCatalogue(payload?: Partial<FeatureCataloguePayload> | null): void {
+  if (!payload || !Array.isArray(payload.features) || payload.features.length === 0) return;
+  const features = payload.features.filter(
+    (feature): feature is FeatureCatalogueFeature =>
+      Boolean(feature && typeof feature.key === 'string' && typeof feature.label === 'string'),
+  );
+  const limits = Array.isArray(payload.limits)
+    ? payload.limits.filter(
+        (limit): limit is FeatureCatalogueLimit => Boolean(limit && typeof limit.key === 'string'),
+      )
+    : [];
+  catalogue = { version: payload.version, features, limits };
+  for (const feature of features) labels.set(feature.key, feature.label);
+}
+
+export function getFeatureCatalogue(): FeatureCataloguePayload | null {
+  return catalogue;
+}
+
+function humanizeFeatureKey(key: string): string {
+  return key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .replace(/^./, (char) => char.toUpperCase());
+}
 
 export function featureLabel(key?: string): string {
   if (!key) return 'This feature';
-  return FEATURE_LABELS[key] ?? 'This feature';
+  return labels.get(key) || humanizeFeatureKey(key);
 }
