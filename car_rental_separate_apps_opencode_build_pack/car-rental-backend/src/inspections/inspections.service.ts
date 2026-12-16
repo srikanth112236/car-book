@@ -331,6 +331,7 @@ export class InspectionsService {
                   (sum: number, item: any) => sum + Number(item?.charge || item?.amount || 0),
                   0,
                 ),
+                proposedBy: submittedById,
                 proposedAt: new Date(),
               }
           : { status: 'none' },
@@ -933,7 +934,10 @@ export class InspectionsService {
     if (inspection.damageClaim?.status !== 'proposed') {
       throw new BadRequestException('This damage claim is not waiting for approval');
     }
-    if (inspection.damageClaim?.proposedBy === user.sub) {
+    // Claims auto-proposed from a staff inspection carry the submitter as
+    // proposer; legacy rows fall back to submittedById for maker-checker.
+    const proposedBy = inspection.damageClaim?.proposedBy || inspection.submittedById;
+    if (String(proposedBy || '') === String(user.sub)) {
       throw new ForbiddenException('A different team member must approve this damage claim');
     }
     const booking: any = await this.bookings.findOne({

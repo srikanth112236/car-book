@@ -132,12 +132,24 @@ async function main() {
     .toArray();
   const staleTestRoleIds = staleTestRoles.map((r) => r._id);
 
-  // Bookings created by automated tests (linked to stale test customers /
-  // drivers / vehicles, or explicitly cancelled during test cleanup).
+  // Automated-test inspection templates (e.g. E2E Checklist / E2E Core …).
+  const staleTestTemplates = await db
+    .collection('inspectiontemplates')
+    .find({ companyId: COMPANY_ID, name: /^E2E /i })
+    .project({ _id: 1 })
+    .toArray();
+  const staleTestTemplateIds = staleTestTemplates.map((t) => t._id);
+
+  // Bookings store customerId/vehicleId/driverId as strings; match both the
+  // ObjectId and string forms so completed lifecycle bookings are caught too.
+  const mixedIds = (ids) => ids.flatMap((id) => [id, String(id)]);
+  const staleCustomerRefsForBookings = mixedIds(staleCustomerIds);
+  const staleVehicleRefsForBookings = mixedIds(staleVehicleIds);
+  const staleDriverRefsForBookings = mixedIds(staleDriverIds);
   const bookingOr = [];
-  if (staleCustomerIds.length) bookingOr.push({ customerId: { $in: staleCustomerIds } });
-  if (staleVehicleIds.length) bookingOr.push({ vehicleId: { $in: staleVehicleIds } });
-  if (staleDriverIds.length) bookingOr.push({ driverId: { $in: staleDriverIds } });
+  if (staleCustomerRefsForBookings.length) bookingOr.push({ customerId: { $in: staleCustomerRefsForBookings } });
+  if (staleVehicleRefsForBookings.length) bookingOr.push({ vehicleId: { $in: staleVehicleRefsForBookings } });
+  if (staleDriverRefsForBookings.length) bookingOr.push({ driverId: { $in: staleDriverRefsForBookings } });
   bookingOr.push({ 'cancellation.reason': /^(E2E |e2e |api probe cleanup)/ });
   const staleBookings = await db
     .collection('bookings')
@@ -146,11 +158,30 @@ async function main() {
     .toArray();
   const staleBookingIds = staleBookings.map((b) => b._id);
   const staleBookingRefs = [...staleBookingIds, ...staleBookings.map((b) => String(b._id))];
-  const stalePaymentCount = await db
+  const stalePaymentRows = await db
     .collection('payments')
-    .countDocuments({ companyId: COMPANY_ID, bookingId: { $in: staleBookingRefs } });
+    .find({ companyId: COMPANY_ID, bookingId: { $in: staleBookingRefs } })
+    .project({ _id: 1 })
+    .toArray();
+  const stalePaymentRefs = stalePaymentRows.flatMap((p) => [p._id, String(p._id)]);
+  const stalePaymentCount = stalePaymentRows.length;
   const staleInvoiceCount = await db
     .collection('invoices')
+    .countDocuments({ companyId: COMPANY_ID, bookingId: { $in: staleBookingRefs } });
+  const staleInspectionCount = await db
+    .collection('inspections')
+    .countDocuments({ companyId: COMPANY_ID, bookingId: { $in: staleBookingRefs } });
+  const staleRefundCount = await db
+    .collection('refundrequests')
+    .countDocuments({
+      companyId: COMPANY_ID,
+      $or: [
+        { bookingId: { $in: staleBookingRefs } },
+        ...(stalePaymentRefs.length ? [{ paymentId: { $in: stalePaymentRefs } }] : []),
+      ],
+    });
+  const staleCreditNoteCount = await db
+    .collection('creditnotes')
     .countDocuments({ companyId: COMPANY_ID, bookingId: { $in: staleBookingRefs } });
 
   const plan = {
@@ -162,9 +193,13 @@ async function main() {
     testTenants: staleTenants.length,
     testStaff: staleTestStaff.length,
     testRoles: staleTestRoles.length,
+    testTemplates: staleTestTemplates.length,
     testBookings: staleBookings.length,
     testPayments: stalePaymentCount,
     testInvoices: staleInvoiceCount,
+    testInspections: staleInspectionCount,
+    testRefunds: staleRefundCount,
+    testCreditNotes: staleCreditNoteCount,
   };
   console.log(`Demo artifact cleanup (${APPLY ? 'APPLY' : 'dry-run'}) for ${COMPANY_ID}`);
   console.log(JSON.stringify(plan));
@@ -240,12 +275,38 @@ async function main() {
   if (staleTestRoleIds.length) {
     await db.collection('roles').deleteMany({ _id: { $in: staleTestRoleIds } });
   }
+  if (staleTestTemplateIds.length) {
+    await db.collection('inspectiontemplates').deleteMany({ _id: { $in: staleTestTemplateIds } });
+  }
   if (staleBookingIds.length) {
     await db.collection('payments').deleteMany({
       companyId: COMPANY_ID,
       bookingId: { $in: staleBookingRefs },
     });
     await db.collection('invoices').deleteMany({
+      companyId: COMPANY_ID,
+      bookingId: { $in: staleBookingRefs },
+    });
+    await db.collection('refundrequests').deleteMany({
+      companyId: COMPANY_ID,
+      $or: [
+        { bookingId: { $in: staleBookingRefs } },
+        ...(stalePaymentRefs.length ? [{ paymentId: { $in: stalePaymentRefs } }] : []),
+      ],
+    });
+    await db.collection('creditnotes').deleteMany({
+      companyId: COMPANY_ID,
+      bookingId: { $in: staleBookingRefs },
+    });
+    await db.collection('deposittransactions').deleteMany({
+      companyId: COMPANY_ID,
+      bookingId: { $in: staleBookingRefs },
+    });
+    await db.collection('esignenvelopes').deleteMany({
+      companyId: COMPANY_ID,
+      bookingId: { $in: staleBookingRefs },
+    });
+    await db.collection('inspections').deleteMany({
       companyId: COMPANY_ID,
       bookingId: { $in: staleBookingRefs },
     });
@@ -260,7 +321,7 @@ async function main() {
     await db.collection('bookings').deleteMany({ _id: { $in: staleBookingIds } });
   }
 
-  console.log(`Removed ${plan.customers} test customer(s), ${plan.drivers} test driver(s), ${plan.branches} test branch(es), ${plan.vehicles} test vehicle(s), ${plan.leads} test lead(s), ${plan.testTenants} test tenant(s), ${plan.testStaff} test staff, ${plan.testRoles} test role(s), ${plan.testBookings} test booking(s), ${plan.testPayments} test payment(s), ${plan.testInvoices} test invoice(s).`);
+  console.log(`Removed ${plan.customers} test customer(s), ${plan.drivers} test driver(s), ${plan.branches} test branch(es), ${plan.vehicles} test vehicle(s), ${plan.leads} test lead(s), ${plan.testTenants} test tenant(s), ${plan.testStaff} test staff, ${plan.testRoles} test role(s), ${plan.testTemplates} test template(s), ${plan.testBookings} test booking(s), ${plan.testPayments} test payment(s), ${plan.testInvoices} test invoice(s), ${plan.testInspections} test inspection(s), ${plan.testRefunds} test refund(s), ${plan.testCreditNotes} test credit note(s).`);
   await mongoose.disconnect();
 }
 

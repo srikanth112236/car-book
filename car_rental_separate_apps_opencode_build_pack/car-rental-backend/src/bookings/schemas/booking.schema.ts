@@ -93,6 +93,7 @@ export class Booking {
   @Prop({ type: Object }) digitalContract?: Record<string, any>;
   @Prop({ type: Object, default: {} }) delivery?: Record<string, any>;
   @Prop({ type: Object }) damageWaiver?: Record<string, any>;
+  @Prop({ type: Object }) damageCharges?: Record<string, any>;
   @Prop({ type: [Object], default: [] }) evidenceChain?: Record<string, any>[];
   @Prop() qrPassToken?: string;
   /** Purpose-bound handover tokens: pickup cannot be reused at return. */
