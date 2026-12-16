@@ -34,6 +34,7 @@ export class Payment {
 }
 
 export const PaymentSchema = SchemaFactory.createForClass(Payment);
+PaymentSchema.set('strict', 'throw');
 PaymentSchema.index({ companyId: 1, paymentNumber: 1 }, { unique: true });
 PaymentSchema.index({ companyId: 1, branchId: 1, createdAt: -1 });
 // Compound unique indexes must use a partial filter instead of `sparse`.

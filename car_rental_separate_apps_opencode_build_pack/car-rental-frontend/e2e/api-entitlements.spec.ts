@@ -22,6 +22,8 @@ test.describe('Entitlements', () => {
     expect(branchId).toBeTruthy();
     const beforeBranch = await apiGet(request, tenant.token, `/branches/${branchId}/config`);
     const originalBranchOverride = beforeBranch.body?.effective?.featureOverrides ?? undefined;
+    const me = await apiGet(request, tenant.token, '/auth/me');
+    const originalActiveBranch = String(me.body?.activeBranchId || 'all');
 
     try {
       // 1. Tenant override OFF beats the plan (Essentials includes apiWebhooks).
@@ -48,8 +50,10 @@ test.describe('Entitlements', () => {
       expect(branchSet.status).toBeLessThan(400);
       const scoped = await apiGet(request, tenant.token, '/webhooks', { 'x-branch-id': branchId });
       expect(scoped.status).toBe(403);
-      // Without a branch header the guard scopes to the user's first branch,
-      // so the same branch override applies.
+      // Without a branch header the guard scopes to the user's saved active
+      // branch. Set it explicitly so this suite is order-independent.
+      const activeSet = await apiPatch(request, tenant.token, '/users/me/active-branch', { branchId });
+      expect(activeSet.status).toBeLessThan(400);
       expect((await apiGet(request, tenant.token, '/webhooks')).status).toBe(403);
 
       // 4. Tenant override ON still beats the branch override.
@@ -63,6 +67,9 @@ test.describe('Entitlements', () => {
       }).catch(() => undefined);
       await apiPatch(request, tenant.token, `/branches/${branchId}/config`, {
         featureOverrides: originalBranchOverride ?? null,
+      }).catch(() => undefined);
+      await apiPatch(request, tenant.token, '/users/me/active-branch', {
+        branchId: originalActiveBranch,
       }).catch(() => undefined);
     }
   });

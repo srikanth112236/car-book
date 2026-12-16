@@ -1,0 +1,107 @@
+| Spec | Passed | Failed | Flaky | Skipped | Duration (s) |
+|---|---:|---:|---:|---:|---:|
+| `a11y-phase10.spec.ts` | 2 | 0 | 0 | 0 | 8.5 |
+| `api-accounting-export.spec.ts` | 1 | 0 | 0 | 0 | 0.7 |
+| `api-api-key-rotation.spec.ts` | 1 | 0 | 0 | 0 | 0.2 |
+| `api-asset-readiness.spec.ts` | 1 | 0 | 0 | 0 | 0.2 |
+| `api-auth.spec.ts` | 7 | 0 | 0 | 0 | 1.3 |
+| `api-branch-config-phase1.spec.ts` | 1 | 0 | 0 | 0 | 4.1 |
+| `api-branch-isolation.spec.ts` | 2 | 0 | 0 | 0 | 0.7 |
+| `api-branch-transfer-approval.spec.ts` | 1 | 0 | 0 | 0 | 2.7 |
+| `api-catalogue.spec.ts` | 3 | 0 | 0 | 0 | 1.3 |
+| `api-class-operations.spec.ts` | 1 | 0 | 0 | 0 | 4.1 |
+| `api-complete-inventory.spec.ts` | 3 | 0 | 0 | 0 | 2.5 |
+| `api-contract-lifecycle.spec.ts` | 1 | 0 | 0 | 0 | 0.2 |
+| `api-core.spec.ts` | 11 | 0 | 0 | 0 | 2.1 |
+| `api-cost-governance.spec.ts` | 1 | 0 | 0 | 0 | 0.1 |
+| `api-customer-success.spec.ts` | 1 | 0 | 0 | 0 | 0.5 |
+| `api-documents-phase11.spec.ts` | 2 | 0 | 0 | 0 | 1.1 |
+| `api-entitlements.spec.ts` | 1 | 0 | 0 | 0 | 0.6 |
+| `api-fleet-booking-phase3.spec.ts` | 1 | 0 | 0 | 0 | 2.4 |
+| `api-fleet-classes.spec.ts` | 1 | 0 | 0 | 0 | 0.7 |
+| `api-fleet-ops-phase4.spec.ts` | 1 | 0 | 0 | 0 | 4.3 |
+| `api-fleet-profile.spec.ts` | 1 | 0 | 0 | 0 | 0.1 |
+| `api-fx-i18n.spec.ts` | 1 | 0 | 0 | 0 | 0.2 |
+| `api-inspection-template.spec.ts` | 1 | 0 | 0 | 0 | 0.1 |
+| `api-insurance-settlement.spec.ts` | 1 | 0 | 0 | 0 | 1.2 |
+| `api-isolation.spec.ts` | 10 | 0 | 0 | 0 | 0.6 |
+| `api-media-storage.spec.ts` | 1 | 0 | 0 | 0 | 0.2 |
+| `api-messaging.spec.ts` | 2 | 0 | 0 | 0 | 1.5 |
+| `api-meta-leads.spec.ts` | 1 | 0 | 0 | 0 | 0.7 |
+| `api-notification-n1.spec.ts` | 1 | 0 | 0 | 0 | 1.9 |
+| `api-notification-n3.spec.ts` | 3 | 0 | 0 | 0 | 2.7 |
+| `api-notification-n4.spec.ts` | 1 | 0 | 0 | 0 | 60.0 |
+| `api-notification-n5.spec.ts` | 3 | 0 | 0 | 0 | 0.6 |
+| `api-notification-n6.spec.ts` | 3 | 0 | 0 | 0 | 0.5 |
+| `api-notification-templates.spec.ts` | 1 | 0 | 0 | 0 | 2.8 |
+| `api-offline-phase11.spec.ts` | 2 | 0 | 0 | 0 | 0.1 |
+| `api-outbox.spec.ts` | 2 | 0 | 0 | 0 | 120.1 |
+| `api-phase6-reminders.spec.ts` | 2 | 0 | 0 | 0 | 0.8 |
+| `api-phase9.spec.ts` | 4 | 0 | 0 | 0 | 2.6 |
+| `api-pilot-uat.spec.ts` | 2 | 0 | 0 | 0 | 2.7 |
+| `api-privacy.spec.ts` | 1 | 0 | 0 | 0 | 2.9 |
+| `api-production-readiness.spec.ts` | 1 | 0 | 0 | 0 | 0.0 |
+| `api-profile.spec.ts` | 1 | 0 | 0 | 0 | 0.1 |
+| `api-reconciliation.spec.ts` | 1 | 0 | 0 | 0 | 0.4 |
+| `api-refund-flow.spec.ts` | 1 | 0 | 0 | 0 | 1.1 |
+| `api-relay-b11.spec.ts` | 1 | 0 | 0 | 0 | 14.3 |
+| `api-reports-phase5.spec.ts` | 1 | 0 | 0 | 0 | 0.6 |
+| `api-role-isolation.spec.ts` | 12 | 0 | 0 | 0 | 1.6 |
+| `api-security-phase6.spec.ts` | 2 | 0 | 0 | 0 | 2.1 |
+| `api-security-residuals.spec.ts` | 1 | 0 | 0 | 0 | 0.5 |
+| `api-smoke.spec.ts` | 1 | 0 | 0 | 0 | 6.3 |
+| `api-superadmin.spec.ts` | 3 | 0 | 0 | 0 | 0.2 |
+| `api-telematics-adapters.spec.ts` | 1 | 0 | 0 | 0 | 1.6 |
+| `api-tenant-isolation.spec.ts` | 1 | 0 | 0 | 0 | 0.7 |
+| `core-lifecycle-e2e.spec.ts` | 2 | 0 | 0 | 0 | 59.4 |
+| `customer-booking.spec.ts` | 1 | 0 | 0 | 0 | 6.0 |
+| `customer-logout.spec.ts` | 1 | 0 | 0 | 0 | 6.7 |
+| `customer-pwa.spec.ts` | 2 | 0 | 0 | 0 | 7.1 |
+| `driver-offline-merge.spec.ts` | 1 | 0 | 0 | 0 | 4.6 |
+| `driver-pwa.spec.ts` | 2 | 0 | 0 | 0 | 7.4 |
+| `live-fixes.spec.ts` | 4 | 0 | 0 | 0 | 15.7 |
+| `mobile-hardening.spec.ts` | 4 | 0 | 0 | 0 | 15.1 |
+| `multi-role-isolated.spec.ts` | 3 | 0 | 0 | 0 | 252.7 |
+| `p0-hardening.spec.ts` | 3 | 0 | 0 | 0 | 3.2 |
+| `p1-hardening.spec.ts` | 2 | 0 | 0 | 0 | 7.3 |
+| `push-e2e.spec.ts` | 1 | 0 | 0 | 0 | 3.8 |
+| `pwa.spec.ts` | 2 | 0 | 0 | 0 | 4.0 |
+| `responsive.spec.ts` | 3 | 0 | 0 | 0 | 16.6 |
+| `roles-synced.spec.ts` | 11 | 0 | 0 | 0 | 59.5 |
+| `sync.spec.ts` | 4 | 0 | 0 | 0 | 3.4 |
+| `ui-admin.spec.ts` | 7 | 0 | 0 | 0 | 34.0 |
+| `ui-asset-readiness.spec.ts` | 1 | 0 | 0 | 0 | 4.2 |
+| `ui-class-operations.spec.ts` | 1 | 0 | 0 | 0 | 3.5 |
+| `ui-complete-admin.spec.ts` | 1 | 0 | 0 | 0 | 35.0 |
+| `ui-complete-portals-roles.spec.ts` | 5 | 0 | 0 | 0 | 39.9 |
+| `ui-complete-public.spec.ts` | 3 | 0 | 0 | 0 | 21.1 |
+| `ui-complete-superadmin.spec.ts` | 1 | 0 | 0 | 0 | 9.5 |
+| `ui-contract-lifecycle.spec.ts` | 1 | 0 | 0 | 0 | 3.5 |
+| `ui-customer-success.spec.ts` | 1 | 0 | 0 | 0 | 3.5 |
+| `ui-customer.spec.ts` | 1 | 0 | 0 | 0 | 7.5 |
+| `ui-fleet-phase11.spec.ts` | 2 | 0 | 0 | 0 | 7.6 |
+| `ui-fx-i18n.spec.ts` | 3 | 0 | 0 | 0 | 11.6 |
+| `ui-messaging.spec.ts` | 2 | 0 | 0 | 0 | 6.7 |
+| `ui-meta.spec.ts` | 1 | 0 | 0 | 0 | 3.6 |
+| `ui-mobile-phase10.spec.ts` | 3 | 0 | 0 | 0 | 10.7 |
+| `ui-notification-centre.spec.ts` | 1 | 0 | 0 | 0 | 4.5 |
+| `ui-notification-ops.spec.ts` | 1 | 0 | 0 | 0 | 4.6 |
+| `ui-notification-preferences.spec.ts` | 1 | 0 | 0 | 0 | 3.8 |
+| `ui-notification-templates.spec.ts` | 2 | 0 | 0 | 0 | 8.2 |
+| `ui-phase-f.spec.ts` | 2 | 0 | 0 | 0 | 6.9 |
+| `ui-phase9.spec.ts` | 4 | 0 | 0 | 0 | 15.8 |
+| `ui-privacy.spec.ts` | 1 | 0 | 0 | 0 | 3.7 |
+| `ui-public.spec.ts` | 10 | 0 | 0 | 0 | 34.0 |
+| `ui-relay-b11.spec.ts` | 2 | 0 | 0 | 0 | 9.1 |
+| `ui-review-moderation.spec.ts` | 1 | 0 | 0 | 0 | 3.5 |
+| `ui-roles.spec.ts` | 7 | 0 | 0 | 0 | 32.4 |
+| `ui-superadmin.spec.ts` | 2 | 0 | 0 | 0 | 9.1 |
+| `ui-telematics.spec.ts` | 1 | 0 | 0 | 0 | 3.8 |
+| `workspace-switch.spec.ts` | 2 | 0 | 0 | 0 | 3.8 |
+| **Total (98 specs)** | **229** | **0** | **0** | **0** | **1087.6** |
+
+### Flaky (passed on retry)
+
+None - all unique tests passed on first attempt.
+
+Full run wall time: 18.4 minutes (Playwright summary: 229 passed, 0 failed, 0 flaky; 229 unique tests across 98 spec files).

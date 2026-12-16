@@ -17,11 +17,15 @@ export function AdminPortalGuard({ children }: { children: ReactNode }) {
   if (!hydrated) return null;
   if (!user) return <Navigate to="/login" replace />;
 
-  const role = normalizeRole(user.role, user.isPlatformSuperAdmin === true);
-  const isOwner =
-    (user as any).isTenantAdmin === true ||
-    user.isPlatformSuperAdmin === true ||
-    role === 'TENANT_ADMIN';
+  // Platform identities have no tenant workspace. Sending them to the tenant
+  // shell shows empty data and the wrong navigation; keep them on the platform
+  // console instead.
+  if (user.isPlatformSuperAdmin === true) {
+    return <Navigate to="/superadmin/dashboard" replace />;
+  }
+
+  const role = normalizeRole(user.role, false);
+  const isOwner = (user as any).isTenantAdmin === true || role === 'TENANT_ADMIN';
 
   if (isOwner) return <>{children}</>;
 

@@ -49,6 +49,7 @@ export class Invoice {
 }
 
 export const InvoiceSchema = SchemaFactory.createForClass(Invoice);
+InvoiceSchema.set('strict', 'throw');
 InvoiceSchema.index(
   { companyId: 1, bookingId: 1 },
   { unique: true, partialFilterExpression: { bookingId: { $type: 'string' } } },

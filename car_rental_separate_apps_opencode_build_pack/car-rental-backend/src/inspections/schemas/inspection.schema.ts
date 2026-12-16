@@ -39,5 +39,6 @@ export class Inspection {
 }
 
 export const InspectionSchema = SchemaFactory.createForClass(Inspection);
+InspectionSchema.set('strict', 'throw');
 InspectionSchema.index({ companyId: 1, bookingId: 1, type: 1, createdAt: -1 });
 InspectionSchema.index({ companyId: 1, branchId: 1, status: 1 });

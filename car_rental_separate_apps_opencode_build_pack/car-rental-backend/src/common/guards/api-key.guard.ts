@@ -1,5 +1,20 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+  SetMetadata,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { IntegrationsService } from '../../settings/integrations.service';
+
+/**
+ * Marks routes that authenticate with a tenant API key through ApiKeyGuard.
+ * The guard is registered globally before JwtAuthGuard so API-key-only clients
+ * have `req.user` populated before lifecycle, MFA and entitlement guards run.
+ */
+export const API_KEY_AUTH_KEY = 'apiKeyAuth';
+export const AllowApiKey = () => SetMetadata(API_KEY_AUTH_KEY, true);
 
 /**
  * Tenant API-key authentication.
@@ -9,7 +24,10 @@ import { IntegrationsService } from '../../settings/integrations.service';
  */
 @Injectable()
 export class ApiKeyGuard implements CanActivate {
-  constructor(private readonly integrations: IntegrationsService) {}
+  constructor(
+    private readonly integrations: IntegrationsService,
+    private readonly reflector: Reflector,
+  ) {}
 
   private permissionsForScopes(scopes: string[]): string[] {
     if (!scopes.length || scopes.includes('*')) return scopes.length ? ['*'] : ['bookings.view'];
@@ -31,8 +49,20 @@ export class ApiKeyGuard implements CanActivate {
   }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    const allowApiKey = this.reflector.getAllAndOverride<boolean>(API_KEY_AUTH_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (!allowApiKey) return true;
+
     const req = context.switchToHttp().getRequest();
-    const raw = String(req.headers['x-api-key'] || req.headers['authorization'] || '').replace(/^Bearer\s+/i, '').trim();
+    // Controller-level @UseGuards(ApiKeyGuard) may run after the global guard.
+    if (req.user?.isApiKey) return true;
+
+    const raw = String(req.headers['x-api-key'] || req.headers['authorization'] || '')
+      .replace(/^Bearer\s+/i, '')
+      .trim();
+    if (!raw) throw new UnauthorizedException('API key is required');
     const key = await this.integrations.authenticate(raw, {
       ip: req.ip || req.headers['x-forwarded-for'],
       path: req.originalUrl || req.url,

@@ -24,4 +24,5 @@ export class ApprovalRequest {
 }
 
 export const ApprovalRequestSchema = SchemaFactory.createForClass(ApprovalRequest);
+ApprovalRequestSchema.set('strict', 'throw');
 ApprovalRequestSchema.index({ companyId: 1, status: 1, createdAt: -1 });

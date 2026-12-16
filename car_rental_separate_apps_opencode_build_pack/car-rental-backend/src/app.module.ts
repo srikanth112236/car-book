@@ -14,6 +14,7 @@ import { AuditInterceptor } from './common/interceptors/audit.interceptor';
 import { MetricsModule } from './common/metrics/metrics.module';
 import { MetricsInterceptor } from './common/metrics/metrics.interceptor';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { ApiKeyGuard } from './common/guards/api-key.guard';
 import { TenantLifecycleGuard } from './common/guards/tenant-lifecycle.guard';
 import { FeatureGuard } from './common/guards/feature.guard';
 import { MfaPolicyGuard } from './common/guards/mfa-policy.guard';
@@ -169,6 +170,7 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
     { provide: APP_INTERCEPTOR, useClass: MetricsInterceptor },
     { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
     { provide: APP_GUARD, useClass: TenantThrottlerGuard },
+    { provide: APP_GUARD, useClass: ApiKeyGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: TenantLifecycleGuard },
     { provide: APP_GUARD, useClass: MfaPolicyGuard },

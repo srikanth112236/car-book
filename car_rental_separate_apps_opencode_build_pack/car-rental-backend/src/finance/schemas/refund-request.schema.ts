@@ -55,6 +55,7 @@ export class RefundRequest {
 }
 
 export const RefundRequestSchema = SchemaFactory.createForClass(RefundRequest);
+RefundRequestSchema.set('strict', 'throw');
 RefundRequestSchema.index({ companyId: 1, refundNumber: 1 }, { unique: true });
 RefundRequestSchema.index(
   { companyId: 1, idempotencyKey: 1 },

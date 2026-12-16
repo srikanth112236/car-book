@@ -44,9 +44,31 @@ export interface Session {
 
 const sessionCache = new Map<Role, Session>();
 
+const SESSION_CACHE_EXPIRY_BUFFER_MS = 60_000;
+
+function tokenExpiresAt(token: string): number | null {
+  try {
+    const part = token.split('.')[1];
+    if (!part) return null;
+    const normalized = part.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded));
+    return typeof payload?.exp === 'number' ? payload.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+function cachedSessionIsFresh(session: Session): boolean {
+  const expiresAt = tokenExpiresAt(session.token);
+  if (expiresAt === null) return false;
+  return expiresAt - Date.now() > SESSION_CACHE_EXPIRY_BUFFER_MS;
+}
+
 export async function loginAs(api: APIRequestContext, role: Role): Promise<Session> {
   const cached = sessionCache.get(role);
-  if (cached) return cached;
+  if (cached && cachedSessionIsFresh(cached)) return cached;
+  if (cached) sessionCache.delete(role);
   const credentials = CREDENTIALS[role];
   let res = await api.post(`${API_BASE}/auth/login`, { data: credentials });
   if (!res.ok()) {

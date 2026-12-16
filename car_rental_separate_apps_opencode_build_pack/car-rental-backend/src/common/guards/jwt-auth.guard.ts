@@ -40,6 +40,9 @@ export class JwtAuthGuard implements CanActivate {
     if (isPublic) return true;
 
     const req = context.switchToHttp().getRequest();
+    // ApiKeyGuard runs globally before this guard for @AllowApiKey routes and
+    // has already attached the synthetic API-client identity.
+    if (req.user?.isApiKey) return true;
     const header = req.headers.authorization as string | undefined;
     const cookieToken = accessTokenFromCookie(req);
     const usingCookie = !header?.startsWith('Bearer ') && Boolean(cookieToken);

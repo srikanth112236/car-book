@@ -84,6 +84,7 @@ export class Expense {
 }
 
 export const ExpenseSchema = SchemaFactory.createForClass(Expense);
+ExpenseSchema.set('strict', 'throw');
 ExpenseSchema.index({ companyId: 1, expenseRef: 1 }, { unique: true });
 ExpenseSchema.index({ companyId: 1, date: -1 });
 ExpenseSchema.index({ companyId: 1, vehicleId: 1, date: -1 });

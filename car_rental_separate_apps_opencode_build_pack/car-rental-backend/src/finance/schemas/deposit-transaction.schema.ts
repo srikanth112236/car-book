@@ -18,4 +18,5 @@ export class DepositTransaction {
 }
 
 export const DepositTransactionSchema = SchemaFactory.createForClass(DepositTransaction);
+DepositTransactionSchema.set('strict', 'throw');
 DepositTransactionSchema.index({ companyId: 1, bookingId: 1, createdAt: -1 });

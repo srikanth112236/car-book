@@ -81,3 +81,69 @@ describe('Audit chain verification', () => {
     expect(result.brokenAt).toBe('3');
   });
 });
+
+describe('Audit append queue', () => {
+  it('serializes concurrent writes across service instances so the chain does not fork', async () => {
+    const rows: any[] = [];
+    let seq = 0;
+    const model: any = {
+      findOne: () => {
+        let selected: any = null;
+        return {
+          sort: () => ({
+            select: () => ({
+              lean: async () => {
+                const hashed = rows.filter(
+                  (row) => row.companyId === 'comp_queue' && row.hash !== undefined,
+                );
+                hashed.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || String(b._id).localeCompare(String(a._id)));
+                return hashed[0] || null;
+              },
+            }),
+          }),
+        };
+      },
+      create: async (data: any) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        seq += 1;
+        const row = {
+          ...data,
+          _id: String(seq),
+          createdAt: new Date(Date.now() + seq),
+        };
+        rows.push(row);
+        return row;
+      },
+      findById: (id: string) => ({
+        lean: async () => rows.find((row) => row._id === id) || null,
+      }),
+      updateOne: async (filter: any, update: any) => {
+        const row = rows.find((item) => item._id === filter._id);
+        if (row) Object.assign(row, update.$set);
+      },
+    };
+    const serviceA = new AuditLogService(model, {} as any);
+    const serviceB = new AuditLogService(model, {} as any);
+    const entry = (action: string) => ({
+      companyId: 'comp_queue',
+      actorId: 'u1',
+      action,
+      entity: 'booking',
+      after: { status: 'Completed' },
+    });
+    await Promise.all([
+      serviceA.write(entry('a1')),
+      serviceB.write(entry('b1')),
+      serviceA.write(entry('a2')),
+      serviceB.write(entry('b2')),
+    ]);
+
+    const ordered = [...rows].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    expect(ordered).toHaveLength(4);
+    let previous: string | null = null;
+    for (const row of ordered) {
+      expect(row.previousHash ?? null).toBe(previous);
+      previous = row.hash;
+    }
+  });
+});

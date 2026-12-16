@@ -4,6 +4,13 @@ import { Connection, Model } from 'mongoose';
 import * as crypto from 'crypto';
 import { AuditLog, AuditLogDocument } from '../schemas/audit-log.schema';
 
+/**
+ * Serialize appends per company across every AuditLogService instance in this
+ * process. Keeping the queue module-scoped avoids forked chains when multiple
+ * module instances/injectors write concurrently.
+ */
+const auditWriteQueues = new Map<string, Promise<void>>();
+
 @Injectable()
 export class AuditLogService {
   private readonly logger = new Logger(AuditLogService.name);
@@ -345,10 +352,9 @@ export class AuditLogService {
 
   // Serialize appends per company within this process: concurrent writes that
   // read the same previous hash would fork the chain (second writer's
-  // previousHash no longer points at its predecessor). Multi-replica races
-  // still need the Mongo named lock; this closes the single-instance case.
-  private readonly writeQueues = new Map<string, Promise<void>>();
-
+  // previousHash no longer points at its predecessor). The queue lives at
+  // module scope so separate service instances share it. Multi-replica races
+  // still need a Mongo named lock.
   /** Append-only write. Never update existing entries. */
   async write(entry: {
     companyId: string;
@@ -360,16 +366,16 @@ export class AuditLogService {
     before?: any;
     after?: any;
   }): Promise<void> {
-    const prior = this.writeQueues.get(entry.companyId) ?? Promise.resolve();
+    const prior = auditWriteQueues.get(entry.companyId) ?? Promise.resolve();
     const task = prior.then(
       () => this.writeEntry(entry),
       () => this.writeEntry(entry),
     );
-    this.writeQueues.set(entry.companyId, task);
+    auditWriteQueues.set(entry.companyId, task);
     try {
       await task;
     } finally {
-      if (this.writeQueues.get(entry.companyId) === task) this.writeQueues.delete(entry.companyId);
+      if (auditWriteQueues.get(entry.companyId) === task) auditWriteQueues.delete(entry.companyId);
     }
   }
 

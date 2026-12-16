@@ -5,6 +5,7 @@ import { permissionsFromToken } from '@/app/permissions';
 import { useBranchStore } from '@/app/branch-store';
 import { queryClient } from '@/lib/query-client';
 import { clearAllHandoverMedia } from '@/shared/lib/handover-db';
+import { clearEntitlementCache } from '@/app/entitlements-cache';
 import { clearOfflineQueue } from '@/shared/lib/offline-queue';
 import { clearAccessTokens, getStaffAccessToken, setStaffAccessToken } from '@/lib/session-memory';
 import { endSessionSafely, clearSessionEndMarker, sessionEndedRecently } from '@/app/session-end';
@@ -108,6 +109,7 @@ const SESSION_KEY_PREFIXES = [
 
 /** Full tenant/session isolation: wipe every persisted session key, cancel in-flight queries, drop socket, reset branch store, delete IndexedDB. */
 export function clearAllSessions() {
+  clearEntitlementCache();
   try {
     queryClient.cancelQueries();
   } catch {
@@ -219,6 +221,7 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
 
   setSession: (session, user, permissions) => {
     clearSessionEndMarker();
+    clearEntitlementCache();
     try {
       queryClient.cancelQueries();
     } catch {

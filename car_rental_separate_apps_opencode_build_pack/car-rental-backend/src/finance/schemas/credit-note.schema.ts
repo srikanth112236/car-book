@@ -24,5 +24,6 @@ export class CreditNote {
 }
 
 export const CreditNoteSchema = SchemaFactory.createForClass(CreditNote);
+CreditNoteSchema.set('strict', 'throw');
 CreditNoteSchema.index({ companyId: 1, creditNoteNumber: 1 }, { unique: true });
 CreditNoteSchema.index({ companyId: 1, invoiceId: 1, createdAt: -1 });

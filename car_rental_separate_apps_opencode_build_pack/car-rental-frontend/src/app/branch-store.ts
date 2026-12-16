@@ -31,6 +31,7 @@ interface BranchState {
 
 let isFetchingBranches = false;
 let lastFetchedAt = 0;
+let pendingBranchSync: string | null = null;
 
 export const useBranchStore = create<BranchState>((set, get) => {
   const getStorageKey = () => {
@@ -94,8 +95,10 @@ export const useBranchStore = create<BranchState>((set, get) => {
 
           const fullList = allowMultiView ? [DEFAULT_ALL_BRANCH, ...mapped] : mapped;
           const savedId = get().activeBranchId;
-          const currentId = isRestricted && user?.activeBranchId ? user.activeBranchId : savedId;
+          const requestedId = pendingBranchSync || savedId;
+          const currentId = isRestricted && user?.activeBranchId ? user.activeBranchId : requestedId;
           const match = fullList.find((b) => b.id === currentId) || mapped[0] || DEFAULT_ALL_BRANCH;
+          pendingBranchSync = null;
 
           set({
             branches: fullList.length > 0 ? fullList : [DEFAULT_ALL_BRANCH],
@@ -145,6 +148,9 @@ export const useBranchStore = create<BranchState>((set, get) => {
         activeBranchName: match.name,
         activeCity: match.city,
       });
+      useAuthStore.setState((state) =>
+        state.user ? { user: { ...state.user, activeBranchId: match.id } } : state,
+      );
       window.dispatchEvent(new CustomEvent('hubChanged', { detail: match }));
 
       if (syncServer) {
@@ -171,18 +177,30 @@ export const useBranchStore = create<BranchState>((set, get) => {
         activeCity: DEFAULT_ALL_BRANCH.city,
         loaded: false,
       });
+      pendingBranchSync = null;
     },
 
     syncWithServerUser: (user: any) => {
       if (user) {
-        if (user.allBranches === false && Array.isArray(user.branchIds) && user.branchIds.length > 0) {
-          const targetBranchId = user.activeBranchId || user.branchIds[0];
-          get().setBranch(targetBranchId, false);
-        } else if (user.activeBranchId) {
-          get().setBranch(user.activeBranchId, false);
+        // The server branch may not be in the branch list yet (on reload the
+        // list starts as [all]). Keep it pending until fetchBranches resolves,
+        // otherwise setBranch would fall back to "all" and silently lose the
+        // user's selected hub.
+        const target =
+          user.activeBranchId ||
+          (user.allBranches === false && Array.isArray(user.branchIds) && user.branchIds.length > 0
+            ? user.branchIds[0]
+            : null);
+        pendingBranchSync = target ? String(target) : null;
+        // Refresh the in-memory user so subsequent syncs/fetches agree with
+        // the active branch being applied.
+        if (target && user.activeBranchId !== String(target)) {
+          useAuthStore.setState((state) =>
+            state.user ? { user: { ...state.user, activeBranchId: String(target) } } : state,
+          );
         }
-        get().fetchBranches();
       }
+      get().fetchBranches();
     },
   };
 });

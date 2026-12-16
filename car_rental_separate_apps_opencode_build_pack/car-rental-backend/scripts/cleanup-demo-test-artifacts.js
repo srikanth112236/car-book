@@ -51,6 +51,7 @@ const BASE_BRANCHES = new Set([
 // later test runs is removed from the visible fleet.
 const VEHICLE_SEED_CUTOFF = new Date('2026-11-20T00:00:00.000Z');
 const TEST_LEAD_NAME = /^(E2E\b|N1\b|N2\b|Outbox\b|Live Browser\b|Live Retest\b|Live E2E\b|Debug\b|Demo\b|Public\b|Assignment\b|Relay\b|Test\b)/i;
+const TEST_ISOLATION_TENANT_RE = /^comp_(?:(?:p6|n2)-)?isolation-/i;
 const KEEP_TENANT_COMPANY_IDS = new Set([
   'comp_demo_seed01',
   'comp_srikanth_mtvfvgs8',
@@ -140,6 +141,27 @@ async function main() {
     .toArray();
   const staleTestTemplateIds = staleTestTemplates.map((t) => t._id);
 
+  // Automated rotation tests create temporary tenant API keys. Previous
+  // failed runs could leave active keys behind; remove them from the demo DB.
+  const staleTestApiKeys = await db
+    .collection('tenant-api-keys')
+    .find({ companyId: COMPANY_ID, name: /^E2E Rotation /i })
+    .project({ _id: 1 })
+    .toArray();
+  const staleTestApiKeyIds = staleTestApiKeys.map((k) => k._id);
+
+  // Temporary isolation/test tenants are deleted during tests, but the
+  // SuperAdmin deletion intentionally retains (and redacts) their audit rows.
+  // Those redactions break content hashes for throwaway test tenants, so
+  // remove audit rows that belong only to temporary test companies.
+  const staleTestAuditFilter = {
+    $or: [
+      ...(staleTenantCompanyIds.length ? [{ companyId: { $in: staleTenantCompanyIds } }] : []),
+      { companyId: { $regex: TEST_ISOLATION_TENANT_RE } },
+    ],
+  };
+  const staleTestAuditCount = await db.collection('auditlogs').countDocuments(staleTestAuditFilter);
+
   // Bookings store customerId/vehicleId/driverId as strings; match both the
   // ObjectId and string forms so completed lifecycle bookings are caught too.
   const mixedIds = (ids) => ids.flatMap((id) => [id, String(id)]);
@@ -194,6 +216,8 @@ async function main() {
     testStaff: staleTestStaff.length,
     testRoles: staleTestRoles.length,
     testTemplates: staleTestTemplates.length,
+    testApiKeys: staleTestApiKeys.length,
+    testAuditLogs: staleTestAuditCount,
     testBookings: staleBookings.length,
     testPayments: stalePaymentCount,
     testInvoices: staleInvoiceCount,
@@ -278,6 +302,12 @@ async function main() {
   if (staleTestTemplateIds.length) {
     await db.collection('inspectiontemplates').deleteMany({ _id: { $in: staleTestTemplateIds } });
   }
+  if (staleTestApiKeyIds.length) {
+    await db.collection('tenant-api-keys').deleteMany({ _id: { $in: staleTestApiKeyIds } });
+  }
+  if (staleTestAuditCount > 0) {
+    await db.collection('auditlogs').deleteMany(staleTestAuditFilter);
+  }
   if (staleBookingIds.length) {
     await db.collection('payments').deleteMany({
       companyId: COMPANY_ID,
@@ -321,7 +351,7 @@ async function main() {
     await db.collection('bookings').deleteMany({ _id: { $in: staleBookingIds } });
   }
 
-  console.log(`Removed ${plan.customers} test customer(s), ${plan.drivers} test driver(s), ${plan.branches} test branch(es), ${plan.vehicles} test vehicle(s), ${plan.leads} test lead(s), ${plan.testTenants} test tenant(s), ${plan.testStaff} test staff, ${plan.testRoles} test role(s), ${plan.testTemplates} test template(s), ${plan.testBookings} test booking(s), ${plan.testPayments} test payment(s), ${plan.testInvoices} test invoice(s), ${plan.testInspections} test inspection(s), ${plan.testRefunds} test refund(s), ${plan.testCreditNotes} test credit note(s).`);
+  console.log(`Removed ${plan.customers} test customer(s), ${plan.drivers} test driver(s), ${plan.branches} test branch(es), ${plan.vehicles} test vehicle(s), ${plan.leads} test lead(s), ${plan.testTenants} test tenant(s), ${plan.testStaff} test staff, ${plan.testRoles} test role(s), ${plan.testTemplates} test template(s), ${plan.testApiKeys} test API key(s), ${plan.testAuditLogs} test audit entr${plan.testAuditLogs === 1 ? 'y' : 'ies'}, ${plan.testBookings} test booking(s), ${plan.testPayments} test payment(s), ${plan.testInvoices} test invoice(s), ${plan.testInspections} test inspection(s), ${plan.testRefunds} test refund(s), ${plan.testCreditNotes} test credit note(s).`);
   await mongoose.disconnect();
 }
 
