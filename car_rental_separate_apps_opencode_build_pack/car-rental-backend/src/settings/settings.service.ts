@@ -84,13 +84,13 @@ export class SettingsService {  constructor(
 
   async updateSettings(companyId: string, patch: Record<string, any>) {
     const allowed = [
-      'companyName', 'logoUrl', 'address', 'contactEmail', 'contactPhone',
+      'companyName', 'logoUrl', 'website', 'address', 'city', 'state', 'pincode', 'contactEmail', 'contactPhone',
       'taxId', 'taxRate', 'currency', 'displayCurrency', 'locale', 'timezone', 'bookingRules',
       'doorstepFee',
       'cancellationPolicy', 'rewardRules', 'referralRules',
       'paymentSettings', 'notificationSettings', 'approvals', 'integrations',
       'leadScoringRules', 'gstin', 'stateCode', 'gstEnabled',
-      'enabledAssetClasses',
+      'enabledAssetClasses', 'rentalModels',
     ];
     const safe: Record<string, any> = {};
     for (const k of allowed) if (patch[k] !== undefined) safe[k] = patch[k];
@@ -147,7 +147,22 @@ export class SettingsService {  constructor(
       if (!/^[0-9]{2}$/.test(s)) throw new ForbiddenException('stateCode must be a 2-digit GST state code');
       safe.stateCode = s;
     }
-    for (const urlKey of ['logoUrl'] as const) {
+    if (safe.rentalModels !== undefined) {
+      const knownModels = [
+        'selfDrive', 'chauffeur', 'outstation', 'airportTransfer', 'monthlySubscription',
+        'corporate', 'wedding', 'tourPackage', 'busStaff', 'other',
+      ];
+      const list = Array.isArray(safe.rentalModels) ? safe.rentalModels : [];
+      safe.rentalModels = Array.from(
+        new Set(list.map((code: any) => String(code)).filter((code: string) => knownModels.includes(code))),
+      );
+    }
+    if (safe.pincode !== undefined && safe.pincode !== '' && safe.pincode !== null) {
+      const pin = String(safe.pincode).trim();
+      if (!/^\d{6}$/.test(pin)) throw new BadRequestException('pincode must be a 6-digit PIN code');
+      safe.pincode = pin;
+    }
+    for (const urlKey of ['logoUrl', 'website'] as const) {
       if (safe[urlKey] !== undefined && safe[urlKey] !== '' && safe[urlKey] !== null) {
         assertSafeHttpUrl(String(safe[urlKey]), urlKey);
         safe[urlKey] = String(safe[urlKey]);

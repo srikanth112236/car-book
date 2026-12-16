@@ -65,6 +65,7 @@ import { PrivacyModule } from './privacy/privacy.module';
 import { MessagingModule } from './messaging/messaging.module';
 import { PilotModule } from './pilot/pilot.module';
 import { OpsModule } from './operations/ops.module';
+import { OnboardingModule } from './onboarding/onboarding.module';
 import { UsersService } from './users/users.service';
 import { RolesService } from './roles/roles.service';
 import { ALL_PERMISSIONS } from './roles/dto/role.dto';
@@ -159,6 +160,7 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
     PrivacyModule,
     PilotModule,
     OpsModule,
+    OnboardingModule,
   ],
   providers: [
     CounterService,

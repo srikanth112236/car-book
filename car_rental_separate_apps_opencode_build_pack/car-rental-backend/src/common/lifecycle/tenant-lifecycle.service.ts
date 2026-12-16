@@ -13,7 +13,9 @@ export type LifecycleDecision = {
   graceDays: number;
 };
 
-const DEFAULT_WHITELIST = ['/saas', '/auth', '/settings/export', '/tenant-support', '/users/profile', '/users/me', '/health'];
+const DEFAULT_WHITELIST = ['/saas', '/auth', '/onboarding', '/tours', '/settings/export', '/tenant-support', '/users/profile', '/users/me', '/health'];
+/** Always allowed during trial/expiry gates so setup and tour prefs never lock out. */
+const MANDATORY_WHITELIST = ['/onboarding', '/tours'];
 
 /** Normalize Express/Nest request paths to the app-relative form used by whitelists. */
 export function normalizeLifecyclePath(raw: string): string {
@@ -51,9 +53,10 @@ export class TenantLifecycleService {
     const write = opts.write === true || ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
     const config: any = await this.platform.findOne({ configKey: 'global_config' }).lean().catch(() => null);
     const graceDays = Number(config?.gracePeriodDays ?? 3);
-    const whitelist: string[] = config?.whitelistedRoutes?.length
+    const configuredWhitelist: string[] = Array.isArray(config?.whitelistedRoutes) && config.whitelistedRoutes.length
       ? config.whitelistedRoutes
       : DEFAULT_WHITELIST;
+    const whitelist: string[] = Array.from(new Set([...configuredWhitelist, ...MANDATORY_WHITELIST]));
     const whitelisted = whitelist.some((prefix) => this.matches(path, prefix));
 
     if (['suspended', 'expired_wiped', 'trial_expired'].includes(String(tenant.status))) {

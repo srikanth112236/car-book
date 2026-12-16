@@ -8,12 +8,18 @@ export class CompanySettings {
   @Prop({ required: true, unique: true, index: true }) companyId: string;
   @Prop() companyName?: string;
   @Prop() logoUrl?: string;
+  @Prop() website?: string;
   @Prop() address?: string;
+  @Prop() city?: string;
+  @Prop() state?: string;
+  @Prop() pincode?: string;
   @Prop() contactEmail?: string;
   @Prop() contactPhone?: string;
   @Prop() taxId?: string;
   @Prop() gstin?: string;
   @Prop() stateCode?: string;
+  /** Rental models offered by the business (self-drive, chauffeur, CaaS, etc.). */
+  @Prop({ type: [String], default: [] }) rentalModels?: string[];
   @Prop({ default: false }) gstEnabled?: boolean;
   @Prop({ default: 0 }) taxRate?: number;
   @Prop({ default: 'INR' }) currency?: string;

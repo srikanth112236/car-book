@@ -30,11 +30,30 @@ export class Tenant {
   @Prop({ default: false })
   onboardingCompleted: boolean;
 
+  @Prop()
+  onboardingCompletedAt?: Date;
+
   @Prop({ default: 1, min: 1, max: 20 })
   onboardingStep: number;
 
   @Prop({ type: Object, default: {} })
   onboardingChecklist: Record<string, any>;
+
+  @Prop({ type: Object, default: {} })
+  onboardingDraft?: Record<string, any>;
+
+  @Prop({ default: false })
+  onboardingSkipped?: boolean;
+
+  @Prop()
+  onboardingStartedAt?: Date;
+
+  @Prop({ default: 1 })
+  onboardingVersion?: number;
+
+  /** Set once the first-run workspace setup splash has been shown. */
+  @Prop()
+  setupSplashSeenAt?: Date;
 
   @Prop()
   trialExpiresAt?: Date;

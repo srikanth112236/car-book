@@ -36,6 +36,8 @@ export class User {
   @Prop() passwordChangedAt?: Date;
   @Prop({ default: true }) dpdpConsentGiven?: boolean;
   @Prop({ default: () => new Date() }) dpdpConsentAt?: Date;
+  /** Global "stop auto-starting tours" preference for this user. */
+  @Prop({ default: false }) tourAutoDisabled?: boolean;
   @Prop({ default: 0 }) failedLoginAttempts: number;
   @Prop({ default: false }) isLocked: boolean;
   @Prop() lockedAt?: Date;

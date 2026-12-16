@@ -243,7 +243,7 @@ export class SaasTenantBillingService {
     const warningDays = globalConfig?.warningNoticeDays ?? 7;
     const graceDays = globalConfig?.gracePeriodDays ?? 3;
     const trialLimit = tenant?.customTrialBookingLimit ?? globalConfig?.trialBookingLimit ?? 10;
-    const whitelistedRoutes = globalConfig?.whitelistedRoutes || ['/saas', '/auth', '/settings/export', '/tenant-support'];
+    const whitelistedRoutes = globalConfig?.whitelistedRoutes || ['/saas', '/auth', '/onboarding', '/tours', '/settings/export', '/tenant-support'];
     const whitelistedActions = globalConfig?.whitelistedActions || ['pay', 'export', 'support', 'logout', 'view'];
 
     if (!tenant) {

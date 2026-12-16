@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Icon } from '@/shared/components/ui/Icon';
 import { useAuthStore, readPersistedSession } from '@/app/store';
+import { HelpMenu } from '@/features/tours/HelpMenu';
 import { NotificationsPopover } from './NotificationsPopover';
 import { useRealtimeSocket } from '@/shared/providers/RealtimeSocketProvider';
 import { api } from '@/lib/api-client';
@@ -317,6 +318,7 @@ export function Header({ onOpenMobile }: { onOpenMobile: () => void }) {
           </select>
         )}
         <LocaleCurrencyControls compact className="hidden sm:flex" />
+        <HelpMenu />
         <NotificationsPopover />
         <div className="hidden text-right sm:block">
           <p className="max-w-48 truncate text-sm font-semibold text-ink flex items-center gap-1 justify-end">

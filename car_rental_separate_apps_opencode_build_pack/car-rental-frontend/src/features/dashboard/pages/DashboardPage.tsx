@@ -22,7 +22,6 @@ import { useCan } from '@/app/permissions';
 import { useAuthStore, readPersistedSession } from '@/app/store';
 
 import { useBranchStore } from '@/app/branch-store';
-import { OnboardingWizardModal } from '@/features/admin/OnboardingWizardModal';
 import { RoleWelcomeGuideModal } from '@/shared/components/ui/RoleWelcomeGuideModal';
 import { DailyUpgradeBanner } from '@/features/admin/DailyUpgradeBanner';
 
@@ -323,7 +322,6 @@ export function DashboardPage() {
 
   const isSuperAdmin = Boolean(user?.isPlatformSuperAdmin || user?.role === 'SUPERADMIN');
   const isRestrictedStaff = user?.role === 'STAFF' || (user?.allBranches === false && user?.role !== 'TENANT_ADMIN');
-  const [showWizard, setShowWizard] = useState(false);
   const [showStaffGuide, setShowStaffGuide] = useState(false);
   const [subData, setSubData] = useState<any>(null);
 
@@ -338,17 +336,12 @@ export function DashboardPage() {
 
   useEffect(() => {
     const fetchSub = async () => {
-      // 1. SuperAdmin or restricted non-admin staff -> Skip business onboarding
       if (isSuperAdmin || isRestrictedStaff) return;
-      // 2. If password change is required, DO NOT trigger onboarding wizard yet
       if (user?.mustChangePassword) return;
 
       try {
         const res = await api<any>('/saas/my-subscription');
         setSubData(res);
-        if (res?.tenant && res.tenant.onboardingCompleted !== true) {
-          setShowWizard(true);
-        }
       } catch {
         /* ignore error */
       }
@@ -365,11 +358,6 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-5">
-      {/* Onboarding Wizard Modal - Only for Tenant Owner/Admin after password change */}
-      {!isSuperAdmin && !isRestrictedStaff && !user?.mustChangePassword && (
-        <OnboardingWizardModal isOpen={showWizard} onClose={() => setShowWizard(false)} />
-      )}
-
       {/* 5-Slide Dynamic Role Welcome Guide for Restricted / Custom Staff */}
       {isRestrictedStaff && !user?.mustChangePassword && (
         <RoleWelcomeGuideModal
@@ -398,27 +386,6 @@ export function DashboardPage() {
             className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-500 text-slate-950 rounded-xl text-xs font-bold transition shadow-xs shrink-0 self-start sm:self-center"
           >
             Review 5-Step Guide 📋
-          </button>
-        </div>
-      )}
-
-      {/* Onboarding Pending Action Banner */}
-      {!isSuperAdmin && !isRestrictedStaff && !user?.mustChangePassword && subData?.tenant && subData.tenant.onboardingCompleted !== true && (
-        <div className="rounded-2xl bg-indigo-50/90 border border-indigo-200 p-4 text-slate-900 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-700 border border-indigo-200 text-xl font-bold shrink-0">
-              🚀
-            </div>
-            <div>
-              <h3 className="text-sm font-black text-slate-900">First-Time Setup: Default Location & 7-Day Free Trial</h3>
-              <p className="text-xs text-slate-600">Set up your primary default hub, review CRM & dispatch workflow, and activate your operational workspace.</p>
-            </div>
-          </div>
-          <button
-            onClick={() => setShowWizard(true)}
-            className="bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow-xs transition-all border-none self-start sm:self-center shrink-0"
-          >
-            Complete Onboarding Setup →
           </button>
         </div>
       )}

@@ -45,7 +45,7 @@ test.describe('Platform console · superadmin', () => {
     await staffGoto(page, 'platform', `/superadmin/tenants/${tenantId}/360`);
     await expect(page.locator('main')).toContainText('Plan & entitlements', { timeout: 25_000 });
 
-    const featureSelect = page.getByLabel('Override for SSO / enterprise identity');
+    const featureSelect = page.getByLabel('Override for Single sign-on');
     const limitInput = page.getByLabel('Limit override for Vehicles');
     await expect(featureSelect).toBeVisible({ timeout: 20_000 });
     await expect(limitInput).toBeVisible();

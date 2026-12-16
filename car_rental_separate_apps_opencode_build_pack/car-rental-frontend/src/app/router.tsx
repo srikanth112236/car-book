@@ -324,6 +324,7 @@ function Chunk({ children }: { children: ReactNode }) {
   return <Suspense fallback={<p className="p-6 text-sm text-ink-mute">Loading…</p>}>{children}</Suspense>;
 }
 const AdminSaaSBillingPage = lazy(() => import('@/features/admin/AdminSaaSBillingPage').then((m) => ({ default: m.AdminSaaSBillingPage })));
+const OnboardingPage = lazy(() => import('@/features/onboarding/OnboardingPage').then((m) => ({ default: m.OnboardingPage })));
 const TenantSupportPage = lazy(() => import('@/features/admin/TenantSupportPage').then((m) => ({ default: m.TenantSupportPage })));
 const VendorPayoutsPage = lazy(() => import('@/features/admin/VendorPayoutsPage').then((m) => ({ default: m.VendorPayoutsPage })));
 const PlatformOffersPage = lazy(() => import('@/features/admin/PlatformOffersPage').then((m) => ({ default: m.PlatformOffersPage })));
@@ -429,6 +430,18 @@ export const router = createBrowserRouter(
       { path: 'enterprise-contracts', element: <SuperadminEnterpriseContractsPage />, handle: { crumb: 'Enterprise SLA Contracts' } },
       { path: 'dlt-templates', element: <SuperadminDltTemplatesPage />, handle: { crumb: 'DLT SMS & WhatsApp Templates' } },
     ],
+  },
+  {
+    path: '/admin/get-started',
+    element: (
+      <ProtectedRoute>
+        <AdminPortalGuard>
+          <Chunk>
+            <OnboardingPage />
+          </Chunk>
+        </AdminPortalGuard>
+      </ProtectedRoute>
+    ),
   },
   {
     path: '/admin',

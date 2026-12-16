@@ -7,6 +7,7 @@ import { Button } from '@/shared/components/ui/Button';
 import { Input } from '@/shared/components/ui/Input';
 import { Textarea } from '@/shared/components/ui/Textarea';
 import { Tabs } from '@/shared/components/ui/Tabs';
+import { RENTAL_MODEL_OPTIONS } from '@/features/onboarding/api';
 import { FileUpload } from '@/shared/components/ui/FileUpload';
 import { Skeleton } from '@/shared/components/feedback/Skeleton';
 import { AccessDenied } from '@/shared/components/feedback/AccessDenied';
@@ -170,6 +171,11 @@ function SettingsFormInner({
     contactEmail: str(data.contactEmail) || DEFAULT_SETTINGS.contactEmail,
     contactPhone: str(data.contactPhone) || DEFAULT_SETTINGS.contactPhone,
     taxId: str(data.taxId) || DEFAULT_SETTINGS.taxId,
+    website: str(data.website),
+    gstin: str(data.gstin),
+    city: str(data.city),
+    state: str(data.state),
+    pincode: str(data.pincode),
     taxRate: num(data.taxRate) || '18',
     doorstepFee: data.doorstepFee !== undefined && data.doorstepFee !== null ? num(data.doorstepFee) : '499',
     currency: str(data.currency) || 'INR',
@@ -177,6 +183,12 @@ function SettingsFormInner({
     locale: str(data.locale) || 'en-IN',
     timezone: str(data.timezone) || 'Asia/Kolkata',
     turnaroundMinutes: num((data.bookingRules as Record<string, unknown> | undefined)?.turnaroundMinutes) || '0',
+    minRentalHours: num((data.bookingRules as Record<string, unknown> | undefined)?.minRentalHours) || '4',
+    maxRentalDays: num((data.bookingRules as Record<string, unknown> | undefined)?.maxRentalDays) || '30',
+    securityDeposit: num((data.bookingRules as Record<string, unknown> | undefined)?.securityDeposit) || '3000',
+    extraKmRate: num((data.bookingRules as Record<string, unknown> | undefined)?.extraKmRate) || '15',
+    lateFee: num((data.bookingRules as Record<string, unknown> | undefined)?.lateFee) || '500',
+    fuelPolicy: str((data.bookingRules as Record<string, unknown> | undefined)?.fuelPolicy) || 'Same to Same',
     googleReviewUrl: str((data.integrations as Record<string, unknown> | undefined)?.googleReviewUrl),
     smtpHost: str((data.integrations as Record<string, unknown> | undefined)?.smtpHost),
     approvalSelfApproval: str((data.approvals as Record<string, unknown> | undefined)?.selfApproval) || 'owner',
@@ -186,6 +198,10 @@ function SettingsFormInner({
     expenseSlaHours: num((data.approvals as Record<string, unknown> | undefined)?.expenseSlaHours) || '24',
     damageSlaHours: num((data.approvals as Record<string, unknown> | undefined)?.damageSlaHours) || '24',
   });
+
+  const [rentalModels, setRentalModels] = useState<string[]>(() =>
+    Array.isArray(data.rentalModels) ? data.rentalModels.map(String) : [],
+  );
 
   const initialScoring = (data.leadScoringRules as Partial<LeadScoringConfig> | undefined) || {};
   const [scoringRules, setScoringRules] = useState<LeadScoringConfig>({
@@ -244,6 +260,15 @@ function SettingsFormInner({
     if (form.contactEmail && !/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(form.contactEmail)) {
       return 'Contact email is invalid.';
     }
+    if (form.website) {
+      try {
+        const u = new URL(form.website);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'Website must use http(s).';
+      } catch {
+        return 'Website must be a valid http(s) URL.';
+      }
+    }
+    if (form.pincode && !/^\d{6}$/.test(form.pincode.trim())) return 'PIN code must be 6 digits.';
     return null;
   };
 
@@ -255,6 +280,12 @@ function SettingsFormInner({
       companyName: form.companyName || undefined,
       logoUrl: form.logoUrl || undefined,
       address: form.address || undefined,
+      website: form.website || undefined,
+      city: form.city || undefined,
+      state: form.state || undefined,
+      pincode: form.pincode || undefined,
+      gstin: form.gstin || undefined,
+      rentalModels,
       contactEmail: form.contactEmail || undefined,
       contactPhone: form.contactPhone || undefined,
       taxId: form.taxId || undefined,
@@ -267,6 +298,12 @@ function SettingsFormInner({
       bookingRules: {
         ...((data.bookingRules as Record<string, unknown>) ?? {}),
         turnaroundMinutes: form.turnaroundMinutes ? Number(form.turnaroundMinutes) : 0,
+        minRentalHours: form.minRentalHours ? Number(form.minRentalHours) : undefined,
+        maxRentalDays: form.maxRentalDays ? Number(form.maxRentalDays) : undefined,
+        securityDeposit: form.securityDeposit ? Number(form.securityDeposit) : undefined,
+        extraKmRate: form.extraKmRate ? Number(form.extraKmRate) : undefined,
+        lateFee: form.lateFee ? Number(form.lateFee) : undefined,
+        fuelPolicy: form.fuelPolicy || undefined,
       },
       integrations: {
         ...((data.integrations as Record<string, unknown>) ?? {}),
@@ -296,6 +333,8 @@ function SettingsFormInner({
         set={set}
         scoringRules={scoringRules}
         setScoringRules={setScoringRules}
+        rentalModels={rentalModels}
+        setRentalModels={setRentalModels}
       />
       <div className="flex justify-end pt-4 border-t border-slate-100">
         <Button onClick={submit} loading={saving} className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
@@ -311,12 +350,21 @@ function SettingsFormFields({
   set,
   scoringRules,
   setScoringRules,
+  rentalModels,
+  setRentalModels,
 }: {
   form: Record<string, string>;
   set: (k: string) => (v: string) => void;
   scoringRules: LeadScoringConfig;
   setScoringRules: React.Dispatch<React.SetStateAction<LeadScoringConfig>>;
+  rentalModels: string[];
+  setRentalModels: React.Dispatch<React.SetStateAction<string[]>>;
 }) {
+  const toggleRentalModel = (code: string) => {
+    setRentalModels((current) =>
+      current.includes(code) ? current.filter((item) => item !== code) : [...current, code],
+    );
+  };
   return (
     <Tabs
       defaultTab="company"
@@ -330,6 +378,11 @@ function SettingsFormFields({
               <Field id="st-phone" label="Contact phone (+91)" value={form.contactPhone} onChange={set('contactPhone')} />
               <Field id="st-email" label="Contact email" value={form.contactEmail} onChange={set('contactEmail')} />
               <Field id="st-taxid" label="Tax ID / GSTIN" value={form.taxId} onChange={set('taxId')} />
+              <Field id="st-gstin" label="GSTIN (optional)" value={form.gstin} onChange={set('gstin')} placeholder="15-character GSTIN" />
+              <Field id="st-website" label="Website (optional)" value={form.website} onChange={set('website')} placeholder="https://yourbusiness.com" />
+              <Field id="st-city" label="City" value={form.city} onChange={set('city')} placeholder="e.g. Hyderabad" />
+              <Field id="st-state" label="State" value={form.state} onChange={set('state')} placeholder="e.g. Telangana" />
+              <Field id="st-pincode" label="PIN code" value={form.pincode} onChange={set('pincode')} placeholder="500032" />
               <div className="sm:col-span-2">
                 <label htmlFor="st-addr" className="field-label">Address</label>
                 <Textarea id="st-addr" value={form.address} onChange={(e) => set('address')(e.target.value)} />
@@ -346,6 +399,32 @@ function SettingsFormFields({
                 ) : (
                   <FileUpload label="Drop logo or click to browse (PNG/JPG/WebP)" onUploaded={(f) => set('logoUrl')(f.url)} />
                 )}
+              </div>
+              <div className="sm:col-span-2">
+                <span className="field-label">Rental models offered</span>
+                <p className="mb-2 text-xs text-ink-mute">
+                  Shown on your profile and used across setup, packages and customer-facing views.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {RENTAL_MODEL_OPTIONS.map((option) => {
+                    const selected = rentalModels.includes(option.code);
+                    return (
+                      <button
+                        key={option.code}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => toggleRentalModel(option.code)}
+                        className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                          selected
+                            ? 'border-brand-500 bg-brand-600 text-white'
+                            : 'border-line bg-surface text-ink-soft hover:border-brand-300'
+                        }`}
+                      >
+                        {selected ? '✓ ' : ''}{option.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           ),
@@ -397,6 +476,24 @@ function SettingsFormFields({
                 value={form.doorstepFee}
                 onChange={set('doorstepFee')}
               />
+              <Field id="st-min-hours" label="Minimum rental (hours)" value={form.minRentalHours} onChange={set('minRentalHours')} />
+              <Field id="st-max-days" label="Maximum rental (days)" value={form.maxRentalDays} onChange={set('maxRentalDays')} />
+              <Field id="st-deposit" label="Security deposit (₹)" value={form.securityDeposit} onChange={set('securityDeposit')} />
+              <Field id="st-extra-km" label="Extra KM rate (₹/km)" value={form.extraKmRate} onChange={set('extraKmRate')} />
+              <Field id="st-late-fee" label="Late return fee (₹)" value={form.lateFee} onChange={set('lateFee')} />
+              <div>
+                <label htmlFor="st-fuel-policy" className="field-label">Fuel policy</label>
+                <select
+                  id="st-fuel-policy"
+                  className="input h-11 w-full"
+                  value={form.fuelPolicy}
+                  onChange={(e) => set('fuelPolicy')(e.target.value)}
+                >
+                  {['Same to Same', 'Full to Full', 'Half to Half', 'Electric charge'].map((option) => (
+                    <option key={option} value={option}>{option}</option>
+                  ))}
+                </select>
+              </div>
               <p className="text-xs text-ink-mute sm:col-span-3">
                 Display currency is indicative FX only and is managed from the platform FX console. Ledger entries,
                 invoices and online payments always use the settlement currency; online charging is INR-only.

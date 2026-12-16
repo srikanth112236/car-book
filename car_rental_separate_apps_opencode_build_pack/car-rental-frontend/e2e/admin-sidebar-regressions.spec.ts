@@ -159,7 +159,7 @@ test.describe('Admin sidebar live audit regressions', () => {
     await staffGoto(page, 'tenant', '/admin/entitlements');
     await expect(page.getByRole('heading', { name: 'Plan and usage' })).toBeVisible();
     const main = page.locator('main');
-    await expect(main).toContainText('CRM, quotes & bookings');
+    await expect(main).toContainText('CRM, quotes and bookings');
     await expect(main).toContainText('Rewards programme');
     await expect(main).toContainText('Referral programme');
     await expect(main).toContainText(`${usedBranches.toLocaleString()} of ${branchLimit.toLocaleString()} used`);

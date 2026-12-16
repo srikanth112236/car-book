@@ -529,7 +529,7 @@ export function TenantAuditLogsPage() {
             <select
               value={entity}
               onChange={(event) => updateParams({ entity: event.target.value || null, page: '1', entry: null })}
-              className="h-10 rounded-md border border-line bg-surface px-3 text-sm"
+              className="h-10 max-w-full min-w-0 rounded-md border border-line bg-surface px-3 text-sm"
               aria-label="Filter by area"
             >
               <option value="">All areas</option>
@@ -542,7 +542,7 @@ export function TenantAuditLogsPage() {
             <select
               value={actorId}
               onChange={(event) => updateParams({ actor: event.target.value || null, page: '1', entry: null })}
-              className="h-10 rounded-md border border-line bg-surface px-3 text-sm"
+              className="h-10 max-w-full min-w-0 rounded-md border border-line bg-surface px-3 text-sm"
               aria-label="Filter by person"
             >
               <option value="">Anyone</option>

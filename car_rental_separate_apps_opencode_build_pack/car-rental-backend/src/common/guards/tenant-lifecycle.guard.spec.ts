@@ -77,6 +77,41 @@ describe('TenantLifecycleGuard path handling', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('allows onboarding and tour progress routes while trial payment or freeze gates are active', async () => {
+    const pending = makeGuard({ companyId: 'c1', status: 'trial_pending_payment' });
+    await expect(
+      pending.canActivate(ctx('/api/v1/onboarding/state', 'GET', '/api/v1/onboarding/state', {
+        companyId: 'c1', role: 'TENANT_ADMIN',
+      })),
+    ).resolves.toBe(true);
+    await expect(
+      pending.canActivate(ctx('/api/v1/onboarding/complete', 'POST', '/api/v1/onboarding/complete', {
+        companyId: 'c1', role: 'TENANT_ADMIN',
+      })),
+    ).resolves.toBe(true);
+    await expect(
+      pending.canActivate(ctx('/api/v1/tours/progress', 'GET', '/api/v1/tours/progress', {
+        companyId: 'c1', role: 'TENANT_ADMIN',
+      })),
+    ).resolves.toBe(true);
+
+    const frozen = makeGuard({
+      companyId: 'c1',
+      status: 'frozen',
+      trialExpiresAt: new Date(Date.now() - 86400000),
+    });
+    await expect(
+      frozen.canActivate(ctx('/api/v1/tours/preferences', 'PATCH', '/api/v1/tours/preferences', {
+        companyId: 'c1', role: 'TENANT_ADMIN',
+      })),
+    ).resolves.toBe(true);
+    await expect(
+      frozen.canActivate(ctx('/api/v1/bookings', 'POST', '/api/v1/bookings', {
+        companyId: 'c1', role: 'TENANT_ADMIN',
+      })),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('allows a read in freeze mode', async () => {
     const guard = makeGuard({
       companyId: 'c1',

@@ -4062,7 +4062,7 @@ export class SuperadminService implements OnModuleInit {
         allowCustomDiscountsInTrial: true,
         allowCustomerPortalInTrial: true,
         allowOnlinePaymentGatewayInTrial: false,
-        whitelistedRoutes: ['/saas', '/auth', '/settings/export', '/tenant-support', '/users/profile', '/users/me'],
+        whitelistedRoutes: ['/saas', '/auth', '/onboarding', '/tours', '/settings/export', '/tenant-support', '/users/profile', '/users/me'],
         whitelistedActions: ['pay', 'export', 'support', 'logout', 'view'],
       });
     } else {

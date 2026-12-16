@@ -1,0 +1,300 @@
+import { BadRequestException } from '@nestjs/common';
+import { OnboardingService } from './onboarding.service';
+
+function thenableWithLean<T>(value: T): any {
+  const promise: any = Promise.resolve(value);
+  promise.lean = async () => value;
+  promise.select = () => promise;
+  return promise;
+}
+
+function buildService(overrides: {
+  tenant?: any;
+  settingsDoc?: any;
+  branch?: any;
+  role?: any;
+  existingPackageNames?: string[];
+} = {}) {
+  const state: any = {
+    tenant: {
+      _id: 't1',
+      companyId: 'c1',
+      name: 'Sunrise Rentals',
+      status: 'active',
+      onboardingCompleted: false,
+      onboardingSkipped: false,
+      onboardingStep: 1,
+      onboardingDraft: {},
+      onboardingChecklist: {},
+      save: jest.fn(async () => undefined),
+      ...overrides.tenant,
+    },
+    settings: overrides.settingsDoc || {
+      companyName: 'Sunrise Rentals',
+      bookingRules: { turnaroundMinutes: 15 },
+      paymentSettings: { acceptedPaymentMethods: ['Cash'] },
+      enabledAssetClasses: ['car'],
+    },
+    branch: {
+      _id: 'b1',
+      name: 'Main Hub',
+      code: 'HUB-01',
+      city: 'Hyderabad',
+      address: 'Road 1',
+      phone: '9999999999',
+      isDefault: true,
+      save: jest.fn(async () => undefined),
+      ...overrides.branch,
+    },
+    packages: overrides.existingPackageNames || [],
+  };
+  const tenants: any = {
+    findOne: jest.fn(() => thenableWithLean(state.tenant)),
+  };
+  const settings: any = {
+    findOne: jest.fn(() => thenableWithLean(state.settings)),
+    findOneAndUpdate: jest.fn(async () => ({ _id: 's1', ...state.settings })),
+  };
+  const branches: any = {
+    findOne: jest.fn(() => {
+      const p: any = Promise.resolve(state.branch);
+      p.lean = async () => state.branch;
+      return p;
+    }),
+    create: jest.fn(async () => state.branch),
+  };
+  const createdVehicles: any[] = [];
+  const vehicles: any = {
+    findOne: jest.fn(() => thenableWithLean(null)),
+    create: jest.fn(async (doc: any) => {
+      createdVehicles.push(doc);
+      return doc;
+    }),
+    countDocuments: jest.fn(async () => 0),
+  };
+  const createdPackages: any[] = [];
+  const packages: any = {
+    find: jest.fn(() => ({
+      select: () => ({
+        lean: async () => state.packages.map((name: string) => ({ name })),
+      }),
+    })),
+    create: jest.fn(async (doc: any) => {
+      createdPackages.push(doc);
+      return doc;
+    }),
+    countDocuments: jest.fn(async () => 0),
+  };
+  const existingUsers: any[] = [];
+  const users: any = {
+    findOne: jest.fn(() => thenableWithLean(null)),
+    countDocuments: jest.fn(async () => 0),
+    findById: jest.fn(() => ({ select: () => ({ lean: async () => ({ tourAutoDisabled: false }) }) })),
+  };
+  const roles: any = {
+    findOne: jest.fn(() => thenableWithLean(overrides.role || { _id: 'role1', name: 'Branch Manager', permissions: [] })),
+  };
+  const quotas: any = {
+    assertCanAdd: jest.fn(async () => undefined),
+    snapshot: jest.fn(async () => ({ usage: {} })),
+    resolveFeatures: jest.fn(async () => ({})),
+  };
+  const invites: any[] = [];
+  const usersService: any = {
+    create: jest.fn(async (_u: any, dto: any) => {
+      invites.push(dto);
+      return {
+        _id: `user-${invites.length}`,
+        email: dto.email,
+        tempPassword: 'TempPass#123',
+        inviteUrl: `http://localhost:5174/accept-invite?token=abc${invites.length}`,
+      };
+    }),
+  };
+  const auditLog: any = { write: jest.fn(async () => undefined) };
+  const svc = new OnboardingService(
+    tenants,
+    settings,
+    branches,
+    vehicles,
+    packages,
+    users,
+    roles,
+    quotas,
+    usersService,
+    auditLog,
+  );
+  return {
+    svc,
+    state,
+    mocks: { tenants, settings, branches, vehicles, packages, users, roles, quotas, usersService, auditLog },
+    createdVehicles,
+    createdPackages,
+    invites,
+  };
+}
+
+const user: any = { sub: 'u1', companyId: 'c1', email: 'owner@example.com', role: 'TENANT_ADMIN', permissions: ['*'] };
+
+function validPayload() {
+  return {
+    business: {
+      companyName: 'Sunrise Car Rentals',
+      contactPhone: '+91 98765 43210',
+      contactEmail: 'hello@sunrise.test',
+      website: 'https://sunrise.test',
+      address: '12 Main Road',
+      city: 'Hyderabad',
+      state: 'Telangana',
+      pincode: '500032',
+      gstin: '36AAAAA0000A1Z5',
+      stateCode: '36',
+      currency: 'INR',
+      timezone: 'Asia/Kolkata',
+    },
+    branch: { name: 'Hyderabad Main Hub', code: 'hyd-01', city: 'Hyderabad', address: '12 Main Road', phone: '+91 98765 43210' },
+    enabledAssetClasses: ['car'],
+    rentalModels: ['selfDrive', 'chauffeur'],
+    vehicles: [
+      { registrationNumber: 'ts09ab1234', assetClass: 'car', model: 'Honda City', fuelType: 'Petrol', seats: 5, pricePerDay: 2500 },
+    ],
+    packages: [
+      {
+        name: 'Sedan 8H / 80KM', vehicleCategory: 'Sedan', assetClass: 'car', tripType: 'Local Rental (Hourly)',
+        hours: 8, km: 80, basePrice: 2499, extraKmRate: 18, extraHourRate: 250, driverAllowance: 0, driverPerDay: 600,
+      },
+    ],
+    pricing: {
+      minRentalHours: 4, maxRentalDays: 30, securityDeposit: 3000, extraKmRate: 15, lateFee: 500,
+      doorstepFee: 499, fuelPolicy: 'Same to Same', gstEnabled: true, taxRate: 18,
+      acceptedPaymentMethods: ['Cash', 'UPI'],
+    },
+    team: [{ name: 'Priya Sharma', email: 'Priya@Sunrise.test', phone: '8888888888', role: 'branchManager' }],
+  };
+}
+
+describe('OnboardingService', () => {
+  it('returns the first-run route for an incomplete tenant and resumable draft state', async () => {
+    const { svc } = buildService({ tenant: { onboardingStep: 3, onboardingDraft: { rentalModels: ['selfDrive'] } } });
+    const state = await svc.getState(user);
+    expect(state.completed).toBe(false);
+    expect(state.skipped).toBe(false);
+    expect(state.step).toBe(3);
+    expect(state.nextRoute).toBe('/admin/get-started');
+    expect(state.draft.rentalModels).toEqual(['selfDrive']);
+    expect(state.branch?.name).toBe('Main Hub');
+    expect(state.business?.companyName).toBe('Sunrise Rentals');
+  });
+
+  it('routes a completed paid tenant to the dashboard and a pending-payment tenant to billing', async () => {
+    const active = buildService({ tenant: { onboardingCompleted: true, status: 'active', setupSplashSeenAt: new Date() } });
+    expect((await active.svc.getState(user)).nextRoute).toBe('/admin/dashboard');
+    const pending = buildService({ tenant: { onboardingCompleted: true, status: 'trial_pending_payment' } });
+    expect((await pending.svc.getState(user)).nextRoute).toBe('/admin/saas-billing');
+  });
+
+  it('saves drafts and skip state; splash-seen is recorded once', async () => {
+    const { svc, state } = buildService();
+    await svc.saveDraft(user, { step: 2, data: { rentalModels: ['selfDrive'] } });
+    expect(state.tenant.onboardingStep).toBe(2);
+    expect(state.tenant.onboardingDraft.rentalModels).toEqual(['selfDrive']);
+    await svc.skip(user);
+    expect(state.tenant.onboardingSkipped).toBe(true);
+    const splash = await svc.markSplashSeen(user);
+    expect(splash.success).toBe(true);
+    expect(state.tenant.setupSplashSeenAt).toBeInstanceOf(Date);
+  });
+
+  it('completes setup end to end: settings, hub, vehicles, packages and team invite', async () => {
+    const { svc, state, mocks, createdVehicles, createdPackages } = buildService();
+    const result: any = await svc.complete(user, validPayload());
+
+    expect(result.success).toBe(true);
+    expect(result.summary.vehiclesCreated).toBe(1);
+    expect(result.summary.packagesCreated).toBe(1);
+    expect(result.summary.teamInvites).toHaveLength(1);
+    expect(result.summary.teamInvites[0].email).toBe('priya@sunrise.test');
+    expect(result.state.completed).toBe(true);
+    expect(result.state.nextRoute).toBe('/admin/dashboard');
+
+    expect(state.tenant.onboardingCompleted).toBe(true);
+    expect(state.tenant.onboardingCompletedAt).toBeInstanceOf(Date);
+    expect(state.tenant.onboardingDraft).toEqual({});
+
+    const settingsPatch = mocks.settings.findOneAndUpdate.mock.calls[0][1].$set;
+    expect(settingsPatch.companyName).toBe('Sunrise Car Rentals');
+    expect(settingsPatch.rentalModels).toEqual(['selfDrive', 'chauffeur']);
+    expect(settingsPatch.bookingRules).toEqual(expect.objectContaining({
+      turnaroundMinutes: 15,
+      minRentalHours: 4,
+      maxRentalDays: 30,
+      securityDeposit: 3000,
+      extraKmRate: 15,
+      lateFee: 500,
+      fuelPolicy: 'Same to Same',
+    }));
+    expect(settingsPatch.paymentSettings.acceptedPaymentMethods).toEqual(['Cash', 'UPI']);
+    expect(settingsPatch.enabledAssetClasses).toEqual(['car']);
+
+    expect(state.branch.code).toBe('HYD-01');
+    expect(createdVehicles[0]).toEqual(expect.objectContaining({
+      registrationNumber: 'TS09AB1234',
+      assetClass: 'car',
+      model: 'Honda City',
+      branchId: 'b1',
+    }));
+    expect(mocks.quotas.assertCanAdd).toHaveBeenCalledWith('c1', 'vehicle');
+    expect(createdPackages[0]).toEqual(expect.objectContaining({
+      name: 'Sedan 8H / 80KM',
+      basePrice: 2499,
+      branchId: 'b1',
+    }));
+    expect(mocks.usersService.create).toHaveBeenCalledTimes(1);
+    expect(mocks.roles.findOne).toHaveBeenCalled();
+    expect(mocks.auditLog.write).toHaveBeenCalledWith(expect.objectContaining({ action: 'onboarding.completed' }));
+  });
+
+  it('is idempotent after completion and does not recreate data', async () => {
+    const { svc, mocks } = buildService({ tenant: { onboardingCompleted: true } });
+    const result: any = await svc.complete(user, validPayload());
+    expect(result.alreadyCompleted).toBe(true);
+    expect(mocks.settings.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(mocks.vehicles.create).not.toHaveBeenCalled();
+    expect(mocks.packages.create).not.toHaveBeenCalled();
+  });
+
+  it('skips already-existing vehicles and packages on retry', async () => {
+    const { svc, mocks } = buildService({ existingPackageNames: ['sedan 8h / 80km'] });
+    mocks.vehicles.findOne.mockImplementation(() => thenableWithLean({ _id: 'v-existing', registrationNumber: 'TS09AB1234' }));
+    const result: any = await svc.complete(user, validPayload());
+    expect(result.summary.vehiclesCreated).toBe(0);
+    expect(result.summary.vehiclesExisting).toBe(1);
+    expect(result.summary.packagesCreated).toBe(0);
+    expect(result.summary.packagesExisting).toBe(1);
+    expect(mocks.vehicles.create).not.toHaveBeenCalled();
+    expect(mocks.packages.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid business details before writing anything', async () => {
+    const { svc, mocks } = buildService();
+    const payload = validPayload();
+    payload.business.gstin = 'NOT-A-GSTIN';
+    await expect(svc.complete(user, payload)).rejects.toBeInstanceOf(BadRequestException);
+    expect(mocks.settings.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(mocks.vehicles.create).not.toHaveBeenCalled();
+    expect(mocks.roles.findOne).not.toHaveBeenCalled();
+  });
+
+  it('requires at least one vehicle type and supports skipping team/draft resets', async () => {
+    const { svc, mocks } = buildService();
+    const payload = validPayload();
+    payload.enabledAssetClasses = [];
+    await expect(svc.complete(user, payload)).rejects.toThrow(/at least one vehicle type/i);
+    expect(mocks.settings.findOneAndUpdate).not.toHaveBeenCalled();
+
+    const noTeam = buildService();
+    const result: any = await noTeam.svc.complete(user, { ...validPayload(), team: [] });
+    expect(result.summary.teamInvites).toEqual([]);
+    expect(noTeam.mocks.usersService.create).not.toHaveBeenCalled();
+  });
+});
