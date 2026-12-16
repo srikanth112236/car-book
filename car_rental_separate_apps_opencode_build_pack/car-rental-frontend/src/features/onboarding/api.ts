@@ -1,5 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
+import {
+  ASSET_CLASS_OPTIONS,
+  RENTAL_MODEL_OPTIONS,
+  assetClassOnboardingLabel,
+} from '@/features/catalog/taxonomy';
+
+export { ASSET_CLASS_OPTIONS, RENTAL_MODEL_OPTIONS };
 
 export const ONBOARDING_QUERY_KEY = ['onboarding', 'state'] as const;
 
@@ -63,32 +70,6 @@ export function useOnboardingState(enabled = true) {
   });
 }
 
-export const ASSET_CLASS_OPTIONS = [
-  { code: 'car', label: 'Cars & SUVs', hint: 'Hatchbacks, sedans, SUVs, luxury cars' },
-  { code: 'bike', label: 'Bikes & Scooters', hint: 'Motorcycles and scooters' },
-  { code: 'threeWheeler', label: 'Autos', hint: 'Auto rickshaws and three-wheelers' },
-  { code: 'tempo', label: 'Tempo & Traveller', hint: 'Passenger vans' },
-  { code: 'bus', label: 'Buses & Coaches', hint: 'Staff and tourist buses' },
-  { code: 'truck', label: 'Trucks', hint: 'Light and heavy commercial vehicles' },
-  { code: 'trailer', label: 'Trailers', hint: 'Trailer units' },
-  { code: 'jcb', label: 'JCB & Excavators', hint: 'Construction equipment' },
-  { code: 'crane', label: 'Cranes', hint: 'Lifting equipment' },
-  { code: 'equipment', label: 'Other Equipment', hint: 'Specialised machinery' },
-] as const;
-
-export const RENTAL_MODEL_OPTIONS = [
-  { code: 'selfDrive', label: 'Self-drive rentals', hint: 'Customers drive themselves' },
-  { code: 'chauffeur', label: 'Chauffeur-driven', hint: 'Rentals with a professional driver' },
-  { code: 'outstation', label: 'Outstation trips', hint: 'One-way and round trips outside the city' },
-  { code: 'airportTransfer', label: 'Airport transfers', hint: 'Pickups and drops with meet & greet' },
-  { code: 'monthlySubscription', label: 'Monthly subscription', hint: 'Car-as-a-Service monthly plans' },
-  { code: 'corporate', label: 'Corporate & employee transport', hint: 'Monthly billing for companies' },
-  { code: 'wedding', label: 'Wedding & events', hint: 'Decorated cars and guest transport' },
-  { code: 'tourPackage', label: 'Tour packages', hint: 'Multi-day travel itineraries' },
-  { code: 'busStaff', label: 'Bus & staff transport', hint: 'Daily staff routes and shuttle services' },
-  { code: 'other', label: 'Other services', hint: 'Anything else you offer' },
-] as const;
-
 export const TEAM_ROLE_OPTIONS = [
   { value: 'branchManager', label: 'Branch Manager' },
   { value: 'fleetManager', label: 'Fleet Manager' },
@@ -104,5 +85,5 @@ export const FUEL_POLICY_OPTIONS = ['Same to Same', 'Full to Full', 'Half to Hal
 export const PAYMENT_METHOD_OPTIONS = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Online Payment'];
 
 export function assetClassLabel(code: string): string {
-  return ASSET_CLASS_OPTIONS.find((option) => option.code === code)?.label || code;
+  return assetClassOnboardingLabel(code);
 }

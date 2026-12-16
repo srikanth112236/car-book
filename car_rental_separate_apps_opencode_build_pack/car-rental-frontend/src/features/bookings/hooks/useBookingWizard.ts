@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Booking, Quote } from '@/features/bookings/types';
+import { bookingTypeForTripType } from '@/features/catalog/taxonomy';
 
 export interface WizardState {
   bookingType: string;
@@ -307,18 +308,10 @@ export function useBookingWizard(initial?: Partial<WizardState>) {
       scheduledAt = d.toISOString().slice(0, 16);
     }
 
-    // Map lead.tripType
-    let bType = 'one-way';
-    if (lead.tripType) {
-      const lt = lead.tripType.toLowerCase();
-      if (lt.includes('round')) bType = 'round-trip';
-      else if (lt.includes('hour')) bType = 'hourly';
-      else if (lt.includes('local') || lt.includes('package')) bType = 'local package';
-      else if (lt.includes('airport')) bType = 'airport transfer';
-      else if (lt.includes('outstation')) bType = 'outstation';
-    } else if (!lead.drop) {
-      bType = 'local package';
-    }
+    // Map lead.tripType → booking type via the shared catalogue taxonomy.
+    const bType = bookingTypeForTripType(lead.tripType, {
+      fallbackLocal: !lead.tripType && !lead.drop,
+    });
 
     // Normalize lead.vehicleCategory to standard category
     let category = state.vehicleCategory || 'Sedan';

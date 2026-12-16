@@ -19,6 +19,7 @@ import { AuditLogService } from '../common/audit/audit-log.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { BranchConfigService } from './branch-config.service';
 import { CounterService } from '../common/utils/counter.service';
+import { normalizeAssetClass, normalizeRentalModel, type AssetClassCode, type RentalModelCode } from '../catalog/taxonomy';
 
 /** Phase 5 harden: only http(s) URLs, reject javascript:/data: schemes. */
 function assertSafeHttpUrl(value: string, field: string): void {
@@ -95,10 +96,13 @@ export class SettingsService {  constructor(
     const safe: Record<string, any> = {};
     for (const k of allowed) if (patch[k] !== undefined) safe[k] = patch[k];
     if (safe.enabledAssetClasses !== undefined) {
-      const known = ['car', 'bike', 'threeWheeler', 'tempo', 'bus', 'truck', 'trailer', 'jcb', 'crane', 'equipment'];
       const list = Array.isArray(safe.enabledAssetClasses) ? safe.enabledAssetClasses : [];
       safe.enabledAssetClasses = Array.from(
-        new Set(list.map((code: any) => String(code)).filter((code: string) => known.includes(code))),
+        new Set(
+          list
+            .map((code: any) => normalizeAssetClass(code))
+            .filter((code: AssetClassCode | undefined): code is AssetClassCode => Boolean(code)),
+        ),
       );
     }
     // Phase 5 harden: currency enum, taxRate 0-28, URL validation.
@@ -148,13 +152,13 @@ export class SettingsService {  constructor(
       safe.stateCode = s;
     }
     if (safe.rentalModels !== undefined) {
-      const knownModels = [
-        'selfDrive', 'chauffeur', 'outstation', 'airportTransfer', 'monthlySubscription',
-        'corporate', 'wedding', 'tourPackage', 'busStaff', 'other',
-      ];
       const list = Array.isArray(safe.rentalModels) ? safe.rentalModels : [];
       safe.rentalModels = Array.from(
-        new Set(list.map((code: any) => String(code)).filter((code: string) => knownModels.includes(code))),
+        new Set(
+          list
+            .map((code: any) => normalizeRentalModel(code))
+            .filter((code: RentalModelCode | undefined): code is RentalModelCode => Boolean(code)),
+        ),
       );
     }
     if (safe.pincode !== undefined && safe.pincode !== '' && safe.pincode !== null) {

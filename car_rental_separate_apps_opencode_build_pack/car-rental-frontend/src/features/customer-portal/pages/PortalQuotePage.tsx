@@ -13,12 +13,18 @@ import { Icon } from '@/shared/components/ui/Icon';
 import { inr } from '@/lib/format';
 
 import { usePortalStore } from '@/features/customer-portal/store';
+import { legacyTripTypeLabel } from '@/features/catalog/taxonomy';
 
+// Values are the exact legacy wire labels stored on packages/leads.
+const ONE_WAY_TRIP_TYPE = legacyTripTypeLabel('outstation-oneway') ?? 'Outstation One Way';
+const OUTSTATION_ROUNDTRIP_TRIP_TYPE = legacyTripTypeLabel('outstation-roundtrip') ?? 'Outstation Roundtrip';
+const LOCAL_HOURLY_TRIP_TYPE = legacyTripTypeLabel('local-hourly') ?? 'Local Rental (Hourly)';
+const AIRPORT_TRANSFER_TRIP_TYPE = legacyTripTypeLabel('airport-transfer') ?? 'Airport Transfer';
 const TRIP_TYPES = [
-  { id: 'Outstation One Way', label: 'One Way', icon: '🚕', desc: 'Point to point highway ride' },
-  { id: 'Outstation Roundtrip', label: 'Round Trip', icon: '🔄', desc: 'Outstation return journey' },
-  { id: 'Local Rental (Hourly)', label: 'Local Hourly', icon: '⏱️', desc: 'Flexible city rental package' },
-  { id: 'Airport Transfer', label: 'Airport Transfer', icon: '✈️', desc: 'Punctual airport pick & drop' },
+  { id: ONE_WAY_TRIP_TYPE, label: 'One Way', icon: '🚕', desc: 'Point to point highway ride' },
+  { id: OUTSTATION_ROUNDTRIP_TRIP_TYPE, label: 'Round Trip', icon: '🔄', desc: 'Outstation return journey' },
+  { id: LOCAL_HOURLY_TRIP_TYPE, label: 'Local Hourly', icon: '⏱️', desc: 'Flexible city rental package' },
+  { id: AIRPORT_TRANSFER_TRIP_TYPE, label: 'Airport Transfer', icon: '✈️', desc: 'Punctual airport pick & drop' },
 ] as const;
 
 const VEHICLES = [
@@ -68,7 +74,7 @@ const schema = z
     // Phase 5 harden: strict Indian 10-digit mobile.
     phone: z.string().regex(INDIAN_MOBILE_RE, 'Enter a valid 10-digit Indian mobile number'),
     email: z.string().email('Invalid email address').optional().or(z.literal('')),
-    tripType: z.string().default('Outstation One Way'),
+    tripType: z.string().default(ONE_WAY_TRIP_TYPE),
     pickup: z.string().min(2, 'Pickup location is required'),
     drop: z.string().optional(),
     // Phase 5 harden: travel date must be today or future.
@@ -116,7 +122,7 @@ export function PortalQuotePage() {
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
-      tripType: 'Outstation One Way',
+      tripType: ONE_WAY_TRIP_TYPE,
       vehicleCategory: 'Sedan',
       passengers: 2,
       travelDate: new Date().toISOString().split('T')[0],
@@ -362,12 +368,12 @@ export function PortalQuotePage() {
 
                 <div>
                   <label htmlFor="quote-drop" className="field-label font-semibold text-slate-700">
-                    Drop Location / Destination {activeTripType !== 'Local Rental (Hourly)' && <span className="text-red-500">*</span>}
+                    Drop Location / Destination {activeTripType !== LOCAL_HOURLY_TRIP_TYPE && <span className="text-red-500">*</span>}
                   </label>
                   <Input
                     id="quote-drop"
                     placeholder={
-                      activeTripType === 'Local Rental (Hourly)'
+                      activeTripType === LOCAL_HOURLY_TRIP_TYPE
                         ? 'Within City (Optional)'
                         : 'e.g. Agra / Jaipur City Center'
                     }
@@ -390,7 +396,7 @@ export function PortalQuotePage() {
                   <Input id="quote-pickupTime" type="time" {...register('pickupTime')} />
                 </div>
 
-                {activeTripType === 'Outstation Roundtrip' && (
+                {activeTripType === OUTSTATION_ROUNDTRIP_TRIP_TYPE && (
                   <div>
                     <label htmlFor="quote-returnDate" className="field-label font-semibold text-slate-700">
                       Return Date
@@ -399,7 +405,7 @@ export function PortalQuotePage() {
                   </div>
                 )}
 
-                {activeTripType === 'Local Rental (Hourly)' && (
+                {activeTripType === LOCAL_HOURLY_TRIP_TYPE && (
                   <div>
                     <label htmlFor="quote-rentalDuration" className="field-label font-semibold text-slate-700">
                       Package Duration

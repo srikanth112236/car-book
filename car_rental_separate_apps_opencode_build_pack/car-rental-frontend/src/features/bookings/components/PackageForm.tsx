@@ -6,6 +6,7 @@ import { Input } from '@/shared/components/ui/Input';
 import { Select } from '@/shared/components/ui/Select';
 import { Checkbox } from '@/shared/components/ui/Checkbox';
 import type { RentalPackage } from '@/features/bookings/types';
+import { legacyTripTypeLabel } from '@/features/catalog/taxonomy';
 
 const schema = z.object({
   name: z.string().min(1, 'Plan name is required'),
@@ -25,12 +26,13 @@ export type PackageFormValues = z.infer<typeof schema>;
 
 const CATEGORIES = ['Hatchback', 'Sedan', 'SUV', 'Luxury', 'Tempo', 'Bus'];
 
+// Values are the exact legacy wire labels stored on packages; labels are UI copy.
 const TRIP_TYPES = [
   { value: '', label: 'All Trip Types (Default)' },
-  { value: 'Outstation One Way', label: '🚕 One Way' },
-  { value: 'Outstation Roundtrip', label: '🔄 Round Trip' },
-  { value: 'Local Rental (Hourly)', label: '⏱️ Local Hourly' },
-  { value: 'Airport Transfer', label: '✈️ Airport Transfer' },
+  { value: legacyTripTypeLabel('outstation-oneway') ?? 'Outstation One Way', label: '🚕 One Way' },
+  { value: legacyTripTypeLabel('outstation-roundtrip') ?? 'Outstation Roundtrip', label: '🔄 Round Trip' },
+  { value: legacyTripTypeLabel('local-hourly') ?? 'Local Rental (Hourly)', label: '⏱️ Local Hourly' },
+  { value: legacyTripTypeLabel('airport-transfer') ?? 'Airport Transfer', label: '✈️ Airport Transfer' },
 ];
 
 export function PackageForm({

@@ -6,32 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
 import { useBranchStore } from '@/app/branch-store';
 import type { WizardApi } from '@/features/bookings/hooks/useBookingWizard';
-
-const ASSET_CLASSES = [
-  { value: 'car', label: 'Car' },
-  { value: 'bike', label: 'Bike / scooter' },
-  { value: 'threeWheeler', label: 'Auto / 3W' },
-  { value: 'tempo', label: 'Tempo / traveller' },
-  { value: 'bus', label: 'Bus / coach' },
-  { value: 'truck', label: 'Truck / lorry' },
-  { value: 'trailer', label: 'Trailer' },
-  { value: 'jcb', label: 'JCB / excavator' },
-  { value: 'crane', label: 'Crane' },
-  { value: 'equipment', label: 'Other equipment' },
-];
-
-const CATEGORY_FOR_CLASS: Record<string, string> = {
-  car: 'Sedan',
-  bike: 'Bike',
-  threeWheeler: 'Auto',
-  tempo: 'Tempo',
-  bus: 'Bus',
-  truck: 'Truck',
-  trailer: 'Trailer',
-  jcb: 'JCB',
-  crane: 'Crane',
-  equipment: 'Equipment',
-};
+import { ASSET_CLASS_SELECT_OPTIONS, defaultCategoryForAssetClass } from '@/features/catalog/taxonomy';
 
 /**
  * Trip fields adapt to the booking type AND the asset class:
@@ -78,7 +53,7 @@ export function TripSection({ wizard }: { wizard: WizardApi }) {
           onChange={(v) =>
             patch({
               assetClass: v,
-              vehicleCategory: CATEGORY_FOR_CLASS[v] || 'Sedan',
+              vehicleCategory: defaultCategoryForAssetClass(v),
               vehicleId: '',
               packageId: '',
               rateCardId: '',
@@ -86,7 +61,7 @@ export function TripSection({ wizard }: { wizard: WizardApi }) {
               units: '',
             })
           }
-          options={ASSET_CLASSES}
+          options={ASSET_CLASS_SELECT_OPTIONS}
         />
         <p className="mt-1 text-xs text-ink-mute">
           Drives the booking template, compliance checks, required documents and rate cards.

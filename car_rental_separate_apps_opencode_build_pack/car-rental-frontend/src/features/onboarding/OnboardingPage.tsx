@@ -37,6 +37,19 @@ import {
   type OnboardingTeamInvite,
 } from './api';
 import { WorkspaceSetupSplash } from './WorkspaceSetupSplash';
+import { legacyTripTypeLabel } from '@/features/catalog/taxonomy';
+
+// Exact legacy wire label used on packages today; sourced from the shared taxonomy.
+const LOCAL_HOURLY_TRIP_TYPE = legacyTripTypeLabel('local-hourly') ?? 'Local Rental (Hourly)';
+
+// Trip type options offered in the onboarding package editor (values stay legacy labels).
+const ONBOARDING_PACKAGE_TRIP_TYPES = [
+  { value: LOCAL_HOURLY_TRIP_TYPE, label: 'Local rental (hourly)' },
+  { value: legacyTripTypeLabel('outstation-oneway') ?? 'Outstation One Way', label: 'Outstation one way' },
+  { value: legacyTripTypeLabel('outstation-roundtrip') ?? 'Outstation Roundtrip', label: 'Outstation round trip' },
+  { value: legacyTripTypeLabel('airport-transfer') ?? 'Airport Transfer', label: 'Airport transfer' },
+  { value: legacyTripTypeLabel('monthly') ?? 'Monthly Subscription', label: 'Monthly subscription' },
+];
 
 type VehicleDraft = {
   registrationNumber: string;
@@ -194,7 +207,7 @@ function buildInitialForm(state: OnboardingState): OnboardingForm {
         name: asString(p.name),
         vehicleCategory: asString(p.vehicleCategory, 'Sedan'),
         assetClass: asString(p.assetClass, 'car'),
-        tripType: asString(p.tripType, 'Local Rental (Hourly)'),
+        tripType: asString(p.tripType, LOCAL_HOURLY_TRIP_TYPE),
         hours: asString(p.hours, '8'),
         km: asString(p.km, '80'),
         basePrice: asString(p.basePrice, '0'),
@@ -246,37 +259,37 @@ function starterPackagesFor(form: OnboardingForm): PackageDraft[] {
   for (const assetClass of form.enabledAssetClasses) {
     if (assetClass === 'car') {
       rows.push({
-        name: 'Sedan 8H / 80KM', vehicleCategory: 'Sedan', assetClass: 'car', tripType: 'Local Rental (Hourly)',
+        name: 'Sedan 8H / 80KM', vehicleCategory: 'Sedan', assetClass: 'car', tripType: LOCAL_HOURLY_TRIP_TYPE,
         hours: '8', km: '80', basePrice: '2499', extraKmRate: '18', extraHourRate: '250', driverAllowance: '0', driverPerDay,
       });
       rows.push({
-        name: 'SUV 8H / 80KM', vehicleCategory: 'SUV', assetClass: 'car', tripType: 'Local Rental (Hourly)',
+        name: 'SUV 8H / 80KM', vehicleCategory: 'SUV', assetClass: 'car', tripType: LOCAL_HOURLY_TRIP_TYPE,
         hours: '8', km: '80', basePrice: '3499', extraKmRate: '22', extraHourRate: '300', driverAllowance: '0', driverPerDay,
       });
     } else if (assetClass === 'bike') {
       rows.push({
-        name: 'Bike 4H / 40KM', vehicleCategory: 'Bike', assetClass: 'bike', tripType: 'Local Rental (Hourly)',
+        name: 'Bike 4H / 40KM', vehicleCategory: 'Bike', assetClass: 'bike', tripType: LOCAL_HOURLY_TRIP_TYPE,
         hours: '4', km: '40', basePrice: '499', extraKmRate: '5', extraHourRate: '60', driverAllowance: '0', driverPerDay: '0',
       });
     } else if (assetClass === 'threeWheeler') {
       rows.push({
-        name: 'Auto 4H / 40KM', vehicleCategory: 'Other', assetClass: 'threeWheeler', tripType: 'Local Rental (Hourly)',
+        name: 'Auto 4H / 40KM', vehicleCategory: 'Other', assetClass: 'threeWheeler', tripType: LOCAL_HOURLY_TRIP_TYPE,
         hours: '4', km: '40', basePrice: '799', extraKmRate: '8', extraHourRate: '90', driverAllowance: '0', driverPerDay: driverPerDay === '700' ? '500' : '0',
       });
     } else if (assetClass === 'tempo') {
       rows.push({
-        name: 'Tempo 8H / 80KM', vehicleCategory: 'Tempo', assetClass: 'tempo', tripType: 'Local Rental (Hourly)',
+        name: 'Tempo 8H / 80KM', vehicleCategory: 'Tempo', assetClass: 'tempo', tripType: LOCAL_HOURLY_TRIP_TYPE,
         hours: '8', km: '80', basePrice: '2999', extraKmRate: '20', extraHourRate: '250', driverAllowance: '0', driverPerDay,
       });
     } else if (assetClass === 'bus') {
       rows.push({
-        name: 'Bus 12H / 120KM', vehicleCategory: 'Bus', assetClass: 'bus', tripType: 'Local Rental (Hourly)',
+        name: 'Bus 12H / 120KM', vehicleCategory: 'Bus', assetClass: 'bus', tripType: LOCAL_HOURLY_TRIP_TYPE,
         hours: '12', km: '120', basePrice: '6999', extraKmRate: '28', extraHourRate: '450', driverAllowance: '0', driverPerDay,
       });
     } else {
       rows.push({
         name: `${assetClassLabel(assetClass)} 8H / 80KM`, vehicleCategory: assetClass === 'truck' ? 'Truck' : 'Other',
-        assetClass, tripType: 'Local Rental (Hourly)', hours: '8', km: '80', basePrice: '3999',
+        assetClass, tripType: LOCAL_HOURLY_TRIP_TYPE, hours: '8', km: '80', basePrice: '3999',
         extraKmRate: '25', extraHourRate: '350', driverAllowance: '0', driverPerDay: '0',
       });
     }
@@ -674,7 +687,7 @@ export function OnboardingPage() {
         packages: [
           ...prev.packages,
           {
-            name: '', vehicleCategory: 'Sedan', assetClass, tripType: 'Local Rental (Hourly)',
+            name: '', vehicleCategory: 'Sedan', assetClass, tripType: LOCAL_HOURLY_TRIP_TYPE,
             hours: '8', km: '80', basePrice: '0', extraKmRate: '0', extraHourRate: '0', driverAllowance: '0', driverPerDay: '0',
           },
         ],
@@ -1272,11 +1285,9 @@ export function OnboardingPage() {
                                   <div className="sm:col-span-4">
                                     <label htmlFor={`pkg-trip-${index}`} className={labelClass}>Trip type</label>
                                     <select id={`pkg-trip-${index}`} value={pkg.tripType} onChange={(e) => updatePackage(index, 'tripType', e.target.value)} className={inputClass}>
-                                      <option value="Local Rental (Hourly)">Local rental (hourly)</option>
-                                      <option value="Outstation One Way">Outstation one way</option>
-                                      <option value="Outstation Roundtrip">Outstation round trip</option>
-                                      <option value="Airport Transfer">Airport transfer</option>
-                                      <option value="Monthly Subscription">Monthly subscription</option>
+                                      {ONBOARDING_PACKAGE_TRIP_TYPES.map((option) => (
+                                        <option key={option.value} value={option.value}>{option.label}</option>
+                                      ))}
                                     </select>
                                   </div>
                                   <Field id={`pkg-hours-${index}`} label="Base hours" type="number" value={pkg.hours} onChange={(v) => updatePackage(index, 'hours', v)} className="sm:col-span-2" />

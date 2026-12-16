@@ -13,6 +13,13 @@ import { UsersService } from '../users/users.service';
 import { AuditLogService } from '../common/audit/audit-log.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { invalidateTenantCache } from '../common/security/tenant-cache';
+import {
+  isAssetClass,
+  normalizeAssetClass,
+  normalizeRentalModel,
+  type AssetClassCode,
+  type RentalModelCode,
+} from '../catalog/taxonomy';
 
 function assertSafeHttpUrl(value: string, field: string): void {
   let parsed: URL;
@@ -25,15 +32,6 @@ function assertSafeHttpUrl(value: string, field: string): void {
     throw new BadRequestException(`URL for '${field}' must use http or https`);
   }
 }
-
-const KNOWN_ASSET_CLASSES = [
-  'car', 'bike', 'threeWheeler', 'tempo', 'bus', 'truck', 'trailer', 'jcb', 'crane', 'equipment',
-] as const;
-
-const KNOWN_RENTAL_MODELS = [
-  'selfDrive', 'chauffeur', 'outstation', 'airportTransfer', 'monthlySubscription',
-  'corporate', 'wedding', 'tourPackage', 'busStaff', 'other',
-] as const;
 
 export const TEAM_ROLE_NAMES: Record<string, string> = {
   branchManager: 'Branch Manager',
@@ -278,8 +276,12 @@ export class OnboardingService {
       if (timezone) patch.timezone = timezone;
     }
 
-    const enabledAssetClasses = Array.isArray(payload.enabledAssetClasses)
-      ? Array.from(new Set(payload.enabledAssetClasses.map((c: any) => String(c)).filter((c: string) => (KNOWN_ASSET_CLASSES as readonly string[]).includes(c))))
+    const enabledAssetClasses: AssetClassCode[] = Array.isArray(payload.enabledAssetClasses)
+      ? Array.from(new Set(
+          payload.enabledAssetClasses
+            .map((c: any) => normalizeAssetClass(c))
+            .filter((c): c is AssetClassCode => Boolean(c)),
+        ))
       : Array.isArray(existingSettings.enabledAssetClasses) && existingSettings.enabledAssetClasses.length
         ? existingSettings.enabledAssetClasses
         : ['car'];
@@ -288,7 +290,9 @@ export class OnboardingService {
 
     if (Array.isArray(payload.rentalModels)) {
       patch.rentalModels = Array.from(new Set(
-        payload.rentalModels.map((m: any) => String(m)).filter((m: string) => (KNOWN_RENTAL_MODELS as readonly string[]).includes(m)),
+        payload.rentalModels
+          .map((m: any) => normalizeRentalModel(m))
+          .filter((m): m is RentalModelCode => Boolean(m)),
       ));
     }
 
@@ -363,9 +367,10 @@ export class OnboardingService {
       if (!registrationNumber) continue;
       if (seenRegs.has(registrationNumber)) continue;
       seenRegs.add(registrationNumber);
-      const assetClass = text(input.assetClass, 30) || 'car';
-      if (!(KNOWN_ASSET_CLASSES as readonly string[]).includes(assetClass)) {
-        throw new BadRequestException(`Unknown vehicle type '${assetClass}'`);
+      const rawAssetClass = text(input.assetClass, 30) || 'car';
+      const assetClass = normalizeAssetClass(rawAssetClass);
+      if (!assetClass || !isAssetClass(assetClass)) {
+        throw new BadRequestException(`Unknown vehicle type '${rawAssetClass}'`);
       }
       if (!enabledAssetClasses.includes(assetClass)) {
         throw new BadRequestException(`Vehicle type '${assetClass}' is not selected in your fleet setup`);
@@ -426,7 +431,7 @@ export class OnboardingService {
         branchId: branch._id,
         name,
         vehicleCategory,
-        assetClass: (KNOWN_ASSET_CLASSES as readonly string[]).includes(assetClass) ? assetClass : 'car',
+        assetClass: normalizeAssetClass(assetClass) || 'car',
         tripType: text(input.tripType, 80),
         hours,
         km,

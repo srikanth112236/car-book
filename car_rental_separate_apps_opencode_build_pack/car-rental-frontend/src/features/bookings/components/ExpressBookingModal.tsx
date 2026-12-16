@@ -15,6 +15,7 @@ import { leadsApi } from '@/features/leads/api/leads.api';
 import { BookingSuccessOverlay } from '@/features/bookings/components/BookingSuccessOverlay';
 import { matchPackageCategory } from '@/features/bookings/components/sections/VehiclePackageSections';
 import type { Lead } from '@/features/leads/types';
+import { bookingTypeForTripType } from '@/features/catalog/taxonomy';
 
 interface ExpressBookingModalProps {
   open: boolean;
@@ -58,18 +59,10 @@ export function ExpressBookingModal({ open, onClose, lead, onSuccess }: ExpressB
 
   // Determine booking type from lead primitives (stable across renders)
   const isLocal = !lead.drop;
-  const tripTypeLower = (lead.tripType || '').toLowerCase();
-  const bookingType = tripTypeLower.includes('round')
-    ? 'round-trip'
-    : tripTypeLower.includes('hour')
-      ? 'hourly'
-      : tripTypeLower.includes('airport')
-        ? 'airport transfer'
-        : tripTypeLower.includes('outstation')
-          ? 'outstation'
-          : isLocal
-            ? 'local package'
-            : 'one-way';
+  const bookingType = bookingTypeForTripType(lead.tripType, {
+    fallbackLocal: isLocal,
+    localCheck: false,
+  });
 
   // Fresh state on every open (exactly once per open — no lead-object deps)
   const leadId = lead._id;

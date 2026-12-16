@@ -10,8 +10,7 @@ import { useToast } from '@/shared/components/feedback/Toast';
 import { leadsApi } from '@/features/leads/api/leads.api';
 import type { WizardApi } from '@/features/bookings/hooks/useBookingWizard';
 import type { Lead } from '@/features/leads/types';
-
-const TYPES = ['one-way', 'round-trip', 'local package', 'hourly', 'outstation', 'airport transfer', 'manual/custom'];
+import { WIZARD_BOOKING_TYPE_OPTIONS } from '@/features/catalog/taxonomy';
 
 export function CustomerSection({ wizard }: { wizard: WizardApi }) {
   const can = useCan();
@@ -143,7 +142,7 @@ export function CustomerSection({ wizard }: { wizard: WizardApi }) {
             id="bw-type"
             value={wizard.state.bookingType}
             onChange={(v) => wizard.patch({ bookingType: v })}
-            options={TYPES.map((t) => ({ value: t, label: t }))}
+            options={WIZARD_BOOKING_TYPE_OPTIONS}
           />
         </div>
         <div>

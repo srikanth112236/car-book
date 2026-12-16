@@ -1,0 +1,179 @@
+# Service Catalogue (Vehicle Types × Rental Models) — Plan & P0 Design
+
+Status date: 2026-12-16
+Scope: make every vehicle type × rental model combination first-class across onboarding, settings, packages, pricing, bookings, portal and reports.
+
+## Locked decisions
+
+| # | Decision | Result |
+|---|---|---|
+| 1 | Scope order | Ship the **10 built-in rental models** first. Custom tenant-defined models arrive later; the architecture reserves string codes, registry lookup and tenant-scoped validation from P0 so no schema rewrite is needed. |
+| 2 | Disabling a model | Blocks **new** quotes, packages and bookings only. Existing packages/bookings stay visible and operational; disabled packages are labelled "not bookable". |
+| 3 | Asset-class × model matrix | **Strict** at quote/booking creation (hard reject with an actionable message). **Advisory** in onboarding (warn, do not block). |
+| 4 | Monthly subscription | Keep the existing **CaaS module** as the implementation; the catalogue links to it and onboarding offers a shortcut to subscription plans. |
+| 5 | Plan document | This file, `docs/SERVICE-CATALOGUE-PLAN.md`. |
+
+## Goal and principles
+
+Any tenant can offer any combination of vehicle type and rental model, and the app behaves correctly for each combination: onboarding, packages, pricing, booking, driver, inspection, portal, invoices and reports.
+
+1. **One taxonomy, defined once.** Backend and frontend use the same canonical codes; the five-plus duplicated trip-type lists are retired.
+2. **Three axes are separated** (they used to be one free-text field):
+   - **Rental model** — what the business sells (`selfDrive`, `chauffeur`, `monthlySubscription`, `wedding` …).
+   - **Booking mode** — how the trip operates (`self-drive`, `chauffeur`, `subscription`, `shuttle`, `event`, `tour`, `custom`).
+   - **Trip type** — the shape of the trip (`local-hourly`, `outstation-oneway`, `airport-pickup`, `monthly`, `staff-route` …).
+3. **Data-driven.** A tenant offering is configuration (enabled, asset classes, trip types, defaults). A new vehicle class or rental model is data, not code.
+4. **Nothing breaks for existing tenants.** Legacy strings are mapped on read; every new field is optional with a default.
+5. **Validated where it matters.** A booking or package cannot be created for a combination the tenant has disabled.
+
+## Current gap (baseline before P0)
+
+| Area | Today | Problem |
+|---|---|---|
+| Rental models | `CompanySettings.rentalModels: string[]` | Stored only; does not filter packages, booking modes, portal or pricing. |
+| Trip types | Duplicated string lists in `PackageForm`, `OnboardingPage`, `useBookingWizard`, `CustomerSection`, `ExpressBookingModal`, `PortalQuotePage`, public lead form | Inconsistent sets, typo-prone, backend accepts any string. |
+| Booking type | Free-form (`one-way`, `chauffeur`, `self-drive`, `relay-chauffeur`, `manual/custom` …) | Same concept has different values per screen. |
+| Packages | `tripType?: string` free text; UI offers only 4–5 options | Corporate, wedding, tour, staff and monthly variants cannot be expressed. |
+| Asset classes | Good metadata registry (10 classes) | Not connected to rental models; lists duplicated in onboarding/settings/TripSection. |
+| Pricing | Packages + rate cards | No per-model rules, no single resolver. |
+| CaaS | Separate subscriptions module | Not linked from onboarding or the catalogue. |
+
+## Target architecture
+
+```
+Tenant
+ └─ ServiceOfferings (per rental model)             ← P1
+     ├─ enabled, branchIds[]
+     ├─ assetClasses[]            which vehicles can serve it
+     ├─ tripTypes[]               enabled trip shapes
+     ├─ defaults { rateUnit, minUnits, deposit, driverIncluded, driverPerDay, nightCharge, gstRate }
+     ├─ packageTemplates[]        starter packages per model × asset class
+     ├─ pricingRules[]            rate cards tagged with rentalModel / tripType
+     └─ customFieldsSchema        flight no, itinerary, route, venue, PO …
+
+AssetClassRegistry (existing)
+ ├─ code, label, attrSchema
+ ├─ supportedModes[], defaultTripTypes[]
+ └─ defaultRateUnits[]
+
+Booking / Quote / Package
+ ├─ rentalModel : string
+ ├─ bookingMode : string
+ ├─ tripType    : canonical code (+ legacy label kept for display)
+ └─ offeringSnapshot { … }
+```
+
+## Canonical taxonomy (P0)
+
+Single source of truth: `car-rental-backend/src/catalog/taxonomy.ts` and `car-rental-frontend/src/features/catalog/taxonomy.ts`.
+
+### Asset classes (10)
+
+`car, bike, threeWheeler, tempo, bus, truck, trailer, jcb, crane, equipment`
+
+### Rental models (10 built-in)
+
+| Code | Label | Default mode | Recommended asset classes | Default trip types |
+|---|---|---|---|---|
+| `selfDrive` | Self-drive rentals | `self-drive` | car, bike | local-hourly, local-package, one-way, daily, weekly |
+| `chauffeur` | Chauffeur-driven | `chauffeur` | car, tempo | local-hourly, local-package, one-way, round-trip, daily, weekly, outstation-oneway, outstation-roundtrip, airport-transfer |
+| `outstation` | Outstation trips | `chauffeur` | car, tempo, bus | outstation-oneway, outstation-roundtrip |
+| `airportTransfer` | Airport transfers | `chauffeur` | car, tempo, bus | airport-pickup, airport-drop, airport-transfer |
+| `monthlySubscription` | Monthly subscription | `subscription` | car, bike | monthly |
+| `corporate` | Corporate & employee transport | `chauffeur` | car, tempo, bus | corporate-daily, employee-shuttle, monthly-billing, monthly |
+| `wedding` | Wedding & events | `event` | car, tempo, bus | event |
+| `tourPackage` | Tour packages | `tour` | car, tempo, bus | tour |
+| `busStaff` | Bus & staff transport | `shuttle` | bus, tempo | staff-route, employee-shuttle, tour |
+| `other` | Other services | `custom` | any | custom |
+
+### Booking modes (7)
+
+`self-drive, chauffeur, subscription, shuttle, event, tour, custom`
+
+### Trip types (canonical codes and current wire labels)
+
+| Canonical code | Display label | Legacy wire label still stored/compared today |
+|---|---|---|
+| `local-hourly` | Local Rental (Hourly) | `Local Rental (Hourly)` |
+| `local-package` | Local Package | — |
+| `one-way` | One Way | — |
+| `round-trip` | Round Trip | — |
+| `daily` | Daily Rental | — |
+| `weekly` | Weekly Rental | — |
+| `outstation-oneway` | Outstation One Way | `Outstation One Way` |
+| `outstation-roundtrip` | Outstation Roundtrip | `Outstation Roundtrip` |
+| `airport-pickup` | Airport Pickup | — |
+| `airport-drop` | Airport Drop | — |
+| `airport-transfer` | Airport Transfer | `Airport Transfer` |
+| `monthly` | Monthly Subscription | `Monthly Subscription` |
+| `corporate-daily` | Corporate Daily | — |
+| `employee-shuttle` | Employee Shuttle | — |
+| `monthly-billing` | Monthly Billing | — |
+| `event` | Wedding & Events | — |
+| `tour` | Tour Package | — |
+| `staff-route` | Staff Route | — |
+| `custom` | Custom | — |
+
+**P0 rule:** storage and UI keep emitting the exact legacy wire labels, so behaviour is byte-for-byte unchanged. Normalizers (`normalizeTripType`, `normalizeRentalModel`, `normalizeAssetClass`, `normalizeBookingType`) are shipped and tested now; the migration to canonical codes happens with P1/P3 data migration.
+
+### Normalization helpers
+
+- `normalizeTripType(value)` → canonical `TripTypeCode | undefined` (accepts canonical codes, legacy wire labels and wizard booking tokens such as `hourly`, `local package`, `airport transfer`; bare `outstation` maps to `outstation-roundtrip` to match legacy lead behaviour).
+- `normalizeRentalModel(value)` → rental model code (accepts codes and public lead labels such as `With chauffeur`, `Subscription`, `Wedding / event`).
+- `normalizeAssetClass(value)` → asset class code (accepts codes and onboarding/public labels).
+- `normalizeBookingMode(value)` → booking mode code.
+- `normalizeBookingType(value)` → legacy wizard booking token.
+- `bookingTypeForTripType(value, { fallbackLocal })` → reproduces the wizard/express mapping from lead `tripType` to `bookingType` in one place.
+- `tripTypeLabel(code)` / `legacyTripTypeLabel(code)` → display label / exact wire label.
+
+## Delivery phases
+
+| Phase | Scope | Acceptance |
+|---|---|---|
+| **P0 – Taxonomy** | Canonical registries + legacy normalization in backend and frontend; replace duplicated lists; no behaviour change. | One source of truth; existing suites green; new taxonomy tests pass. |
+| **P1 – Offerings + Settings** | `serviceofferings` collection, CRUD API, tenant defaults, Settings → "Services & pricing" page, migration script with dry-run. | Tenant can enable/disable/configure every model; existing data migrated; old data untouched. |
+| **P2 – Onboarding** | Steps 2/3/4/5 wired to offerings; starter packages per model × asset class; review matrix. | New tenant gets a correct setup for any combination. |
+| **P3 – Booking & pricing** | Single pricing resolver; `assertBookable` in every creation path (strict); rate-card model/trip targeting; dynamic trip fields; portal filtering. | Every enabled model bookable end to end; disabled combos rejected with clear message. |
+| **P4 – Dedicated flows** | Tour itinerary, staff routes + recurring series, wedding event, corporate billing, CaaS link for monthly subscription. | The five partial models become first-class. |
+| **P5 – Custom services** | Tenant-defined rental models/trip types, asset-class matrix editor. | "Anything" configurable without code. |
+
+### P0 work breakdown (this change)
+
+Backend:
+- Add `src/catalog/taxonomy.ts` (constants + normalizers) and `taxonomy.spec.ts`.
+- `onboarding.service.ts` and `settings.service.ts` import canonical lists instead of local copies.
+- No schema, DTO or API behaviour changes.
+
+Frontend:
+- Add `src/features/catalog/taxonomy.ts` and `taxonomy.test.ts`.
+- `onboarding/api.ts` re-exports options/labels from the registry.
+- `PackageForm`, `OnboardingPage`, `PortalQuotePage`, `CustomerSection`, `TripSection`, `useBookingWizard`, `ExpressBookingModal` consume the registry.
+- Public lead-form labels stay unchanged but are sourced from the registry aliases where applicable.
+
+## Phase status
+
+- **P0 – Taxonomy: completed 2026-12-16.**
+  - Backend: `src/catalog/taxonomy.ts` + `taxonomy.spec.ts`; `onboarding.service.ts` and `settings.service.ts` now consume the registry (accepting legacy labels through the normalisers).
+  - Frontend: `src/features/catalog/taxonomy.ts` + `taxonomy.test.ts`; `onboarding/api.ts`, `OnboardingPage`, `PackageForm`, `CustomerSection`, `TripSection`, `useBookingWizard`, `ExpressBookingModal` and `PortalQuotePage` consume the registry. The public marketing lead form (`features/public/components/LeadForm.tsx`) keeps its own public-facing service labels unchanged for P0.
+  - Verification: backend `nest build` clean; backend unit **99 suites / 479 tests** (was 98 / 469); frontend `tsc --noEmit` clean; frontend unit **17 files / 62 tests** (was 16 / 55); eslint 0 errors on changed files.
+  - Stored values, API contracts, pricing and UI copy are unchanged.
+
+### Out of scope for P0
+
+- No new collections, endpoints or schema fields.
+- No change to stored values, pricing, validation strictness or UI copy.
+
+## Risks and mitigations
+
+- **Breaking existing bookings** → P0 changes no stored values; later phases keep new fields optional and migrate with dry-run scripts.
+- **Pricing regressions** → single resolver in P3 with golden tests against current quote/booking totals.
+- **Scope creep** → custom models explicitly deferred to P5; phases 0–3 make the 10 built-ins real first.
+- **CaaS duplication** → monthly subscription stays in the CaaS module and is linked, not rebuilt.
+- **UI complexity** → simple defaults in onboarding; per-service advanced settings collapsed.
+
+## Verification baseline (must stay green)
+
+- Backend unit: 98 suites / 469 tests (baseline before P0).
+- Frontend unit: 16 files / 55 tests (baseline before P0).
+- Playwright desktop: 101 specs / 241 tests; mobile/PWA: 16 tests.
+- Seeded demo baseline untouched (21 customers, 8 drivers, 4 branches, 34 vehicles, 24 leads, 10 roles).
