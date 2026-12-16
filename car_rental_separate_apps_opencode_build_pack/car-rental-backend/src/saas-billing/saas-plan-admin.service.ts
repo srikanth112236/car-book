@@ -4,6 +4,7 @@ import { Model } from 'mongoose';
 import { SaaSPlan, SaaSPlanDocument } from './schemas/saas-plan.schema';
 import { SaaSPromo, SaaSPromoDocument } from './schemas/saas-promo.schema';
 import { TenantCustomDiscount, TenantCustomDiscountDocument } from './schemas/tenant-custom-discount.schema';
+import { invalidateTenantCache } from '../common/security/tenant-cache';
 
 export const SUBSCRIPTION_FEATURES = [
   { key: 'crmBookings', label: 'CRM, quotes & bookings' },
@@ -207,6 +208,7 @@ export class SaasPlanAdminService implements OnModuleInit {
       await plan.save();
       updated.push(code);
     }
+    if (updated.length) invalidateTenantCache();
     return { success: true, updated, message: `Applied recommended limit/feature matrix to ${updated.length} plan(s).` };
   }
 
@@ -255,6 +257,7 @@ export class SaasPlanAdminService implements OnModuleInit {
       { new: true },
     );
     if (!plan) throw new NotFoundException('SaaS Plan not found');
+    invalidateTenantCache();
     return plan;
   }
 

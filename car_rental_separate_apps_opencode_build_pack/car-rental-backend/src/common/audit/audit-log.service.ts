@@ -3,6 +3,7 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Connection, Model } from 'mongoose';
 import * as crypto from 'crypto';
 import { AuditLog, AuditLogDocument } from '../schemas/audit-log.schema';
+import { withAuditCompanyLock } from './audit-lock';
 
 /**
  * Serialize appends per company across every AuditLogService instance in this
@@ -390,49 +391,51 @@ export class AuditLogService {
     after?: any;
   }): Promise<void> {
     try {
-      // Previous must be the latest *hashed* row: legacy/http rows without a
-      // hash are excluded from the chain, so linking to one breaks verify.
-      const previous: any = await this.model
-        .findOne({ companyId: entry.companyId, hash: { $exists: true } })
-        .sort({ createdAt: -1, _id: -1 })
-        .select('hash')
-        .lean();
-      const at = new Date();
-      const created: any = await this.model.create({
-        companyId: entry.companyId,
-        branchId: entry.branchId ?? entry.after?.branchId ?? entry.before?.branchId,
-        actorId: entry.actorId,
-        action: entry.action,
-        entity: entry.entity,
-        entityId: entry.entityId ? String(entry.entityId) : undefined,
-        before: entry.before,
-        after: entry.after,
-        searchText: this.buildSearchText(entry),
-        at,
-        previousHash: previous?.hash,
-      });
-      // Hash the STORED form, not the in-memory payload: Mongoose/BSON storage
-      // normalizes nested objects (e.g. empty {} values are dropped), so hashing
-      // pre-storage content makes verifyChainComplete recompute a different
-      // digest and report a false content-hash break. Re-read, hash exactly as
-      // verify does, then stamp the hash (still inside the per-company queue).
-      const stored: any = await this.model.findById(created._id).lean();
-      if (stored) {
-        const canonical = JSON.stringify({
-          companyId: stored.companyId,
-          branchId: stored.branchId,
-          actorId: stored.actorId,
-          action: stored.action,
-          entity: stored.entity,
-          entityId: stored.entityId,
-          before: stored.before,
-          after: stored.after,
-          at: new Date(stored.at).toISOString(),
-          previousHash: stored.previousHash || null,
+      await withAuditCompanyLock(this.connection, entry.companyId, async () => {
+        // Previous must be the latest *hashed* row: legacy/http rows without a
+        // hash are excluded from the chain, so linking to one breaks verify.
+        const previous: any = await this.model
+          .findOne({ companyId: entry.companyId, hash: { $exists: true } })
+          .sort({ createdAt: -1, _id: -1 })
+          .select('hash')
+          .lean();
+        const at = new Date();
+        const created: any = await this.model.create({
+          companyId: entry.companyId,
+          branchId: entry.branchId ?? entry.after?.branchId ?? entry.before?.branchId,
+          actorId: entry.actorId,
+          action: entry.action,
+          entity: entry.entity,
+          entityId: entry.entityId ? String(entry.entityId) : undefined,
+          before: entry.before,
+          after: entry.after,
+          searchText: this.buildSearchText(entry),
+          at,
+          previousHash: previous?.hash,
         });
-        const hash = crypto.createHash('sha256').update(canonical).digest('hex');
-        await this.model.updateOne({ _id: stored._id }, { $set: { hash } });
-      }
+        // Hash the STORED form, not the in-memory payload: Mongoose/BSON storage
+        // normalizes nested objects (e.g. empty {} values are dropped), so hashing
+        // pre-storage content makes verifyChainComplete recompute a different
+        // digest and report a false content-hash break. Re-read, hash exactly as
+        // verify does, then stamp the hash (still inside the per-company queue).
+        const stored: any = await this.model.findById(created._id).lean();
+        if (stored) {
+          const canonical = JSON.stringify({
+            companyId: stored.companyId,
+            branchId: stored.branchId,
+            actorId: stored.actorId,
+            action: stored.action,
+            entity: stored.entity,
+            entityId: stored.entityId,
+            before: stored.before,
+            after: stored.after,
+            at: new Date(stored.at).toISOString(),
+            previousHash: stored.previousHash || null,
+          });
+          const hash = crypto.createHash('sha256').update(canonical).digest('hex');
+          await this.model.updateOne({ _id: stored._id }, { $set: { hash } });
+        }
+      });
     } catch (e: any) {
       this.logger.warn(`audit write failed: ${e?.message}`);
     }

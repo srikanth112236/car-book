@@ -5,6 +5,7 @@ import { readSession } from '@/lib/api-client';
 import { useAuthStore } from '@/app/store';
 import { useToast } from '@/shared/components/feedback/Toast';
 import { connectSocket, useSocket } from '@/lib/socket';
+import { notifyEntitlementsChanged } from '@/app/entitlements-cache';
 
 interface RealtimeSocketContextType {
   socket: Socket | null;
@@ -48,6 +49,21 @@ export function RealtimeSocketProvider({ children }: { children: ReactNode }) {
       socket.off('connect_error', sync);
     };
   }, [socket]);
+
+  // Live plan/branch entitlement changes: clear cached maps and refetch gates.
+  useEffect(() => {
+    if (!socket) return;
+    const onEntitlementsChanged = (data: any) => {
+      const currentCompany = useAuthStore.getState().user?.companyId;
+      if (data?.companyId && currentCompany && data.companyId !== currentCompany) return;
+      notifyEntitlementsChanged();
+      void queryClient.invalidateQueries();
+    };
+    socket.on('entitlements:changed', onEntitlementsChanged);
+    return () => {
+      socket.off('entitlements:changed', onEntitlementsChanged);
+    };
+  }, [socket, queryClient]);
 
   // Listen to real-time domain events across all roles.
   useEffect(() => {

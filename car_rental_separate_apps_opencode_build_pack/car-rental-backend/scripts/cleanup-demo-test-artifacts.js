@@ -161,6 +161,9 @@ async function main() {
     ],
   };
   const staleTestAuditCount = await db.collection('auditlogs').countDocuments(staleTestAuditFilter);
+  const staleTestAuditLockCount = await db
+    .collection('audit_write_locks')
+    .countDocuments(staleTestAuditFilter);
 
   // Bookings store customerId/vehicleId/driverId as strings; match both the
   // ObjectId and string forms so completed lifecycle bookings are caught too.
@@ -218,6 +221,7 @@ async function main() {
     testTemplates: staleTestTemplates.length,
     testApiKeys: staleTestApiKeys.length,
     testAuditLogs: staleTestAuditCount,
+    testAuditLocks: staleTestAuditLockCount,
     testBookings: staleBookings.length,
     testPayments: stalePaymentCount,
     testInvoices: staleInvoiceCount,
@@ -308,6 +312,9 @@ async function main() {
   if (staleTestAuditCount > 0) {
     await db.collection('auditlogs').deleteMany(staleTestAuditFilter);
   }
+  if (staleTestAuditLockCount > 0) {
+    await db.collection('audit_write_locks').deleteMany(staleTestAuditFilter);
+  }
   if (staleBookingIds.length) {
     await db.collection('payments').deleteMany({
       companyId: COMPANY_ID,
@@ -351,7 +358,7 @@ async function main() {
     await db.collection('bookings').deleteMany({ _id: { $in: staleBookingIds } });
   }
 
-  console.log(`Removed ${plan.customers} test customer(s), ${plan.drivers} test driver(s), ${plan.branches} test branch(es), ${plan.vehicles} test vehicle(s), ${plan.leads} test lead(s), ${plan.testTenants} test tenant(s), ${plan.testStaff} test staff, ${plan.testRoles} test role(s), ${plan.testTemplates} test template(s), ${plan.testApiKeys} test API key(s), ${plan.testAuditLogs} test audit entr${plan.testAuditLogs === 1 ? 'y' : 'ies'}, ${plan.testBookings} test booking(s), ${plan.testPayments} test payment(s), ${plan.testInvoices} test invoice(s), ${plan.testInspections} test inspection(s), ${plan.testRefunds} test refund(s), ${plan.testCreditNotes} test credit note(s).`);
+  console.log(`Removed ${plan.customers} test customer(s), ${plan.drivers} test driver(s), ${plan.branches} test branch(es), ${plan.vehicles} test vehicle(s), ${plan.leads} test lead(s), ${plan.testTenants} test tenant(s), ${plan.testStaff} test staff, ${plan.testRoles} test role(s), ${plan.testTemplates} test template(s), ${plan.testApiKeys} test API key(s), ${plan.testAuditLogs} test audit entr${plan.testAuditLogs === 1 ? 'y' : 'ies'}, ${plan.testAuditLocks} test audit lock(s), ${plan.testBookings} test booking(s), ${plan.testPayments} test payment(s), ${plan.testInvoices} test invoice(s), ${plan.testInspections} test inspection(s), ${plan.testRefunds} test refund(s), ${plan.testCreditNotes} test credit note(s).`);
   await mongoose.disconnect();
 }
 

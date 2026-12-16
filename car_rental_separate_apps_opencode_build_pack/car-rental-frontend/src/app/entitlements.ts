@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { api } from '@/lib/api-client';
 import { useAuthStore } from '@/app/store';
 import { useBranchStore } from '@/app/branch-store';
@@ -7,9 +7,11 @@ import {
   clearInflightEntitlements,
   entitlementCacheKey,
   getCachedEntitlements,
+  getEntitlementRevision,
   getInflightEntitlements,
   setCachedEntitlements,
   setInflightEntitlements,
+  subscribeEntitlementRevision,
   type Entitlements,
 } from '@/app/entitlements-cache';
 
@@ -18,32 +20,38 @@ export type { Entitlements } from '@/app/entitlements-cache';
 export function useEntitlements() {
   const user = useAuthStore((s) => s.user);
   const activeBranchId = useBranchStore((s) => s.activeBranchId);
+  const revision = useSyncExternalStore(
+    subscribeEntitlementRevision,
+    getEntitlementRevision,
+    () => 0,
+  );
   const branchId = activeBranchId && activeBranchId !== 'all' ? activeBranchId : '';
   const cacheKey = entitlementCacheKey(user?.companyId, branchId);
+  const viewKey = `${cacheKey}@${revision}`;
   const [state, setState] = useState<{ key: string; data: Entitlements | null }>(() => ({
-    key: cacheKey,
+    key: viewKey,
     data: getCachedEntitlements(cacheKey) ?? null,
   }));
   const [loading, setLoading] = useState(!getCachedEntitlements(cacheKey));
 
   useEffect(() => {
     if (!user) {
-      setState({ key: cacheKey, data: null });
+      setState({ key: viewKey, data: null });
       setLoading(false);
       return;
     }
     if (user.role === 'DRIVER' || Boolean((user as any)?.isDriver)) {
-      setState({ key: cacheKey, data: null });
+      setState({ key: viewKey, data: null });
       setLoading(false);
       return;
     }
     const cached = getCachedEntitlements(cacheKey);
     if (cached) {
-      setState({ key: cacheKey, data: cached });
+      setState({ key: viewKey, data: cached });
       setLoading(false);
       return;
     }
-    setState({ key: cacheKey, data: null });
+    setState({ key: viewKey, data: null });
     setLoading(true);
     let pending = getInflightEntitlements(cacheKey);
     if (!pending) {
@@ -62,22 +70,22 @@ export function useEntitlements() {
     let active = true;
     pending.then((res) => {
       if (!active) return;
-      setState({ key: cacheKey, data: res });
+      setState({ key: viewKey, data: res });
       setLoading(false);
     });
     return () => {
       active = false;
     };
-  }, [user, cacheKey, branchId]);
+  }, [user, cacheKey, branchId, viewKey, revision]);
 
-  // On a branch switch, never expose the previous branch's entitlement map
-  // even for the one render before the effect runs. Read the target key's
-  // cache entry (or null while loading) synchronously.
+  // On a branch switch or server invalidation, never expose stale data even
+  // for the one render before the effect runs. Read the target key's cache
+  // entry (or null while loading) synchronously.
   const data =
-    state.key === cacheKey
+    state.key === viewKey
       ? state.data
       : getCachedEntitlements(cacheKey) ?? null;
-  const effectiveLoading = loading || state.key !== cacheKey;
+  const effectiveLoading = loading || state.key !== viewKey;
 
   // Stable callbacks: the sidebar memoises its filtered nav on these, so a new
   // function every render would make the menu recompute (and close itself).

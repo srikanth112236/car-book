@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
-import { registerTenantCachePublisher, tenantCache } from '../common/security/tenant-cache';
+import { applyTenantCacheInvalidation, registerTenantCachePublisher } from '../common/security/tenant-cache';
 import { registerRoleCachePublisher, roleCache } from '../common/security/role-cache';
 
 @Injectable()
@@ -42,8 +42,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       });
       this.client.on('message', (channel, message) => {
         if (channel === 'tenant-cache-invalidate') {
-          if (message === '*') tenantCache.clear();
-          else tenantCache.delete(String(message));
+          applyTenantCacheInvalidation(message === '*' ? undefined : String(message));
         }
         if (channel === 'role-cache-invalidate') roleCache.clear();
       });

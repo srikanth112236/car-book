@@ -1582,6 +1582,7 @@ export class SuperadminService implements OnModuleInit {
       { new: true },
     );
     if (!plan) throw new NotFoundException(`SaaS plan '${planCode}' not found`);
+    invalidateTenantCache();
     return { success: true, planCode, features: plan.featureMatrix ?? {}, message: `Feature matrix updated for plan tier '${planCode}'.` };
   }
 

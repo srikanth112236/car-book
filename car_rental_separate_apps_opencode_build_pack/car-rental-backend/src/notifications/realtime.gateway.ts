@@ -1,4 +1,4 @@
-import { Logger, OnModuleDestroy } from '@nestjs/common';
+import { Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   OnGatewayConnection,
@@ -15,6 +15,7 @@ import { createAdapter } from '@socket.io/redis-adapter';
 import Redis from 'ioredis';
 import { RedisService } from '../redis/redis.service';
 import { TenantLifecycleService } from '../common/lifecycle/tenant-lifecycle.service';
+import { onTenantCacheInvalidated } from '../common/security/tenant-cache';
 import { accessTokenFromCookie } from '../auth/auth-cookies';
 import { isPlatformAccount, normalizeRole } from '../common/auth/roles';
 import { User, UserDocument } from '../users/schemas/user.schema';
@@ -47,11 +48,12 @@ function socketOriginAllowed(
  * Rooms: superadmin, support, partner:<id>, company:<companyId>, user:<userId>, customer:<phone>
  */
 @WebSocketGateway({ cors: { origin: socketOriginAllowed, credentials: true }, namespace: 'realtime' })
-export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnModuleDestroy {
+export class RealtimeGateway implements OnModuleInit, OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnModuleDestroy {
   @WebSocketServer() server: Server;
   private readonly logger = new Logger(RealtimeGateway.name);
   private pubClient?: Redis;
   private subClient?: Redis;
+  private unsubscribeTenantInvalidation?: () => void;
 
   constructor(
     private jwt: JwtService,
@@ -63,6 +65,20 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     @InjectModel(Customer.name) private readonly customers: Model<CustomerDocument>,
     private readonly realtimeMetrics: RealtimeMetricsService,
   ) {}
+
+  onModuleInit() {
+    this.unsubscribeTenantInvalidation = onTenantCacheInvalidated((companyId) => {
+      const payload = {
+        companyId: companyId || null,
+        at: new Date().toISOString(),
+      };
+      if (companyId) {
+        this.emitToTenant(companyId, 'entitlements:changed', payload);
+      } else {
+        this.emitToAllTenants('entitlements:changed', payload);
+      }
+    });
+  }
 
   async afterInit(server: Server) {
     if (!this.redis.ready) {
@@ -81,6 +97,8 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
   }
 
   async onModuleDestroy() {
+    this.unsubscribeTenantInvalidation?.();
+    this.unsubscribeTenantInvalidation = undefined;
     await this.pubClient?.quit().catch(() => null);
     await this.subClient?.quit().catch(() => null);
   }
@@ -212,6 +230,9 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
           await client.join(`company:${payload.companyId}`);
         }
         if (!isCustomer && !isDriver) {
+          // All tenant staff get plan/entitlement invalidation events, including
+          // restricted branch staff who do not join the company-wide room.
+          await client.join(`tenant:${payload.companyId}`);
           for (const branchId of payload.branchIds ?? []) {
             if (branchId) await client.join(`branch:${branchId}`);
           }
@@ -240,6 +261,25 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
 
   handleDisconnect(client: Socket) {
     this.logger.log(`socket ${client.id} disconnected`);
+  }
+
+  emitToTenant(companyId: string, event: string, data: any) {
+    try {
+      this.server?.to(`tenant:${companyId}`).emit(event, data);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  emitToAllTenants(event: string, data: any) {
+    try {
+      const adapter: any = (this.server as any)?.sockets?.adapter;
+      const roomKeys = Array.from((adapter?.rooms?.keys?.() ?? []) as Iterable<string>);
+      const rooms = roomKeys.filter((room) => room.startsWith('tenant:'));
+      if (rooms.length) this.server.to(rooms).emit(event, data);
+    } catch {
+      /* ignore */
+    }
   }
 
   emitToCompany(companyId: string, event: string, data: any) {

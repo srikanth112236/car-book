@@ -7,6 +7,7 @@ import { CompanySettings, CompanySettingsDocument } from './schemas/company-sett
 import { AuditLogService } from '../common/audit/audit-log.service';
 import { DEFAULT_CURRENCY, DEFAULT_LOCALE, normalizeCurrency, normalizeLocale } from './locale.constants';
 import { invalidateLocaleCache } from './locale-cache';
+import { invalidateTenantCache } from '../common/security/tenant-cache';
 
 const ALLOWED_FIELDS = [
   'legalName',
@@ -324,6 +325,7 @@ export class BranchConfigService {
       await this.configs.updateOne({ companyId, branchId }, update, { upsert: true });
     }
     this.invalidate(companyId);
+    invalidateTenantCache(companyId);
     await this.auditLog.write({
       companyId,
       actorId,

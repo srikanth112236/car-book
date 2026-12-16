@@ -7,6 +7,8 @@ export interface Entitlements {
 
 const cache = new Map<string, Entitlements>();
 const inflight = new Map<string, Promise<Entitlements | null>>();
+let revision = 0;
+const changeListeners = new Set<() => void>();
 
 export function entitlementCacheKey(companyId: string | undefined, branchId: string): string {
   return `${companyId || 'none'}:${branchId || 'all'}`;
@@ -38,4 +40,28 @@ export function clearInflightEntitlements(key: string): void {
 export function clearEntitlementCache(): void {
   cache.clear();
   inflight.clear();
+}
+
+export function subscribeEntitlementRevision(listener: () => void): () => void {
+  changeListeners.add(listener);
+  return () => {
+    changeListeners.delete(listener);
+  };
+}
+
+export function getEntitlementRevision(): number {
+  return revision;
+}
+
+/** Server push: drop cached maps and re-render/re-fetch active consumers. */
+export function notifyEntitlementsChanged(): void {
+  clearEntitlementCache();
+  revision += 1;
+  for (const listener of changeListeners) {
+    try {
+      listener();
+    } catch {
+      /* ignore listener errors */
+    }
+  }
 }

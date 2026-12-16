@@ -68,7 +68,14 @@ test.describe('Phase 5 · mobile hardening', () => {
 
   test('customer portal: no overflow, controls sized', async ({ page }) => {
     await customerLogin(page);
-    for (const path of ['/customer/dashboard', '/customer/book', '/customer/bookings', '/customer/invoices']) {
+    for (const path of [
+      '/customer/dashboard',
+      '/customer/book',
+      '/customer/bookings',
+      '/customer/invoices',
+      '/customer/rewards',
+      '/customer/profile',
+    ]) {
       await page.goto(path, { waitUntil: 'domcontentloaded' });
       await expect(page.locator('main')).toBeVisible({ timeout: 20_000 });
       await auditPage(page, `customer ${path}`);
@@ -77,7 +84,15 @@ test.describe('Phase 5 · mobile hardening', () => {
 
   test('admin console: no overflow, controls sized', async ({ page }) => {
     await staffLogin(page, 'tenant');
-    for (const path of ['/admin/dashboard', '/admin/bookings', '/admin/approvals', '/admin/vehicles']) {
+    for (const path of [
+      '/admin/dashboard',
+      '/admin/bookings',
+      '/admin/approvals',
+      '/admin/vehicles',
+      '/admin/entitlements',
+      '/admin/audit-logs',
+      '/admin/integrations',
+    ]) {
       await page.goto(path, { waitUntil: 'domcontentloaded' });
       await expect(page.locator('main')).toBeVisible({ timeout: 20_000 });
       await auditPage(page, `admin ${path}`);
@@ -86,8 +101,10 @@ test.describe('Phase 5 · mobile hardening', () => {
 
   test('driver duty console: no overflow, controls sized', async ({ page }) => {
     await staffLogin(page, 'driver');
-    await page.goto('/driver/duty', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('main')).toBeVisible({ timeout: 20_000 });
-    await auditPage(page, 'driver /driver/duty');
+    for (const path of ['/driver/duty', '/driver/profile', '/driver/notifications']) {
+      await page.goto(path, { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('main')).toBeVisible({ timeout: 20_000 });
+      await auditPage(page, `driver ${path}`);
+    }
   });
 });
