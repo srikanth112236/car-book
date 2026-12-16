@@ -92,6 +92,7 @@ test.describe('Phase 5 · mobile hardening', () => {
       '/admin/entitlements',
       '/admin/audit-logs',
       '/admin/integrations',
+      '/admin/leads/pipeline',
     ]) {
       await page.goto(path, { waitUntil: 'domcontentloaded' });
       await expect(page.locator('main')).toBeVisible({ timeout: 20_000 });

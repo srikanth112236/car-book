@@ -1,0 +1,167 @@
+{
+  "generatedAt": "2026-12-16T11:05:53.634Z",
+  "results": [
+    {
+      "name": "sidebar accordion opens each top-level group",
+      "ok": true,
+      "detail": {
+        "groups": 8,
+        "opened": [
+          "CRM",
+          "Bookings",
+          "Fleet",
+          "Subscriptions (CaaS)",
+          "Finance",
+          "Marketing",
+          "Website",
+          "Settings"
+        ]
+      }
+    },
+    {
+      "name": "sidebar collapse and expand persists state",
+      "ok": true,
+      "detail": {
+        "collapsed": "1",
+        "labelAfterCollapse": "Expand sidebar",
+        "expanded": "0"
+      }
+    },
+    {
+      "name": "header global search accepts and clears input",
+      "ok": true,
+      "detail": {
+        "typed": "BK-001",
+        "cleared": ""
+      }
+    },
+    {
+      "name": "header branch selector changes to HSR and back to all",
+      "ok": true,
+      "detail": {
+        "options": [
+          {
+            "value": "all",
+            "text": "All Cities & Multi-Branch View"
+          },
+          {
+            "value": "6ab0f5aa9bcb3a0587bcbe32",
+            "text": "Default · HSR Hub"
+          },
+          {
+            "value": "6ab0f5aa9bcb3a0587bcbe33",
+            "text": "Hub · Koramangala Hub"
+          },
+          {
+            "value": "6ab0f5aa9bcb3a0587bcbe34",
+            "text": "Hub · Hyderabad Central Hub"
+          },
+          {
+            "value": "6ab0f5aa9bcb3a0587bcbe35",
+            "text": "Hub · RGIA Airport Hub"
+          }
+        ],
+        "hsrSelected": "6ab0f5aa9bcb3a0587bcbe32",
+        "restored": "all"
+      }
+    },
+    {
+      "name": "header language switch to Hindi and back to English",
+      "ok": true,
+      "detail": {
+        "options": [
+          {
+            "value": "en-IN",
+            "text": "English (India)"
+          },
+          {
+            "value": "en-US",
+            "text": "English (US)"
+          },
+          {
+            "value": "en-GB",
+            "text": "English (UK)"
+          },
+          {
+            "value": "hi-IN",
+            "text": "हिन्दी"
+          }
+        ],
+        "selectedHi": "hi-IN",
+        "navTextHi": "डैशबोर्ड\nकमांड सेंटर\nकंट्रोल सेंटर\nओनर डैशबोर्ड\nस्वीकृतियाँ\nइस डिवाइस पर सहेजा गया\nग्राहक प्रबंधन\nबुकिंग्स\nफ्लीट\nसदस्यता",
+        "restored": "en-IN"
+      }
+    },
+    {
+      "name": "header display currency switch to USD and back to INR",
+      "ok": true,
+      "detail": {
+        "options": [
+          {
+            "value": "INR",
+            "text": "INR"
+          },
+          {
+            "value": "USD",
+            "text": "USD"
+          },
+          {
+            "value": "EUR",
+            "text": "EUR"
+          },
+          {
+            "value": "GBP",
+            "text": "GBP"
+          }
+        ],
+        "usd": "USD",
+        "bodyUsd": "🚘\nCAAS & CHAUFFEUR ENGINE\nDaily Feature Spotlight\nCar-as-a-Service & Chauffeur Duty Management\n\nDeploy premium luxury vehicles with verified chauffeurs, digita",
+        "restored": "INR"
+      }
+    },
+    {
+      "name": "header notifications popover opens and Escape closes",
+      "ok": true,
+      "detail": {
+        "dialogs": 0,
+        "popoverSample": " 99+ Notifications\n6193 unread\nLive\nMark all as read\n\nUpcoming booking reminder\n\nBOOKING\n\nReminder: booking BK-001328 is scheduled for 17 Dec 2026, 3:00 pm (UI Origin 097GCLU8 to UI Destination 097GCLU8).\n\n1h ago\n\nUpcoming booking reminder\n"
+      }
+    },
+    {
+      "name": "logout exits to login and re-login restores admin",
+      "ok": true,
+      "detail": {
+        "loginUrl": "http://localhost:5174/login",
+        "backTo": "http://localhost:5174/admin/dashboard"
+      }
+    },
+    {
+      "name": "mobile sidebar drawer opens, navigates and closes",
+      "ok": true,
+      "detail": {
+        "menuVisible": true,
+        "closeVisible": true,
+        "afterNav": "/admin/command-center",
+        "menuOpenAfter": "fixed inset-0 z-40 md:hidden transition-opacity duration-300 opacity-0 pointer-events-none"
+      }
+    },
+    {
+      "name": "no dead seeded sample document links remain in Documents UI",
+      "ok": true,
+      "detail": {
+        "deadSampleLinks": 0
+      }
+    },
+    {
+      "name": "CSP frame-ancestors console warning is gone",
+      "ok": true,
+      "detail": {
+        "frameAncestorsWarnings": 0,
+        "otherConsoleErrors": [
+          "Failed to load resource: the server responded with a status of 400 (Bad Request)"
+        ],
+        "pageErrors": []
+      }
+    }
+  ]
+}

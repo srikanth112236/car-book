@@ -47,6 +47,45 @@ describe('MessagingSettingsService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('preserves sender verification and secrets when identity fields are unchanged', async () => {
+    const authTokenEnc = encryptValue('existing-token');
+    const existing = {
+      enabled: true,
+      provider: 'twilio',
+      from: '+911234567890',
+      accountSidEnc: encryptValue('AC123'),
+      authTokenEnc,
+      dltEntityId: '100129384726',
+      dltSenderId: 'WHEELH',
+      senderVerified: true,
+      senderVerifiedAt: new Date(),
+      verificationMethod: 'local_validation',
+    };
+    const { svc, model } = settings({ sms: existing });
+    await svc.updateChannel('comp1', 'owner@example.com', 'sms', {
+      enabled: true,
+      provider: 'twilio',
+      from: '+911234567890',
+      dltEntityId: '100129384726',
+      dltSenderId: 'WHEELH',
+    });
+    const saved = model.findOneAndUpdate.mock.calls[0][1].$set.sms;
+    expect(saved.authTokenEnc).toBe(authTokenEnc);
+    expect(saved.senderVerified).toBe(true);
+    expect(saved.senderVerifiedAt).toBeInstanceOf(Date);
+
+    const changed = settings({ sms: existing });
+    await changed.svc.updateChannel('comp1', 'owner@example.com', 'sms', {
+      enabled: true,
+      provider: 'twilio',
+      from: '+911234567890',
+      authToken: 'new-token',
+    });
+    const updated = changed.model.findOneAndUpdate.mock.calls[0][1].$set.sms;
+    expect(updated.senderVerified).toBe(false);
+    expect(updated.verificationMethod).toBeUndefined();
+  });
+
   it('encrypts credentials at rest and never returns them', async () => {
     const { svc, model } = settings(null);
     await svc.updateChannel('comp1', 'owner@example.com', 'sms', {

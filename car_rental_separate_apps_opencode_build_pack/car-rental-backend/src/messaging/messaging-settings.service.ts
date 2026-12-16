@@ -231,14 +231,24 @@ export class MessagingSettingsService {
         );
       }
     }
-    // Any identity/credential change requires sender verification again.
+    // Any actual identity/credential change requires sender verification
+    // again. Saving unchanged fields (or re-saving with masked blanks omitted)
+    // must preserve the existing verification.
+    const changed = (value: any, oldValue: any) =>
+      String(value ?? '').trim() !== String(oldValue ?? '').trim();
     const identityChanged =
-      dto.provider !== undefined ||
-      dto.from !== undefined ||
-      dto.dltSenderId !== undefined ||
-      dto.dltEntityId !== undefined ||
-      dto.phoneNumberId !== undefined ||
-      SECRET_FIELDS[channel].some((field) => dto[field] !== undefined);
+      (dto.provider !== undefined &&
+        String(dto.provider || '').toLowerCase() !== String(existing.provider || '').toLowerCase()) ||
+      (dto.from !== undefined && changed(dto.from, existing.from)) ||
+      (dto.dltSenderId !== undefined && changed(dto.dltSenderId, existing.dltSenderId)) ||
+      (dto.dltEntityId !== undefined && changed(dto.dltEntityId, existing.dltEntityId)) ||
+      (dto.phoneNumberId !== undefined && changed(dto.phoneNumberId, existing.phoneNumberId)) ||
+      SECRET_FIELDS[channel].some((field) => {
+        if (dto[field] === undefined) return false;
+        const value = String(dto[field] ?? '').trim();
+        if (!value) return Boolean(existing[`${field}Enc`]);
+        return true;
+      });
     if (identityChanged) {
       row.senderVerified = false;
       delete row.senderVerifiedAt;

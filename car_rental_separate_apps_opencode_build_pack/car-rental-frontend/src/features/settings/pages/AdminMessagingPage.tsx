@@ -157,9 +157,27 @@ export function AdminMessagingPage() {
   const save = async (channel: Channel) => {
     setBusy(`${channel}-save`);
     try {
+      const payload: Record<string, any> = {
+        ...forms[channel],
+        enabled: enabled[channel],
+      };
+      // The API returns masked URLs/secrets only as booleans. Blank inputs
+      // mean "keep the configured value" — never send empty strings, which
+      // the API interprets as deleting the stored credential.
+      for (const field of [
+        'apiKey',
+        'accountSid',
+        'authToken',
+        'token',
+        'metaVerifyToken',
+        'webhookUrl',
+        'webhookToken',
+      ]) {
+        if (!String(payload[field] ?? '').trim()) delete payload[field];
+      }
       await api(`/messaging/settings/${channel}`, {
         method: 'POST',
-        body: { ...forms[channel], enabled: enabled[channel] },
+        body: payload,
       });
       toast(`${CHANNEL_TITLES[channel]} settings saved`, 'ok');
       await load();
@@ -438,11 +456,18 @@ export function AdminMessagingPage() {
             {form.provider === 'webhook' && (
               <>
                 <label className="space-y-1 text-xs font-semibold text-ink-soft">
-                  <span>Provider webhook URL (HTTPS)</span>
+                  <span>
+                    Provider webhook URL (HTTPS){' '}
+                    {row?.webhookConfigured ? '(configured — leave blank to keep)' : ''}
+                  </span>
                   <Input
                     value={form.webhookUrl}
                     onChange={(event) => update(channel, 'webhookUrl', event.target.value)}
-                    placeholder="https://gateway.example.com/send"
+                    placeholder={
+                      row?.webhookConfigured
+                        ? 'Leave blank to keep the configured URL'
+                        : 'https://gateway.example.com/send'
+                    }
                   />
                 </label>
                 <label className="space-y-1 text-xs font-semibold text-ink-soft">

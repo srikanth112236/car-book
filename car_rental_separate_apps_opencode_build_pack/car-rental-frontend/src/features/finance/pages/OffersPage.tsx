@@ -83,7 +83,7 @@ export function OffersPage() {
                 </span>
                 <div className="flex items-center gap-1">
                   {o.status === 'active' ? (
-                    <Button variant="secondary" size="sm" onClick={() => setStatus({ id: o._id, status: 'paused' })}>
+                    <Button variant="secondary" size="sm" onClick={() => setStatus({ id: o._id, status: 'inactive' })}>
                       Pause
                     </Button>
                   ) : (

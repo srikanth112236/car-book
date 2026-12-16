@@ -463,10 +463,10 @@ async function runSeeder() {
       status: vm.status,
       currentKm: vm.km,
       documents: [
-        { type: 'Registration Certificate (RC)', expiry: '2034-03-31', fileUrl: '/uploads/sample-rc.pdf' },
-        { type: 'Comprehensive Insurance', expiry: insuranceExpiry, fileUrl: '/uploads/sample-insurance.pdf' },
-        { type: 'Pollution Under Control (PUC)', expiry: new Date(Date.now() + 25 * 86400000).toISOString().split('T')[0], fileUrl: '/uploads/sample-puc.pdf' },
-        { type: 'Commercial Fitness Permit', expiry: '2028-09-30', fileUrl: '/uploads/sample-fitness.pdf' },
+        { type: 'Registration Certificate (RC)', expiry: '2034-03-31' },
+        { type: 'Comprehensive Insurance', expiry: insuranceExpiry },
+        { type: 'Pollution Under Control (PUC)', expiry: new Date(Date.now() + 25 * 86400000).toISOString().split('T')[0] },
+        { type: 'Commercial Fitness Permit', expiry: '2028-09-30' },
       ],
       maintenance: [
         { type: 'Regular Service & Engine Oil Flush', date: '2026-07-15', odometer: vm.km - 4000, cost: 4800, vendor: 'Authorized Service Hub' },

@@ -137,6 +137,10 @@ export const AiOptimizerPage: React.FC = () => {
       const isDispatchableStatus = ['Pending', 'Confirmed', 'Draft'].includes(b.status);
       if (!isDispatchableStatus) return false;
 
+      // Relay parents are assigned per relay leg (Relay dispatch), never as a
+      // single vehicle/driver assignment on the parent journey.
+      if (b.isRelay) return false;
+
       if (onlyUnassigned) {
         return !b.driverId || b.status === 'Confirmed' || b.status === 'Pending';
       }

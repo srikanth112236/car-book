@@ -32,7 +32,7 @@ export function PipelineBoard({
 
   if (loading) {
     return (
-      <div className="flex gap-3 overflow-x-auto">
+      <div className="flex gap-3 overflow-x-auto pb-4 snap-x [contain:paint]">
         {Array.from({ length: 4 }).map((_, i) => (
           <Skeleton key={i} className="h-64 w-72 shrink-0" />
         ))}
@@ -45,7 +45,7 @@ export function PipelineBoard({
   }
 
   return (
-    <div className="flex gap-3 overflow-x-auto pb-4 snap-x">
+    <div className="flex gap-3 overflow-x-auto pb-4 snap-x [contain:paint]">
       {PIPELINE_COLUMNS.map((status) => (
         <PipelineColumn
           key={status}

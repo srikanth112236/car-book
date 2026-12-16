@@ -293,9 +293,9 @@ async function seedDemoTenant() {
       mainImage: vm.mainImg,
       images: vm.images,
       documents: [
-        { type: 'Registration Certificate (RC)', expiry: '2034-03-31', fileRef: '/uploads/sample-rc.pdf' },
-        { type: 'Comprehensive Insurance', expiry: new Date(Date.now() + 180 * 86400000).toISOString().split('T')[0], fileRef: '/uploads/sample-insurance.pdf' },
-        { type: 'Pollution Under Control (PUC)', expiry: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0], fileRef: '/uploads/sample-puc.pdf' },
+        { type: 'Registration Certificate (RC)', expiry: '2034-03-31' },
+        { type: 'Comprehensive Insurance', expiry: new Date(Date.now() + 180 * 86400000).toISOString().split('T')[0] },
+        { type: 'Pollution Under Control (PUC)', expiry: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0] },
       ],
       maintenance: [
         { type: 'Regular Maintenance & Engine Oil Flush', date: '2026-07-15', km: vm.km - 3500, cost: 4500, vendor: 'Authorized Service Center' },
