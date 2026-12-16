@@ -52,6 +52,27 @@ export function matchPackageCategory(pkgCategory?: string, target?: string): boo
   return false;
 }
 
+/** Resolve a backend category name (e.g. "Executive Sedan") to the wizard's
+ * short dropdown option ("Sedan") while keeping unknown names intact. */
+function wizardCategoryFor(name?: string): string {
+  if (!name) return '';
+  return CATEGORIES.find((c) => matchPackageCategory(name, c)) ?? name;
+}
+
+/** Load vehicle categories once so raw category IDs from vehicles can be mapped
+ * back to their human-readable names for filtering, labels and package matching. */
+function useVehicleCategoryNames() {
+  const { data: rows = [] } = useQuery({
+    queryKey: ['lookup', 'vehicle-categories'],
+    queryFn: () =>
+      api<any[]>('/vehicle-categories').then((r: any) => (Array.isArray(r) ? r : r?.data ?? [])),
+  });
+  const byId = new Map<string, string>(
+    rows.map((c: any) => [String(c._id), String(c.name || c.code || '')]),
+  );
+  return (categoryId?: string) => (categoryId ? byId.get(String(categoryId)) || '' : '');
+}
+
 interface VehicleOption {
   _id: string;
   registrationNumber: string;
@@ -74,10 +95,13 @@ export function VehicleSection({ wizard }: { wizard: WizardApi }) {
       ),
     enabled: can('vehicles.view'),
   });
+  const categoryNameFor = useVehicleCategoryNames();
 
   const matchCategory = (catId?: string, target?: string) => {
     if (!target) return true;
     if (!catId) return false;
+    const resolved = categoryNameFor(catId);
+    if (resolved) return matchPackageCategory(resolved, target);
     const c1 = catId.toLowerCase().replace(/[^a-z0-9]/g, '');
     const c2 = target.toLowerCase().replace(/[^a-z0-9]/g, '');
     return c1.includes(c2) || c2.includes(c1);
@@ -227,11 +251,18 @@ export function VehicleSection({ wizard }: { wizard: WizardApi }) {
                 value={state.vehicleId}
                 onChange={(v) => {
                   const picked = allVehicles.find((veh) => veh._id === v);
-                  const pickedClass = picked?.assetClass || classFromCategory(picked?.categoryId);
-                  if (picked?.categoryId && state.vehicleCategory && !matchPackageCategory(picked.categoryId, state.vehicleCategory) && !matchPackageCategory(state.vehicleCategory, picked.categoryId)) {
+                  const pickedCategoryName = categoryNameFor(picked?.categoryId);
+                  const pickedCategory = wizardCategoryFor(pickedCategoryName) || state.vehicleCategory;
+                  const pickedClass = picked?.assetClass || classFromCategory(pickedCategoryName || pickedCategory);
+                  if (
+                    picked?.categoryId &&
+                    state.vehicleCategory &&
+                    pickedCategoryName &&
+                    !matchPackageCategory(pickedCategoryName, state.vehicleCategory)
+                  ) {
                     // Vehicle belongs to a different family (e.g. picked SUV while
                     // dropdown says Sedan) — follow the vehicle so its plans/prices show.
-                    patch({ vehicleId: v, vehicleCategory: picked.categoryId, assetClass: pickedClass, packageId: '' });
+                    patch({ vehicleId: v, vehicleCategory: pickedCategory, assetClass: pickedClass, packageId: '' });
                   } else {
                     patch({ vehicleId: v, ...(pickedClass ? { assetClass: pickedClass } : {}) });
                   }
@@ -239,7 +270,7 @@ export function VehicleSection({ wizard }: { wizard: WizardApi }) {
                 placeholder={`Choose from ${filtered.length} Available ${showAllVehicles ? 'fleet' : state.vehicleCategory} vehicle(s)`}
                 options={filtered.map((v) => ({
                   value: v._id,
-                  label: `${v.registrationNumber}${v.model ? ` · ${v.model}` : ''}${v.categoryId ? ` (${v.categoryId})` : ''} · ${v.status}`,
+                  label: `${v.registrationNumber}${v.model ? ` · ${v.model}` : ''}${v.categoryId ? ` (${categoryNameFor(v.categoryId) || v.categoryId})` : ''} · ${v.status}`,
                 }))}
               />
             </div>
@@ -425,8 +456,8 @@ export function VehicleLiveStatus({ vehicleId, scheduledAt }: { vehicleId: strin
 
 export function PackageSection({ wizard }: { wizard: WizardApi }) {
   const { state, patch } = wizard;
-  const { data: packages, isLoading } = usePackages((state as any).branchId);
   const { activeBranchId } = useBranchStore();
+  const { data: packages, isLoading } = usePackages(activeBranchId);
   const { data: rateCards = [] } = useQuery({
     queryKey: ['rate-cards', activeBranchId],
     queryFn: () =>
@@ -472,8 +503,10 @@ export function PackageSection({ wizard }: { wizard: WizardApi }) {
         (r) => r.data ?? [],
       ),
   });
-  const selectedVehicleCategory =
-    allVehicles.find((v) => v._id === state.vehicleId)?.categoryId ?? '';
+  const categoryNameFor = useVehicleCategoryNames();
+  const selectedVehicleCategory = categoryNameFor(
+    allVehicles.find((v) => v._id === state.vehicleId)?.categoryId,
+  );
 
   const targets = [state.vehicleCategory, selectedVehicleCategory].filter(Boolean);
   const all = ((packages as any[]) ?? []).filter((p: any) => p.active !== false);

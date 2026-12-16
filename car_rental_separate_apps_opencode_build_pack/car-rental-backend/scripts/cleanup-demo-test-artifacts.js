@@ -127,10 +127,31 @@ async function main() {
   const staleTestStaffIds = staleTestStaff.map((u) => String(u._id));
   const staleTestRoles = await db
     .collection('roles')
-    .find({ companyId: COMPANY_ID, name: /^E2E Role Sync/i })
+    .find({ companyId: COMPANY_ID, $or: [{ name: /^E2E Role Sync/i }, { name: /Probe Role$/i, status: 'deleted' }] })
     .project({ _id: 1 })
     .toArray();
   const staleTestRoleIds = staleTestRoles.map((r) => r._id);
+
+  // Bookings created by automated tests (linked to stale test customers /
+  // drivers / vehicles, or explicitly cancelled during test cleanup).
+  const bookingOr = [];
+  if (staleCustomerIds.length) bookingOr.push({ customerId: { $in: staleCustomerIds } });
+  if (staleVehicleIds.length) bookingOr.push({ vehicleId: { $in: staleVehicleIds } });
+  if (staleDriverIds.length) bookingOr.push({ driverId: { $in: staleDriverIds } });
+  bookingOr.push({ 'cancellation.reason': /^(E2E |e2e |api probe cleanup)/ });
+  const staleBookings = await db
+    .collection('bookings')
+    .find({ companyId: COMPANY_ID, $or: bookingOr })
+    .project({ _id: 1 })
+    .toArray();
+  const staleBookingIds = staleBookings.map((b) => b._id);
+  const staleBookingRefs = [...staleBookingIds, ...staleBookings.map((b) => String(b._id))];
+  const stalePaymentCount = await db
+    .collection('payments')
+    .countDocuments({ companyId: COMPANY_ID, bookingId: { $in: staleBookingRefs } });
+  const staleInvoiceCount = await db
+    .collection('invoices')
+    .countDocuments({ companyId: COMPANY_ID, bookingId: { $in: staleBookingRefs } });
 
   const plan = {
     customers: staleCustomers.length,
@@ -141,6 +162,9 @@ async function main() {
     testTenants: staleTenants.length,
     testStaff: staleTestStaff.length,
     testRoles: staleTestRoles.length,
+    testBookings: staleBookings.length,
+    testPayments: stalePaymentCount,
+    testInvoices: staleInvoiceCount,
   };
   console.log(`Demo artifact cleanup (${APPLY ? 'APPLY' : 'dry-run'}) for ${COMPANY_ID}`);
   console.log(JSON.stringify(plan));
@@ -216,8 +240,27 @@ async function main() {
   if (staleTestRoleIds.length) {
     await db.collection('roles').deleteMany({ _id: { $in: staleTestRoleIds } });
   }
+  if (staleBookingIds.length) {
+    await db.collection('payments').deleteMany({
+      companyId: COMPANY_ID,
+      bookingId: { $in: staleBookingRefs },
+    });
+    await db.collection('invoices').deleteMany({
+      companyId: COMPANY_ID,
+      bookingId: { $in: staleBookingRefs },
+    });
+    await db.collection('rides').deleteMany({
+      companyId: COMPANY_ID,
+      bookingId: { $in: staleBookingIds.map(String) },
+    });
+    await db.collection('availability_slots').deleteMany({
+      companyId: COMPANY_ID,
+      bookingId: { $in: staleBookingIds.map(String) },
+    });
+    await db.collection('bookings').deleteMany({ _id: { $in: staleBookingIds } });
+  }
 
-  console.log(`Removed ${plan.customers} test customer(s), ${plan.drivers} test driver(s), ${plan.branches} test branch(es), ${plan.vehicles} test vehicle(s), ${plan.leads} test lead(s), ${plan.testTenants} test tenant(s), ${plan.testStaff} test staff, ${plan.testRoles} test role(s).`);
+  console.log(`Removed ${plan.customers} test customer(s), ${plan.drivers} test driver(s), ${plan.branches} test branch(es), ${plan.vehicles} test vehicle(s), ${plan.leads} test lead(s), ${plan.testTenants} test tenant(s), ${plan.testStaff} test staff, ${plan.testRoles} test role(s), ${plan.testBookings} test booking(s), ${plan.testPayments} test payment(s), ${plan.testInvoices} test invoice(s).`);
   await mongoose.disconnect();
 }
 

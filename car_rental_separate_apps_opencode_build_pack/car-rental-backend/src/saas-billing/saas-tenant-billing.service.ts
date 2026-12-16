@@ -606,6 +606,21 @@ export class SaasTenantBillingService {
       plan = await this.planModel.findById(tenant.currentPlanId).lean().catch(() => null);
       if (!plan) plan = await this.planModel.findOne({ code: tenant.currentPlanId }).lean();
     }
+    // Keep the UI entitlement map aligned with QuotaService.resolveFeature:
+    // legacy featureflags -> plan featureMatrix -> tenant featureOverrides.
+    const flagRows: any[] = await (this.tenantModel as any).db
+      .collection('featureflags')
+      .find({ companyId: u.companyId })
+      .toArray()
+      .catch(() => []);
+    const legacyFeatures: Record<string, boolean> = {};
+    for (const row of flagRows) {
+      if (row?.key) legacyFeatures[String(row.key)] = Boolean(row.enabled);
+    }
+    const overrideFeatures: Record<string, boolean> = {};
+    for (const [key, value] of Object.entries(tenant?.featureOverrides || {})) {
+      if (value !== null && value !== undefined) overrideFeatures[key] = Boolean(value);
+    }
     return {
       tenantStatus: tenant?.status || 'unknown',
       plan: plan ? {
@@ -628,8 +643,9 @@ export class SaasTenantBillingService {
         apiCallsPerMonth: Number(plan?.apiCallsPerMonth ?? 0),
       },
       features: {
+        ...legacyFeatures,
         ...(plan?.featureMatrix || {}),
-        ...(tenant?.featureOverrides || {}),
+        ...overrideFeatures,
       },
       usage: usageSnapshot?.usage || {},
       overrides: {

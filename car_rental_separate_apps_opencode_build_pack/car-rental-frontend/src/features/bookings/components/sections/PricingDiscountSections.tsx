@@ -3,6 +3,7 @@ import { useCreateQuote, useValidateCoupon } from '@/features/bookings/hooks/use
 import { Button } from '@/shared/components/ui/Button';
 import { Input } from '@/shared/components/ui/Input';
 import { Badge } from '@/shared/components/ui/Badge';
+import { useBranchStore } from '@/app/branch-store';
 import type { WizardApi } from '@/features/bookings/hooks/useBookingWizard';
 import { buildTrip } from '@/features/bookings/hooks/useBookingWizard';
 
@@ -27,9 +28,10 @@ export function driverDaysFor(state: {
 }
 
 /** The payload that produces a server-priced quote for the current wizard state. */
-export function quoteInputFromState(state: any) {
+export function quoteInputFromState(state: any, branchId?: string) {
   const num = (v: string) => (v && Number(v) > 0 ? Number(v) : undefined);
   return {
+    branchId: branchId && branchId !== 'all' ? branchId : undefined,
     customerId: state.customerId || undefined,
     leadId: state.leadId || undefined,
     bookingType: state.bookingType,
@@ -56,6 +58,7 @@ export function quoteInputFromState(state: any) {
 
 export function PricingSection({ wizard }: { wizard: WizardApi }) {
   const { state, patch, trip, quote, setQuote, setStep } = wizard;
+  const { activeBranchId } = useBranchStore();
   const { mutate: createQuote, isPending } = useCreateQuote();
   const [customizing, setCustomizing] = useState(false);
   const [calcSig, setCalcSig] = useState<string | null>(null);
@@ -92,7 +95,7 @@ export function PricingSection({ wizard }: { wizard: WizardApi }) {
   const calculate = () => {
     const sigAtClick = pricingSig;
     createQuote(
-      quoteInputFromState(state),
+      quoteInputFromState(state, activeBranchId),
       {
         onSuccess: (q) => {
           setQuote(q);
@@ -221,6 +224,7 @@ export function PricingSection({ wizard }: { wizard: WizardApi }) {
 
 export function DiscountSection({ wizard }: { wizard: WizardApi }) {
   const { state, patch, quote, setQuote } = wizard;
+  const { activeBranchId } = useBranchStore();
   const { mutate: validate, data, isPending: validating, reset } = useValidateCoupon();
   const { mutate: createQuote, isPending: pricing } = useCreateQuote();
   const busy = validating || pricing;
@@ -246,7 +250,7 @@ export function DiscountSection({ wizard }: { wizard: WizardApi }) {
           // Re-price a fresh server quote with the code. The quote snapshot is
           // what the booking later converts, so the discount cannot be edited.
           createQuote(
-            { ...quoteInputFromState(state), discountCode: code },
+            { ...quoteInputFromState(state, activeBranchId), discountCode: code },
             {
               onSuccess: (q) => {
                 setQuote(q);

@@ -697,6 +697,7 @@ export function DriverForm({ initialData, onDone }: DriverFormProps) {
 
             {activeTab !== 'payroll' ? (
               <Button
+                key="driver-wizard-next"
                 type="button"
                 onClick={handleNextStep}
                 className="bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs shadow-xs"
@@ -706,7 +707,12 @@ export function DriverForm({ initialData, onDone }: DriverFormProps) {
                 {activeTab === 'verification' && 'Next: Hub & Payroll →'}
               </Button>
             ) : (
-              <Button type="submit" loading={isPending} className="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-xs">
+              <Button
+                key="driver-wizard-save"
+                type="submit"
+                loading={isPending}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-xs"
+              >
                 {isEditing ? 'Update Driver Profile ✓' : 'Save New Driver →'}
               </Button>
             )}
