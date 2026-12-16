@@ -15,6 +15,16 @@ export type LifecycleDecision = {
 
 const DEFAULT_WHITELIST = ['/saas', '/auth', '/settings/export', '/tenant-support', '/users/profile', '/users/me', '/health'];
 
+/** Normalize Express/Nest request paths to the app-relative form used by whitelists. */
+export function normalizeLifecyclePath(raw: string): string {
+  return (
+    String(raw || '/')
+      .split('?')[0]
+      .toLowerCase()
+      .replace(/^\/api(?:\/v\d+)?/, '') || '/'
+  );
+}
+
 @Injectable()
 export class TenantLifecycleService {
   constructor(
@@ -36,7 +46,7 @@ export class TenantLifecycleService {
       return { allowed: true, readOnly: false, tenant: null, daysPastExpiry: 0, graceDays: 3 };
     }
 
-    const path = String(opts.path || '/').toLowerCase().split('?')[0];
+    const path = normalizeLifecyclePath(String(opts.path || '/'));
     const method = String(opts.method || 'GET').toUpperCase();
     const write = opts.write === true || ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
     const config: any = await this.platform.findOne({ configKey: 'global_config' }).lean().catch(() => null);

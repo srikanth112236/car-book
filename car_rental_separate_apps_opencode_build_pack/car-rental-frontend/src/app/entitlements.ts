@@ -1,20 +1,25 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api-client';
 import { useAuthStore } from '@/app/store';
+import { useBranchStore } from '@/app/branch-store';
 
 export interface Entitlements {
   plan?: { code?: string; name?: string } | null;
   limits?: Record<string, number>;
   features?: Record<string, boolean>;
+  branchId?: string | null;
 }
 
-let cached: Entitlements | null = null;
-let inflight: Promise<Entitlements | null> | null = null;
+const cache = new Map<string, Entitlements>();
+const inflight = new Map<string, Promise<Entitlements | null>>();
 
 export function useEntitlements() {
   const user = useAuthStore((s) => s.user);
-  const [data, setData] = useState<Entitlements | null>(cached);
-  const [loading, setLoading] = useState(!cached);
+  const activeBranchId = useBranchStore((s) => s.activeBranchId);
+  const branchId = activeBranchId && activeBranchId !== 'all' ? activeBranchId : '';
+  const cacheKey = `${user?.companyId || 'none'}:${branchId || 'all'}`;
+  const [data, setData] = useState<Entitlements | null>(() => cache.get(cacheKey) ?? null);
+  const [loading, setLoading] = useState(!cache.has(cacheKey));
 
   useEffect(() => {
     if (!user) {
@@ -27,24 +32,29 @@ export function useEntitlements() {
       setLoading(false);
       return;
     }
+    const cached = cache.get(cacheKey);
     if (cached) {
       setData(cached);
       setLoading(false);
       return;
     }
-    if (!inflight) {
-      inflight = api<Entitlements>('/saas/entitlements')
+    setLoading(true);
+    let pending = inflight.get(cacheKey);
+    if (!pending) {
+      const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : '';
+      pending = api<Entitlements>(`/saas/entitlements${query}`)
         .then((res) => {
-          cached = res;
+          cache.set(cacheKey, res);
           return res;
         })
         .catch(() => null)
         .finally(() => {
-          inflight = null;
+          inflight.delete(cacheKey);
         });
+      inflight.set(cacheKey, pending);
     }
     let active = true;
-    inflight.then((res) => {
+    pending.then((res) => {
       if (!active) return;
       setData(res);
       setLoading(false);
@@ -52,7 +62,7 @@ export function useEntitlements() {
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [user, cacheKey, branchId]);
 
   // Stable callbacks: the sidebar memoises its filtered nav on these, so a new
   // function every render would make the menu recompute (and close itself).
@@ -68,5 +78,6 @@ export function useEntitlements() {
 }
 
 export function clearEntitlementCache() {
-  cached = null;
+  cache.clear();
+  inflight.clear();
 }

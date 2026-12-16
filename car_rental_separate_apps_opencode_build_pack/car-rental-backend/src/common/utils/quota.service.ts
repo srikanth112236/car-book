@@ -113,13 +113,7 @@ export class QuotaService {
     return db.collection('users').countDocuments({ companyId, role: { $ne: 'CUSTOMER' }, status: { $ne: 'inactive' } });
   }
 
-  /**
-   * Single feature resolver (S6). Precedence:
-   * tenant override > branch override > plan matrix > legacy company flag > default(false).
-   * Cached per company for 30s and cleared by invalidateTenantCache() (which
-   * also publishes across pods when Redis is available).
-   */
-  async resolveFeature(companyId: string, key: string, branchId?: string): Promise<boolean> {
+  private async entitlementBundle(companyId: string): Promise<any> {
     let bundle: any = entitlementsCache.get(String(companyId));
     if (!bundle) {
       const tenant: any = await this.tenants.findOne({ companyId }).lean();
@@ -142,21 +136,62 @@ export class QuotaService {
       };
       entitlementsCache.set(String(companyId), bundle);
     }
-    let branchOverrides: Record<string, boolean> = {};
-    if (branchId) {
-      try {
-        const branchConfig: any = await this.tenants.db
-          .collection('branchconfigs')
-          .findOne({ companyId, branchId: String(branchId) }, { projection: { featureOverrides: 1 } });
-        branchOverrides = branchConfig?.featureOverrides || {};
-      } catch {
-        branchOverrides = {};
-      }
+    return bundle;
+  }
+
+  private async branchFeatureOverrides(companyId: string, branchId?: string): Promise<Record<string, boolean>> {
+    if (!branchId || branchId === 'all') return {};
+    try {
+      const branchConfig: any = await this.tenants.db
+        .collection('branchconfigs')
+        .findOne({ companyId, branchId: String(branchId) }, { projection: { featureOverrides: 1 } });
+      return branchConfig?.featureOverrides || {};
+    } catch {
+      return {};
     }
+  }
+
+  private resolveFeatureFromBundle(
+    bundle: any,
+    branchOverrides: Record<string, boolean>,
+    key: string,
+  ): boolean {
     for (const source of [bundle.tenantOverrides, branchOverrides, bundle.planFeatures, bundle.flags]) {
       if (source && source[key] !== undefined && source[key] !== null) return Boolean(source[key]);
     }
     return false;
+  }
+
+  /**
+   * Single feature resolver (S6). Precedence:
+   * tenant override > branch override > plan matrix > legacy company flag > default(false).
+   * Cached per company for 30s and cleared by invalidateTenantCache() (which
+   * also publishes across pods when Redis is available).
+   */
+  async resolveFeature(companyId: string, key: string, branchId?: string): Promise<boolean> {
+    const bundle = await this.entitlementBundle(companyId);
+    const branchOverrides = await this.branchFeatureOverrides(companyId, branchId);
+    return this.resolveFeatureFromBundle(bundle, branchOverrides, key);
+  }
+
+  /**
+   * Effective feature map for UI gates — uses the exact same precedence as
+   * resolveFeature so frontend visibility and backend enforcement cannot drift.
+   */
+  async resolveFeatures(companyId: string, branchId?: string): Promise<Record<string, boolean>> {
+    const bundle = await this.entitlementBundle(companyId);
+    const branchOverrides = await this.branchFeatureOverrides(companyId, branchId);
+    const keys = new Set<string>([
+      ...Object.keys(bundle.tenantOverrides || {}),
+      ...Object.keys(branchOverrides || {}),
+      ...Object.keys(bundle.planFeatures || {}),
+      ...Object.keys(bundle.flags || {}),
+    ]);
+    const out: Record<string, boolean> = {};
+    for (const key of keys) {
+      out[key] = this.resolveFeatureFromBundle(bundle, branchOverrides, key);
+    }
+    return out;
   }
 
   async featureEnabled(companyId: string, key: string): Promise<boolean | null> {

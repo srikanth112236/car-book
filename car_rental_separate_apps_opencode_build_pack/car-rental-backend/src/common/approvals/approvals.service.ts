@@ -3,6 +3,7 @@ import { ModuleRef } from '@nestjs/core';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Connection, Model, Types } from 'mongoose';
 import { ApprovalRequest, ApprovalRequestDocument } from './approval-request.schema';
+import { assertIndependentApprover } from './maker-checker';
 import { AuthUser } from '../decorators/current-user.decorator';
 import { applyBranchFence, assertBranchAccess, assertResourceBranch } from '../utils/scope.util';
 import { AuditLogService } from '../audit/audit-log.service';
@@ -62,9 +63,11 @@ export class ApprovalsService {
     if (!request) throw new NotFoundException('Approval request not found');
     if (request.branchId) assertResourceBranch(user, request.branchId);
     if (request.status !== 'pending') throw new BadRequestException('Approval request is already decided');
-    if (String(request.requestedBy) === String(user.sub) && !user.isPlatformSuperAdmin) {
-      throw new ForbiddenException('The requester cannot approve their own request');
-    }
+    assertIndependentApprover({
+      actorId: user.sub,
+      requesterId: user.isPlatformSuperAdmin ? undefined : request.requestedBy,
+      forbiddenMessage: 'The requester cannot approve their own request',
+    });
     request.status = approve ? 'approved' : 'rejected';
     request.decidedBy = user.sub;
     request.decidedAt = new Date();

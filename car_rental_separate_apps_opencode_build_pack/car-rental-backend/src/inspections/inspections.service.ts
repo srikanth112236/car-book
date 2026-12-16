@@ -10,6 +10,7 @@ import { Payment, PaymentDocument } from '../finance/schemas/payment.schema';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { assertResourceBranch, assertSameCompany } from '../common/utils/scope.util';
 import { AuditLogService } from '../common/audit/audit-log.service';
+import { assertIndependentApprover } from '../common/approvals/maker-checker';
 import { EventsService } from '../events/events.service';
 import { StorageProvider, sniffVideoContainer } from '../uploads/storage.provider';
 import { BookingStateService } from '../bookings/booking-state.service';
@@ -632,33 +633,51 @@ export class InspectionsService {
     if (!inspection) throw new NotFoundException('Inspection not found');
     assertSameCompany(user, inspection.companyId);
     assertResourceBranch(user, inspection.branchId);
-    if (inspection.status === 'approved') return inspection;
+    if (inspection.status === 'approved') {
+      // Self-healing retry: an earlier approval may have persisted the
+      // inspection but failed while applying the booking transition. Re-run
+      // the idempotent application instead of returning a wedged record.
+      const existingBooking = await this.bookingFor(user, String(inspection.bookingId));
+      await this.applyApproved(existingBooking, inspection);
+      return inspection;
+    }
     if (String(inspection.status) === 'rejected') {
       throw new BadRequestException('This inspection was rejected; submit a new handover record');
     }
 
     // Maker-checker: the person who submitted cannot silently approve.
-    const samePerson = inspection.submittedById && String(inspection.submittedById) === String(user.sub);
     const settings = await this.inspections.db
       .collection('companysettings')
       .findOne({ companyId: inspection.companyId });
     const allowOwnerOverride = settings?.approvals?.selfApproval !== 'never';
     const canOverride = Boolean((user.isTenantAdmin || user.isPlatformSuperAdmin) && allowOwnerOverride);
     const reason = String(overrideReason || '').trim();
-    if (samePerson) {
-      if (!canOverride) {
-        throw new ForbiddenException('A different team member must approve this handover');
-      }
-      if (reason.length < 5) {
-        throw new BadRequestException('Enter a reason for approving your own handover');
-      }
-    }
+    const samePerson = assertIndependentApprover({
+      actorId: user.sub,
+      requesterId: inspection.submittedById,
+      forbiddenMessage: 'A different team member must approve this handover',
+      allowOverride: canOverride,
+      overrideReason: reason,
+      overridePrompt: 'Enter a reason for approving your own handover',
+    });
 
     const booking = await this.bookingFor(user, String(inspection.bookingId));
     if (booking.status === 'Completed' || booking.status === 'Cancelled') {
       throw new ForbiddenException('Completed or cancelled bookings are frozen');
     }
-    if (inspection.type === 'return') await this.assertPaymentSettled(booking);
+    if (inspection.type === 'return') {
+      await this.assertPaymentSettled(booking);
+      // Preflight the completion gates (deposit/damage/pending payments)
+      // BEFORE persisting the approved inspection so a failed gate never
+      // leaves an approved record that the booking has not accepted.
+      if (['Ride Started', 'Ride In Progress', 'Driver Arrived'].includes(String(booking.status))) {
+        const plain = typeof booking.toObject === 'function' ? booking.toObject() : { ...booking };
+        await this.state.assertCompletionGates({
+          ...plain,
+          returnHandover: { ...(plain.returnHandover || {}), status: 'approved' },
+        });
+      }
+    }
     inspection.status = 'approved';
     inspection.approvedBy = user.sub;
     inspection.approvedAt = new Date();
@@ -697,16 +716,18 @@ export class InspectionsService {
     const note = String(reason || '').trim();
     if (note.length < 5) throw new BadRequestException('Enter a reason for declining this inspection');
 
-    const samePerson =
-      inspection.submittedById && String(inspection.submittedById) === String(user.sub);
     const settings = await this.inspections.db
       .collection('companysettings')
       .findOne({ companyId: inspection.companyId });
     const allowOwnerOverride = settings?.approvals?.selfApproval !== 'never';
     const canOverride = Boolean((user.isTenantAdmin || user.isPlatformSuperAdmin) && allowOwnerOverride);
-    if (samePerson && !canOverride) {
-      throw new ForbiddenException('A different team member must decide this handover');
-    }
+    assertIndependentApprover({
+      actorId: user.sub,
+      requesterId: inspection.submittedById,
+      forbiddenMessage: 'A different team member must decide this handover',
+      allowOverride: canOverride,
+      overrideReason: note,
+    });
 
     const booking = await this.bookingFor(user, String(inspection.bookingId));
     if (booking.status === 'Completed' || booking.status === 'Cancelled') {
@@ -937,9 +958,11 @@ export class InspectionsService {
     // Claims auto-proposed from a staff inspection carry the submitter as
     // proposer; legacy rows fall back to submittedById for maker-checker.
     const proposedBy = inspection.damageClaim?.proposedBy || inspection.submittedById;
-    if (String(proposedBy || '') === String(user.sub)) {
-      throw new ForbiddenException('A different team member must approve this damage claim');
-    }
+    assertIndependentApprover({
+      actorId: user.sub,
+      requesterId: proposedBy,
+      forbiddenMessage: 'A different team member must approve this damage claim',
+    });
     const booking: any = await this.bookings.findOne({
       _id: inspection.bookingId,
       companyId: inspection.companyId,

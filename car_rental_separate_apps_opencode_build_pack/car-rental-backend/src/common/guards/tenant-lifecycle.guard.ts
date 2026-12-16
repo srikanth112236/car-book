@@ -1,7 +1,10 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { IS_PUBLIC_KEY } from '../decorators/auth.decorators';
-import { TenantLifecycleService } from '../lifecycle/tenant-lifecycle.service';
+import {
+  TenantLifecycleService,
+  normalizeLifecyclePath,
+} from '../lifecycle/tenant-lifecycle.service';
 import { isPlatformAccount } from '../auth/roles';
 
 /**
@@ -23,7 +26,7 @@ export class TenantLifecycleGuard implements CanActivate {
       context.getClass(),
     ]);
     const req = context.switchToHttp().getRequest();
-    const path = String(req.path || req.url || '').split('?')[0].toLowerCase();
+    const path = normalizeLifecyclePath(String(req.path || req.url || ''));
 
     if (path === '/saas' || path.startsWith('/saas/') || path === '/auth' || path.startsWith('/auth/')) {
       return true;

@@ -29,6 +29,7 @@ import { RentalPackage, PackageDocument } from '../bookings/schemas/package.sche
 import { PlatformSettings, PlatformSettingsDocument } from '../superadmin/schemas/platform-settings.schema';
 import { EventsService } from '../events/events.service';
 import { QuotaService } from '../common/utils/quota.service';
+import { assertBranchAccess } from '../common/utils/scope.util';
 
 @Injectable()
 export class SaasTenantBillingService {
@@ -598,7 +599,7 @@ export class SaasTenantBillingService {
   }
 
   /** Plan + limits + usage for the tenant billing screen and guards. */
-  async getEntitlements(u: AuthUser) {
+  async getEntitlements(u: AuthUser, branchId?: string) {
     const tenant: any = await this.tenantModel.findOne({ companyId: u.companyId }).lean();
     const usageSnapshot: any = await this.quotas.snapshot(u.companyId).catch(() => null);
     let plan: any = null;
@@ -606,21 +607,9 @@ export class SaasTenantBillingService {
       plan = await this.planModel.findById(tenant.currentPlanId).lean().catch(() => null);
       if (!plan) plan = await this.planModel.findOne({ code: tenant.currentPlanId }).lean();
     }
-    // Keep the UI entitlement map aligned with QuotaService.resolveFeature:
-    // legacy featureflags -> plan featureMatrix -> tenant featureOverrides.
-    const flagRows: any[] = await (this.tenantModel as any).db
-      .collection('featureflags')
-      .find({ companyId: u.companyId })
-      .toArray()
-      .catch(() => []);
-    const legacyFeatures: Record<string, boolean> = {};
-    for (const row of flagRows) {
-      if (row?.key) legacyFeatures[String(row.key)] = Boolean(row.enabled);
-    }
-    const overrideFeatures: Record<string, boolean> = {};
-    for (const [key, value] of Object.entries(tenant?.featureOverrides || {})) {
-      if (value !== null && value !== undefined) overrideFeatures[key] = Boolean(value);
-    }
+    const effectiveBranchId = branchId && branchId !== 'all' ? String(branchId) : undefined;
+    if (effectiveBranchId) assertBranchAccess(u, effectiveBranchId);
+    const features = await this.quotas.resolveFeatures(u.companyId, effectiveBranchId);
     return {
       tenantStatus: tenant?.status || 'unknown',
       plan: plan ? {
@@ -642,11 +631,8 @@ export class SaasTenantBillingService {
         storageMb: Number(plan?.storageMb ?? 0),
         apiCallsPerMonth: Number(plan?.apiCallsPerMonth ?? 0),
       },
-      features: {
-        ...legacyFeatures,
-        ...(plan?.featureMatrix || {}),
-        ...overrideFeatures,
-      },
+      branchId: effectiveBranchId || null,
+      features,
       usage: usageSnapshot?.usage || {},
       overrides: {
         limits: tenant?.limitOverrides || {},

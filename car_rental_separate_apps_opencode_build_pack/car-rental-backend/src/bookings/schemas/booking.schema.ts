@@ -110,6 +110,9 @@ export class Booking {
 }
 
 export const BookingSchema = SchemaFactory.createForClass(Booking);
+// Fail loudly on undeclared writes (e.g. the damageCharges regression) instead
+// of silently dropping persistence fields in strict mode.
+BookingSchema.set('strict', 'throw');
 BookingSchema.plugin(fieldEncryptionPlugin, { objectFields: ['kycDocuments'] });
 BookingSchema.index({ companyId: 1, bookingNumber: 1 }, { unique: true });
 BookingSchema.index({ companyId: 1, status: 1 });

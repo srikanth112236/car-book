@@ -47,8 +47,12 @@ export class SaasTenantBillingController {
   // Any authenticated staff member needs their own tenant's feature map so
   // role portals can enforce plan gates consistently (not only settings admins).
   @Get('entitlements')
-  getEntitlements(@CurrentUser() u: AuthUser) {
-    return this.saasTenantBillingService.getEntitlements(u);
+  getEntitlements(
+    @CurrentUser() u: AuthUser,
+    @Query('branchId') branchId?: string,
+    @Headers('x-branch-id') headerBranchId?: string,
+  ) {
+    return this.saasTenantBillingService.getEntitlements(u, branchId || headerBranchId);
   }
 
   @RequirePermissions('settings.manage')

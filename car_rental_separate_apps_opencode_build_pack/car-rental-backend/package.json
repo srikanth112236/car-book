@@ -55,6 +55,7 @@
     "sync:index-options": "node scripts/sync-index-options.js",
     "cleanup:demo-artifacts": "node scripts/cleanup-demo-test-artifacts.js",
     "repair:role-catalogue": "node scripts/repair-role-catalogue.js comp_demo_seed01",
+    "repair:approval-provenance": "node scripts/backfill-approval-provenance.js",
     "rehearse:backup-restore": "node scripts/rehearse-backup-restore.js",
     "pilot:uat": "node scripts/pilot-uat.js",
     "pilot:provision": "node scripts/provision-pilot.js",

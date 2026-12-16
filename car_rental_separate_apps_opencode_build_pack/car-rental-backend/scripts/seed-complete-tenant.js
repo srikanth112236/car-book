@@ -134,24 +134,21 @@ async function runSeeder() {
     console.log(`  -> Activated tenant ${tenant.name} (${TARGET_COMPANY_ID})`);
   }
 
-  // Trial tenants have no paid plan yet: seed every premium feature so the
-  // entitlement resolver has a source (same defaults as full plans).
-  const trialFlags = [
-    'crmBookings', 'assetClasses10', 'compliance', 'rateCardsAvailability',
-    'dispatchDriverDuty', 'customerPortal', 'onlinePayments', 'gstInvoices',
-    'eInvoiceEway', 'whatsappSms', 'apiWebhooks', 'multiBranch',
-    'customBranding', 'rewards', 'referrals',
-  ];
-  for (const key of trialFlags) {
-    await db.collection('featureflags').updateOne(
-      { companyId: TARGET_COMPANY_ID, key },
-      {
-        $set: { enabled: true, reason: 'seed default', updatedAt: new Date() },
-        $setOnInsert: { createdAt: new Date() },
+  // Entitlements come from a real plan plus explicit tenant overrides for
+  // community features outside the plan matrix. Legacy feature-flag rows are
+  // not a parallel source of truth.
+  const proPlan = await db.collection('saasplans').findOne({ code: 'pro_multi' });
+  await db.collection('tenants').updateOne(
+    { companyId: TARGET_COMPANY_ID },
+    {
+      $set: {
+        ...(proPlan ? { currentPlanId: String(proPlan._id) } : {}),
+        featureOverrides: { rewards: true, referrals: true },
+        updatedAt: new Date(),
       },
-      { upsert: true }
-    );
-  }
+    }
+  );
+  await db.collection('featureflags').deleteMany({ companyId: TARGET_COMPANY_ID });
 
   // -------------------------------------------------------------
   // 2. COMPANY SETTINGS

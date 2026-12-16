@@ -78,6 +78,8 @@ async function seedDemoTenant() {
     { upsert: true }
   );
 
+  const goldPlan = await db.collection('saasplans').findOne({ code: 'gold_multi' });
+
   await db.collection('tenants').updateOne(
     { companyId: TARGET_COMPANY_ID },
     {
@@ -92,6 +94,8 @@ async function seedDemoTenant() {
         locationLimit: 10,
         trialFeePaid: true,
         onboardingCompleted: true,
+        ...(goldPlan ? { currentPlanId: String(goldPlan._id) } : {}),
+        featureOverrides: { rewards: true, referrals: true },
         updatedAt: now,
       },
       $setOnInsert: { _id: new mongoose.Types.ObjectId(), createdAt: now },
@@ -99,24 +103,9 @@ async function seedDemoTenant() {
     { upsert: true }
   );
 
-  // Trial tenant has no paid plan yet: seed every premium feature so the
-  // entitlement resolver has a source (same defaults as full plans).
-  const trialFlags = [
-    'crmBookings', 'assetClasses10', 'compliance', 'rateCardsAvailability',
-    'dispatchDriverDuty', 'customerPortal', 'onlinePayments', 'gstInvoices',
-    'eInvoiceEway', 'whatsappSms', 'apiWebhooks', 'multiBranch',
-    'customBranding', 'rewards', 'referrals',
-  ];
-  for (const key of trialFlags) {
-    await db.collection('featureflags').updateOne(
-      { companyId: TARGET_COMPANY_ID, key },
-      {
-        $set: { enabled: true, reason: 'seed default', updatedAt: now },
-        $setOnInsert: { createdAt: now },
-      },
-      { upsert: true }
-    );
-  }
+  // Entitlements come from the assigned plan plus explicit tenant overrides.
+  // Legacy feature-flag rows must not be a parallel source of truth.
+  await db.collection('featureflags').deleteMany({ companyId: TARGET_COMPANY_ID });
 
   // 2. COMPANY SETTINGS
   console.log('2. Configuring Company Settings...');

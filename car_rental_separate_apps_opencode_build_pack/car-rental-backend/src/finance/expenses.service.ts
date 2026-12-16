@@ -4,6 +4,7 @@ import { Model } from 'mongoose';
 import { Expense, ExpenseDocument } from './schemas/expense.schema';
 import { CreateExpenseDto, UpdateExpenseDto } from './dto/expense.dto';
 import { AuthUser } from '../common/decorators/current-user.decorator';
+import { assertIndependentApprover } from '../common/approvals/maker-checker';
 import { Vehicle, VehicleDocument } from '../fleet/schemas/vehicle.schema';
 import { applyBranchFence, assertBranchAccess, assertResourceBranch, mergeOrFilter } from '../common/utils/scope.util';
 import { CounterService } from '../common/utils/counter.service';
@@ -142,15 +143,15 @@ export class ExpensesService {
       .collection('companysettings')
       .findOne({ companyId: user.companyId });
     const allowOwnerOverride = settings?.approvals?.selfApproval !== 'never';
-    const samePerson =
-      existing.createdBy && String(existing.createdBy) === String(user.sub);
     const canOverride = Boolean((user.isTenantAdmin || user.isPlatformSuperAdmin) && allowOwnerOverride);
-    if (samePerson && !canOverride) {
-      throw new ForbiddenException('A different team member must decide this expense');
-    }
-    if (samePerson && canOverride && String(overrideReason || '').trim().length < 5) {
-      throw new BadRequestException('Enter a reason for approving your own expense');
-    }
+    assertIndependentApprover({
+      actorId: user.sub,
+      requesterId: existing.createdBy,
+      forbiddenMessage: 'A different team member must decide this expense',
+      allowOverride: canOverride,
+      overrideReason,
+      overridePrompt: 'Enter a reason for approving your own expense',
+    });
   }
 
   async approve(user: AuthUser, id: string, overrideReason?: string) {

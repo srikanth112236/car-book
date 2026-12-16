@@ -53,6 +53,30 @@ describe('TenantLifecycleGuard path handling', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('allows whitelisted auth/saas routes for a pending-payment tenant even under /api/v1 prefix', async () => {
+    const guard = makeGuard({ companyId: 'c1', status: 'trial_pending_payment' });
+    await expect(
+      guard.canActivate(ctx('/api/v1/auth/me', 'GET', '/api/v1/auth/me', {
+        companyId: 'c1', role: 'TENANT_ADMIN',
+      })),
+    ).resolves.toBe(true);
+    await expect(
+      guard.canActivate(ctx('/api/v1/saas/my-subscription', 'GET', '/api/v1/saas/my-subscription', {
+        companyId: 'c1', role: 'TENANT_ADMIN',
+      })),
+    ).resolves.toBe(true);
+    await expect(
+      guard.canActivate(ctx('/api/v1/users/profile', 'PATCH', '/api/v1/users/profile', {
+        companyId: 'c1', role: 'TENANT_ADMIN',
+      })),
+    ).resolves.toBe(true);
+    await expect(
+      guard.canActivate(ctx('/api/v1/bookings', 'GET', '/api/v1/bookings', {
+        companyId: 'c1', role: 'TENANT_ADMIN',
+      })),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('allows a read in freeze mode', async () => {
     const guard = makeGuard({
       companyId: 'c1',

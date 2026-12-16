@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import { assertIndependentApprover } from '../common/approvals/maker-checker';
 import { Payment, PaymentDocument } from './schemas/payment.schema';
 import { Invoice, InvoiceDocument } from './schemas/invoice.schema';
 import { Discount, DiscountDocument } from './schemas/discount.schema';
@@ -961,9 +962,12 @@ export class FinanceService {
     if (request.status !== 'PendingApproval') {
       throw new BadRequestException(`Refund request is ${request.status}, not PendingApproval`);
     }
-    if (String(request.requestedBy) === String(user.sub)) {
-      throw new ForbiddenException('The requester cannot approve their own refund; a second approver is required');
-    }
+    assertIndependentApprover({
+      actorId: user.sub,
+      requesterId: request.requestedBy,
+      forbiddenMessage:
+        'The requester cannot approve their own refund; a second approver is required',
+    });
     request.status = 'Approved';
     request.approvedBy = String(user.sub);
     request.approvedAt = new Date();

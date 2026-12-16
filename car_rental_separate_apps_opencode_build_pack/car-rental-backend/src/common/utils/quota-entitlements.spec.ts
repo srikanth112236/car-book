@@ -53,6 +53,24 @@ describe('QuotaService.resolveFeature (S6 single resolver)', () => {
     expect(await svc.resolveFeature('c1', 'unknownFlag')).toBe(false);
   });
 
+  it('resolveFeatures returns the exact same effective map as resolveFeature for every key and branch', async () => {
+    const svc = service({ tenant, plan, flags, branchConfig });
+    for (const branchId of [undefined, 'b1']) {
+      const map = await svc.resolveFeatures('c1', branchId);
+      for (const key of Object.keys(map)) {
+        expect({ key, branch: branchId || 'global', value: map[key] }).toEqual({
+          key,
+          branch: branchId || 'global',
+          value: await svc.resolveFeature('c1', key, branchId),
+        });
+      }
+    }
+    const branchMap = await svc.resolveFeatures('c1', 'b1');
+    expect(branchMap.planOff).toBe(true); // branch override
+    expect(branchMap.planOnly).toBe(false); // tenant override wins
+    expect(branchMap.legacyOn).toBe(true); // legacy flag
+  });
+
   it('caches per company and is cleared by invalidateTenantCache', async () => {
     const state: any = { tenant, plan, flags };
     const svc = service(state);
