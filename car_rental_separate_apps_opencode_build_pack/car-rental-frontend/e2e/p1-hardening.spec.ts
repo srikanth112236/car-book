@@ -18,6 +18,10 @@ test.describe('P1 correctness and UX hardening', () => {
   });
 
   test('branch switch updates the rendered entitlement gate immediately and back', async ({ page, request }) => {
+    test.skip(
+      (page.viewportSize()?.width ?? 1280) < 768,
+      'The branch switcher lives in the desktop header; mobile uses the drawer',
+    );
     const owner = await loginAs(request, 'tenant');
     const branches = await apiGet(request, owner.token, '/branches');
     const rows: any[] = Array.isArray(branches.body) ? branches.body : branches.body?.data ?? [];

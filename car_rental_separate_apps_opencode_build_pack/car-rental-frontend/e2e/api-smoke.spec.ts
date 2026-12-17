@@ -24,9 +24,13 @@ test.describe('API · documented GET smoke coverage', () => {
         : tenant.token;
       try {
         const origin = API_BASE.replace(/\/api\/v1$/, '');
+        // Redirects (e.g. the Meta OAuth callback bouncing to the SPA origin)
+        // are valid responses for a smoke test: assert the API answered instead
+        // of following the redirect to a frontend port that may not be running.
         const response = await request.get(`${origin}${path}`, {
           headers: { Authorization: `Bearer ${token}` },
           timeout: 20_000,
+          maxRedirects: 0,
         });
         const entry = { path, status: response.status() };
         results.push(entry);

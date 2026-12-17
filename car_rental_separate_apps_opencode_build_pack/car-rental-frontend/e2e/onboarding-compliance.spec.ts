@@ -120,7 +120,7 @@ test.describe('Phase 5 — compliance-safe onboarding & booking', () => {
       await page.getByRole('button', { name: /^Continue/ }).click();
       await expect(page.getByRole('heading', { name: 'Timings & costs' })).toBeVisible();
       await page.getByRole('button', { name: /^Continue/ }).click();
-      await expect(page.getByRole('heading', { name: 'Your team' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Your team', exact: true })).toBeVisible();
       await page.getByRole('button', { name: /^Continue/ }).click();
       await expect(page.getByRole('heading', { name: 'Review & finish' })).toBeVisible();
       await expect(page.getByText('Everything look right?')).toBeVisible({ timeout: 10_000 });

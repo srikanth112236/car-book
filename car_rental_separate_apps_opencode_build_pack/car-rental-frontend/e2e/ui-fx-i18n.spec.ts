@@ -5,6 +5,10 @@ test.describe.configure({ timeout: 240_000 });
 
 test.describe('Full UI translation and display-only FX', () => {
   test('staff switches to Hindi and USD, with indicative FX shown and ledger currency unchanged', async ({ page }) => {
+    test.skip(
+      (page.viewportSize()?.width ?? 1280) < 640,
+      'Language/currency controls are intentionally hidden below the sm breakpoint (mobile header)',
+    );
     await staffLogin(page, 'tenant');
     await staffGoto(page, 'tenant', '/admin/dashboard');
 
@@ -28,6 +32,10 @@ test.describe('Full UI translation and display-only FX', () => {
   });
 
   test('public navigation translates without affecting the default English locale', async ({ page }) => {
+    test.skip(
+      (page.viewportSize()?.width ?? 1280) < 640,
+      'Language selector is intentionally hidden in the mobile public navigation',
+    );
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     const locale = page.getByTestId('locale-select').first();
     await expect(locale).toBeVisible({ timeout: 20_000 });

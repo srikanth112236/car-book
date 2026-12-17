@@ -63,6 +63,10 @@ test.describe('Complete browser crawl · public and auth surfaces', () => {
   });
 
   test('public pages expose language and display-currency controls', async ({ page }) => {
+    test.skip(
+      (page.viewportSize()?.width ?? 1280) < 640,
+      'Language/currency controls are intentionally hidden in the mobile public navigation',
+    );
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('locale-select').first()).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId('currency-select').first()).toBeVisible();

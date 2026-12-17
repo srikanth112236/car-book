@@ -16,7 +16,15 @@ test.describe('Customer portal logout isolation', () => {
     const logout = page.waitForResponse(
       (res) => res.url().includes('/api/v1/auth/logout') && res.request().method() === 'POST',
     );
-    await page.getByTitle('Sign out').click();
+    // The header sign-out lives in the desktop sidebar footer. At phone width
+    // the same action is on Profile → “Sign Out of Account Session”.
+    const mobile = (page.viewportSize()?.width ?? 1280) < 768;
+    if (mobile) {
+      await page.goto('/customer/profile', { waitUntil: 'domcontentloaded' });
+      await page.getByRole('button', { name: /Sign Out of Account Session/i }).click();
+    } else {
+      await page.getByTitle('Sign out').click();
+    }
     const response = await logout;
     expect([200, 201, 204]).toContain(response.status());
     await expect(page).toHaveURL(/\/customer\/login/);

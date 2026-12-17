@@ -11,6 +11,10 @@ import { staffGoto, staffLogin } from './helpers/ui';
  */
 test.describe('Live browser defect regressions', () => {
   test('lead form accepts blank optional passengers and shows an error for invalid pax', async ({ page }) => {
+    test.skip(
+      (page.viewportSize()?.width ?? 1280) < 768,
+      'Lead list rows are desktop-layout only; the form itself is covered by the desktop project',
+    );
     await staffLogin(page, 'tenant');
     await staffGoto(page, 'tenant', '/admin/leads');
 
@@ -72,6 +76,10 @@ test.describe('Live browser defect regressions', () => {
   });
 
   test('driver form creates a driver with blank optional verification and default duty hours', async ({ page, request }) => {
+    test.skip(
+      (page.viewportSize()?.width ?? 1280) < 768,
+      'Driver list rows are desktop-layout only; the form itself is covered by the desktop project',
+    );
     await staffLogin(page, 'tenant');
     await staffGoto(page, 'tenant', '/admin/drivers');
 

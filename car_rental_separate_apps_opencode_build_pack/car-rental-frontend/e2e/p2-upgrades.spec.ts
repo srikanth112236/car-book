@@ -14,6 +14,10 @@ test.describe.configure({ timeout: 180_000 });
 
 test.describe('P2 product upgrades', () => {
   test('branch entitlement changes push live to an open console without reload', async ({ page, request }) => {
+    test.skip(
+      (page.viewportSize()?.width ?? 1280) < 768,
+      'The branch switcher lives in the desktop header; mobile uses the drawer',
+    );
     const owner = await loginAs(request, 'tenant');
     const branches = await apiGet(request, owner.token, '/branches');
     const rows: any[] = Array.isArray(branches.body) ? branches.body : branches.body?.data ?? [];
