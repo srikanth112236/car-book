@@ -87,10 +87,22 @@ async function createSecondTenant(request: APIRequestContext, platformToken: str
     expect(login.ok()).toBeTruthy();
     body = await login.json();
   }
-  return { token: String(body.accessToken), companyId: String(tenant.companyId || '') };
+  return { token: String(body.accessToken), companyId: String(tenant.companyId || ''), tenantId: String(tenant._id) };
 }
 
+/** Second tenant created by the N2 isolation test; always purged after the test. */
+let secondTenantId = '';
+
 test.describe('Notification templates (N2)', () => {
+  test.afterEach(async ({ request }) => {
+    if (!secondTenantId) return;
+    const platform = await loginAs(request, 'platform').catch(() => null);
+    if (platform) {
+      await apiDelete(request, platform.token, `/superadmin/tenants/${secondTenantId}`).catch(() => undefined);
+    }
+    secondTenantId = '';
+  });
+
   test('platform edits render for tenants, tenant overrides isolate/reset, preview/test/audit/restore work', async ({
     request,
   }) => {
@@ -133,6 +145,7 @@ test.describe('Notification templates (N2)', () => {
 
     // 3. Create a second tenant for isolation checks
     const second = await createSecondTenant(request, platform.token, tag.replace(/[^a-z0-9]/gi, '').slice(-8));
+    secondTenantId = second.tenantId;
 
     // 4. SuperAdmin edits platform default -> rendered for demo tenant and second tenant
     const platformTitle = `Platform Lead {{name}} ${tag}`;
