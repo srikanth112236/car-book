@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -1404,6 +1404,14 @@ export function OnboardingPage() {
                                         {advisory}
                                       </p>
                                     ))}
+                                    {option.code === 'monthlySubscription' && (
+                                      <p className="mt-2 rounded-lg bg-brand-50 px-2.5 py-1.5 text-[11px] text-brand-800">
+                                        Monthly subscriptions are fulfilled by CaaS plans.{' '}
+                                        <Link to="/admin/subscriptions/plans" className="font-semibold underline">
+                                          Set up subscription plans
+                                        </Link>
+                                      </p>
+                                    )}
                                     <p className="mt-2 text-[11px] text-ink-mute">
                                       Default billing:{' '}
                                       {RATE_UNIT_OPTIONS.find((unit) => unit.value === entry.defaults.rateUnit)?.label ??
@@ -1754,7 +1762,11 @@ export function OnboardingPage() {
                                       ? entry.tripTypes.map((tripType) => tripTypeLabel(tripType)).join(', ')
                                       : 'no trip types';
                                     return `${option?.label || code} — ${vehicles} · ${trips}`;
-                                  })
+                                  }).concat(
+                                    form.rentalModels.includes('monthlySubscription')
+                                      ? ['Monthly subscription plans are fulfilled by CaaS plans — open Subscriptions → Subscription Plans after setup.']
+                                      : [],
+                                  )
                                 : ['No rental models selected'],
                             },
                             {

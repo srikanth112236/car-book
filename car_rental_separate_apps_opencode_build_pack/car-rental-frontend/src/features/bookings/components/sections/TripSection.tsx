@@ -1,6 +1,7 @@
 import { Input } from '@/shared/components/ui/Input';
 import { Select } from '@/shared/components/ui/Select';
 import { Textarea } from '@/shared/components/ui/Textarea';
+import { Link } from 'react-router-dom';
 import { DateTimePicker } from '@/shared/components/ui/DateTimePicker';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
@@ -108,6 +109,15 @@ export function TripSection({ wizard }: { wizard: WizardApi }) {
           </p>
         </div>
       </div>
+      {(state.rentalModel === 'monthlySubscription' || canonicalTrip === 'monthly') && (
+        <div className="rounded-xl border border-brand-200 bg-brand-50 px-3.5 py-2.5 text-xs text-brand-800">
+          Monthly subscriptions are fulfilled by CaaS plans.{' '}
+          <Link to="/admin/subscriptions/plans" className="font-semibold underline">
+            Manage subscription plans
+          </Link>{' '}
+          — use this booking only for one-off trips.
+        </div>
+      )}
       <div>
         <label htmlFor="bw-class" className="field-label">Asset class</label>
         <Select

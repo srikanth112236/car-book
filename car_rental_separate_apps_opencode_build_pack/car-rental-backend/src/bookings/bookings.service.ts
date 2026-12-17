@@ -73,6 +73,7 @@ import { Discount, DiscountDocument } from '../finance/schemas/discount.schema';
 import { DepositTransaction, DepositTransactionDocument } from '../finance/schemas/deposit-transaction.schema';
 import { ServiceOfferingsService } from '../catalog/service-offerings.service';
 import type { BookabilityInput, BookabilityResolution } from '../catalog/bookability';
+import { mergeDedicatedTripDetails, sanitizeDedicatedTripDetails } from '../catalog/trip-details';
 
 const ACTIVE_BOOKING_STATUSES = [
   'Pending', 'Confirmed', 'Driver Assigned', 'Driver Accepted',
@@ -615,7 +616,7 @@ export class BookingsService implements OnModuleInit {
       branchId: targetBranchId,
       customerId,
       leadId: dto.leadId,
-      trip: dto.trip,
+      trip: mergeDedicatedTripDetails(dto.trip, sanitizeDedicatedTripDetails(dto.trip)),
       vehicleCategory: dto.vehicleCategory,
       assetClass,
       rentalModel: bookability.rentalModel,
@@ -1947,7 +1948,10 @@ export class BookingsService implements OnModuleInit {
         rentalModel: bookingRentalModel,
         tripType: bookingTripType,
         templateCode: bookingTemplateCode,
-        trip: { ...(quote?.trip ?? {}), ...(dto.trip ?? {}) },
+        trip: mergeDedicatedTripDetails(
+          { ...(quote?.trip ?? {}), ...(dto.trip ?? {}) },
+          sanitizeDedicatedTripDetails({ ...(quote?.trip ?? {}), ...(dto.trip ?? {}) }),
+        ),
         stops: dto.stops ?? quote?.stops ?? dto.trip?.stops ?? [],
         manifest: dto.manifest ?? quote?.manifest ?? dto.trip?.manifest ?? [],
         projectSiteId: dto.projectSiteId ?? quote?.projectSiteId ?? dto.trip?.siteId,
