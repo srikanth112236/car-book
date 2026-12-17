@@ -300,7 +300,7 @@ export const TRIP_TYPES = [
   {
     code: 'event', label: 'Wedding & Events', shortLabel: 'Wedding & events',
     models: ['wedding'], rateUnits: ['day', 'trip'],
-    aliases: ['wedding', 'weddings', 'wedding and events', 'wedding & event', 'wedding / event', 'event', 'events'],
+    aliases: ['wedding', 'weddings', 'wedding & events', 'wedding and events', 'wedding & event', 'wedding / event', 'event', 'events'],
   },
   {
     code: 'tour', label: 'Tour Package', shortLabel: 'Tour package',

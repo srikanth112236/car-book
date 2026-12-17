@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { OnboardingService } from './onboarding.service';
+import { RENTAL_MODELS } from '../catalog/taxonomy';
 
 function thenableWithLean<T>(value: T): any {
   const promise: any = Promise.resolve(value);
@@ -112,6 +113,15 @@ function buildService(overrides: {
     }),
   };
   const auditLog: any = { write: jest.fn(async () => undefined) };
+  const serviceOfferings: any = {
+    saveAll: jest.fn(async (_u: any, body: any) => {
+      const offerings = (body?.offerings || []).map((offering: any) => ({ ...offering, configured: true }));
+      return {
+        offerings,
+        summary: { total: offerings.length, enabled: offerings.filter((offering: any) => offering.enabled).length },
+      };
+    }),
+  };
   const svc = new OnboardingService(
     tenants,
     settings,
@@ -123,11 +133,12 @@ function buildService(overrides: {
     quotas,
     usersService,
     auditLog,
+    serviceOfferings,
   );
   return {
     svc,
     state,
-    mocks: { tenants, settings, branches, vehicles, packages, users, roles, quotas, usersService, auditLog },
+    mocks: { tenants, settings, branches, vehicles, packages, users, roles, quotas, usersService, auditLog, serviceOfferings },
     createdVehicles,
     createdPackages,
     invites,
@@ -156,7 +167,7 @@ function validPayload() {
     enabledAssetClasses: ['car'],
     rentalModels: ['selfDrive', 'chauffeur'],
     vehicles: [
-      { registrationNumber: 'ts09ab1234', assetClass: 'car', model: 'Honda City', fuelType: 'Petrol', seats: 5, pricePerDay: 2500 },
+      { registrationNumber: 'ts09ab1234', assetClass: 'car', model: 'Honda City', fuelType: 'Petrol', seats: 5, pricePerDay: 2500, attrs: { transmission: 'Automatic', ac: true } },
     ],
     packages: [
       {
@@ -252,6 +263,27 @@ describe('OnboardingService', () => {
     expect(mocks.usersService.create).toHaveBeenCalledTimes(1);
     expect(mocks.roles.findOne).toHaveBeenCalled();
     expect(mocks.auditLog.write).toHaveBeenCalledWith(expect.objectContaining({ action: 'onboarding.completed' }));
+
+    // P2: structured service offerings are derived from legacy rentalModels
+    // and every starter package records its rental model.
+    expect(createdVehicles[0]).toEqual(expect.objectContaining({ attrs: { transmission: 'Automatic', ac: true } }));
+    expect(createdPackages[0]).toEqual(expect.objectContaining({ rentalModel: 'selfDrive', tripType: 'Local Rental (Hourly)' }));
+    expect(mocks.serviceOfferings.saveAll).toHaveBeenCalledTimes(1);
+    const offeringCall = mocks.serviceOfferings.saveAll.mock.calls[0][1].offerings;
+    expect(offeringCall).toHaveLength(10);
+    expect(offeringCall.find((o: any) => o.rentalModel === 'selfDrive')).toEqual(expect.objectContaining({
+      enabled: true,
+      assetClasses: ['car'],
+      tripTypes: ['local-hourly', 'local-package', 'one-way', 'daily', 'weekly'],
+      defaults: expect.objectContaining({ rateUnit: 'day', minUnits: 1, deposit: 5000, driverPerDay: 0 }),
+    }));
+    expect(offeringCall.find((o: any) => o.rentalModel === 'chauffeur')).toEqual(expect.objectContaining({
+      enabled: true,
+      defaults: expect.objectContaining({ driverIncluded: true, driverPerDay: 700 }),
+    }));
+    expect(offeringCall.find((o: any) => o.rentalModel === 'wedding').enabled).toBe(false);
+    expect(result.summary.rentalModels).toEqual(['selfDrive', 'chauffeur']);
+    expect(result.summary.offerings).toEqual({ total: 10, enabled: 2, enabledModels: ['selfDrive', 'chauffeur'] });
   });
 
   it('is idempotent after completion and does not recreate data', async () => {
@@ -296,5 +328,95 @@ describe('OnboardingService', () => {
     const result: any = await noTeam.svc.complete(user, { ...validPayload(), team: [] });
     expect(result.summary.teamInvites).toEqual([]);
     expect(noTeam.mocks.usersService.create).not.toHaveBeenCalled();
+  });
+
+  it('persists structured service offerings and package rental models from the wizard payload', async () => {
+    const { svc, mocks, createdPackages } = buildService();
+    const payload: any = validPayload();
+    payload.rentalModels = ['selfDrive'];
+    payload.offerings = [
+      {
+        rentalModel: 'selfDrive',
+        enabled: true,
+        assetClasses: ['car'],
+        tripTypes: ['local-hourly', 'daily'],
+        defaults: { rateUnit: 'day', deposit: 4500, includedKm: 300, driverIncluded: false },
+      },
+      { rentalModel: 'chauffeur', enabled: false, assetClasses: [], tripTypes: [] },
+    ];
+    payload.packages = [
+      {
+        name: 'Sedan 8H / 80KM', vehicleCategory: 'Sedan', assetClass: 'car', rentalModel: 'selfDrive',
+        tripType: 'Local Rental (Hourly)', hours: 8, km: 80, basePrice: 2499, extraKmRate: 18, extraHourRate: 250,
+        driverAllowance: 0, driverPerDay: 0,
+      },
+    ];
+
+    const result: any = await svc.complete(user, payload);
+    expect(result.success).toBe(true);
+    const callOfferings = mocks.serviceOfferings.saveAll.mock.calls[0][1].offerings;
+    expect(callOfferings).toHaveLength(10);
+    const selfDrive = callOfferings.find((o: any) => o.rentalModel === 'selfDrive');
+    expect(selfDrive).toEqual({
+      rentalModel: 'selfDrive',
+      enabled: true,
+      assetClasses: ['car'],
+      tripTypes: ['local-hourly', 'daily'],
+      defaults: { rateUnit: 'day', deposit: 4500, includedKm: 300, driverIncluded: false },
+    });
+    // absent structured entries are derived from the final rental model selection
+    expect(callOfferings.find((o: any) => o.rentalModel === 'outstation')).toEqual(expect.objectContaining({
+      enabled: false,
+      assetClasses: ['car'],
+      tripTypes: ['outstation-oneway', 'outstation-roundtrip'],
+      defaults: expect.objectContaining({ rateUnit: 'day', driverIncluded: true, driverPerDay: 700 }),
+    }));
+    expect(createdPackages[0]).toEqual(expect.objectContaining({ name: 'Sedan 8H / 80KM', rentalModel: 'selfDrive' }));
+    expect(result.summary.rentalModels).toEqual(['selfDrive']);
+    expect(result.summary.offerings).toEqual({ total: 10, enabled: 1, enabledModels: ['selfDrive'] });
+    const settingsPatch = mocks.settings.findOneAndUpdate.mock.calls[0][1].$set;
+    expect(settingsPatch.rentalModels).toEqual(['selfDrive']);
+  });
+
+  it('normalises package trip types to legacy wire labels and infers the rental model when omitted', async () => {
+    const { svc, createdPackages } = buildService({ settingsDoc: { companyName: 'Sunrise Rentals', enabledAssetClasses: ['car', 'tempo'], rentalModels: ['outstation'] } });
+    const payload: any = validPayload();
+    delete payload.rentalModels;
+    delete payload.offerings;
+    payload.packages = [
+      {
+        name: 'Sedan Outstation One Way', vehicleCategory: 'Sedan', assetClass: 'car',
+        tripType: 'outstation-oneway', hours: 8, km: 250, basePrice: 4999, extraKmRate: 20, extraHourRate: 300,
+      },
+    ];
+    await svc.complete(user, payload);
+    expect(createdPackages[0]).toEqual(expect.objectContaining({
+      rentalModel: 'outstation',
+      tripType: 'Outstation One Way',
+    }));
+  });
+
+  it('validates structured offerings before writing onboarding data', async () => {
+    const { svc, mocks } = buildService();
+    const unknown = validPayload();
+    (unknown as any).offerings = [{ rentalModel: 'spaceship', enabled: true }];
+    await expect(svc.complete(user, unknown)).rejects.toThrow(/Unknown rental model 'spaceship'/);
+
+    const duplicate = validPayload();
+    (duplicate as any).offerings = [
+      { rentalModel: 'selfDrive', enabled: true },
+      { rentalModel: 'self-drive', enabled: true },
+    ];
+    await expect(svc.complete(user, duplicate)).rejects.toThrow(/Duplicate offering/);
+
+    const allDisabled = validPayload();
+    (allDisabled as any).offerings = RENTAL_MODELS.map((model) => ({
+      rentalModel: model.code, enabled: false, assetClasses: ['car'], tripTypes: ['daily'],
+    }));
+    await expect(svc.complete(user, allDisabled)).rejects.toThrow(/Enable at least one service/);
+
+    expect(mocks.settings.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(mocks.serviceOfferings.saveAll).not.toHaveBeenCalled();
+    expect(mocks.vehicles.create).not.toHaveBeenCalled();
   });
 });

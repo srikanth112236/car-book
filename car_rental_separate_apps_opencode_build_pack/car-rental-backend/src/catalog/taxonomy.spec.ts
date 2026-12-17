@@ -110,6 +110,7 @@ describe('service-catalogue taxonomy', () => {
     expect(normalizeTripType('Outstation Roundtrip')).toBe('outstation-roundtrip');
     expect(normalizeTripType('Airport Transfer')).toBe('airport-transfer');
     expect(normalizeTripType('Monthly Subscription')).toBe('monthly');
+    expect(normalizeTripType('Wedding & Events')).toBe('event');
     // canonical codes round-trip
     for (const code of TRIP_TYPE_CODES) {
       expect(normalizeTripType(code)).toBe(code);

@@ -13,13 +13,14 @@ import { UsersService } from '../users/users.service';
 import { AuditLogService } from '../common/audit/audit-log.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { invalidateTenantCache } from '../common/security/tenant-cache';
+import { ServiceOfferingsService } from '../catalog/service-offerings.service';
+import { RENTAL_MODELS, legacyTripTypeLabel, normalizeAssetClass, normalizeRentalModel, normalizeTripType, type AssetClassCode, type RentalModelCode } from '../catalog/taxonomy';
 import {
-  isAssetClass,
-  normalizeAssetClass,
-  normalizeRentalModel,
-  type AssetClassCode,
-  type RentalModelCode,
-} from '../catalog/taxonomy';
+  defaultEnabledModels,
+  defaultOfferingAssetClasses,
+  defaultOfferingDefaults,
+  defaultTripTypesForOffering,
+} from '../catalog/offering-defaults';
 
 function assertSafeHttpUrl(value: string, field: string): void {
   let parsed: URL;
@@ -61,6 +62,39 @@ function numberValue(value: any, field: string, opts: { min?: number; max?: numb
   return numeric;
 }
 
+type OfferingInput = {
+  rentalModel: string;
+  enabled: boolean;
+  assetClasses: any[];
+  tripTypes: any[];
+  defaults: any;
+};
+
+/** Keep only plain, bounded values from the optional class-specific quick-add specs. */
+function plainAttrs(value: any): Record<string, any> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const out: Record<string, any> = {};
+  for (const [key, raw] of Object.entries<any>(value).slice(0, 30)) {
+    if (!/^[a-zA-Z0-9_]{1,60}$/.test(key)) continue;
+    if (raw === undefined || raw === null || raw === '') continue;
+    if (typeof raw === 'string') out[key] = raw.slice(0, 200);
+    else if (typeof raw === 'number' && Number.isFinite(raw)) out[key] = raw;
+    else if (typeof raw === 'boolean') out[key] = raw;
+    else if (Array.isArray(raw)) {
+      out[key] = raw.filter((entry) => typeof entry === 'string').map((entry) => entry.slice(0, 80)).slice(0, 20);
+    }
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Store the exact legacy wire label for known trip types; keep free text as-is. */
+function wireTripType(raw: any): string | undefined {
+  const value = text(raw, 80);
+  if (!value) return undefined;
+  const code = normalizeTripType(value);
+  return code ? legacyTripTypeLabel(code) || value : value;
+}
+
 @Injectable()
 export class OnboardingService {
   constructor(
@@ -74,7 +108,53 @@ export class OnboardingService {
     private readonly quotas: QuotaService,
     private readonly usersService: UsersService,
     private readonly auditLog: AuditLogService,
+    private readonly serviceOfferings: ServiceOfferingsService,
   ) {}
+
+  /**
+   * Normalises the wizard's structured offerings (or derives them from legacy
+   * rentalModels + enabled asset classes) into the 10 built-in service rows.
+   */
+  private buildOfferingInputs(
+    rawOfferings: any,
+    finalRentalModels: readonly string[],
+    enabledAssetClasses: readonly string[],
+  ): OfferingInput[] {
+    const items = Array.isArray(rawOfferings) ? rawOfferings : [];
+    if (items.length > RENTAL_MODELS.length + 10) throw new BadRequestException('Too many offerings');
+    const byModel = new Map<string, any>();
+    for (const item of items) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        throw new BadRequestException('Each offering must be an object');
+      }
+      const rawModel = item.rentalModel ?? item.model;
+      const model = normalizeRentalModel(rawModel);
+      if (!model) throw new BadRequestException(`Unknown rental model '${String(rawModel ?? '')}'`);
+      if (byModel.has(model)) throw new BadRequestException(`Duplicate offering for '${model}'`);
+      byModel.set(model, item);
+    }
+    const enabledModels = defaultEnabledModels(finalRentalModels);
+    const inputs: OfferingInput[] = RENTAL_MODELS.map((model) => {
+      const item = byModel.get(model.code);
+      const enabled = item && typeof item.enabled === 'boolean' ? item.enabled : enabledModels.includes(model.code);
+      return {
+        rentalModel: model.code,
+        enabled,
+        assetClasses: Array.isArray(item?.assetClasses)
+          ? item.assetClasses
+          : defaultOfferingAssetClasses(model.code, enabledAssetClasses),
+        tripTypes: Array.isArray(item?.tripTypes) ? item.tripTypes : defaultTripTypesForOffering(model.code),
+        defaults:
+          item?.defaults && typeof item.defaults === 'object' && !Array.isArray(item.defaults)
+            ? item.defaults
+            : defaultOfferingDefaults(model.code),
+      };
+    });
+    if (!inputs.some((offering) => offering.enabled)) {
+      throw new BadRequestException('Enable at least one service before saving');
+    }
+    return inputs;
+  }
 
   private async tenantFor(u: AuthUser): Promise<any> {
     const tenant: any = await this.tenants.findOne({ companyId: u.companyId });
@@ -296,6 +376,22 @@ export class OnboardingService {
       ));
     }
 
+    // ---- Service catalogue offerings (P2) ----
+    // The wizard sends structured per-service configuration. Legacy callers
+    // that only send `rentalModels` get the same structure derived from the
+    // taxonomy defaults, so every completed workspace owns 10 offering rows.
+    const finalRentalModels: string[] = Array.isArray(patch.rentalModels)
+      ? patch.rentalModels
+      : Array.isArray(existingSettings.rentalModels)
+        ? existingSettings.rentalModels
+            .map((m: any) => normalizeRentalModel(m))
+            .filter((m: any): m is RentalModelCode => Boolean(m))
+        : [];
+    const offeringInputs = this.buildOfferingInputs(payload.offerings, finalRentalModels, enabledAssetClasses);
+    const enabledOfferingModels = offeringInputs.filter((offering) => offering.enabled).map((offering) => offering.rentalModel);
+    patch.rentalModels = enabledOfferingModels;
+    const offeringState = await this.serviceOfferings.saveAll(u, { offerings: offeringInputs });
+
     // ---- Timing, pricing & payment defaults (all editable later in Settings) ----
     const bookingRules: Record<string, any> = { ...(existingSettings.bookingRules || {}) };
     for (const key of ['minRentalHours', 'maxRentalDays', 'securityDeposit', 'extraKmRate', 'lateFee'] as const) {
@@ -369,7 +465,7 @@ export class OnboardingService {
       seenRegs.add(registrationNumber);
       const rawAssetClass = text(input.assetClass, 30) || 'car';
       const assetClass = normalizeAssetClass(rawAssetClass);
-      if (!assetClass || !isAssetClass(assetClass)) {
+      if (!assetClass) {
         throw new BadRequestException(`Unknown vehicle type '${rawAssetClass}'`);
       }
       if (!enabledAssetClasses.includes(assetClass)) {
@@ -393,6 +489,7 @@ export class OnboardingService {
         fuelType: text(input.fuelType, 30),
         seats,
         pricePerDay,
+        attrs: plainAttrs(input.attrs),
         categoryId: text(input.categoryId, 60),
         status: 'Available',
         ownership: 'owned',
@@ -426,13 +523,27 @@ export class OnboardingService {
       const extraHourRate = numberValue(input.extraHourRate, 'package extraHourRate', { min: 0 }) ?? 0;
       const driverAllowance = numberValue(input.driverAllowance, 'driverAllowance', { min: 0 }) ?? 0;
       const driverPerDay = numberValue(input.driverPerDay, 'driverPerDay', { min: 0 }) ?? 0;
+      const packageTripType = wireTripType(input.tripType);
+      const packageTripCode = normalizeTripType(input.tripType);
+      const packageRentalModel =
+        normalizeRentalModel(input.rentalModel) ??
+        (packageTripCode
+          ? RENTAL_MODELS.find(
+              (model) =>
+                enabledOfferingModels.includes(model.code) &&
+                (model.defaultTripTypes as readonly string[]).includes(packageTripCode),
+            )?.code
+          : undefined) ??
+        enabledOfferingModels[0] ??
+        'selfDrive';
       await this.packages.create({
         companyId: u.companyId,
         branchId: branch._id,
         name,
         vehicleCategory,
         assetClass: normalizeAssetClass(assetClass) || 'car',
-        tripType: text(input.tripType, 80),
+        tripType: packageTripType,
+        rentalModel: packageRentalModel,
         hours,
         km,
         basePrice,
@@ -513,7 +624,8 @@ export class OnboardingService {
           packagesCreated,
           teamInvited: teamInvites.length,
           enabledAssetClasses,
-          rentalModels: patch.rentalModels ?? existingSettings.rentalModels ?? [],
+          rentalModels: enabledOfferingModels,
+          offeringsEnabled: offeringState.summary.enabled,
         },
       })
       .catch(() => undefined);
@@ -529,7 +641,12 @@ export class OnboardingService {
         packagesExisting,
         teamInvites,
         enabledAssetClasses,
-        rentalModels: patch.rentalModels ?? existingSettings.rentalModels ?? [],
+        rentalModels: enabledOfferingModels,
+        offerings: {
+          total: offeringState.summary.total,
+          enabled: offeringState.summary.enabled,
+          enabledModels: enabledOfferingModels,
+        },
         settingsId: savedSettings?._id ? String(savedSettings._id) : undefined,
       },
     };

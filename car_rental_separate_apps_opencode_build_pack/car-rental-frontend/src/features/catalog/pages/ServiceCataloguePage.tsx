@@ -23,6 +23,7 @@ import type {
 import {
   ASSET_CLASSES,
   BOOKING_MODES,
+  RATE_UNIT_OPTIONS,
   TRIP_TYPES,
   tripTypesForRentalModel,
   type AssetClassCode,
@@ -30,17 +31,6 @@ import {
   type RentalModelCode,
   type TripTypeCode,
 } from '../taxonomy';
-
-const RATE_UNIT_OPTIONS: { value: RateUnit; label: string }[] = [
-  { value: 'hour', label: 'Per hour' },
-  { value: 'day', label: 'Per day' },
-  { value: 'week', label: 'Per week' },
-  { value: 'month', label: 'Per month' },
-  { value: 'km', label: 'Per km' },
-  { value: 'trip', label: 'Per trip' },
-  { value: 'ton', label: 'Per ton' },
-  { value: 'lift', label: 'Per lift' },
-];
 
 interface OfferingDraft {
   rentalModel: RentalModelCode;

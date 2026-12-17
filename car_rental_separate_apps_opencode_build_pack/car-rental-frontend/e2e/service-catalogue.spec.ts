@@ -46,14 +46,14 @@ test.describe('Services & pricing (service catalogue)', () => {
       const splash = await apiPost(request, token, '/onboarding/splash-seen', {});
       expect(splash.status).toBeLessThan(300);
 
-      // 3. Before any row exists, GET derives the catalogue from onboarding choices.
+      // 3. Onboarding completion already persisted the tenant's catalogue rows.
       const initial = await apiGet(request, token, '/service-offerings');
       expect(initial.status).toBe(200);
       expect(initial.body.summary).toEqual({ total: 10, enabled: 2 });
       const selfDrive = initial.body.offerings.find((o: any) => o.rentalModel === 'selfDrive');
       const chauffeur = initial.body.offerings.find((o: any) => o.rentalModel === 'chauffeur');
-      expect(selfDrive).toEqual(expect.objectContaining({ configured: false, enabled: true }));
-      expect(chauffeur).toEqual(expect.objectContaining({ configured: false, enabled: true, assetClasses: ['car'] }));
+      expect(selfDrive).toEqual(expect.objectContaining({ configured: true, enabled: true }));
+      expect(chauffeur).toEqual(expect.objectContaining({ configured: true, enabled: true, assetClasses: ['car'] }));
 
       // 4. Open the settings page in the browser.
       await page.goto('/login');

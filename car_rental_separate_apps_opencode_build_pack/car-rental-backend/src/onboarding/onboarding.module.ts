@@ -13,6 +13,7 @@ import { OnboardingController } from './onboarding.controller';
 import { ToursService } from './tours.service';
 import { ToursController } from './tours.controller';
 import { UsersModule } from '../users/users.module';
+import { CatalogModule } from '../catalog/catalog.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { UsersModule } from '../users/users.module';
       { name: TourProgress.name, schema: TourProgressSchema },
     ]),
     UsersModule,
+    CatalogModule,
   ],
   providers: [OnboardingService, ToursService],
   controllers: [OnboardingController, ToursController],

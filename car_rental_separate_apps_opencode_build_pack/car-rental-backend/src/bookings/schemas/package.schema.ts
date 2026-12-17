@@ -16,6 +16,8 @@ export class RentalPackage {
   @Prop({ default: 0 }) mobilisationFee?: number;
   @Prop({ default: 0 }) securityDeposit?: number;
   @Prop({ index: true }) tripType?: string;
+  /** Rental model (catalog code) this package belongs to, e.g. selfDrive, airportTransfer. */
+  @Prop({ index: true }) rentalModel?: string;
   @Prop({ required: true }) hours: number;
   @Prop({ required: true }) km: number;
   @Prop({ required: true }) basePrice: number;

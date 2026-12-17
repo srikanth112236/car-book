@@ -46,6 +46,7 @@ export type OnboardingCompleteResponse = {
     teamInvites: OnboardingTeamInvite[];
     enabledAssetClasses?: string[];
     rentalModels?: string[];
+    offerings?: { total: number; enabled: number; enabledModels: string[] };
   };
 };
 

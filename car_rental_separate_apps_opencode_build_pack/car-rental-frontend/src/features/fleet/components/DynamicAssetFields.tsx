@@ -7,13 +7,21 @@ interface DynamicAssetFieldsProps {
   schema: Record<string, any> | null;
   values: Record<string, any>;
   onChange: (key: string, value: any) => void;
+  idPrefix?: string;
+  description?: string;
 }
 
 /**
  * Renders class-specific fields from the backend asset-class registry schema.
  * The same schema validates the payload on the server.
  */
-export function DynamicAssetFields({ schema, values, onChange }: DynamicAssetFieldsProps) {
+export function DynamicAssetFields({
+  schema,
+  values,
+  onChange,
+  idPrefix = 'attr',
+  description,
+}: DynamicAssetFieldsProps) {
   const properties = schema?.properties ?? {};
   const requiredKeys: string[] = Array.isArray(schema?.required) ? schema!.required : [];
   const entries = Object.entries<any>(properties).filter(([key]) => !SKIP_KEYS.has(key));
@@ -26,7 +34,7 @@ export function DynamicAssetFields({ schema, values, onChange }: DynamicAssetFie
           Class-specific specifications
         </p>
         <p className="text-[11px] text-slate-400">
-          Fields required for this asset class. Validation matches the server registry.
+          {description ?? 'Fields required for this asset class. Validation matches the server registry.'}
         </p>
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -51,11 +59,11 @@ export function DynamicAssetFields({ schema, values, onChange }: DynamicAssetFie
           if (prop.enum) {
             return (
               <div key={key}>
-                <label htmlFor={`attr-${key}`} className="field-label">
+                <label htmlFor={`${idPrefix}-${key}`} className="field-label">
                   {label}{required ? ' *' : ''}
                 </label>
                 <Select
-                  id={`attr-${key}`}
+                  id={`${idPrefix}-${key}`}
                   placeholder={`Select ${label}`}
                   value={value ?? ''}
                   onChange={(v) => onChange(key, v)}
@@ -68,11 +76,11 @@ export function DynamicAssetFields({ schema, values, onChange }: DynamicAssetFie
           if (prop.type === 'array') {
             return (
               <div key={key}>
-                <label htmlFor={`attr-${key}`} className="field-label">
+                <label htmlFor={`${idPrefix}-${key}`} className="field-label">
                   {label}{required ? ' *' : ''}
                 </label>
                 <Input
-                  id={`attr-${key}`}
+                  id={`${idPrefix}-${key}`}
                   placeholder="Comma-separated values"
                   value={Array.isArray(value) ? value.join(', ') : ''}
                   onChange={(e) =>
@@ -92,11 +100,11 @@ export function DynamicAssetFields({ schema, values, onChange }: DynamicAssetFie
           if (prop.type === 'number') {
             return (
               <div key={key}>
-                <label htmlFor={`attr-${key}`} className="field-label">
+                <label htmlFor={`${idPrefix}-${key}`} className="field-label">
                   {label}{required ? ' *' : ''}
                 </label>
                 <Input
-                  id={`attr-${key}`}
+                  id={`${idPrefix}-${key}`}
                   type="number"
                   step={prop.maximum && prop.maximum <= 10 ? '0.1' : '1'}
                   min={prop.minimum}
@@ -117,11 +125,11 @@ export function DynamicAssetFields({ schema, values, onChange }: DynamicAssetFie
 
           return (
             <div key={key}>
-              <label htmlFor={`attr-${key}`} className="field-label">
+              <label htmlFor={`${idPrefix}-${key}`} className="field-label">
                 {label}{required ? ' *' : ''}
               </label>
               <Input
-                id={`attr-${key}`}
+                id={`${idPrefix}-${key}`}
                 value={value ?? ''}
                 maxLength={prop.maxLength}
                 onChange={(e) => onChange(key, e.target.value)}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '@/lib/api-client';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
@@ -37,19 +38,31 @@ import {
   type OnboardingTeamInvite,
 } from './api';
 import { WorkspaceSetupSplash } from './WorkspaceSetupSplash';
-import { legacyTripTypeLabel } from '@/features/catalog/taxonomy';
+import { DynamicAssetFields } from '@/features/fleet/components/DynamicAssetFields';
+import { RATE_UNIT_OPTIONS, RENTAL_MODELS, TRIP_TYPES, legacyTripTypeLabel, tripTypeLabel } from '@/features/catalog/taxonomy';
+import {
+  buildOfferingPlan,
+  defaultRentalModelForTripType,
+  defaultTripTypeOption,
+  fillOfferingDefaults,
+  findOfferingEntry,
+  offeringAdvisories,
+  serializeOfferingPlan,
+  starterPackagesForPlan,
+  syncOfferingPlanAssetClasses,
+  toggleOfferingAssetClass,
+  toggleOfferingTripType,
+  tripTypeOptionsForOffering,
+  updateOfferingDefaults,
+  validateOfferingPlan,
+  visibleTripTypesForOffering,
+  type OfferingDefaultsDraft,
+  type OfferingPlanEntry,
+  type PackageDraft,
+} from './offering-plan';
 
 // Exact legacy wire label used on packages today; sourced from the shared taxonomy.
 const LOCAL_HOURLY_TRIP_TYPE = legacyTripTypeLabel('local-hourly') ?? 'Local Rental (Hourly)';
-
-// Trip type options offered in the onboarding package editor (values stay legacy labels).
-const ONBOARDING_PACKAGE_TRIP_TYPES = [
-  { value: LOCAL_HOURLY_TRIP_TYPE, label: 'Local rental (hourly)' },
-  { value: legacyTripTypeLabel('outstation-oneway') ?? 'Outstation One Way', label: 'Outstation one way' },
-  { value: legacyTripTypeLabel('outstation-roundtrip') ?? 'Outstation Roundtrip', label: 'Outstation round trip' },
-  { value: legacyTripTypeLabel('airport-transfer') ?? 'Airport Transfer', label: 'Airport transfer' },
-  { value: legacyTripTypeLabel('monthly') ?? 'Monthly Subscription', label: 'Monthly subscription' },
-];
 
 type VehicleDraft = {
   registrationNumber: string;
@@ -58,20 +71,7 @@ type VehicleDraft = {
   fuelType: string;
   seats: string;
   pricePerDay: string;
-};
-
-type PackageDraft = {
-  name: string;
-  vehicleCategory: string;
-  assetClass: string;
-  tripType: string;
-  hours: string;
-  km: string;
-  basePrice: string;
-  extraKmRate: string;
-  extraHourRate: string;
-  driverAllowance: string;
-  driverPerDay: string;
+  attrs: Record<string, any>;
 };
 
 type TeamDraft = { name: string; email: string; phone: string; role: string };
@@ -95,6 +95,7 @@ type OnboardingForm = {
   branch: { name: string; code: string; city: string; address: string; phone: string; email: string };
   enabledAssetClasses: string[];
   rentalModels: string[];
+  offerings: OfferingPlanEntry[];
   vehicles: VehicleDraft[];
   packages: PackageDraft[];
   pricing: {
@@ -191,6 +192,24 @@ function buildInitialForm(state: OnboardingState): OnboardingForm {
     ...draftPricing,
   };
 
+  const enabledAssetClasses = Array.isArray(draft.enabledAssetClasses) && draft.enabledAssetClasses.length
+    ? draft.enabledAssetClasses.map(String)
+    : Array.isArray(b.enabledAssetClasses) && b.enabledAssetClasses.length
+      ? b.enabledAssetClasses.map(String)
+      : ['car'];
+
+  const rentalModels = Array.isArray(draft.rentalModels)
+    ? draft.rentalModels.map(String)
+    : Array.isArray(b.rentalModels)
+      ? b.rentalModels.map(String)
+      : [];
+
+  const offerings = buildOfferingPlan(
+    enabledAssetClasses,
+    rentalModels,
+    Array.isArray(draft.offerings) ? draft.offerings : null,
+  );
+
   const vehicles: VehicleDraft[] = Array.isArray(draft.vehicles)
     ? draft.vehicles.map((v: any) => ({
         registrationNumber: asString(v.registrationNumber),
@@ -199,6 +218,7 @@ function buildInitialForm(state: OnboardingState): OnboardingForm {
         fuelType: asString(v.fuelType, 'Petrol'),
         seats: asString(v.seats),
         pricePerDay: asString(v.pricePerDay),
+        attrs: v.attrs && typeof v.attrs === 'object' && !Array.isArray(v.attrs) ? { ...v.attrs } : {},
       }))
     : [];
 
@@ -207,6 +227,7 @@ function buildInitialForm(state: OnboardingState): OnboardingForm {
         name: asString(p.name),
         vehicleCategory: asString(p.vehicleCategory, 'Sedan'),
         assetClass: asString(p.assetClass, 'car'),
+        rentalModel: asString(p.rentalModel) || defaultRentalModelForTripType(p.tripType, rentalModels),
         tripType: asString(p.tripType, LOCAL_HOURLY_TRIP_TYPE),
         hours: asString(p.hours, '8'),
         km: asString(p.km, '80'),
@@ -227,23 +248,12 @@ function buildInitialForm(state: OnboardingState): OnboardingForm {
       }))
     : [];
 
-  const enabledAssetClasses = Array.isArray(draft.enabledAssetClasses) && draft.enabledAssetClasses.length
-    ? draft.enabledAssetClasses.map(String)
-    : Array.isArray(b.enabledAssetClasses) && b.enabledAssetClasses.length
-      ? b.enabledAssetClasses.map(String)
-      : ['car'];
-
-  const rentalModels = Array.isArray(draft.rentalModels)
-    ? draft.rentalModels.map(String)
-    : Array.isArray(b.rentalModels)
-      ? b.rentalModels.map(String)
-      : [];
-
   return {
     business,
     branch: branchDefaults,
     enabledAssetClasses,
     rentalModels,
+    offerings,
     vehicles,
     packages,
     pricing: pricingDefaults,
@@ -252,49 +262,11 @@ function buildInitialForm(state: OnboardingState): OnboardingForm {
 }
 
 function starterPackagesFor(form: OnboardingForm): PackageDraft[] {
-  const driverPerDay = form.rentalModels.some((m) => ['chauffeur', 'airportTransfer', 'corporate', 'wedding', 'tourPackage', 'busStaff'].includes(m))
-    ? '700'
-    : '0';
-  const rows: PackageDraft[] = [];
-  for (const assetClass of form.enabledAssetClasses) {
-    if (assetClass === 'car') {
-      rows.push({
-        name: 'Sedan 8H / 80KM', vehicleCategory: 'Sedan', assetClass: 'car', tripType: LOCAL_HOURLY_TRIP_TYPE,
-        hours: '8', km: '80', basePrice: '2499', extraKmRate: '18', extraHourRate: '250', driverAllowance: '0', driverPerDay,
-      });
-      rows.push({
-        name: 'SUV 8H / 80KM', vehicleCategory: 'SUV', assetClass: 'car', tripType: LOCAL_HOURLY_TRIP_TYPE,
-        hours: '8', km: '80', basePrice: '3499', extraKmRate: '22', extraHourRate: '300', driverAllowance: '0', driverPerDay,
-      });
-    } else if (assetClass === 'bike') {
-      rows.push({
-        name: 'Bike 4H / 40KM', vehicleCategory: 'Bike', assetClass: 'bike', tripType: LOCAL_HOURLY_TRIP_TYPE,
-        hours: '4', km: '40', basePrice: '499', extraKmRate: '5', extraHourRate: '60', driverAllowance: '0', driverPerDay: '0',
-      });
-    } else if (assetClass === 'threeWheeler') {
-      rows.push({
-        name: 'Auto 4H / 40KM', vehicleCategory: 'Other', assetClass: 'threeWheeler', tripType: LOCAL_HOURLY_TRIP_TYPE,
-        hours: '4', km: '40', basePrice: '799', extraKmRate: '8', extraHourRate: '90', driverAllowance: '0', driverPerDay: driverPerDay === '700' ? '500' : '0',
-      });
-    } else if (assetClass === 'tempo') {
-      rows.push({
-        name: 'Tempo 8H / 80KM', vehicleCategory: 'Tempo', assetClass: 'tempo', tripType: LOCAL_HOURLY_TRIP_TYPE,
-        hours: '8', km: '80', basePrice: '2999', extraKmRate: '20', extraHourRate: '250', driverAllowance: '0', driverPerDay,
-      });
-    } else if (assetClass === 'bus') {
-      rows.push({
-        name: 'Bus 12H / 120KM', vehicleCategory: 'Bus', assetClass: 'bus', tripType: LOCAL_HOURLY_TRIP_TYPE,
-        hours: '12', km: '120', basePrice: '6999', extraKmRate: '28', extraHourRate: '450', driverAllowance: '0', driverPerDay,
-      });
-    } else {
-      rows.push({
-        name: `${assetClassLabel(assetClass)} 8H / 80KM`, vehicleCategory: assetClass === 'truck' ? 'Truck' : 'Other',
-        assetClass, tripType: LOCAL_HOURLY_TRIP_TYPE, hours: '8', km: '80', basePrice: '3999',
-        extraKmRate: '25', extraHourRate: '350', driverAllowance: '0', driverPerDay: '0',
-      });
-    }
-  }
-  return rows.slice(0, 8);
+  return starterPackagesForPlan({
+    enabledAssetClasses: form.enabledAssetClasses,
+    rentalModels: form.rentalModels,
+    offerings: form.offerings,
+  });
 }
 
 function validateStep(step: number, form: OnboardingForm): string | null {
@@ -347,11 +319,12 @@ function validateStep(step: number, form: OnboardingForm): string | null {
   }
   if (step === 3) {
     if (form.rentalModels.length === 0) return 'Select at least one rental model you offer.';
-    return null;
+    return validateOfferingPlan(form.offerings, form.rentalModels);
   }
   if (step === 4) {
     if (form.packages.length === 0) return 'Add at least one rental package (or use “Suggest starter packages”).';
     for (const pkg of form.packages) {
+      if (!pkg.rentalModel.trim()) return 'Choose a rental model for each package.';
       if (!pkg.name.trim()) return 'Every package needs a plan name.';
       if (!pkg.vehicleCategory.trim()) return `Choose a vehicle category for ${pkg.name}.`;
       for (const [field, label] of [
@@ -383,6 +356,8 @@ function validateStep(step: number, form: OnboardingForm): string | null {
       const rate = Number(form.pricing.taxRate);
       if (!Number.isFinite(rate) || rate < 0 || rate > 28) return 'Tax rate must be between 0 and 28.';
     }
+    const offeringIssue = validateOfferingPlan(form.offerings, form.rentalModels);
+    if (offeringIssue) return offeringIssue;
     return null;
   }
   if (step === 6) {
@@ -580,6 +555,21 @@ export function OnboardingPage() {
   const [skipping, setSkipping] = useState(false);
   const [pendingComplete, setPendingComplete] = useState<{ state: OnboardingState; invites: OnboardingTeamInvite[] } | null>(null);
   const [savedHint, setSavedHint] = useState(false);
+  const [expandedTripPlans, setExpandedTripPlans] = useState<Record<string, boolean>>({});
+
+  const { data: assetClassRegistry = [] } = useQuery({
+    queryKey: ['asset-classes'],
+    queryFn: () => api<any[]>('/asset-classes').catch(() => []),
+    enabled: hydrated,
+    staleTime: 5 * 60 * 1000,
+  });
+  const assetSchemaByClass = useMemo(() => {
+    const map: Record<string, Record<string, any> | null> = {};
+    for (const entry of Array.isArray(assetClassRegistry) ? assetClassRegistry : []) {
+      if (entry?.code) map[String(entry.code)] = entry.attrSchema ?? null;
+    }
+    return map;
+  }, [assetClassRegistry]);
 
   useEffect(() => {
     if (!state || hydrated) return;
@@ -629,10 +619,12 @@ export function OnboardingPage() {
       const nextClasses = selected
         ? prev.enabledAssetClasses.filter((item) => item !== code)
         : [...prev.enabledAssetClasses, code];
+      const addedClasses = selected ? [] : [code];
       const fallbackClass = nextClasses[0] || 'car';
       return {
         ...prev,
         enabledAssetClasses: nextClasses,
+        offerings: syncOfferingPlanAssetClasses(prev.offerings, nextClasses, addedClasses),
         vehicles: prev.vehicles.map((vehicle) =>
           nextClasses.includes(vehicle.assetClass) ? vehicle : { ...vehicle, assetClass: fallbackClass },
         ),
@@ -646,13 +638,44 @@ export function OnboardingPage() {
   const toggleRentalModel = (code: string) => {
     setForm((prev) => {
       if (!prev) return prev;
-      return {
-        ...prev,
-        rentalModels: prev.rentalModels.includes(code)
-          ? prev.rentalModels.filter((item) => item !== code)
-          : [...prev.rentalModels, code],
-      };
+      const currentlySelected = prev.rentalModels.includes(code);
+      const rentalModels = currentlySelected
+        ? prev.rentalModels.filter((item) => item !== code)
+        : [...prev.rentalModels, code];
+      let offerings = prev.offerings;
+      if (!currentlySelected) {
+        const entry = findOfferingEntry(offerings, code);
+        if (entry) {
+          const filled = fillOfferingDefaults(entry, prev.enabledAssetClasses);
+          offerings = offerings.map((item) => (item.rentalModel === code ? filled : item));
+        }
+      }
+      // Packages belong to a rental model; deselecting the model removes its drafts.
+      const packages = currentlySelected ? prev.packages.filter((pkg) => pkg.rentalModel !== code) : prev.packages;
+      return { ...prev, rentalModels, offerings, packages };
     });
+  };
+
+  const toggleOfferingAsset = (rentalModel: string, assetClass: string) => {
+    setForm((prev) =>
+      prev ? { ...prev, offerings: toggleOfferingAssetClass(prev.offerings, rentalModel, assetClass) } : prev,
+    );
+  };
+
+  const toggleOfferingTrip = (rentalModel: string, tripType: string) => {
+    setForm((prev) =>
+      prev ? { ...prev, offerings: toggleOfferingTripType(prev.offerings, rentalModel, tripType) } : prev,
+    );
+  };
+
+  const updateOfferingDefault = (rentalModel: string, patch: Partial<OfferingDefaultsDraft>) => {
+    setForm((prev) =>
+      prev ? { ...prev, offerings: updateOfferingDefaults(prev.offerings, rentalModel, patch) } : prev,
+    );
+  };
+
+  const toggleTripPlanExpanded = (rentalModel: string) => {
+    setExpandedTripPlans((prev) => ({ ...prev, [rentalModel]: !prev[rentalModel] }));
   };
 
   const addVehicle = () => {
@@ -662,7 +685,15 @@ export function OnboardingPage() {
         ...prev,
         vehicles: [
           ...prev.vehicles,
-          { registrationNumber: '', assetClass: prev.enabledAssetClasses[0] || 'car', model: '', fuelType: 'Petrol', seats: '4', pricePerDay: '' },
+          {
+            registrationNumber: '',
+            assetClass: prev.enabledAssetClasses[0] || 'car',
+            model: '',
+            fuelType: 'Petrol',
+            seats: '4',
+            pricePerDay: '',
+            attrs: {},
+          },
         ],
       };
     });
@@ -674,6 +705,24 @@ export function OnboardingPage() {
       return { ...prev, vehicles };
     });
   };
+  const changeVehicleClass = (index: number, assetClass: string) => {
+    setForm((prev) => {
+      if (!prev) return prev;
+      const vehicles = prev.vehicles.map((row, i) =>
+        i === index ? { ...row, assetClass, attrs: row.assetClass === assetClass ? row.attrs : {} } : row,
+      );
+      return { ...prev, vehicles };
+    });
+  };
+  const updateVehicleAttrs = (index: number, key: string, value: any) => {
+    setForm((prev) => {
+      if (!prev) return prev;
+      const vehicles = prev.vehicles.map((row, i) =>
+        i === index ? { ...row, attrs: { ...(row.attrs || {}), [key]: value } } : row,
+      );
+      return { ...prev, vehicles };
+    });
+  };
   const removeVehicle = (index: number) => {
     setForm((prev) => (prev ? { ...prev, vehicles: prev.vehicles.filter((_, i) => i !== index) } : prev));
   };
@@ -682,12 +731,15 @@ export function OnboardingPage() {
     setForm((prev) => {
       if (!prev) return prev;
       const assetClass = prev.enabledAssetClasses[0] || 'car';
+      const rentalModel = prev.rentalModels[0] || 'selfDrive';
+      const entry = findOfferingEntry(prev.offerings, rentalModel);
       return {
         ...prev,
         packages: [
           ...prev.packages,
           {
-            name: '', vehicleCategory: 'Sedan', assetClass, tripType: LOCAL_HOURLY_TRIP_TYPE,
+            name: '', vehicleCategory: 'Sedan', assetClass, rentalModel,
+            tripType: defaultTripTypeOption(entry),
             hours: '8', km: '80', basePrice: '0', extraKmRate: '0', extraHourRate: '0', driverAllowance: '0', driverPerDay: '0',
           },
         ],
@@ -698,6 +750,18 @@ export function OnboardingPage() {
     setForm((prev) => {
       if (!prev) return prev;
       const packages = prev.packages.map((row, i) => (i === index ? { ...row, [key]: value } : row));
+      return { ...prev, packages };
+    });
+  };
+  const changePackageModel = (index: number, rentalModel: string) => {
+    setForm((prev) => {
+      if (!prev) return prev;
+      const entry = findOfferingEntry(prev.offerings, rentalModel);
+      const packages = prev.packages.map((row, i) =>
+        i === index
+          ? { ...row, rentalModel, tripType: defaultTripTypeOption(entry) }
+          : row,
+      );
       return { ...prev, packages };
     });
   };
@@ -799,6 +863,7 @@ export function OnboardingPage() {
       },
       enabledAssetClasses: form.enabledAssetClasses,
       rentalModels: form.rentalModels,
+      offerings: serializeOfferingPlan(form.offerings, form.rentalModels),
       vehicles: form.vehicles
         .filter((vehicle) => vehicle.registrationNumber.trim())
         .map((vehicle) => ({
@@ -808,6 +873,7 @@ export function OnboardingPage() {
           fuelType: vehicle.fuelType || undefined,
           seats: vehicle.seats.trim() ? Number(vehicle.seats) : undefined,
           pricePerDay: vehicle.pricePerDay.trim() ? Number(vehicle.pricePerDay) : undefined,
+          attrs: vehicle.attrs && Object.keys(vehicle.attrs).length ? vehicle.attrs : undefined,
         })),
       packages: form.packages
         .filter((pkg) => pkg.name.trim())
@@ -815,6 +881,7 @@ export function OnboardingPage() {
           name: pkg.name.trim(),
           vehicleCategory: pkg.vehicleCategory.trim() || 'Other',
           assetClass: pkg.assetClass || 'car',
+          rentalModel: pkg.rentalModel || undefined,
           tripType: pkg.tripType || undefined,
           hours: Number(pkg.hours || 0),
           km: Number(pkg.km || 0),
@@ -944,6 +1011,26 @@ export function OnboardingPage() {
     );
   }
 
+  const packageGroups = form
+    ? [
+        ...RENTAL_MODELS.map((model) => ({
+          code: model.code,
+          label: model.label,
+          hint: model.hint,
+          items: form.packages
+            .map((pkg, index) => ({ pkg, index }))
+            .filter((item) => item.pkg.rentalModel === model.code),
+        })),
+        {
+          code: 'other',
+          label: 'Other packages',
+          hint: 'Packages not linked to a selected rental model',
+          items: form.packages
+            .map((pkg, index) => ({ pkg, index }))
+            .filter((item) => !RENTAL_MODELS.some((model) => model.code === item.pkg.rentalModel)),
+        },
+      ].filter((group) => group.items.length > 0)
+    : [];
   const nextDisabled = submitting || skipping;
 
   return (
@@ -1181,7 +1268,7 @@ export function OnboardingPage() {
                                       <select
                                         id={`veh-class-${index}`}
                                         value={vehicle.assetClass}
-                                        onChange={(e) => updateVehicle(index, 'assetClass', e.target.value)}
+                                        onChange={(e) => changeVehicleClass(index, e.target.value)}
                                         className={inputClass}
                                       >
                                         {form.enabledAssetClasses.map((code) => (
@@ -1198,6 +1285,22 @@ export function OnboardingPage() {
                                     </div>
                                     <Field id={`veh-seats-${index}`} label="Seats" type="number" value={vehicle.seats} onChange={(v) => updateVehicle(index, 'seats', v)} placeholder="5" className="sm:col-span-2" />
                                     <Field id={`veh-price-${index}`} label="Price / day (₹)" type="number" value={vehicle.pricePerDay} onChange={(v) => updateVehicle(index, 'pricePerDay', v)} placeholder="2500" className="sm:col-span-3" />
+                                    {assetSchemaByClass[vehicle.assetClass] && (
+                                      <details className="rounded-xl border border-line bg-surface p-3 sm:col-span-12">
+                                        <summary className="cursor-pointer text-xs font-semibold text-ink-soft">
+                                          Class-specific specs for {assetClassLabel(vehicle.assetClass)} (optional now)
+                                        </summary>
+                                        <div className="mt-3">
+                                          <DynamicAssetFields
+                                            schema={assetSchemaByClass[vehicle.assetClass]}
+                                            values={vehicle.attrs || {}}
+                                            onChange={(key, value) => updateVehicleAttrs(index, key, value)}
+                                            idPrefix={`veh-${index}-attr`}
+                                            description="Add what you know now — the rest can be completed later in Fleet."
+                                          />
+                                        </div>
+                                      </details>
+                                    )}
                                   </div>
                                 </div>
                               ))}
@@ -1212,20 +1315,106 @@ export function OnboardingPage() {
                         <div>
                           <h2 className="text-sm font-bold text-ink">What kinds of rentals do you offer?</h2>
                           <p className="mt-1 text-xs text-ink-soft">
-                            Pick everything that applies. We use this to suggest packages and tailor your setup.
+                            Pick everything that applies. Each service lets you choose which vehicle types can serve it and
+                            which trip types it covers — we use this to suggest packages and tailor your setup.
                           </p>
                         </div>
-                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                          {RENTAL_MODEL_OPTIONS.map((option) => (
-                            <ChallengeCard
-                              key={option.code}
-                              selected={form.rentalModels.includes(option.code)}
-                              onClick={() => toggleRentalModel(option.code)}
-                              title={option.label}
-                              hint={option.hint}
-                              icon={KeyRound}
-                            />
-                          ))}
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          {RENTAL_MODEL_OPTIONS.map((option) => {
+                            const selected = form.rentalModels.includes(option.code);
+                            const entry = findOfferingEntry(form.offerings, option.code);
+                            const advisories = entry ? offeringAdvisories(entry) : [];
+                            const showAllTrips = Boolean(expandedTripPlans[option.code]);
+                            const tripOptions = entry ? visibleTripTypesForOffering(entry, showAllTrips) : [];
+                            return (
+                              <div key={option.code} className={`space-y-2 ${selected ? 'sm:col-span-2' : ''}`}>
+                                <ChallengeCard
+                                  selected={selected}
+                                  onClick={() => toggleRentalModel(option.code)}
+                                  title={option.label}
+                                  hint={option.hint}
+                                  icon={KeyRound}
+                                />
+                                {selected && entry && (
+                                  <div
+                                    className="rounded-2xl border border-line bg-surface-soft p-3.5"
+                                    data-testid={`offering-config-${option.code}`}
+                                  >
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="text-[10px] font-bold uppercase tracking-wider text-ink-mute">
+                                        Vehicles for this service
+                                      </span>
+                                      {form.enabledAssetClasses.map((classCode) => {
+                                        const active = entry.assetClasses.includes(classCode);
+                                        return (
+                                          <button
+                                            key={classCode}
+                                            type="button"
+                                            aria-pressed={active}
+                                            onClick={() => toggleOfferingAsset(option.code, classCode)}
+                                            className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition ${
+                                              active
+                                                ? 'border-brand-500 bg-brand-600 text-white'
+                                                : 'border-line bg-surface text-ink-soft hover:border-brand-300'
+                                            }`}
+                                          >
+                                            {assetClassLabel(classCode)}
+                                          </button>
+                                        );
+                                      })}
+                                      {entry.assetClasses.length === 0 && (
+                                        <span className="text-[11px] font-semibold text-rose-600">Pick at least one vehicle type.</span>
+                                      )}
+                                    </div>
+                                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                                      <span className="text-[10px] font-bold uppercase tracking-wider text-ink-mute">
+                                        Trip types
+                                      </span>
+                                      {tripOptions.map((trip) => {
+                                        const active = entry.tripTypes.includes(trip.code);
+                                        return (
+                                          <button
+                                            key={trip.code}
+                                            type="button"
+                                            aria-pressed={active}
+                                            onClick={() => toggleOfferingTrip(option.code, trip.code)}
+                                            className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition ${
+                                              active
+                                                ? 'border-brand-500 bg-brand-600 text-white'
+                                                : 'border-line bg-surface text-ink-soft hover:border-brand-300'
+                                            }`}
+                                          >
+                                            {trip.label}
+                                          </button>
+                                        );
+                                      })}
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleTripPlanExpanded(option.code)}
+                                        className="rounded-full px-2.5 py-1 text-[11px] font-semibold text-brand-700 hover:bg-brand-50"
+                                      >
+                                        {showAllTrips ? 'Show recommended only' : `Show all ${TRIP_TYPES.length} trip types`}
+                                      </button>
+                                      {entry.tripTypes.length === 0 && (
+                                        <span className="text-[11px] font-semibold text-rose-600">Pick at least one trip type.</span>
+                                      )}
+                                    </div>
+                                    {advisories.map((advisory) => (
+                                      <p key={advisory} className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800">
+                                        {advisory}
+                                      </p>
+                                    ))}
+                                    <p className="mt-2 text-[11px] text-ink-mute">
+                                      Default billing:{' '}
+                                      {RATE_UNIT_OPTIONS.find((unit) => unit.value === entry.defaults.rateUnit)?.label ??
+                                        entry.defaults.rateUnit}
+                                      . Adjust per-service drivers, deposits and costs in Step 5 → “Advanced: per service defaults”.
+                                    </p>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                     )}
@@ -1254,11 +1443,17 @@ export function OnboardingPage() {
                             <Button variant="secondary" size="sm" className="mt-3" onClick={suggestPackages}>Suggest starter packages</Button>
                           </div>
                         ) : (
-                          <div className="space-y-3">
-                            {form.packages.map((pkg, index) => (
-                              <div key={index} className="rounded-2xl border border-line bg-surface-soft p-3.5">
-                                <div className="mb-2.5 flex items-center justify-between gap-2">
-                                  <span className="text-xs font-bold text-ink-soft">Package {index + 1}</span>
+                          <div className="space-y-4">
+                            {packageGroups.map((group) => (
+                              <div key={group.code} data-testid={`pkg-group-${group.code}`} className="space-y-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <h3 className="text-xs font-bold uppercase tracking-wider text-brand-700">{group.label}</h3>
+                                  <span className="text-[11px] text-ink-mute">{group.hint}</span>
+                                </div>
+                                {group.items.map(({ pkg, index }) => (
+                                  <div key={index} className="rounded-2xl border border-line bg-surface-soft p-3.5">
+                                    <div className="mb-2.5 flex items-center justify-between gap-2">
+                                      <span className="text-xs font-bold text-ink-soft">Package {index + 1}</span>
                                   <button
                                     type="button"
                                     onClick={() => removePackage(index)}
@@ -1282,12 +1477,34 @@ export function OnboardingPage() {
                                       {form.enabledAssetClasses.map((code) => <option key={code} value={code}>{assetClassLabel(code)}</option>)}
                                     </select>
                                   </div>
-                                  <div className="sm:col-span-4">
+                                  <div className="sm:col-span-3">
+                                    <label htmlFor={`pkg-model-${index}`} className={labelClass}>Rental model</label>
+                                    <select id={`pkg-model-${index}`} value={pkg.rentalModel} onChange={(e) => changePackageModel(index, e.target.value)} className={inputClass}>
+                                      {form.rentalModels.map((code) => (
+                                        <option key={code} value={code}>{RENTAL_MODELS.find((model) => model.code === code)?.label || code}</option>
+                                      ))}
+                                      {!form.rentalModels.includes(pkg.rentalModel) && (
+                                        <option value={pkg.rentalModel}>
+                                          {RENTAL_MODELS.find((model) => model.code === pkg.rentalModel)?.label || pkg.rentalModel || 'Select model'}
+                                        </option>
+                                      )}
+                                    </select>
+                                  </div>
+                                  <div className="sm:col-span-5">
                                     <label htmlFor={`pkg-trip-${index}`} className={labelClass}>Trip type</label>
                                     <select id={`pkg-trip-${index}`} value={pkg.tripType} onChange={(e) => updatePackage(index, 'tripType', e.target.value)} className={inputClass}>
-                                      {ONBOARDING_PACKAGE_TRIP_TYPES.map((option) => (
-                                        <option key={option.value} value={option.value}>{option.label}</option>
-                                      ))}
+                                      {(() => {
+                                        const options = tripTypeOptionsForOffering(findOfferingEntry(form.offerings, pkg.rentalModel));
+                                        const hasCurrent = options.some((option) => option.value === pkg.tripType);
+                                        return (
+                                          <>
+                                            {!hasCurrent && pkg.tripType && <option value={pkg.tripType}>{pkg.tripType}</option>}
+                                            {options.map((option) => (
+                                              <option key={option.value} value={option.value}>{option.label}</option>
+                                            ))}
+                                          </>
+                                        );
+                                      })()}
                                     </select>
                                   </div>
                                   <Field id={`pkg-hours-${index}`} label="Base hours" type="number" value={pkg.hours} onChange={(v) => updatePackage(index, 'hours', v)} className="sm:col-span-2" />
@@ -1298,6 +1515,8 @@ export function OnboardingPage() {
                                   <Field id={`pkg-allow-${index}`} label="Driver allowance (₹)" type="number" value={pkg.driverAllowance} onChange={(v) => updatePackage(index, 'driverAllowance', v)} className="sm:col-span-3" />
                                   <Field id={`pkg-dpd-${index}`} label="Driver / day (₹)" type="number" value={pkg.driverPerDay} onChange={(v) => updatePackage(index, 'driverPerDay', v)} className="sm:col-span-3" />
                                 </div>
+                              </div>
+                                ))}
                               </div>
                             ))}
                           </div>
@@ -1371,6 +1590,64 @@ export function OnboardingPage() {
                               );
                             })}
                           </div>
+                        </div>
+
+                        <div className="rounded-2xl border border-line bg-surface-soft p-4">
+                          <details>
+                            <summary className="cursor-pointer text-sm font-bold text-ink">
+                              Advanced: per service defaults
+                            </summary>
+                            <p className="mt-1 text-xs text-ink-soft">
+                              Rate unit, minimum units, included km, security deposit and driver costs for each enabled
+                              service. Defaults come from the catalogue and stay editable later in Settings → Services &amp; pricing.
+                            </p>
+                            <div className="mt-3 space-y-2">
+                              {RENTAL_MODELS.filter((model) => form.rentalModels.includes(model.code)).map((model) => {
+                                const entry = findOfferingEntry(form.offerings, model.code);
+                                if (!entry) return null;
+                                return (
+                                  <details
+                                    key={model.code}
+                                    className="rounded-xl border border-line bg-surface p-3"
+                                    data-testid={`ob-offering-defaults-${model.code}`}
+                                  >
+                                    <summary className="cursor-pointer text-xs font-semibold text-ink">{model.label}</summary>
+                                    <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                      <div>
+                                        <label htmlFor={`ob-off-${model.code}-rate-unit`} className={labelClass}>Rate unit</label>
+                                        <select
+                                          id={`ob-off-${model.code}-rate-unit`}
+                                          value={entry.defaults.rateUnit}
+                                          onChange={(e) => updateOfferingDefault(model.code, { rateUnit: e.target.value })}
+                                          className={inputClass}
+                                        >
+                                          {RATE_UNIT_OPTIONS.map((option) => (
+                                            <option key={option.value} value={option.value}>{option.label}</option>
+                                          ))}
+                                        </select>
+                                      </div>
+                                      <Field id={`ob-off-${model.code}-min-units`} label="Minimum units" type="number" value={entry.defaults.minUnits} onChange={(v) => updateOfferingDefault(model.code, { minUnits: v })} />
+                                      <Field id={`ob-off-${model.code}-included-km`} label="Included km" type="number" value={entry.defaults.includedKm} onChange={(v) => updateOfferingDefault(model.code, { includedKm: v })} />
+                                      <Field id={`ob-off-${model.code}-deposit`} label="Security deposit (₹)" type="number" value={entry.defaults.deposit} onChange={(v) => updateOfferingDefault(model.code, { deposit: v })} />
+                                      <Field id={`ob-off-${model.code}-driver-per-day`} label="Driver per day (₹)" type="number" value={entry.defaults.driverPerDay} onChange={(v) => updateOfferingDefault(model.code, { driverPerDay: v })} />
+                                      <Field id={`ob-off-${model.code}-night-charge`} label="Night charge (₹)" type="number" value={entry.defaults.nightCharge} onChange={(v) => updateOfferingDefault(model.code, { nightCharge: v })} />
+                                      <Field id={`ob-off-${model.code}-gst`} label="GST (%)" type="number" value={entry.defaults.gstRate} onChange={(v) => updateOfferingDefault(model.code, { gstRate: v })} />
+                                      <label className="flex cursor-pointer items-center gap-2.5 self-end rounded-xl border border-line bg-surface px-3 py-2.5 text-xs font-semibold text-ink">
+                                        <input
+                                          id={`ob-off-${model.code}-driver-included`}
+                                          type="checkbox"
+                                          checked={entry.defaults.driverIncluded}
+                                          onChange={(e) => updateOfferingDefault(model.code, { driverIncluded: e.target.checked })}
+                                          className="h-4 w-4 rounded border-line accent-brand-600"
+                                        />
+                                        Driver included
+                                      </label>
+                                    </div>
+                                  </details>
+                                );
+                              })}
+                            </div>
+                          </details>
                         </div>
                       </div>
                     )}
@@ -1463,11 +1740,21 @@ export function OnboardingPage() {
                               ],
                             },
                             {
-                              title: 'Rental models',
+                              title: 'Rental models & services',
                               icon: KeyRound,
                               step: 3,
                               lines: form.rentalModels.length
-                                ? form.rentalModels.map((code) => RENTAL_MODEL_OPTIONS.find((option) => option.code === code)?.label || code)
+                                ? form.rentalModels.map((code) => {
+                                    const option = RENTAL_MODEL_OPTIONS.find((item) => item.code === code);
+                                    const entry = findOfferingEntry(form.offerings, code);
+                                    const vehicles = entry?.assetClasses.length
+                                      ? entry.assetClasses.map((assetClass) => assetClassLabel(assetClass)).join(', ')
+                                      : 'no vehicle types';
+                                    const trips = entry?.tripTypes.length
+                                      ? entry.tripTypes.map((tripType) => tripTypeLabel(tripType)).join(', ')
+                                      : 'no trip types';
+                                    return `${option?.label || code} — ${vehicles} · ${trips}`;
+                                  })
                                 : ['No rental models selected'],
                             },
                             {

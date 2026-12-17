@@ -4,6 +4,8 @@ import {
   ASSET_CLASS_OPTIONS,
   ASSET_CLASS_SELECT_OPTIONS,
   BOOKING_TYPES,
+  RATE_UNITS,
+  RATE_UNIT_OPTIONS,
   RENTAL_MODELS,
   RENTAL_MODEL_OPTIONS,
   TRIP_TYPES,
@@ -13,6 +15,10 @@ import {
   assetClassOnboardingLabel,
   bookingTypeForTripType,
   defaultCategoryForAssetClass,
+  defaultEnabledOfferingModels,
+  defaultOfferingAssetClasses,
+  defaultOfferingDefaults,
+  defaultOfferingTripTypes,
   isAssetClass,
   isBookingMode,
   isBookingType,
@@ -104,6 +110,7 @@ describe('service-catalogue taxonomy', () => {
     expect(normalizeTripType('Outstation Roundtrip')).toBe('outstation-roundtrip');
     expect(normalizeTripType('Airport Transfer')).toBe('airport-transfer');
     expect(normalizeTripType('Monthly Subscription')).toBe('monthly');
+    expect(normalizeTripType('Wedding & Events')).toBe('event');
     for (const code of TRIP_TYPE_CODES) expect(normalizeTripType(code)).toBe(code);
     expect(normalizeTripType('hourly')).toBe('local-hourly');
     expect(normalizeTripType('local package')).toBe('local-package');
@@ -145,5 +152,34 @@ describe('service-catalogue taxonomy', () => {
     expect(tripTypeForBookingType('self-drive')).toBeUndefined();
     expect(tripTypeForBookingType('nope')).toBeUndefined();
     expect(BOOKING_TYPES.some((entry) => entry.code === 'relay-chauffeur')).toBe(true);
+  });
+
+  it('exposes built-in offering defaults consistent with the backend catalogue', () => {
+    expect(RATE_UNITS).toEqual(['hour', 'day', 'week', 'month', 'km', 'trip', 'ton', 'lift']);
+    expect(RATE_UNIT_OPTIONS).toHaveLength(8);
+    for (const model of RENTAL_MODELS) {
+      const defaults = defaultOfferingDefaults(model.code);
+      expect(defaults.minUnits).toBeGreaterThan(0);
+      expect(defaults.includedKm).toBeGreaterThan(0);
+      expect(defaults.deposit).toBeGreaterThanOrEqual(0);
+      expect(defaults.gstRate).toBeGreaterThanOrEqual(0);
+      const classes = defaultOfferingAssetClasses(model.code, ['car', 'bike']);
+      expect(classes.length).toBeGreaterThan(0);
+      for (const code of classes) expect(isAssetClass(code)).toBe(true);
+      for (const trip of defaultOfferingTripTypes(model.code)) expect(isTripType(trip)).toBe(true);
+      // clones are isolated per call
+      defaults.deposit = 123;
+      expect(defaultOfferingDefaults(model.code).deposit).not.toBe(123);
+    }
+    expect(defaultOfferingDefaults('selfDrive')).toEqual(expect.objectContaining({
+      rateUnit: 'day', minUnits: 1, includedKm: 300, deposit: 5000, driverIncluded: false,
+    }));
+    expect(defaultOfferingDefaults('monthlySubscription').rateUnit).toBe('month');
+    expect(defaultOfferingAssetClasses('selfDrive', ['car'])).toEqual(['car']);
+    expect(defaultOfferingAssetClasses('selfDrive', ['bus'])).toEqual(['car', 'bike']);
+    expect(defaultOfferingAssetClasses('outstation', ['car', 'tempo', 'bus'])).toEqual(['car', 'tempo', 'bus']);
+    expect(defaultEnabledOfferingModels(['self-drive', 'With chauffeur'])).toEqual(['selfDrive', 'chauffeur']);
+    expect(defaultEnabledOfferingModels([])).toHaveLength(10);
+    expect(defaultEnabledOfferingModels(undefined)).toHaveLength(10);
   });
 });
