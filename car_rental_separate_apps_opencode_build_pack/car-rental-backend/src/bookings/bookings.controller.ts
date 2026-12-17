@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, UnauthorizedException } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { BookingsService } from './bookings.service';
@@ -155,6 +155,28 @@ export class BookingsController {
   @Post('bookings/:id/transition')
   transition(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() dto: TransitionBookingDto) {
     return this.svc.transition(u, id, dto.to, dto.reason, dto.clientActionId);
+  }
+
+  @RequirePermissions('bookings.view')
+  @Get('bookings/:id/event-checklist')
+  getEventChecklist(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.svc.getEventChecklist(u, id);
+  }
+
+  @RequirePermissions('bookings.edit')
+  @Put('bookings/:id/event-checklist')
+  saveEventChecklist(
+    @CurrentUser() u: AuthUser,
+    @Param('id') id: string,
+    @Body() body: { items?: unknown },
+  ) {
+    return this.svc.saveEventChecklist(u, id, body?.items);
+  }
+
+  @RequirePermissions('bookings.edit')
+  @Post('bookings/:id/event-checklist/defaults')
+  resetEventChecklist(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.svc.resetEventChecklist(u, id);
   }
 
   @RequirePermissions('drivers.assign')

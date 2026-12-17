@@ -75,6 +75,13 @@ import { DepositTransaction, DepositTransactionDocument } from '../finance/schem
 import { ServiceOfferingsService } from '../catalog/service-offerings.service';
 import type { BookabilityInput, BookabilityResolution } from '../catalog/bookability';
 import { mergeDedicatedTripDetails, sanitizeDedicatedTripDetails } from '../catalog/trip-details';
+import {
+  defaultEventChecklist,
+  eventChecklistProgress,
+  isEventBooking,
+  mergeDefaultEventChecklist,
+  sanitizeEventChecklist,
+} from './event-checklist';
 
 const ACTIVE_BOOKING_STATUSES = [
   'Pending', 'Confirmed', 'Driver Assigned', 'Driver Accepted',
@@ -1955,6 +1962,9 @@ export class BookingsService implements OnModuleInit {
         ),
         stops: dto.stops ?? quote?.stops ?? dto.trip?.stops ?? [],
         manifest: dto.manifest ?? quote?.manifest ?? dto.trip?.manifest ?? [],
+        eventChecklist: isEventBooking({ rentalModel: bookingRentalModel, tripType: bookingTripType })
+          ? defaultEventChecklist()
+          : [],
         projectSiteId: dto.projectSiteId ?? quote?.projectSiteId ?? dto.trip?.siteId,
         loadDetails: dto.loadDetails ?? quote?.loadDetails ?? dto.trip?.loadDetails,
         vehicleId: dto.vehicleId,
@@ -2974,6 +2984,70 @@ export class BookingsService implements OnModuleInit {
       after: { manifest, note },
     });
     return booking;
+  }
+
+  // ---- Wedding & events checklist ----
+  private async loadEventBooking(user: AuthUser, id: string, forWrite = false): Promise<any> {
+    const booking: any = forWrite
+      ? await this.bookings.findById(id)
+      : await this.bookings.findById(id).lean();
+    if (!booking) throw new NotFoundException('Booking not found');
+    assertSameCompany(user, booking.companyId);
+    assertResourceBranch(user, booking.branchId);
+    if (!isEventBooking(booking)) {
+      throw new BadRequestException('Event checklist is only available for Wedding & events bookings');
+    }
+    return booking;
+  }
+
+  async getEventChecklist(user: AuthUser, id: string) {
+    const booking = await this.loadEventBooking(user, id);
+    const items = Array.isArray(booking.eventChecklist) ? booking.eventChecklist : [];
+    return { items, progress: eventChecklistProgress(items), defaults: defaultEventChecklist() };
+  }
+
+  async saveEventChecklist(user: AuthUser, id: string, itemsInput: unknown) {
+    const booking = await this.loadEventBooking(user, id, true);
+    if (['Cancelled', 'No Show', 'Refunded'].includes(String(booking.status))) {
+      throw new BadRequestException('Event checklist cannot be changed after the booking is closed');
+    }
+    const before = Array.isArray(booking.eventChecklist) ? booking.eventChecklist : [];
+    const items = sanitizeEventChecklist(itemsInput, before, user.sub);
+    booking.eventChecklist = items;
+    await booking.save();
+    await this.auditLog.write({
+      companyId: booking.companyId,
+      branchId: booking.branchId,
+      actorId: user.sub,
+      action: 'booking.event_checklist.updated',
+      entity: 'booking',
+      entityId: String(booking._id),
+      before: { items: before },
+      after: { items },
+    });
+    return { items, progress: eventChecklistProgress(items), defaults: defaultEventChecklist() };
+  }
+
+  async resetEventChecklist(user: AuthUser, id: string) {
+    const booking = await this.loadEventBooking(user, id, true);
+    if (['Cancelled', 'No Show', 'Refunded'].includes(String(booking.status))) {
+      throw new BadRequestException('Event checklist cannot be changed after the booking is closed');
+    }
+    const before = Array.isArray(booking.eventChecklist) ? booking.eventChecklist : [];
+    const items = mergeDefaultEventChecklist(before);
+    booking.eventChecklist = items;
+    await booking.save();
+    await this.auditLog.write({
+      companyId: booking.companyId,
+      branchId: booking.branchId,
+      actorId: user.sub,
+      action: 'booking.event_checklist.defaults_loaded',
+      entity: 'booking',
+      entityId: String(booking._id),
+      before: { items: before },
+      after: { items },
+    });
+    return { items, progress: eventChecklistProgress(items), defaults: defaultEventChecklist() };
   }
 
   /**

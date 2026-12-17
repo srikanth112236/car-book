@@ -63,6 +63,7 @@ const ReconciliationPage = lazy(() => import('@/features/finance/pages/Reconcili
 const GstReconciliationPage = lazy(() => import('@/features/finance/pages/GstReconciliationPage').then((m) => ({ default: m.GstReconciliationPage })));
 const PaymentDetailPage = lazy(() => import('@/features/finance/pages/PaymentDetailPage').then((m) => ({ default: m.PaymentDetailPage })));
 const InvoicesPage = lazy(() => import('@/features/finance/pages/InvoicesPage').then((m) => ({ default: m.InvoicesPage })));
+const CorporateBillingPage = lazy(() => import('@/features/finance/pages/CorporateBillingPage').then((m) => ({ default: m.CorporateBillingPage })));
 const InvoiceDetailPage = lazy(() => import('@/features/finance/pages/InvoiceDetailPage').then((m) => ({ default: m.InvoiceDetailPage })));
 const DiscountsPage = lazy(() => import('@/features/finance/pages/DiscountsPage').then((m) => ({ default: m.DiscountsPage })));
 const OffersPage = lazy(() => import('@/features/finance/pages/OffersPage').then((m) => ({ default: m.OffersPage })));
@@ -1077,6 +1078,15 @@ export const router = createBrowserRouter(
           </RequirePermission>
         ),
         handle: { crumb: 'Invoice' },
+      },
+      {
+        path: 'corporate-billing',
+        element: (
+          <RequirePermission permission="invoices.view">
+            <CorporateBillingPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Corporate monthly billing' },
       },
       {
         path: 'discounts',

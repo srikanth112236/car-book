@@ -63,6 +63,7 @@ export const ROUTE_PERMISSIONS = {
   finance: 'payments.view',
   payments: 'payments.view',
   invoices: 'invoices.view',
+  corporateBilling: 'invoices.view',
   discounts: 'discounts.manage',
   offers: 'offers.manage',
   vendorPayouts: 'payments.view',

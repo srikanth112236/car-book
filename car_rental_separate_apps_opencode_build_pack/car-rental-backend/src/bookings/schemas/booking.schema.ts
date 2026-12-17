@@ -54,6 +54,8 @@ export class Booking {
   @Prop({ type: [Object], default: [] }) stops?: Record<string, any>[];
   @Prop({ type: [Object], default: [] }) manifest?: Record<string, any>[];
   @Prop({ type: [Object], default: [] }) manifestHistory?: Record<string, any>[];
+  /** Wedding & events planning checklist (seeded for event bookings). */
+  @Prop({ type: [Object], default: [] }) eventChecklist?: Record<string, any>[];
   @Prop() projectSiteId?: string;
   @Prop({ type: Object }) loadDetails?: Record<string, any>;
   @Prop() rateCardId?: string;

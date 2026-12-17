@@ -51,4 +51,35 @@ describe('dedicated trip details (P4)', () => {
       pickup: 'A', routeName: 'Route 1', routeStops: ['X'],
     });
   });
+
+  it('sanitises structured tour itinerary days and derives a readable summary', () => {
+    const details = sanitizeDedicatedTripDetails({
+      itineraryDays: [
+        { day: 9, title: '  Hyderabad city tour ', location: ' Charminar ', description: 'Heritage walk and lunch ' },
+        { title: '   ' },
+        { title: 'Warangal forts', description: 'x'.repeat(900) },
+        'not-a-day',
+      ],
+    });
+    expect(details.itineraryDays).toEqual([
+      { day: 1, title: 'Hyderabad city tour', location: 'Charminar', description: 'Heritage walk and lunch' },
+      { day: 2, title: 'Warangal forts', description: 'x'.repeat(600) },
+    ]);
+    expect(details.itinerary).toBe(
+      `Day 1: Hyderabad city tour (Charminar) — Heritage walk and lunch\nDay 2: Warangal forts — ${'x'.repeat(600)}`,
+    );
+
+    const explicit = sanitizeDedicatedTripDetails({
+      itinerary: 'Custom summary kept',
+      itineraryDays: [{ title: 'Day one' }],
+    });
+    expect(explicit.itinerary).toBe('Custom summary kept');
+    expect(explicit.itineraryDays).toEqual([{ day: 1, title: 'Day one' }]);
+
+    const many = sanitizeDedicatedTripDetails({
+      itineraryDays: Array.from({ length: 40 }, (_, index) => ({ title: `Day ${index + 1}` })),
+    });
+    expect(many.itineraryDays).toHaveLength(30);
+    expect(sanitizeDedicatedTripDetails({ itineraryDays: 'nope' }).itineraryDays).toBeUndefined();
+  });
 });

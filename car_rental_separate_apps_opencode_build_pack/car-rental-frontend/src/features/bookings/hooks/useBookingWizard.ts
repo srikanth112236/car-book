@@ -2,6 +2,11 @@ import { useMemo, useState } from 'react';
 import type { Booking, Quote } from '@/features/bookings/types';
 import { bookingTypeForTripType } from '@/features/catalog/taxonomy';
 
+export interface ItineraryDayDraft {
+  title: string;
+  description: string;
+}
+
 export interface WizardState {
   bookingType: string;
   rentalModel: string;
@@ -26,6 +31,7 @@ export interface WizardState {
   poNumber: string;
   costCentre: string;
   itinerary: string;
+  itineraryDays: ItineraryDayDraft[];
   routeName: string;
   manifestText: string;
   stopsText: string;
@@ -79,6 +85,7 @@ export const EMPTY_WIZARD: WizardState = {
   poNumber: '',
   costCentre: '',
   itinerary: '',
+  itineraryDays: [],
   routeName: '',
   manifestText: '',
   stopsText: '',
@@ -156,6 +163,25 @@ export function stopsFromText(text: string): string[] {
 export function buildTrip(state: WizardState): Record<string, any> {
   const manifest = manifestFromText(state.manifestText);
   const stops = stopsFromText(state.stopsText);
+  const itineraryDays = (state.itineraryDays ?? [])
+    .map((day) => ({
+      title: String(day?.title ?? '').trim().slice(0, 120),
+      description: String(day?.description ?? '').trim().slice(0, 600),
+    }))
+    .filter((day) => day.title)
+    .map((day, index) => ({
+      day: index + 1,
+      title: day.title,
+      ...(day.description ? { description: day.description } : {}),
+    }));
+  const itinerarySummary =
+    state.itinerary.trim() ||
+    itineraryDays
+      .map(
+        (day) =>
+          `Day ${day.day}: ${day.title}${day.description ? ` — ${day.description}` : ''}`,
+      )
+      .join('\n');
   const trip: Record<string, any> = {
     pickup: state.pickup,
     drop: state.drop,
@@ -166,7 +192,8 @@ export function buildTrip(state: WizardState): Record<string, any> {
     ...(state.guestCount.trim() ? { guestCount: Number(state.guestCount) } : {}),
     ...(state.poNumber.trim() ? { poNumber: state.poNumber.trim() } : {}),
     ...(state.costCentre.trim() ? { costCentre: state.costCentre.trim() } : {}),
-    ...(state.itinerary.trim() ? { itinerary: state.itinerary.trim() } : {}),
+    ...(itinerarySummary ? { itinerary: itinerarySummary.slice(0, 2000) } : {}),
+    ...(itineraryDays.length ? { itineraryDays } : {}),
     ...(state.routeName.trim() ? { routeName: state.routeName.trim() } : {}),
     ...(manifest.length ? { manifest } : {}),
     ...(stops.length ? { stops } : {}),

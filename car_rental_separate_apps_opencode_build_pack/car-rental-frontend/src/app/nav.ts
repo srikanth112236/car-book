@@ -131,6 +131,7 @@ export const ADMIN_NAV: NavItem[] = [
       { label: 'Payment matching', to: '/admin/reconciliation', icon: 'dot', permission: 'payments.view' },
       { label: 'GST & E-Invoice', to: '/admin/gst', icon: 'dot', permission: 'invoices.view' },
       { label: 'Invoices', to: '/admin/invoices', icon: 'dot', permission: 'invoices.view' },
+      { label: 'Corporate Monthly Billing', to: '/admin/corporate-billing', icon: 'dot', permission: 'invoices.view' },
       { label: 'Discounts', to: '/admin/discounts', icon: 'dot', permission: 'discounts.manage' },
       { label: 'Offers', to: '/admin/offers', icon: 'dot', permission: 'offers.manage' },
     ],

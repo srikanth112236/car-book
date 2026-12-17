@@ -239,10 +239,106 @@ export function TripSection({ wizard }: { wizard: WizardApi }) {
           </>
         )}
         {isTour && (
-          <div className="sm:col-span-2">
-            <label htmlFor="bw-itinerary" className="field-label">Tour itinerary</label>
-            <Textarea id="bw-itinerary" rows={3} value={state.itinerary} onChange={(e) => patch({ itinerary: e.target.value })} placeholder="Day 1 … Day 2 …" />
-          </div>
+          <>
+            <div className="sm:col-span-2">
+              <label htmlFor="bw-itinerary" className="field-label">Tour itinerary summary</label>
+              <Textarea id="bw-itinerary" rows={3} value={state.itinerary} onChange={(e) => patch({ itinerary: e.target.value })} placeholder="Optional summary — leave blank to auto-generate from the day-by-day builder below" />
+            </div>
+            <div className="sm:col-span-2 rounded-xl border border-line p-3" data-testid="itinerary-builder">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="field-label mb-0">Day-by-day itinerary</span>
+                  <p className="mt-0.5 text-xs text-ink-mute">
+                    Add each tour day with its title and details. Days are numbered automatically.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-testid="itinerary-add-day"
+                  onClick={() =>
+                    patch({
+                      itineraryDays: [
+                        ...(state.itineraryDays ?? []),
+                        { title: '', description: '' },
+                      ],
+                    })
+                  }
+                  className="min-h-9 rounded-md border border-line px-3 text-xs font-semibold text-brand-700 hover:border-brand-400 hover:bg-brand-50"
+                >
+                  + Add day
+                </button>
+              </div>
+              {(state.itineraryDays ?? []).length === 0 ? (
+                <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-ink-mute">
+                  No itinerary days yet. Add a day to build the tour plan shown on the booking and contract.
+                </p>
+              ) : (
+                <div className="mt-3 space-y-3">
+                  {(state.itineraryDays ?? []).map((day, index) => (
+                    <div
+                      key={index}
+                      data-testid={`itinerary-day-${index}`}
+                      className="rounded-lg border border-line bg-surface p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold uppercase tracking-wide text-brand-700">
+                          Day {index + 1}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Remove day ${index + 1}`}
+                          onClick={() =>
+                            patch({
+                              itineraryDays: (state.itineraryDays ?? []).filter((_, i) => i !== index),
+                            })
+                          }
+                          className="text-xs font-semibold text-danger hover:underline"
+                        >
+                          Remove day
+                        </button>
+                      </div>
+                      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor={`bw-itinerary-day-${index}-title`} className="field-label">
+                            Day {index + 1} title
+                          </label>
+                          <Input
+                            id={`bw-itinerary-day-${index}-title`}
+                            value={day.title}
+                            onChange={(e) =>
+                              patch({
+                                itineraryDays: (state.itineraryDays ?? []).map((item, i) =>
+                                  i === index ? { ...item, title: e.target.value } : item,
+                                ),
+                              })
+                            }
+                            placeholder="e.g. Hyderabad city tour"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor={`bw-itinerary-day-${index}-description`} className="field-label">
+                            Day {index + 1} details
+                          </label>
+                          <Input
+                            id={`bw-itinerary-day-${index}-description`}
+                            value={day.description}
+                            onChange={(e) =>
+                              patch({
+                                itineraryDays: (state.itineraryDays ?? []).map((item, i) =>
+                                  i === index ? { ...item, description: e.target.value } : item,
+                                ),
+                              })
+                            }
+                            placeholder="Activities, meals, stay..."
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
         )}
         {isCorporate && (
           <>

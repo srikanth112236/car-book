@@ -205,6 +205,22 @@ export class FinanceController {
   }
 
   @RequirePermissions('invoices.view')
+  @Get('corporate-billing/summary')
+  corporateBillingSummary(
+    @CurrentUser() u: AuthUser,
+    @Query('period') period?: string,
+    @Query('branchId') branchId?: string,
+  ) {
+    return this.finance.corporateBillingSummary(u, period, branchId);
+  }
+
+  @RequirePermissions('invoices.manage')
+  @Post('corporate-billing/generate')
+  generateCorporateInvoice(@CurrentUser() u: AuthUser, @Body() body: any) {
+    return this.finance.generateCorporateInvoice(u, body || {});
+  }
+
+  @RequirePermissions('invoices.view')
   @Get('invoices')
   listInvoices(@CurrentUser() u: AuthUser, @Query() q: any) {
     return this.finance.listInvoices(u, q);

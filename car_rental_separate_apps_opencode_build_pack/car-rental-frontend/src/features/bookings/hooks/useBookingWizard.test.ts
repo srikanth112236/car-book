@@ -36,4 +36,38 @@ describe('booking wizard dedicated trip details (P4)', () => {
       routeName: 'Miyapur – Hitech City morning',
     }));
   });
+
+  it('builds a structured day-by-day itinerary and derives the summary when no free-text summary is typed', () => {
+    const trip = buildTrip({
+      ...EMPTY_WIZARD,
+      pickup: 'Hyderabad',
+      drop: 'Warangal',
+      rentalModel: 'tourPackage',
+      tripType: 'tour',
+      itineraryDays: [
+        { title: '  Hyderabad city tour ', description: ' Charminar and Chowmahalla ' },
+        { title: '   ', description: 'ignored' },
+        { title: 'Warangal forts', description: '' },
+      ],
+    });
+    expect(trip.itineraryDays).toEqual([
+      { day: 1, title: 'Hyderabad city tour', description: 'Charminar and Chowmahalla' },
+      { day: 2, title: 'Warangal forts' },
+    ]);
+    expect(trip.itinerary).toBe(
+      'Day 1: Hyderabad city tour — Charminar and Chowmahalla\nDay 2: Warangal forts',
+    );
+  });
+
+  it('prefers the explicit itinerary summary while keeping structured days', () => {
+    const trip = buildTrip({
+      ...EMPTY_WIZARD,
+      pickup: 'A',
+      drop: 'B',
+      itinerary: 'Custom summary',
+      itineraryDays: [{ title: 'Day one', description: 'Museum' }],
+    });
+    expect(trip.itinerary).toBe('Custom summary');
+    expect(trip.itineraryDays).toEqual([{ day: 1, title: 'Day one', description: 'Museum' }]);
+  });
 });

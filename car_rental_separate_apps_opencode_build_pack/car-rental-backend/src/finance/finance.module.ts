@@ -15,6 +15,7 @@ import { Referral, ReferralSchema } from '../rewards/schemas/referral.schema';
 import { RewardTxn, RewardTxnSchema } from '../rewards/schemas/reward-txn.schema';
 import { Branch, BranchSchema } from '../settings/schemas/branch.schema';
 import { CompanySettings, CompanySettingsSchema } from '../settings/schemas/company-settings.schema';
+import { Customer, CustomerSchema } from '../crm/schemas/customer.schema';
 import { FinanceService } from './finance.service';
 import { FinanceController } from './finance.controller';
 import { ExpensesService } from './expenses.service';
@@ -43,6 +44,7 @@ import { BookingStateModule } from '../bookings/booking-state.module';
       { name: RewardTxn.name, schema: RewardTxnSchema },
       { name: Branch.name, schema: BranchSchema },
       { name: CompanySettings.name, schema: CompanySettingsSchema },
+      { name: Customer.name, schema: CustomerSchema },
     ]),
     SettingsModule,
     ApprovalsModule,

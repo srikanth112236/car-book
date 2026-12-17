@@ -66,7 +66,11 @@ export function InvoiceDetailPage() {
     <div className="space-y-5">
       <PageHeader
         title={invoice.invoiceNumber}
-        description="Tax invoice"
+        description={
+          (invoice as any).invoiceKind === 'corporate_monthly'
+            ? `Corporate monthly invoice${(invoice as any).billingPeriod ? ` · ${(invoice as any).billingPeriod}` : ''}`
+            : 'Tax invoice'
+        }
         actions={
           <div className="flex items-center gap-2 print:hidden">
             <Button

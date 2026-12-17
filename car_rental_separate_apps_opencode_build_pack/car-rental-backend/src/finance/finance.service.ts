@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -36,6 +37,14 @@ import { QuotaService } from '../common/utils/quota.service';
 import { BookingStateService } from '../bookings/booking-state.service';
 import { CatalogueProjectionService } from '../catalogue/catalogue-projection.service';
 import { Expense, ExpenseDocument } from './schemas/expense.schema';
+import { Customer, CustomerDocument } from '../crm/schemas/customer.schema';
+import {
+  billingPeriodForBooking,
+  buildCorporateInvoiceDraft,
+  corporateInvoiceDueDate,
+  isBillableCorporateBooking,
+  resolveBillingPeriod,
+} from './corporate-billing';
 
 @Injectable()
 export class FinanceService {
@@ -63,6 +72,7 @@ export class FinanceService {
     private state: BookingStateService,
     private localeResolver: LocaleResolverService,
     private readonly catalogue: CatalogueProjectionService,
+    @Optional() @InjectModel(Customer.name) private customers?: Model<CustomerDocument>,
   ) {}
 
   private audit(companyId: string, action: string, entityId?: string, entityType?: string, detail?: any, actor?: string) {
@@ -1480,6 +1490,260 @@ export class FinanceService {
       }
       throw e;
     }
+  }
+
+  // ---- Corporate monthly billing (Phase 9) ----
+  private async corporateBillingBookings(user: AuthUser, branchId?: string): Promise<any[]> {
+    const filter: any = { companyId: user.companyId };
+    if (branchId && branchId !== 'all') {
+      assertBranchAccess(user, branchId);
+      filter.branchId = String(branchId);
+    } else {
+      applyBranchFence(filter, user);
+    }
+    return this.bookings
+      .find(filter)
+      .select('bookingNumber customerId branchId rentalModel tripType status scheduledAt createdAt trip pricingSnapshot')
+      .lean();
+  }
+
+  private async corporateMonthlyInvoices(companyId: string, period: string): Promise<any[]> {
+    return this.invoices
+      .find({ companyId, invoiceKind: 'corporate_monthly', billingPeriod: period })
+      .lean();
+  }
+
+  /**
+   * Month view for corporate monthly billing: eligible corporate bookings
+   * grouped by customer, showing unbilled totals and already-issued invoices.
+   */
+  async corporateBillingSummary(user: AuthUser, periodRaw?: string, branchId?: string) {
+    const period = resolveBillingPeriod(periodRaw);
+    const [allBookings, invoices, settings] = await Promise.all([
+      this.corporateBillingBookings(user, branchId),
+      this.corporateMonthlyInvoices(user.companyId, period),
+      this.companySettings
+        .findOne({ companyId: user.companyId })
+        .select('gstin taxId stateCode')
+        .lean()
+        .catch(() => null),
+    ]);
+    const periodBookings = (allBookings || []).filter(
+      (booking) => isBillableCorporateBooking(booking) && billingPeriodForBooking(booking) === period,
+    );
+    const customerIds = Array.from(
+      new Set(periodBookings.map((booking) => String(booking.customerId || '')).filter(Boolean)),
+    );
+    const customerDocs: any[] =
+      this.customers && customerIds.length
+        ? await this.customers
+            .find({ companyId: user.companyId, _id: { $in: customerIds } })
+            .select('name phone email corporateGst')
+            .lean()
+        : [];
+    const customerMap = new Map(customerDocs.map((customer) => [String(customer._id), customer]));
+    const billedByBooking = new Map<string, any>();
+    for (const invoice of invoices || []) {
+      for (const bookingId of Array.isArray(invoice.bookingIds) ? invoice.bookingIds : []) {
+        billedByBooking.set(String(bookingId), invoice);
+      }
+    }
+    const groups = new Map<string, any[]>();
+    for (const booking of periodBookings) {
+      const key = String(booking.customerId || 'unassigned');
+      const list = groups.get(key) || [];
+      list.push(booking);
+      groups.set(key, list);
+    }
+    const customers = Array.from(groups.entries())
+      .map(([customerKey, group]) => {
+        const customer = customerKey === 'unassigned' ? null : customerMap.get(customerKey) || null;
+        const unbilled = group.filter((booking) => !billedByBooking.has(String(booking._id)));
+        const draft = buildCorporateInvoiceDraft(unbilled, customer, period, settings);
+        const customerInvoices = (invoices || [])
+          .filter((invoice) => String(invoice.customerId || '') === customerKey)
+          .map((invoice) => ({
+            _id: String(invoice._id),
+            invoiceNumber: invoice.invoiceNumber,
+            total: Number(invoice.total || 0),
+            status: invoice.status,
+            issuedAt: invoice.issuedAt,
+            dueDate: invoice.dueDate,
+            bookingCount: Array.isArray(invoice.bookingIds) ? invoice.bookingIds.length : 0,
+          }))
+          .sort((a, b) => new Date(String(b.issuedAt || 0)).getTime() - new Date(String(a.issuedAt || 0)).getTime());
+        const billedTotal = round2(
+          customerInvoices.reduce((sum, invoice) => sum + Number(invoice.total || 0), 0),
+        );
+        return {
+          customerId: customerKey === 'unassigned' ? null : customerKey,
+          customerName:
+            customer?.name || (customerKey === 'unassigned' ? 'Unassigned bookings' : `Customer ${customerKey}`),
+          gstin: draft.gstin || customer?.corporateGst?.gstin || null,
+          bookingCount: group.length,
+          unbilledCount: unbilled.length,
+          billedCount: group.length - unbilled.length,
+          unbilled: {
+            subtotal: draft.subtotal,
+            discount: draft.discount,
+            tax: draft.tax,
+            total: draft.total,
+            lineItems: draft.lineItems,
+          },
+          billedTotal,
+          invoices: customerInvoices,
+        };
+      })
+      .sort((a, b) => a.customerName.localeCompare(b.customerName));
+    return {
+      period,
+      customers,
+      totals: {
+        customers: customers.length,
+        bookings: periodBookings.length,
+        unbilledBookings: customers.reduce((sum, row) => sum + row.unbilledCount, 0),
+        unbilledTotal: round2(customers.reduce((sum, row) => sum + row.unbilled.total, 0)),
+        billedTotal: round2(customers.reduce((sum, row) => sum + row.billedTotal, 0)),
+      },
+    };
+  }
+
+  /**
+   * Generate a consolidated monthly GST invoice for one customer's unbilled
+   * corporate bookings in a billing period. Bookings already included in an
+   * earlier corporate invoice are skipped, so repeating the call is safe.
+   */
+  async generateCorporateInvoice(user: AuthUser, dto: any) {
+    const customerId = String(dto?.customerId ?? '').trim();
+    if (!customerId) throw new BadRequestException('customerId is required');
+    if (!/^[0-9a-fA-F]{24}$/.test(customerId)) {
+      throw new BadRequestException('Invalid customerId');
+    }
+    const period = resolveBillingPeriod(dto?.period);
+    const branchId = dto?.branchId && dto.branchId !== 'all' ? String(dto.branchId) : undefined;
+    if (branchId) assertBranchAccess(user, branchId);
+    if (!this.customers) throw new BadRequestException('Customer billing is not available');
+    const customer: any = await this.customers
+      .findOne({ _id: customerId, companyId: user.companyId })
+      .lean();
+    if (!customer) throw new NotFoundException('Customer not found');
+
+    const allBookings = await this.corporateBillingBookings(user, branchId);
+    const eligible = (allBookings || []).filter(
+      (booking) =>
+        String(booking.customerId || '') === customerId &&
+        isBillableCorporateBooking(booking) &&
+        billingPeriodForBooking(booking) === period,
+    );
+    if (!eligible.length) {
+      throw new BadRequestException(`No corporate bookings found for this customer in ${period}`);
+    }
+    const existingInvoices = await this.corporateMonthlyInvoices(user.companyId, period);
+    const billedIds = new Set<string>();
+    for (const invoice of existingInvoices || []) {
+      for (const bookingId of Array.isArray(invoice.bookingIds) ? invoice.bookingIds : []) {
+        billedIds.add(String(bookingId));
+      }
+    }
+    const unbilled = eligible.filter((booking) => !billedIds.has(String(booking._id)));
+    if (!unbilled.length) {
+      throw new BadRequestException(
+        `All corporate bookings for this customer are already invoiced for ${period}`,
+      );
+    }
+    const settings: any = await this.companySettings
+      .findOne({ companyId: user.companyId })
+      .select('gstin taxId stateCode')
+      .lean()
+      .catch(() => null);
+    const draft = buildCorporateInvoiceDraft(unbilled, customer, period, settings);
+    const invoiceNumber = await this.counters.next(
+      `corporate-invoice:${user.companyId}:${period}`,
+      `CORP-${period.replace('-', '')}-`,
+      4,
+    );
+    const issuedAt = new Date();
+    let dueDate = corporateInvoiceDueDate(period, issuedAt);
+    if (dto?.dueDate !== undefined && dto.dueDate !== null && String(dto.dueDate).trim() !== '') {
+      const parsed = new Date(String(dto.dueDate));
+      if (Number.isNaN(parsed.getTime())) throw new BadRequestException('Invalid dueDate');
+      dueDate = parsed;
+    }
+    const sameBranch = unbilled.every(
+      (booking) => String(booking.branchId || '') === String(unbilled[0].branchId || ''),
+    )
+      ? unbilled[0].branchId
+      : undefined;
+    const invoice = await this.invoices.create({
+      invoiceNumber,
+      currency: 'INR',
+      locale: 'en-IN',
+      companyId: user.companyId,
+      branchId: branchId || sameBranch,
+      customerId,
+      invoiceKind: 'corporate_monthly',
+      billingPeriod: period,
+      bookingIds: draft.bookingIds,
+      lineItems: draft.lineItems,
+      subtotal: draft.subtotal,
+      discount: draft.discount,
+      taxableValue: draft.taxableValue,
+      damageTotal: 0,
+      tax: draft.tax,
+      cgst: draft.cgst,
+      sgst: draft.sgst,
+      igst: draft.igst,
+      sacCode: draft.sacCode,
+      isInterstate: draft.isInterstate,
+      ...(draft.gstin ? { gstin: draft.gstin } : {}),
+      ...(draft.placeOfSupply
+        ? { placeOfSupply: draft.placeOfSupply, placeOfSupplyStateCode: draft.placeOfSupply }
+        : {}),
+      total: draft.total,
+      paid: 0,
+      balance: draft.total,
+      depositAmount: 0,
+      depositStatus: 'none',
+      status: 'Issued',
+      dueDate,
+      issuedAt,
+      createdBy: user.sub,
+    });
+    await this.audit(
+      user.companyId,
+      'invoice.created',
+      String(invoice._id),
+      'invoice',
+      { invoiceNumber, customerId, period, bookingIds: draft.bookingIds, total: draft.total, corporate: true },
+      user.sub,
+    );
+    await this.auditLog
+      .write({
+        companyId: user.companyId,
+        branchId: branchId || sameBranch,
+        actorId: user.sub,
+        action: 'invoice.corporate_monthly_generated',
+        entity: 'invoice',
+        entityId: String(invoice._id),
+        before: null,
+        after: {
+          invoiceNumber,
+          customerId,
+          period,
+          bookingIds: draft.bookingIds,
+          total: draft.total,
+        },
+      })
+      .catch(() => undefined);
+    this.events.publish('invoice.created', user.companyId, {
+      invoiceId: String(invoice._id),
+      invoiceNumber,
+      customerId,
+      branchId: branchId || sameBranch,
+      total: draft.total,
+      summary: `Corporate invoice ${invoiceNumber} issued for ${period} (${draft.total})`,
+    });
+    return invoice;
   }
 
   async issueCreditNote(user: AuthUser, invoiceId: string, amount?: number, reason?: string) {

@@ -11,7 +11,7 @@ import { PageHeader } from '@/shared/components/layout/PageHeader';
 import { Card, CardTitle } from '@/shared/components/ui/Card';
 import { Button } from '@/shared/components/ui/Button';
 import { Input } from '@/shared/components/ui/Input';
-import { StatusBadge } from '@/shared/components/ui/Badge';
+import { StatusBadge, Badge } from '@/shared/components/ui/Badge';
 import { Skeleton } from '@/shared/components/feedback/Skeleton';
 import { ErrorState } from '@/shared/components/feedback/ErrorState';
 import { AccessDenied } from '@/shared/components/feedback/AccessDenied';
@@ -22,6 +22,8 @@ import { DoorstepPanel } from '@/features/bookings/components/DoorstepPanel';
 import { EvidenceChainCard } from '@/features/bookings/components/EvidenceChainCard';
 import { DamageClaimPanel } from '@/features/bookings/components/DamageClaimPanel';
 import { RelayJourneyPanel } from '@/features/relay/components/RelayJourneyPanel';
+import { EventChecklistPanel } from '@/features/bookings/components/EventChecklistPanel';
+import { normalizeRentalModel, normalizeTripType } from '@/features/catalog/taxonomy';
 
 export function BookingDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -39,7 +41,11 @@ export function BookingDetailPage() {
   if (!booking) return <ErrorState error={new Error('Booking not found')} />;
 
   const next = nextBookingStatuses(booking.status, booking.withDriver !== false);
-  const trip = booking.trip as Record<string, string | undefined>;
+  const trip = booking.trip as Record<string, any>;
+  const isEventBooking =
+    normalizeRentalModel((booking as any).rentalModel) === 'wedding' ||
+    normalizeTripType((booking as any).tripType) === 'event';
+  const itineraryDays: any[] = Array.isArray(trip?.itineraryDays) ? trip.itineraryDays : [];
   const kyc = (booking as any).kycDocuments;
   const pickup = (booking as any).pickupHandover;
   const dropoff = (booking as any).returnHandover;
@@ -92,6 +98,47 @@ export function BookingDetailPage() {
         </Card>
         <BookingAssignBar booking={booking} />
       </div>
+
+      {isEventBooking && (
+        <EventChecklistPanel
+          bookingId={booking._id}
+          eventVenue={trip.eventVenue}
+          guestCount={trip.guestCount}
+        />
+      )}
+
+      {(itineraryDays.length > 0 || trip.itinerary) && (
+        <Card data-testid="tour-itinerary-card">
+          <CardTitle>Tour itinerary</CardTitle>
+          {itineraryDays.length > 0 ? (
+            <ol className="mt-3 space-y-2">
+              {itineraryDays.map((day: any, index: number) => (
+                <li
+                  key={index}
+                  data-testid={`tour-itinerary-day-${index + 1}`}
+                  className="rounded-lg border border-line p-3 text-sm"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone="brand">Day {day.day ?? index + 1}</Badge>
+                    <span className="font-semibold text-ink">{day.title}</span>
+                    {day.location && <span className="text-xs text-ink-mute">· {day.location}</span>}
+                  </div>
+                  {day.description && (
+                    <p className="mt-1 text-xs text-ink-soft">{day.description}</p>
+                  )}
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p
+              data-testid="tour-itinerary-summary"
+              className="mt-3 whitespace-pre-line text-sm text-ink-soft"
+            >
+              {trip.itinerary}
+            </p>
+          )}
+        </Card>
+      )}
 
       {/* Admin Assigned Driver & Duty Card */}
       {(() => {

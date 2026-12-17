@@ -10,6 +10,13 @@ export class Invoice {
   @Prop({ index: true }) branchId?: string;
   @Prop({ index: true }) bookingId?: string;
   @Prop({ index: true }) customerId?: string;
+  /** `booking` = per-booking invoice; `corporate_monthly` = consolidated monthly statement. */
+  @Prop({ default: 'booking', enum: ['booking', 'corporate_monthly'] }) invoiceKind?: string;
+  /** Billing period (`YYYY-MM`) for corporate monthly invoices. */
+  @Prop() billingPeriod?: string;
+  /** Bookings consolidated into a corporate monthly invoice. */
+  @Prop({ type: [String], default: [] }) bookingIds?: string[];
+  @Prop() dueDate?: Date;
   @Prop({ type: [Object], default: [] }) lineItems: any[];
   @Prop({ default: 0 }) subtotal: number;
   @Prop({ default: 0 }) discount: number;
