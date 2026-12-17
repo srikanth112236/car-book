@@ -771,7 +771,11 @@ export class CrmService {
         },
       );
       const base = (process.env.WEB_URL || 'http://localhost:5173').split(',')[0].trim();
-      return `${base}/accept-invite?token=${token}`;
+      const tenant: any = await this.users.db
+        .collection('tenants')
+        .findOne({ companyId }, { projection: { slug: 1 } });
+      const company = tenant?.slug ? `&company=${encodeURIComponent(String(tenant.slug))}` : '';
+      return `${base}/accept-invite?token=${token}${company}`;
     } catch {
       return undefined;
     }

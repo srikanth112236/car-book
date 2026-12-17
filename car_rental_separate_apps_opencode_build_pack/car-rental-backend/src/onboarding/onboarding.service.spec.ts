@@ -15,6 +15,7 @@ function buildService(overrides: {
   branch?: any;
   role?: any;
   existingPackageNames?: string[];
+  vehicleRows?: any[];
 } = {}) {
   const state: any = {
     tenant: {
@@ -67,11 +68,16 @@ function buildService(overrides: {
   const createdVehicles: any[] = [];
   const vehicles: any = {
     findOne: jest.fn(() => thenableWithLean(null)),
+    find: jest.fn(() => ({
+      select: () => ({
+        lean: async () => [...(overrides.vehicleRows ?? []), ...createdVehicles],
+      }),
+    })),
     create: jest.fn(async (doc: any) => {
       createdVehicles.push(doc);
       return doc;
     }),
-    countDocuments: jest.fn(async () => 0),
+    countDocuments: jest.fn(async () => (overrides.vehicleRows ?? []).length + createdVehicles.length),
   };
   const createdPackages: any[] = [];
   const packages: any = {
@@ -418,5 +424,91 @@ describe('OnboardingService', () => {
     expect(mocks.settings.findOneAndUpdate).not.toHaveBeenCalled();
     expect(mocks.serviceOfferings.saveAll).not.toHaveBeenCalled();
     expect(mocks.vehicles.create).not.toHaveBeenCalled();
+  });
+
+  it('persists quick-add vehicle papers and flags vehicles whose papers are incomplete', async () => {
+    const { svc, createdVehicles } = buildService();
+    const payload: any = validPayload();
+    const future = new Date(Date.now() + 365 * 86400000);
+    payload.vehicles = [
+      {
+        registrationNumber: 'TS09PAPER1', assetClass: 'car', model: 'Honda City',
+        compliance: {
+          rc: { number: 'RC-001', validTo: future.toISOString() },
+          insurance: { number: 'INS-001', validTo: future.toISOString() },
+          puc: { number: 'PUC-001', validTo: future.toISOString() },
+        },
+      },
+      { registrationNumber: 'TS09NOPAPER', assetClass: 'car', model: 'Swift' },
+    ];
+
+    const result: any = await svc.complete(user, payload);
+
+    expect(result.summary.vehiclesCreated).toBe(2);
+    expect(result.summary.vehiclesMissingPapers).toBe(1);
+    expect(createdVehicles[0].compliance).toEqual(expect.objectContaining({
+      rc: expect.objectContaining({ number: 'RC-001', validTo: expect.any(Date) }),
+      insurance: expect.objectContaining({ number: 'INS-001', validTo: expect.any(Date) }),
+      puc: expect.objectContaining({ number: 'PUC-001', validTo: expect.any(Date) }),
+    }));
+    expect(createdVehicles[1].compliance).toBeUndefined();
+    expect(result.state.checklist).toEqual(expect.objectContaining({
+      papersIncomplete: true,
+      vehiclesMissingPapers: 1,
+    }));
+    expect(result.state.counts.vehiclesMissingPapers).toBe(1);
+  });
+
+  it('rejects partially filled or already-expired paper rows before creating the vehicle', async () => {
+    const { svc, mocks } = buildService();
+    const missingExpiry: any = validPayload();
+    missingExpiry.vehicles = [{ registrationNumber: 'TS09HALF1', assetClass: 'car', compliance: { rc: { number: 'RC-ONLY' } } }];
+    await expect(svc.complete(user, missingExpiry)).rejects.toThrow(/both the RC document number and expiry date/i);
+
+    const expired: any = validPayload();
+    expired.vehicles = [{
+      registrationNumber: 'TS09OLD1', assetClass: 'car',
+      compliance: { insurance: { number: 'INS-OLD', validTo: '2020-01-01' } },
+    }];
+    await expect(svc.complete(user, expired)).rejects.toThrow(/Insurance expiry date must be in the future/i);
+    expect(mocks.vehicles.create).not.toHaveBeenCalled();
+  });
+
+  it('exposes papersIncomplete from stored compliance and legacy documents', async () => {
+    const future = new Date(Date.now() + 365 * 86400000).toISOString();
+    const complete = buildService({
+      vehicleRows: [
+        {
+          assetClass: 'car',
+          compliance: {
+            rc: { number: 'RC-1', validTo: future },
+            insurance: { number: 'INS-1', validTo: future },
+            puc: { number: 'PUC-1', validTo: future },
+          },
+        },
+        {
+          assetClass: 'car',
+          documents: [
+            { type: 'Registration Certificate (RC)' },
+            { type: 'Insurance' },
+            { type: 'Pollution Certificate (PUC)' },
+          ],
+        },
+      ],
+    });
+    const completeState = await complete.svc.getState(user);
+    expect(completeState.checklist.papersIncomplete).toBe(false);
+    expect(completeState.checklist.vehiclesMissingPapers).toBe(0);
+
+    const incomplete = buildService({
+      vehicleRows: [
+        { assetClass: 'car', compliance: {} },
+        { assetClass: 'car', compliance: { rc: { number: 'RC-1', validTo: future } } },
+      ],
+    });
+    const incompleteState = await incomplete.svc.getState(user);
+    expect(incompleteState.checklist.papersIncomplete).toBe(true);
+    expect(incompleteState.checklist.vehiclesMissingPapers).toBe(2);
+    expect(incompleteState.counts.vehiclesMissingPapers).toBe(2);
   });
 });

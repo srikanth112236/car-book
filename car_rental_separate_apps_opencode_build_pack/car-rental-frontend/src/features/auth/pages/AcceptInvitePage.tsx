@@ -8,6 +8,7 @@ import { api } from '@/lib/api-client';
 export function AcceptInvitePage() {
   const [params] = useSearchParams();
   const token = params.get('token') ?? '';
+  const company = (params.get('company') ?? '').trim();
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -28,6 +29,15 @@ export function AcceptInvitePage() {
     setBusy(true);
     try {
       await api('/auth/accept-invite', { method: 'POST', body: { token, newPassword: password } });
+      if (company) {
+        // Customer portal invite: remember which workspace link this came from
+        // so the portal login screen signs into the right business.
+        try {
+          localStorage.setItem('wh-customer-identity', JSON.stringify({ companySlug: company }));
+        } catch {
+          /* storage unavailable */
+        }
+      }
       setDone(true);
     } catch (err: any) {
       setError(err?.message || 'Invite is invalid or expired');
@@ -47,9 +57,18 @@ export function AcceptInvitePage() {
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">
             Your account is active. You can sign in now.
           </div>
-          <Link to="/login" className="text-sm font-bold text-teal-700 hover:underline">
-            Go to sign in
-          </Link>
+          {company ? (
+            <Link
+              to={`/customer/login?company=${encodeURIComponent(company)}`}
+              className="text-sm font-bold text-teal-700 hover:underline"
+            >
+              Sign in to Customer Portal →
+            </Link>
+          ) : (
+            <Link to="/login" className="text-sm font-bold text-teal-700 hover:underline">
+              Go to sign in
+            </Link>
+          )}
         </div>
       ) : (
         <form onSubmit={submit} className="space-y-4" noValidate>

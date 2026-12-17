@@ -72,7 +72,55 @@ type VehicleDraft = {
   seats: string;
   pricePerDay: string;
   attrs: Record<string, any>;
+  rcNumber: string;
+  rcExpiry: string;
+  insuranceNumber: string;
+  insuranceExpiry: string;
+  pucNumber: string;
+  pucExpiry: string;
 };
+
+/** Papers a vehicle needs on file before bookings are allowed. */
+const VEHICLE_PAPER_FIELDS: Array<{
+  key: 'rc' | 'insurance' | 'puc';
+  label: string;
+  shortLabel: string;
+  numberKey: keyof VehicleDraft;
+  expiryKey: keyof VehicleDraft;
+  idPart: string;
+}> = [
+  { key: 'rc', label: 'RC (registration certificate)', shortLabel: 'RC', numberKey: 'rcNumber', expiryKey: 'rcExpiry', idPart: 'rc' },
+  { key: 'insurance', label: 'Insurance', shortLabel: 'Insurance', numberKey: 'insuranceNumber', expiryKey: 'insuranceExpiry', idPart: 'ins' },
+  { key: 'puc', label: 'PUC (pollution certificate)', shortLabel: 'PUC', numberKey: 'pucNumber', expiryKey: 'pucExpiry', idPart: 'puc' },
+];
+
+/** Returns a validation message when a paper row is partially filled or expired. */
+function paperIssueFor(vehicle: VehicleDraft): string | null {
+  const reg = vehicle.registrationNumber.trim().toUpperCase() || 'this vehicle';
+  for (const field of VEHICLE_PAPER_FIELDS) {
+    const number = String(vehicle[field.numberKey] ?? '').trim();
+    const expiry = String(vehicle[field.expiryKey] ?? '').trim();
+    if (!number && !expiry) continue;
+    if (!number || !expiry) {
+      return `Enter both the ${field.label} number and expiry date for ${reg}, or leave the row blank and add it later in Fleet.`;
+    }
+    const parsed = new Date(expiry).getTime();
+    if (!Number.isFinite(parsed)) return `Enter a valid ${field.label} expiry date for ${reg}.`;
+    if (parsed <= Date.now()) return `${field.label} expiry date for ${reg} must be in the future.`;
+  }
+  return null;
+}
+
+/** Paper labels still missing (or expired) for a quick-added vehicle. */
+function missingPaperLabels(vehicle: VehicleDraft): string[] {
+  return VEHICLE_PAPER_FIELDS.filter((field) => {
+    const number = String(vehicle[field.numberKey] ?? '').trim();
+    const expiry = String(vehicle[field.expiryKey] ?? '').trim();
+    if (!number || !expiry) return true;
+    const parsed = new Date(expiry).getTime();
+    return !Number.isFinite(parsed) || parsed <= Date.now();
+  }).map((field) => field.shortLabel);
+}
 
 type TeamDraft = { name: string; email: string; phone: string; role: string };
 
@@ -219,6 +267,12 @@ function buildInitialForm(state: OnboardingState): OnboardingForm {
         seats: asString(v.seats),
         pricePerDay: asString(v.pricePerDay),
         attrs: v.attrs && typeof v.attrs === 'object' && !Array.isArray(v.attrs) ? { ...v.attrs } : {},
+        rcNumber: asString(v.rcNumber),
+        rcExpiry: asString(v.rcExpiry),
+        insuranceNumber: asString(v.insuranceNumber),
+        insuranceExpiry: asString(v.insuranceExpiry),
+        pucNumber: asString(v.pucNumber),
+        pucExpiry: asString(v.pucExpiry),
       }))
     : [];
 
@@ -314,6 +368,8 @@ function validateStep(step: number, form: OnboardingForm): string | null {
         const price = Number(vehicle.pricePerDay);
         if (!Number.isFinite(price) || price < 0) return 'Price per day must be zero or more.';
       }
+      const paperIssue = paperIssueFor(vehicle);
+      if (paperIssue) return paperIssue;
     }
     return null;
   }
@@ -693,6 +749,12 @@ export function OnboardingPage() {
             seats: '4',
             pricePerDay: '',
             attrs: {},
+            rcNumber: '',
+            rcExpiry: '',
+            insuranceNumber: '',
+            insuranceExpiry: '',
+            pucNumber: '',
+            pucExpiry: '',
           },
         ],
       };
@@ -866,15 +928,24 @@ export function OnboardingPage() {
       offerings: serializeOfferingPlan(form.offerings, form.rentalModels),
       vehicles: form.vehicles
         .filter((vehicle) => vehicle.registrationNumber.trim())
-        .map((vehicle) => ({
-          registrationNumber: vehicle.registrationNumber.trim().toUpperCase(),
-          assetClass: vehicle.assetClass,
-          model: vehicle.model.trim() || undefined,
-          fuelType: vehicle.fuelType || undefined,
-          seats: vehicle.seats.trim() ? Number(vehicle.seats) : undefined,
-          pricePerDay: vehicle.pricePerDay.trim() ? Number(vehicle.pricePerDay) : undefined,
-          attrs: vehicle.attrs && Object.keys(vehicle.attrs).length ? vehicle.attrs : undefined,
-        })),
+        .map((vehicle) => {
+          const compliance: Record<string, { number: string; validTo: string }> = {};
+          for (const field of VEHICLE_PAPER_FIELDS) {
+            const number = String(vehicle[field.numberKey] ?? '').trim();
+            const expiry = String(vehicle[field.expiryKey] ?? '').trim();
+            if (number && expiry) compliance[field.key] = { number, validTo: expiry };
+          }
+          return {
+            registrationNumber: vehicle.registrationNumber.trim().toUpperCase(),
+            assetClass: vehicle.assetClass,
+            model: vehicle.model.trim() || undefined,
+            fuelType: vehicle.fuelType || undefined,
+            seats: vehicle.seats.trim() ? Number(vehicle.seats) : undefined,
+            pricePerDay: vehicle.pricePerDay.trim() ? Number(vehicle.pricePerDay) : undefined,
+            attrs: vehicle.attrs && Object.keys(vehicle.attrs).length ? vehicle.attrs : undefined,
+            ...(Object.keys(compliance).length ? { compliance } : {}),
+          };
+        }),
       packages: form.packages
         .filter((pkg) => pkg.name.trim())
         .map((pkg) => ({
@@ -1301,6 +1372,40 @@ export function OnboardingPage() {
                                         </div>
                                       </details>
                                     )}
+                                    <details
+                                      className="rounded-xl border border-line bg-surface p-3 sm:col-span-12"
+                                      data-testid={`veh-papers-${index}`}
+                                    >
+                                      <summary className="cursor-pointer text-xs font-semibold text-ink-soft">
+                                        Vehicle papers — RC, Insurance, PUC (optional now)
+                                      </summary>
+                                      <div className="mt-3 space-y-3">
+                                        <p className="text-[11px] text-ink-mute">
+                                          A vehicle cannot be booked until RC, Insurance and PUC are on file with a future
+                                          expiry date. Add them now, or later in Fleet → vehicle → Legal status.
+                                        </p>
+                                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                          {VEHICLE_PAPER_FIELDS.map((field) => (
+                                            <div key={field.key} className="space-y-2">
+                                              <Field
+                                                id={`veh-${index}-${field.idPart}-number`}
+                                                label={`${field.label} number`}
+                                                value={String(vehicle[field.numberKey] ?? '')}
+                                                onChange={(v) => updateVehicle(index, field.numberKey, v)}
+                                                placeholder="Document / policy no."
+                                              />
+                                              <Field
+                                                id={`veh-${index}-${field.idPart}-expiry`}
+                                                label={`${field.label} valid till`}
+                                                type="date"
+                                                value={String(vehicle[field.expiryKey] ?? '')}
+                                                onChange={(v) => updateVehicle(index, field.expiryKey, v)}
+                                              />
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    </details>
                                   </div>
                                 </div>
                               ))}
@@ -1745,6 +1850,15 @@ export function OnboardingPage() {
                                 form.vehicles.filter((v) => v.registrationNumber.trim()).length
                                   ? `${form.vehicles.filter((v) => v.registrationNumber.trim()).length} quick-added vehicle(s): ${form.vehicles.filter((v) => v.registrationNumber.trim()).map((v) => v.registrationNumber.trim()).join(', ')}`
                                   : 'No vehicles added yet — add them anytime from Fleet',
+                                ...(() => {
+                                  const noPaper = form.vehicles.filter(
+                                    (v) => v.registrationNumber.trim() && missingPaperLabels(v).length > 0,
+                                  );
+                                  if (!noPaper.length) return [];
+                                  return [
+                                    `⚠ ${noPaper.length} vehicle(s) still missing papers (RC / Insurance / PUC) — bookings stay blocked until they are added in Fleet → vehicle → Legal status`,
+                                  ];
+                                })(),
                               ],
                             },
                             {

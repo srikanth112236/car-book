@@ -40,6 +40,7 @@ import { PublicBookingService } from './public-booking.service';
 import { TelematicsPosition, TelematicsPositionDocument } from '../fleet/schemas/telematics-position.schema';
 import { SupportTicket, SupportTicketDocument } from '../superadmin/schemas/support-ticket.schema';
 import { BookingStateService } from '../bookings/booking-state.service';
+import { contractVehicleSummary, deriveContractReturnAt } from '../bookings/contract-schedule';
 import { Payment, PaymentDocument } from '../finance/schemas/payment.schema';
 import {
   DepositTransaction,
@@ -884,7 +885,10 @@ export class PortalService {
           .lean()
       : [];
 
-    const [txns, balanceAgg]: [any[], any[]] = await Promise.all([
+    // Join the real assigned vehicle so contract vault/e-sign/PDF show the
+    // booked asset (plate, make/model), never a placeholder.
+    const vehicleIds = [...new Set(bookings.map((b) => b.vehicleId).filter(Boolean).map(String))].slice(0, 60);
+    const [txns, balanceAgg, vehicles]: [any[], any[], any[]] = await Promise.all([
       this.rewardTxns
         .find({ companyId, customerId: String(customer._id) })
         .sort({ createdAt: -1 })
@@ -895,7 +899,14 @@ export class PortalService {
         { $match: { companyId, customerId: String(customer._id) } },
         { $group: { _id: null, balance: { $sum: '$points' } } },
       ]),
+      vehicleIds.length
+        ? this.vehicles
+            .find({ companyId, _id: { $in: vehicleIds } })
+            .select('registrationNumber make model variant assetClass fuelType transmission')
+            .lean()
+        : [],
     ]);
+    const vehicleMap = new Map(vehicles.map((v: any) => [String(v._id), v] as [string, any]));
     const balance = Number(balanceAgg[0]?.balance || 0);
 
     const code = customer.referralCode;
@@ -910,6 +921,9 @@ export class PortalService {
       bookings: bookings.map((b) => ({
         ...b,
         _id: String(b._id),
+        vehicle: b.vehicleId ? contractVehicleSummary(vehicleMap.get(String(b.vehicleId))) : null,
+        estimatedHours: b.estimatedHours ?? null,
+        returnAt: deriveContractReturnAt(b),
         delivery: this.publicDelivery(b.delivery),
         damageWaiver: this.publicWaiver(b.damageWaiver),
         ...(b.digitalContract

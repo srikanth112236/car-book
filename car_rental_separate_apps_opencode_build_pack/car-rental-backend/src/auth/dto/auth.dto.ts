@@ -16,6 +16,23 @@ export class LoginDto {
   @IsOptional()
   @IsString()
   companyId?: string;
+
+  /** Workspace slug (from invite / portal login links) — alternative to companyId. */
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  companySlug?: string;
+
+  /** Portal callers send 'CUSTOMER'; staff login omits it. */
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  role?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  mfaToken?: string;
 }
 
 export class RegisterDto {

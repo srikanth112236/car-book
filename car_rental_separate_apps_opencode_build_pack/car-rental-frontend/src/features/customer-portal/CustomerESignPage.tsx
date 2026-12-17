@@ -6,6 +6,12 @@ import { fmtDateTime } from '@/lib/format';
 import { DigitalRentalAgreementDocument } from '@/features/bookings/components/DigitalRentalAgreementDocument';
 import { getSavedMasterSignature, saveContractSignature, getContractSignature } from '@/shared/components/ui/ESignatureSettingsCard';
 import { emitHandoverRealtimeEvent } from '@/shared/lib/realtime-handover';
+import {
+  contractTotal,
+  contractVehicleName,
+  contractVehiclePlate,
+  resolveContractReturnAt,
+} from '@/features/customer-portal/contract-view';
 
 function isCanvasBlank(canvas: HTMLCanvasElement): boolean {
   const ctx = canvas.getContext('2d');
@@ -42,16 +48,18 @@ export const CustomerESignPage: React.FC = () => {
   const [savedMasterSig, setSavedMasterSig] = useState<string | null>(null);
   const [sigMode, setSigMode] = useState<'saved' | 'canvas'>('canvas');
 
+  const contractReturnIso = resolveContractReturnAt(matchedBooking);
   const bookingInfo = {
     bookingNumber: matchedBooking?.bookingNumber || bookingId || '',
     customerName: customer?.name || 'Valued Customer',
     customerPhone: customer?.phone || '',
-    vehicleModel: (matchedBooking as any)?.pricingSnapshot?.categoryName || 'Assigned vehicle',
-    plateNumber: (matchedBooking as any)?.vehicle?.registrationNumber || '',
+    vehicleModel: contractVehicleName(matchedBooking) || 'Assigned vehicle',
+    plateNumber: contractVehiclePlate(matchedBooking),
     rentalPeriod: matchedBooking?.scheduledAt ? `${fmtDateTime(matchedBooking.scheduledAt)}` : '',
     scheduledAt: matchedBooking?.scheduledAt ? fmtDateTime(matchedBooking.scheduledAt) : '',
+    returnAt: contractReturnIso ? fmtDateTime(contractReturnIso) : '',
     pickupLocation: matchedBooking?.trip?.pickup || '',
-    totalFare: matchedBooking?.pricingSnapshot?.total ?? 0,
+    totalFare: contractTotal(matchedBooking) ?? 0,
     preTripChecklist: {
       fuelLevelPct: (matchedBooking as any)?.pickupHandover?.fuelLevelPct ?? null,
       odometerKm: (matchedBooking as any)?.pickupHandover?.odometerKm ?? null,
@@ -516,6 +524,7 @@ export const CustomerESignPage: React.FC = () => {
           plateNumber={bookingInfo.plateNumber}
           pickupLocation={bookingInfo.pickupLocation}
           scheduledAt={bookingInfo.scheduledAt}
+          returnAt={bookingInfo.returnAt}
           totalFare={bookingInfo.totalFare}
           preTripChecklist={bookingInfo.preTripChecklist}
           customerSignatureUrl={signedDataUrl}

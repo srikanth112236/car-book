@@ -7,6 +7,13 @@ import { StatusBadge } from '@/shared/components/ui/Badge';
 import { fmtDateTime, inr } from '@/lib/format';
 import { getContractSignature } from '@/shared/components/ui/ESignatureSettingsCard';
 import { DigitalRentalAgreementDocument } from '@/features/bookings/components/DigitalRentalAgreementDocument';
+import {
+  contractTotal,
+  contractVehicleName,
+  contractVehiclePlate,
+  resolveContractReturnAt,
+  resolveContractStartAt,
+} from '@/features/customer-portal/contract-view';
 
 const API_ORIGIN = new URL(
   import.meta.env.VITE_API_URL ?? import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000/api/v1',
@@ -35,13 +42,21 @@ export function PortalContractsPage() {
         ? (/^https?:\/\//i.test(archivePath) ? archivePath : `${API_ORIGIN}${archivePath}`)
         : null;
 
-      const startDate = b.scheduledAt ? fmtDateTime(b.scheduledAt) : '05 Sep 2026, 10:00 AM';
-      const endDate = b.trip.returnAt ? fmtDateTime(b.trip.returnAt) : '08 Sep 2026, 10:00 AM';
+      // Dates and vehicle come from the booking (and its joined vehicle) only.
+      const startIso = resolveContractStartAt(b);
+      const endIso = resolveContractReturnAt(b);
+      const startDate = startIso ? fmtDateTime(startIso) : 'Not recorded';
+      const endDate = endIso ? fmtDateTime(endIso) : 'Not recorded';
 
       return {
         ...b,
         startDate,
         endDate,
+        startIso,
+        endIso,
+        vehicleName: contractVehicleName(b),
+        vehiclePlate: contractVehiclePlate(b),
+        total: contractTotal(b),
         customerSigned,
         signatureUrl,
         signedAt,
@@ -103,7 +118,9 @@ export function PortalContractsPage() {
 
                 <div className="text-left sm:text-right">
                   <span className="text-[10px] text-slate-400 block uppercase font-bold">Total Rental Package</span>
-                  <span className="font-extrabold text-slate-900 text-base">{inr(c.pricingSnapshot?.total ?? 24500)}</span>
+                  <span className="font-extrabold text-slate-900 text-base">
+                    {c.total === null ? 'Not priced' : inr(c.total)}
+                  </span>
                 </div>
               </div>
 
@@ -111,7 +128,12 @@ export function PortalContractsPage() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs">
                 <div>
                   <span className="text-[10px] text-slate-400 uppercase font-bold block">Assigned Vehicle</span>
-                  <span className="font-bold text-slate-900 block mt-0.5">{(c as any).pricingSnapshot?.categoryName || 'Mercedes-Benz E-Class'}</span>
+                  <span className="font-bold text-slate-900 block mt-0.5">
+                    {c.vehicleName || 'Vehicle not assigned'}
+                    {c.vehiclePlate && (
+                      <span className="ml-1 font-mono text-[11px] font-semibold text-slate-500">· {c.vehiclePlate}</span>
+                    )}
+                  </span>
                 </div>
                 <div>
                   <span className="text-[10px] text-slate-400 uppercase font-bold block">Contract Start Date</span>
@@ -208,9 +230,15 @@ export function PortalContractsPage() {
 
               <div className="rounded-xl border border-slate-200 p-4 space-y-2">
                 <span className="text-[10px] text-slate-400 uppercase font-bold block">Assigned Vehicle Particulars</span>
-                <div className="font-bold text-slate-900 text-sm">{(selectedDetailBooking as any).pricingSnapshot?.categoryName || 'Mercedes-Benz E-Class'}</div>
-                <div className="text-sky-700 font-mono font-bold">Plate Registration: EX-908-NY</div>
-                <div className="text-slate-500">Pickup Terminal: {selectedDetailBooking.trip?.pickup || 'Downtown Terminal'}</div>
+                <div className="font-bold text-slate-900 text-sm">
+                  {selectedDetailBooking.vehicleName || 'Vehicle not assigned'}
+                </div>
+                <div className="text-sky-700 font-mono font-bold">
+                  Plate Registration: {selectedDetailBooking.vehiclePlate || 'Not assigned'}
+                </div>
+                <div className="text-slate-500">
+                  Pickup Terminal: {selectedDetailBooking.trip?.pickup || 'Not recorded'}
+                </div>
               </div>
             </div>
 
@@ -245,16 +273,12 @@ export function PortalContractsPage() {
           customerPhone={customer?.phone || ''}
           customerEmail={(customer as any)?.email || ''}
           customerAddress={(customer as any)?.address || ''}
-          vehicleModel={
-            selectedDocBooking.vehicle
-              ? `${selectedDocBooking.vehicle.make} ${selectedDocBooking.vehicle.model}`
-              : selectedDocBooking.pricingSnapshot?.categoryName || 'Fleet Vehicle'
-          }
-          plateNumber={selectedDocBooking.vehicle?.registrationNumber || 'Pending Assignment'}
-          pickupLocation={selectedDocBooking.trip?.pickupAddress || selectedDocBooking.trip?.pickup || 'Pickup Location'}
-          scheduledAt={selectedDocBooking.startDate || ''}
-          returnAt={selectedDocBooking.endDate || ''}
-          totalFare={selectedDocBooking.pricingSnapshot?.total ?? 0}
+          vehicleModel={selectedDocBooking.vehicleName || ''}
+          plateNumber={selectedDocBooking.vehiclePlate || ''}
+          pickupLocation={selectedDocBooking.trip?.pickupAddress || selectedDocBooking.trip?.pickup || ''}
+          scheduledAt={selectedDocBooking.startIso ? selectedDocBooking.startDate : ''}
+          returnAt={selectedDocBooking.endIso ? selectedDocBooking.endDate : ''}
+          totalFare={selectedDocBooking.total ?? 0}
           customerSignatureUrl={selectedDocBooking.signatureUrl}
           signedAt={selectedDocBooking.signedAt}
           onClose={() => setSelectedDocBooking(null)}

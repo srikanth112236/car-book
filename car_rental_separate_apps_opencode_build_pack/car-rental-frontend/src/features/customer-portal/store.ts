@@ -6,6 +6,13 @@ import type { PortalTrack } from '@/features/customer-portal/types';
 import { clearAccessTokens, getCustomerAccessToken, setCustomerAccessToken } from '@/lib/session-memory';
 import { clearAllSessions } from '@/app/store';
 
+export interface PortalWorkspaceOption {
+  companyId: string;
+  name?: string;
+  slug?: string;
+  status?: string;
+}
+
 interface PortalState {
   phone: string | null;
   snapshot: PortalTrack | null;
@@ -13,7 +20,16 @@ interface PortalState {
   loading: boolean;
   pendingChangeSession: { accessToken: string; email: string; user: any } | null;
   clearPendingChangeSession: () => void;
-  login: (phoneOrEmail: string, password?: string) => Promise<void>;
+  /** Workspaces to choose from when the email exists in more than one tenant. */
+  pendingWorkspaces: PortalWorkspaceOption[] | null;
+  pendingWorkspacePrompt: string | null;
+  cancelWorkspaceSelection: () => void;
+  /** companyId / companySlug are only sent when the customer picked a workspace or opened a workspace link. */
+  login: (
+    phoneOrEmail: string,
+    password?: string,
+    opts?: { companyId?: string; companySlug?: string },
+  ) => Promise<void>;
   refresh: () => Promise<void>;
   logout: () => void;
 }
@@ -41,12 +57,18 @@ export const usePortalStore = create<PortalState>((set, get) => ({
   error: null,
   loading: false,
   pendingChangeSession: null,
+  pendingWorkspaces: null,
+  pendingWorkspacePrompt: null,
 
   clearPendingChangeSession: () => {
     set({ pendingChangeSession: null });
   },
 
-  login: async (phoneOrEmail: string, password?: string) => {
+  cancelWorkspaceSelection: () => {
+    set({ pendingWorkspaces: null, pendingWorkspacePrompt: null, error: null });
+  },
+
+  login: async (phoneOrEmail: string, password?: string, opts?: { companyId?: string; companySlug?: string }) => {
     set({ loading: true, error: null });
     const input = phoneOrEmail.trim();
     if (!password || !password.trim()) {
@@ -55,27 +77,42 @@ export const usePortalStore = create<PortalState>((set, get) => ({
     }
 
     try {
-      // 1. Strict backend authentication with password check
-      let companyId: string | undefined;
-      try {
-        const raw = localStorage.getItem('wh-customer-identity');
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          companyId = parsed?.companyId || parsed?.user?.companyId;
-        }
-      } catch {
-        companyId = undefined;
-      }
-      companyId = companyId || (import.meta.env.VITE_LEAD_COMPANY_ID as string | undefined);
-      const authData = await api<{ accessToken: string; refreshToken: string; user: any }>('/auth/login', {
+      // 1. Strict backend authentication with password check. The backend
+      // resolves the customer's workspace by email/phone across tenants; we
+      // only pin a workspace when the customer picked one or opened a
+      // workspace link (never a hardcoded demo-tenant fallback).
+      const companyId = opts?.companyId?.trim() || undefined;
+      const companySlug = opts?.companySlug?.trim() || undefined;
+      const authData = await api<{
+        accessToken?: string;
+        refreshToken?: string;
+        user?: any;
+        requiresWorkspaceSelection?: boolean;
+        code?: string;
+        message?: string;
+        workspaces?: PortalWorkspaceOption[];
+      }>('/auth/login', {
         method: 'POST',
         body: {
           email: input,
           password: password.trim(),
           role: 'CUSTOMER',
           ...(companyId ? { companyId } : {}),
+          ...(companySlug ? { companySlug } : {}),
         },
       });
+
+      if (authData?.requiresWorkspaceSelection && !authData?.accessToken) {
+        // Same email/password exists in several tenants: let the customer pick.
+        set({
+          pendingWorkspaces: Array.isArray(authData.workspaces) ? authData.workspaces : [],
+          pendingWorkspacePrompt:
+            authData.message || 'This email is linked to more than one workspace. Choose a workspace to continue.',
+          loading: false,
+          error: null,
+        });
+        return;
+      }
 
       if (!authData?.accessToken) {
         throw new Error('Authentication failed. Please check your credentials.');
@@ -89,6 +126,8 @@ export const usePortalStore = create<PortalState>((set, get) => ({
             email: input,
             user: authData.user,
           },
+          pendingWorkspaces: null,
+          pendingWorkspacePrompt: null,
           loading: false,
           error: null,
         });
@@ -101,6 +140,7 @@ export const usePortalStore = create<PortalState>((set, get) => ({
       localStorage.setItem('wh-customer-identity', JSON.stringify({
         user: authData.user,
         companyId: authData.user?.companyId,
+        ...(companySlug ? { companySlug } : {}),
         customerId: authData.user?._id,
         phone: input,
       }));
@@ -113,7 +153,14 @@ export const usePortalStore = create<PortalState>((set, get) => ({
       // 2. Fetch customer portal track snapshot
       const snapshot = await portalApi.track(input, undefined, authData.user?.companyId);
       persist(input);
-      set({ phone: input, snapshot, loading: false, error: null });
+      set({
+        phone: input,
+        snapshot,
+        loading: false,
+        error: null,
+        pendingWorkspaces: null,
+        pendingWorkspacePrompt: null,
+      });
     } catch (err: unknown) {
       persist(null);
       clearAccessTokens();
@@ -122,6 +169,8 @@ export const usePortalStore = create<PortalState>((set, get) => ({
         phone: null,
         snapshot: null,
         loading: false,
+        pendingWorkspaces: null,
+        pendingWorkspacePrompt: null,
         error: err instanceof Error ? err.message : 'Invalid mobile/email or password',
       });
     }
@@ -168,6 +217,19 @@ export const usePortalStore = create<PortalState>((set, get) => ({
     // Customer and staff sessions share one browser cookie jar. Wipe both
     // session sets so signing out of the portal leaves a clean browser.
     clearAllSessions();
-    set({ phone: null, snapshot: null, pendingChangeSession: null, error: null });
+    try {
+      localStorage.removeItem('wh-customer-identity');
+      localStorage.removeItem('wh-portal');
+    } catch {
+      /* storage unavailable */
+    }
+    set({
+      phone: null,
+      snapshot: null,
+      pendingChangeSession: null,
+      pendingWorkspaces: null,
+      pendingWorkspacePrompt: null,
+      error: null,
+    });
   },
 }));

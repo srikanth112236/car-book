@@ -810,12 +810,20 @@ export class FleetComplianceService implements OnModuleInit {
     const result = await this.evaluateVehicle(companyId, vehicle);
     if (!result.allowed) {
       const parts = [
-        result.missing.length ? `missing: ${result.missing.join(', ')}` : '',
-        result.expired.length ? `expired: ${result.expired.join(', ')}` : '',
+        result.missing.length
+          ? `missing: ${result.missing.map((key) => `${docTypeLabel(key)} (${key})`).join(', ')}`
+          : '',
+        result.expired.length ? `expired: ${result.expired.map((key) => `${docTypeLabel(key)} (${key})`).join(', ')}` : '',
       ].filter(Boolean).join('; ');
-      throw new ForbiddenException(
-        `Asset ${vehicle.registrationNumber || vehicle._id} is blocked by compliance (${parts}). Upload/renew the documents before dispatch.`,
-      );
+      throw new ForbiddenException({
+        message:
+          `Asset ${vehicle.registrationNumber || vehicle._id} is blocked by compliance (${parts}). ` +
+          'Add or renew these papers under Fleet → vehicle → Legal status before dispatch.',
+        code: 'COMPLIANCE_BLOCKED',
+        missing: result.missing,
+        expired: result.expired,
+        vehicleId: vehicle._id ? String(vehicle._id) : undefined,
+      });
     }
   }
 

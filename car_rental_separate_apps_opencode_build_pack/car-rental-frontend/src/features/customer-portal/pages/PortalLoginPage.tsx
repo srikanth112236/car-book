@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { usePortalStore } from '@/features/customer-portal/store';
 import { Button } from '@/shared/components/ui/Button';
 import { Input } from '@/shared/components/ui/Input';
@@ -8,6 +8,18 @@ import { AuthLayout } from '@/features/auth/components/AuthLayout';
 
 import { ForceChangePasswordForm } from '@/features/auth/components/ForceChangePasswordForm';
 
+/** Workspace slug remembered from an invite / workspace link (never a tenant id). */
+function identityCompanySlug(): string {
+  try {
+    const raw = localStorage.getItem('wh-customer-identity');
+    if (!raw) return '';
+    const parsed = JSON.parse(raw);
+    return typeof parsed?.companySlug === 'string' ? parsed.companySlug : '';
+  } catch {
+    return '';
+  }
+}
+
 export function PortalLoginPage() {
   const phone = usePortalStore((s) => s.phone);
   const login = usePortalStore((s) => s.login);
@@ -15,6 +27,13 @@ export function PortalLoginPage() {
   const error = usePortalStore((s) => s.error);
   const pendingChangeSession = usePortalStore((s) => s.pendingChangeSession);
   const clearPendingChangeSession = usePortalStore((s) => s.clearPendingChangeSession);
+  const pendingWorkspaces = usePortalStore((s) => s.pendingWorkspaces);
+  const pendingWorkspacePrompt = usePortalStore((s) => s.pendingWorkspacePrompt);
+  const cancelWorkspaceSelection = usePortalStore((s) => s.cancelWorkspaceSelection);
+  const [searchParams] = useSearchParams();
+  const companySlug = String(
+    searchParams.get('company') || searchParams.get('companySlug') || identityCompanySlug() || '',
+  ).trim();
 
   const [inputMode, setInputMode] = useState<'phone' | 'email'>('phone');
   const [value, setValue] = useState('');
@@ -49,11 +68,59 @@ export function PortalLoginPage() {
     );
   }
 
+  // The same email + password exists in more than one workspace: let the
+  // customer pick the workspace instead of failing with "Invalid credentials".
+  if (pendingWorkspaces && pendingWorkspaces.length > 0) {
+    const identifier = inputMode === 'phone' ? value : emailVal;
+    return (
+      <AuthLayout
+        title="Choose your workspace"
+        subtitle={
+          pendingWorkspacePrompt ||
+          'This email is linked to more than one business. Choose the workspace you want to sign in to.'
+        }
+      >
+        <div className="space-y-3" data-testid="portal-workspace-picker">
+          {pendingWorkspaces.map((ws) => (
+            <button
+              key={ws.companyId}
+              type="button"
+              disabled={loading || !passwordVal.trim()}
+              onClick={() => void login(identifier, passwordVal, { companyId: ws.companyId })}
+              className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left transition hover:border-sky-400 hover:bg-sky-50 disabled:opacity-60"
+            >
+              <span className="block text-sm font-bold text-slate-900">{ws.name || ws.companyId}</span>
+              <span className="block text-xs text-slate-500">
+                {ws.slug ? `Workspace: ${ws.slug}` : ws.companyId}
+              </span>
+            </button>
+          ))}
+          {error && (
+            <div role="alert" className="rounded-2xl bg-red-50 p-3.5 text-xs font-bold text-red-700 border border-red-200 flex items-center gap-2">
+              <span>✕</span>
+              <span>{error}</span>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              cancelWorkspaceSelection();
+              setPasswordVal('');
+            }}
+            className="w-full rounded-xl px-3 py-2 text-xs font-bold text-slate-500 hover:text-slate-800"
+          >
+            ← Use a different email or password
+          </button>
+        </div>
+      </AuthLayout>
+    );
+  }
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const finalVal = inputMode === 'phone' ? value : emailVal;
     if (finalVal.trim() && passwordVal.trim()) {
-      void login(finalVal, passwordVal);
+      void login(finalVal, passwordVal, companySlug ? { companySlug } : undefined);
     }
   };
 
@@ -74,6 +141,14 @@ export function PortalLoginPage() {
         </div>
       )}
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        {companySlug && (
+          <p
+            data-testid="portal-workspace-hint"
+            className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-900"
+          >
+            Workspace link: <span className="font-mono">{companySlug}</span>
+          </p>
+        )}
         {/* Toggle Mode: Phone vs Email */}
         <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-bold">
           <button

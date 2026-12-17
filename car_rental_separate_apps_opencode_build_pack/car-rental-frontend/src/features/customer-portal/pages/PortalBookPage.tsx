@@ -57,7 +57,9 @@ export function PortalBookPage() {
   const toast = useToast();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const companyId = companyFromBrowser(customer) || String(import.meta.env.VITE_LEAD_COMPANY_ID || '');
+  // Workspace comes from the signed-in customer's identity only — never a
+  // build-time demo tenant fallback.
+  const companyId = companyFromBrowser(customer);
 
   const [assetClass, setAssetClass] = useState('car');
   const [vehicleId, setVehicleId] = useState('');

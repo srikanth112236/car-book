@@ -95,6 +95,66 @@ function wireTripType(raw: any): string | undefined {
   return code ? legacyTripTypeLabel(code) || value : value;
 }
 
+const ONBOARDING_PAPER_KEYS = ['rc', 'insurance', 'puc'] as const;
+const PAPER_LABELS: Record<(typeof ONBOARDING_PAPER_KEYS)[number], string> = {
+  rc: 'RC',
+  insurance: 'Insurance',
+  puc: 'PUC',
+};
+
+/**
+ * Validate the optional paper rows (number + expiry) collected in the vehicle
+ * quick-add. Rows left blank are skipped so the tenant can add papers later.
+ */
+function vehicleComplianceFromInput(raw: any): Record<string, any> | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new BadRequestException('Vehicle papers must be an object keyed by document type');
+  }
+  const out: Record<string, any> = {};
+  for (const key of ONBOARDING_PAPER_KEYS) {
+    const entry = (raw as any)[key];
+    if (entry === undefined || entry === null) continue;
+    if (typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new BadRequestException(`Invalid ${PAPER_LABELS[key]} paper entry`);
+    }
+    const number = text(entry.number ?? entry.policyNo, 80);
+    const rawExpiry = entry.validTo ?? entry.expiry;
+    const hasExpiry = rawExpiry !== undefined && rawExpiry !== null && String(rawExpiry).trim() !== '';
+    if (!number && !hasExpiry) continue;
+    if (!number || !hasExpiry) {
+      throw new BadRequestException(
+        `Enter both the ${PAPER_LABELS[key]} document number and expiry date, or leave the row blank and add it later in Fleet.`,
+      );
+    }
+    const expiry = new Date(String(rawExpiry));
+    if (!Number.isFinite(expiry.getTime())) {
+      throw new BadRequestException(`Invalid ${PAPER_LABELS[key]} expiry date`);
+    }
+    if (expiry.getTime() <= Date.now()) {
+      throw new BadRequestException(`${PAPER_LABELS[key]} expiry date must be in the future`);
+    }
+    out[key] = { number, validTo: expiry, verifiedAt: new Date() };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** True when a vehicle is missing one of the base papers a first booking needs. */
+export function vehiclePapersIncomplete(vehicle: any): boolean {
+  const compliance = vehicle?.compliance && typeof vehicle.compliance === 'object' ? vehicle.compliance : {};
+  const docs = Array.isArray(vehicle?.documents) ? vehicle.documents : [];
+  return ONBOARDING_PAPER_KEYS.some((key) => {
+    if (compliance[key] && typeof compliance[key] === 'object') return false;
+    return !docs.some((doc: any) => {
+      if (!doc || typeof doc !== 'object') return false;
+      const label = String(doc.type || doc.name || doc.docType || '').toLowerCase();
+      if (key === 'rc') return /registration|\brc\b/.test(label);
+      if (key === 'puc') return /pollution|\bpuc\b/.test(label);
+      return /insurance/.test(label);
+    });
+  });
+}
+
 @Injectable()
 export class OnboardingService {
   constructor(
@@ -181,7 +241,7 @@ export class OnboardingService {
         nextRoute: '/admin/dashboard',
       };
     }
-    const [company, branch, vehicleCount, packageCount, teamCount] = await Promise.all([
+    const [company, branch, vehicleCount, packageCount, teamCount, vehicleRows] = await Promise.all([
       this.settings.findOne({ companyId: u.companyId }).lean().catch(() => null),
       this.branches
         .findOne({ companyId: u.companyId, isDefault: true, status: { $ne: 'deleted' } })
@@ -191,7 +251,11 @@ export class OnboardingService {
       this.vehicles.countDocuments({ companyId: u.companyId }).catch(() => 0),
       this.packages.countDocuments({ companyId: u.companyId }).catch(() => 0),
       this.users.countDocuments({ companyId: u.companyId, role: { $ne: 'CUSTOMER' } }).catch(() => 0),
+      (this.vehicles.find({ companyId: u.companyId }).select('compliance documents').lean() as Promise<any[]>).catch(
+        () => [] as any[],
+      ),
     ]);
+    const vehiclesMissingPapers = (Array.isArray(vehicleRows) ? vehicleRows : []).filter(vehiclePapersIncomplete).length;
     const settings: any = company || {};
     const defaultBranch: any = branch || null;
     return {
@@ -200,7 +264,11 @@ export class OnboardingService {
       skipped: Boolean(tenant.onboardingSkipped),
       step: Number(tenant.onboardingStep || 1),
       draft: tenant.onboardingDraft || {},
-      checklist: tenant.onboardingChecklist || {},
+      checklist: {
+        ...(tenant.onboardingChecklist || {}),
+        papersIncomplete: vehiclesMissingPapers > 0,
+        vehiclesMissingPapers,
+      },
       splashSeen: Boolean(tenant.setupSplashSeenAt)
         || (Boolean(tenant.onboardingCompleted) && !tenant.onboardingCompletedAt),
       tenantStatus: tenant.status || 'unknown',
@@ -245,6 +313,7 @@ export class OnboardingService {
         vehicles: vehicleCount,
         packages: packageCount,
         teamMembers: teamCount,
+        vehiclesMissingPapers,
       },
     };
   }
@@ -455,6 +524,7 @@ export class OnboardingService {
     // ---- Quick-add vehicles ----
     let vehiclesCreated = 0;
     let vehiclesExisting = 0;
+    let vehiclesMissingPapers = 0;
     const vehicleInputs = Array.isArray(payload.vehicles) ? payload.vehicles.slice(0, 25) : [];
     const seenRegs = new Set<string>();
     for (const input of vehicleInputs) {
@@ -479,6 +549,8 @@ export class OnboardingService {
       await this.quotas.assertCanAdd(u.companyId, 'vehicle');
       const seats = numberValue(input.seats, 'seats', { min: 1, max: 60 });
       const pricePerDay = numberValue(input.pricePerDay, 'pricePerDay', { min: 0 });
+      const compliance = vehicleComplianceFromInput(input.compliance);
+      if (!compliance || ONBOARDING_PAPER_KEYS.some((key) => !compliance[key])) vehiclesMissingPapers += 1;
       await this.vehicles.create({
         companyId: u.companyId,
         branchId: branch._id,
@@ -490,6 +562,7 @@ export class OnboardingService {
         seats,
         pricePerDay,
         attrs: plainAttrs(input.attrs),
+        ...(compliance ? { compliance } : {}),
         categoryId: text(input.categoryId, 60),
         status: 'Available',
         ownership: 'owned',
@@ -605,6 +678,8 @@ export class OnboardingService {
       packages: true,
       pricing: true,
       team: teamInvites.length > 0,
+      papersIncomplete: vehiclesMissingPapers > 0,
+      vehiclesMissingPapers,
     };
     await tenant.save();
     invalidateTenantCache(u.companyId);
@@ -637,6 +712,7 @@ export class OnboardingService {
         branchId: String(branch._id),
         vehiclesCreated,
         vehiclesExisting,
+        vehiclesMissingPapers,
         packagesCreated,
         packagesExisting,
         teamInvites,

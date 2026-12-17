@@ -114,3 +114,15 @@ One continuous browser story with screenshots so every phase can be seen in acti
 - Rate-card rule editor UI does not expose `rentalModel`/`tripType` targeting yet; targeting is API + unit tested.
 - Staff-route recurring series has API coverage only (no dedicated series form in UI yet).
 - Mobile/PWA viewport runs for the master flow are not included; phase unit/mobile suites are unchanged.
+
+## 8. Phase 5 — live-demo blocker specs (added 2026-12-17)
+
+| Spec | Covers | Key assertions / selectors |
+|---|---|---|
+| `e2e/onboarding-compliance.spec.ts` | Onboarding quick-add papers (UI), checklist flag, half-filled-row validation, Step 7 missing-papers warning, API compliance block message/code, booking wizard inline CTA, `?tab=compliance` deep link, adding papers in the Legal status panel, booking then succeeds | `[data-testid="veh-papers-0"]`, `#veh-0-rc-number`, `#veh-0-rc-expiry`, `#veh-0-ins-number`, `#veh-0-ins-expiry`, `#veh-0-puc-number`, `#veh-0-puc-expiry`; `POST /bookings` returns 403 `code: COMPLIANCE_BLOCKED`; `[data-testid="compliance-block-alert"]` + link `Add vehicle papers →` → `/admin/vehicles/:id?tab=compliance`; `role=tab` `Legal status` `aria-selected=true`; panel “Save document”; onboarding flag flips to `papersIncomplete: false` |
+| `e2e/customer-contract.spec.ts` | Customer invite link carries `&company=<slug>`, accept-invite → workspace login, real contract cards (vehicle, plate, derived + explicit end dates, total), preview modal, formal PDF document, staff `/contracts` projection | No `Mercedes-Benz E-Class`, `EX-908-NY`, `Downtown Terminal`, `₹24,500`, fixed Sep dates; `#digital-agreement-paper-container`; dates rendered with the browser's `toLocaleString()`; each card shows its own plate (`TS09CONTR1` vs `TS09CONTR2`); derived end = `scheduledAt + 8h`, explicit end = `trip.returnAt` |
+| `e2e/customer-portal-login.spec.ts` | Wrong password reveals nothing; shared email across two tenants → workspace picker (`AMBIGUOUS_WORKSPACE`) → picking Beta signs into Beta's workspace; `/customer/login?company=<slug>` signs in directly to Alpha; single-tenant customer skips the picker | `[data-testid="portal-workspace-picker"]` (2 workspace buttons + “use a different email”), `[data-testid="portal-workspace-hint"]`, `wh-customer-identity.companyId` matches the picked workspace; every temp tenant deleted in `finally` |
+
+Post-run checklist (Phase 5): only the 3 baseline tenants exist; demo baseline 21 customers / 8 drivers / 4 branches / 34 vehicles / 24 leads / 10 roles / 8 packages; `serviceofferings` = 20 rows; screenshots under `test-results/demo-phase5/`.
+
+Known pre-existing failure observed while running regressions (tracked for Phase 6): `e2e/customer-booking.spec.ts` — demo tenant `/public/booking/availability?assetClass=car` returns 0 vehicles (the only compliant car-class asset at HSR Hub is `Reserved`; legacy seeded cars have no `assetClass`/compliance). The spec must stop depending on leftover demo-tenant assets and provision/clean its own bookable car (temp tenant or self-provisioning helper).

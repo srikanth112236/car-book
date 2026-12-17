@@ -56,14 +56,14 @@ export class AuthController {
   @Post('login')
   @HttpCode(200)
   async login(
-    @Body() dto: LoginDto & { role?: string; companyId?: string; mfaToken?: string },
+    @Body() dto: LoginDto & { role?: string; companyId?: string; mfaToken?: string; companySlug?: string },
     @Req() req: any,
     @Res({ passthrough: true }) res: any,
   ) {
     const result: any = await this.auth.login(dto.email, dto.password, dto.role, {
       ip: req.ip,
       ua: req.headers['user-agent'],
-    }, dto.companyId, dto.mfaToken);
+    }, dto.companyId, dto.mfaToken, dto.companySlug);
     if (result?.accessToken && result?.refreshToken) {
       setAuthCookies(res, result.accessToken, result.refreshToken);
     }

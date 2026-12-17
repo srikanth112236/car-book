@@ -148,6 +148,47 @@ describe('FleetComplianceService', () => {
     expect(templateFind.mock.calls.length).toBeLessThanOrEqual(2);
     expect(branchResolve).toHaveBeenCalledTimes(1);
   });
+
+  it('names each missing paper and points to the fix location when dispatch is blocked', async () => {
+    const svc = makeService(['rc', 'insurance', 'puc']);
+    let error: any;
+    try {
+      await svc.assertVehicleDispatchable('c1', {
+        _id: 'veh-1',
+        assetClass: 'car',
+        registrationNumber: 'TS09CUST1',
+        compliance: {},
+      });
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeDefined();
+    const response = typeof error?.getResponse === 'function' ? error.getResponse() : error?.response;
+    expect(response.code).toBe('COMPLIANCE_BLOCKED');
+    expect(response.message).toContain('Asset TS09CUST1 is blocked by compliance');
+    expect(response.message).toContain('Registration certificate (rc)');
+    expect(response.message).toContain('Insurance (insurance)');
+    expect(response.message).toContain('Pollution certificate (puc)');
+    expect(response.message).toContain('Fleet → vehicle → Legal status');
+    expect(response.missing).toEqual(['rc', 'insurance', 'puc']);
+    expect(response.vehicleId).toBe('veh-1');
+  });
+
+  it('does not throw when every required paper is valid', async () => {
+    const svc = makeService(['rc', 'insurance', 'puc']);
+    await expect(
+      svc.assertVehicleDispatchable('c1', {
+        _id: 'veh-2',
+        assetClass: 'car',
+        registrationNumber: 'TS09GOOD1',
+        compliance: {
+          rc: { validTo: days(200) },
+          insurance: { validTo: days(200) },
+          puc: { validTo: days(200) },
+        },
+      }),
+    ).resolves.toBeUndefined();
+  });
 });
 
 describe('Operator qualification', () => {

@@ -30,7 +30,7 @@ export type OnboardingState = {
   nextRoute: string;
   business?: Record<string, any>;
   branch?: Record<string, any> | null;
-  counts?: { vehicles: number; packages: number; teamMembers: number };
+  counts?: { vehicles: number; packages: number; teamMembers: number; vehiclesMissingPapers?: number };
 };
 
 export type OnboardingCompleteResponse = {
@@ -41,6 +41,7 @@ export type OnboardingCompleteResponse = {
     branchId?: string;
     vehiclesCreated: number;
     vehiclesExisting?: number;
+    vehiclesMissingPapers?: number;
     packagesCreated: number;
     packagesExisting?: number;
     teamInvites: OnboardingTeamInvite[];

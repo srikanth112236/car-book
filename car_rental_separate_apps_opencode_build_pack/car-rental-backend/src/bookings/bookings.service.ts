@@ -48,6 +48,7 @@ import {
 } from '../common/utils/availability-slot.util';
 import { QuotaService } from '../common/utils/quota.service';
 import { ContractArchiveService } from '../contracts/contract-archive.service';
+import { deriveContractReturnAt } from './contract-schedule';
 
 import { Customer, CustomerDocument } from '../crm/schemas/customer.schema';
 import { Lead, LeadDocument } from '../crm/schemas/lead.schema';
@@ -2264,7 +2265,7 @@ export class BookingsService implements OnModuleInit {
         ? this.customers.find({ _id: { $in: customerIds } }).select('name phone email').lean()
         : [],
       vehicleIds.length
-        ? this.vehicles.find({ _id: { $in: vehicleIds } }).select('make model registrationNumber assetClass meterType').lean()
+        ? this.vehicles.find({ _id: { $in: vehicleIds } }).select('make model variant registrationNumber assetClass meterType').lean()
         : [],
       driverIds.length
         ? this.drivers.find({ _id: { $in: driverIds } }).select('name phone').lean()
@@ -2290,7 +2291,14 @@ export class BookingsService implements OnModuleInit {
         assetClass: booking.assetClass || vehicleMap.get(String(booking.vehicleId))?.assetClass,
         withDriver: requiresDriver,
         scheduledAt: booking.scheduledAt,
-        returnAt: booking.trip?.returnAt || null,
+        estimatedHours: booking.estimatedHours ?? null,
+        returnAt: deriveContractReturnAt(booking),
+        pricingSnapshot: booking.pricingSnapshot || null,
+        trip: {
+          pickup: booking.trip?.pickup ?? null,
+          drop: booking.trip?.drop ?? null,
+          returnAt: booking.trip?.returnAt ?? null,
+        },
         customer: booking.customerId ? customerMap.get(String(booking.customerId)) || null : null,
         vehicle: booking.vehicleId ? vehicleMap.get(String(booking.vehicleId)) || null : null,
         driver: booking.driverId ? driverMap.get(String(booking.driverId)) || null : null,
@@ -3525,6 +3533,8 @@ export class BookingsService implements OnModuleInit {
       bookingNumber: b.bookingNumber,
       bookingType: b.bookingType,
       scheduledAt: b.scheduledAt,
+      estimatedHours: b.estimatedHours ?? null,
+      returnAt: deriveContractReturnAt(b),
       trip: b.trip,
       pricingSnapshot: b.pricingSnapshot,
       customer: this.sanitizeCustomerForUser(user, customer || b.customer || null),

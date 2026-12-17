@@ -321,9 +321,22 @@ export class AuthService {
     return [];
   }
 
-  async login(emailOrPhone: string, password?: string, _targetRole?: string, meta: { ip?: string; ua?: string } = {}, companyId?: string, mfaToken?: string) {
+  async login(emailOrPhone: string, password?: string, _targetRole?: string, meta: { ip?: string; ua?: string } = {}, companyId?: string, mfaToken?: string, companySlug?: string) {
     const input = (emailOrPhone || '').trim();
     const lowerInput = input.toLowerCase();
+
+    // Workspace links (e.g. /customer/login?company=<slug>) pin the login to one
+    // tenant without exposing the opaque companyId in the URL.
+    if (!companyId && companySlug && String(companySlug).trim()) {
+      const slug = String(companySlug).trim().toLowerCase();
+      const tenant: any = await this.users.db
+        .collection('tenants')
+        .findOne({ slug }, { projection: { companyId: 1 } });
+      if (!tenant?.companyId) {
+        throw new BadRequestException('No workspace matches that company link. Check the link or sign in with your email.');
+      }
+      companyId = String(tenant.companyId);
+    }
 
     // Query user by email OR phone number — company-scoped where possible.
     // Order by exact email match first; warn on multi-tenant collision.
@@ -341,18 +354,11 @@ export class AuthService {
     let user: any = null;
     {
       const companies = [...new Set(candidates.map((c) => String(c.companyId)))];
-      if (!companyId && companies.length > 1 && _targetRole === 'CUSTOMER') {
-        // Customer portal logins stay pinned to their home workspace (see below);
-        // never guess which tenant a shared phone/e-mail belongs to.
-        throw new BadRequestException(
-          'This mobile/email is linked to more than one workspace. Sign in with your workspace link, or add your company ID.',
-        );
-      }
-      if (!companyId && companies.length > 1 && _targetRole !== 'CUSTOMER' && password?.trim()) {
+      if (!companyId && companies.length > 1 && password?.trim()) {
         // Same email/phone registered as separate users in multiple tenants.
-        // Only reveal workspaces after the password proves a match for that
-        // tenant's account (same posture as the membership picker below);
-        // a single password match simply signs in to that tenant.
+        // Only reveal the workspace picker after the password proves a match
+        // for at least one tenant's account (same posture for staff and
+        // customer portal logins); one match simply signs in to that tenant.
         const exactEmail = candidates.filter((c) => c.email === lowerInput);
         const pool = (exactEmail.length ? exactEmail : candidates).filter(
           (c, i, arr) => arr.findIndex((x) => String(x.companyId) === String(c.companyId)) === i,
@@ -361,7 +367,7 @@ export class AuthService {
         for (const cand of pool) {
           if (cand.passwordHash && (await bcrypt.compare(password, cand.passwordHash))) matches.push(cand);
         }
-        if (matches.length > 1) {
+        if (matches.length > 0) {
           if (!mfaToken && matches.some((c) => c.mfaEnabled)) return { requiresMfa: true };
           const usable = mfaToken
             ? matches.filter(
@@ -388,14 +394,14 @@ export class AuthService {
             if (workspaces.length > 1) {
               return {
                 requiresWorkspaceSelection: true,
+                code: 'AMBIGUOUS_WORKSPACE',
+                message: 'This email is linked to more than one workspace. Choose a workspace to continue.',
                 workspaces,
                 user: { id: String(usable[0]._id), name: usable[0].name, email: usable[0].email },
               };
             }
           }
           if (usable.length === 1) user = usable[0];
-        } else if (matches.length === 1) {
-          user = matches[0];
         }
       }
     }
@@ -510,16 +516,16 @@ export class AuthService {
     if (companyId) {
       active = workspaces.find((w) => String(w.companyId) === String(companyId));
       if (!active) return fail('Workspace access denied');
-    } else if (workspaces.length > 1 && _targetRole !== 'CUSTOMER') {
-      // Never silently pick one business when the identity owns several.
+    } else if (workspaces.length > 1) {
+      // Never silently pick one business when the identity owns several —
+      // staff and customer portal logins both get a workspace picker.
       return {
         requiresWorkspaceSelection: true,
+        code: 'AMBIGUOUS_WORKSPACE',
+        message: 'This account belongs to more than one workspace. Choose a workspace to continue.',
         workspaces,
         user: { id: String(user._id), name: user.name, email: user.email },
       };
-    } else if (_targetRole === 'CUSTOMER') {
-      // Customer portal logins stay pinned to their home workspace.
-      active = workspaces.find((w) => String(w.companyId) === String(user.companyId)) || workspaces[0];
     }
 
     if (

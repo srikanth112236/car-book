@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useCan } from '@/app/permissions';
 import { useBookingWizard } from '@/features/bookings/hooks/useBookingWizard';
 import { buildTrip } from '@/features/bookings/hooks/useBookingWizard';
@@ -33,6 +33,7 @@ export function BookingCreatePage() {
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [waiverTier, setWaiverTier] = useState<'' | 'basic' | 'plus' | 'premium'>('');
   const [waiverAccepted, setWaiverAccepted] = useState(false);
+  const [complianceBlock, setComplianceBlock] = useState<{ vehicleId: string; message: string } | null>(null);
 
   const wizard = useBookingWizard(
     preset
@@ -225,6 +226,7 @@ export function BookingCreatePage() {
 
   const confirm = (force = false) => {
     const s = wizard.state;
+    setComplianceBlock(null);
     if (!wizard.quote && !quoteId) {
       toast('Calculate a price first', 'danger');
       return;
@@ -252,6 +254,14 @@ export function BookingCreatePage() {
           // If the server blocked on availability, surface the structured
           // conflicts in the shared modal instead of a bare error.
           if (force || !s.vehicleId) return;
+          if (
+            err instanceof ApiError &&
+            (err.code === 'COMPLIANCE_BLOCKED' || /blocked by compliance/i.test(err.message))
+          ) {
+            // Persistent inline alert with a deep link to the vehicle's papers.
+            setComplianceBlock({ vehicleId: s.vehicleId, message: err.message });
+            return;
+          }
           const direct = err instanceof ApiError ? (err.conflicts ?? []) : [];
           if (direct.length > 0) {
             setConflicts(direct);
@@ -269,6 +279,7 @@ export function BookingCreatePage() {
         },
         onSuccess: async (booking) => {
           retryRef.current = 0;
+          setComplianceBlock(null);
           wizard.setBooking(booking);
           // redeem AFTER creation so points link to the booking (server re-validates)
           if (s.rewardPoints && Number(s.rewardPoints) > 0 && s.customerId && can('rewards.manage')) {
@@ -313,6 +324,25 @@ export function BookingCreatePage() {
         title="New booking"
         description={preset ? `From quote ${preset.quoteNumber} — server totals carry over.` : 'Every total is calculated by the server before you confirm.'}
       />
+
+      {complianceBlock && (
+        <div
+          role="alert"
+          data-testid="compliance-block-alert"
+          className="flex flex-col gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div>
+            <p className="font-bold">This vehicle can’t be booked until its papers are added</p>
+            <p className="mt-0.5 text-xs leading-relaxed">{complianceBlock.message}</p>
+          </div>
+          <Link
+            to={`/admin/vehicles/${complianceBlock.vehicleId}?tab=compliance`}
+            className="inline-flex shrink-0 items-center justify-center rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-rose-700"
+          >
+            Add vehicle papers →
+          </Link>
+        </div>
+      )}
 
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

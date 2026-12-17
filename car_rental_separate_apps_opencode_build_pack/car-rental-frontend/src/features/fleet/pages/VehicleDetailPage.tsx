@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useCan } from '@/app/permissions';
 import { useVehicle, useDeleteVehicle } from '@/features/fleet/hooks/useFleet';
 import { VehicleOverview } from '@/features/fleet/components/VehicleOverview';
@@ -28,11 +28,35 @@ import { Skeleton } from '@/shared/components/feedback/Skeleton';
 import { ErrorState } from '@/shared/components/feedback/ErrorState';
 import { AccessDenied } from '@/shared/components/feedback/AccessDenied';
 
+/** Tab ids accepted from `?tab=` deep links (unknown values fall back to overview). */
+const VEHICLE_TAB_IDS = new Set([
+  'overview',
+  'specs',
+  'features',
+  'documents',
+  'compliance',
+  'availability',
+  'maintenance',
+  'plans',
+  'work-orders',
+  'fuel',
+  'tyres',
+  'incidents',
+  'telematics',
+  'financials',
+  'lifecycle',
+  'history',
+]);
+
 export function VehicleDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const can = useCan();
   const { data: vehicle, isLoading, error, refetch } = useVehicle(id);
+  const [searchParams] = useSearchParams();
+  // Deep links such as "Add vehicle papers" (?tab=compliance) open that tab.
+  const requestedTab = searchParams.get('tab') || '';
+  const initialTab = VEHICLE_TAB_IDS.has(requestedTab) ? requestedTab : 'overview';
 
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -85,7 +109,7 @@ export function VehicleDetailPage() {
       />
 
       <Tabs
-        defaultTab="overview"
+        defaultTab={initialTab}
         tabs={[
           { id: 'overview', label: 'Overview', content: <VehicleOverview vehicle={vehicle} /> },
           { id: 'specs', label: 'Details', content: <VehicleSpecs vehicle={vehicle} /> },
