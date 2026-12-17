@@ -20,22 +20,33 @@ self.addEventListener('message', (event) => {
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE)
-      .then(async (cache) => {
-        let assets = SHELL;
-        try {
-          const response = await fetch('/sw-assets.json', { cache: 'no-store' });
-          if (response.ok) {
-            const list = await response.json();
-            if (Array.isArray(list) && list.length) assets = list;
-          }
-        } catch {
-          /* fall back to the core shell */
+    (async () => {
+      const cache = await caches.open(CACHE);
+      let assets = SHELL;
+      try {
+        const response = await fetch('/sw-assets.json', { cache: 'no-store' });
+        if (response.ok) {
+          const list = await response.json();
+          if (Array.isArray(list) && list.length) assets = list;
         }
-        await cache.addAll([...new Set([...SHELL, ...assets])]).catch(() => undefined);
-      })
-      .then(() => self.skipWaiting()),
+      } catch {
+        /* fall back to the core shell */
+      }
+      // Cache each asset independently so one transient failure never leaves
+      // the whole offline shell empty (cache.addAll is all-or-nothing).
+      const urls = [...new Set([...SHELL, ...assets])];
+      await Promise.allSettled(
+        urls.map(async (url) => {
+          try {
+            const response = await fetch(url, { cache: 'no-store' });
+            if (response.ok) await cache.put(url, response);
+          } catch {
+            /* individual asset unavailable; retry on next online navigation */
+          }
+        }),
+      );
+      await self.skipWaiting();
+    })(),
   );
 });
 

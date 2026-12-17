@@ -52,10 +52,17 @@ const unique = [...new Set(files)].sort();
 writeFileSync(join(dist, 'sw-assets.json'), JSON.stringify(unique));
 console.log(`Wrote dist/sw-assets.json with ${unique.length} shell assets`);
 
-// Keep the service worker itself fresh without hashing the filename.
+// Keep the service worker itself fresh without hashing the filename and give
+// every build its own cache version so the activate handler purges old hashed
+// chunks instead of letting them accumulate in one cache forever.
 const swPath = join(dist, 'sw.js');
 if (existsSync(swPath)) {
   const stamp = new Date().toISOString();
-  const source = readFileSync(swPath, 'utf8');
+  const version = stamp.replace(/[^0-9]/g, '').slice(0, 17);
+  const source = readFileSync(swPath, 'utf8').replace(
+    /const CACHE = '[^']*';/,
+    `const CACHE = 'wh-shell-${version}';`,
+  );
   writeFileSync(swPath, `/* built ${stamp} */\n${source}`);
+  console.log(`Versioned service worker cache: wh-shell-${version}`);
 }

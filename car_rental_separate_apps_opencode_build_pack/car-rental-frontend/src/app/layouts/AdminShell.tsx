@@ -35,6 +35,10 @@ function WorkspaceGateLoader() {
 export function AdminShell() {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === '1');
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [online, setOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine,
+  );
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const role = normalizeRole(user?.role, user?.isPlatformSuperAdmin === true);
@@ -56,6 +60,39 @@ export function AdminShell() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  useEffect(() => {
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    const onInstall = (event: any) => {
+      event.preventDefault();
+      setInstallPrompt(event);
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('beforeinstallprompt', onInstall);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('beforeinstallprompt', onInstall);
+    };
+  }, []);
+
+  useEffect(() => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    if (!link) return;
+    const previous = link.getAttribute('href');
+    link.setAttribute('href', '/manifest.webmanifest');
+    return () => {
+      if (previous) link.setAttribute('href', previous);
+    };
+  }, []);
+
+  const installAdminApp = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    setInstallPrompt(null);
+  };
+
   const waitingForOnboarding =
     isTenantOwner && !onboarding.isError && (onboarding.isLoading || (!onboardingState && onboarding.isFetching));
 
@@ -72,6 +109,31 @@ export function AdminShell() {
   return (
     <TourProvider autoStartEnabled={tourAutoStartEnabled}>
       <div className="min-h-screen">
+        {!online && (
+          <div
+            role="status"
+            data-testid="admin-offline-badge"
+            className="sticky top-0 z-[80] border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-center text-xs font-bold text-amber-900"
+          >
+            Offline · showing the cached workspace shell. Live data resumes when the connection returns.
+          </div>
+        )}
+        {installPrompt && (
+          <div className="fixed bottom-4 right-4 z-[75] flex items-center gap-2 rounded-xl border border-emerald-200 bg-surface p-2 text-xs shadow-xl">
+            <span className="font-semibold text-ink">Install WheelHouse Ops for quick access</span>
+            <Button size="sm" data-testid="admin-install-app" onClick={() => void installAdminApp()}>
+              Install app
+            </Button>
+            <button
+              type="button"
+              aria-label="Dismiss install prompt"
+              onClick={() => setInstallPrompt(null)}
+              className="rounded-md px-2 py-1 text-xs font-semibold text-ink-mute hover:bg-slate-100"
+            >
+              Later
+            </button>
+          </div>
+        )}
         <TrialActivationBanner />
         <SubscriptionExpiringBanner />
         {showFinishSetupBanner && (
