@@ -14,6 +14,9 @@ export class ServiceOffering {
   @Prop({ required: true, index: true }) companyId: string;
   @Prop({ required: true, index: true }) rentalModel: string;
   @Prop({ required: true }) label: string;
+  @Prop() hint?: string;
+  /** True for tenant-defined services (built-in rows omit/false). */
+  @Prop({ default: false }) custom: boolean;
   @Prop({ default: 'custom' }) mode: string;
   @Prop({ default: false }) enabled: boolean;
   /** Empty array = available at every branch. */

@@ -4,8 +4,10 @@ import { RENTAL_MODELS } from './taxonomy';
 
 const user: any = { sub: 'u1', companyId: 'c1', email: 'owner@example.com', role: 'TENANT_ADMIN', permissions: ['*'] };
 
-function buildService(opts: { rows?: any[]; settings?: any } = {}) {
+function buildService(opts: { rows?: any[]; settings?: any; tripRows?: any[]; packages?: any[] } = {}) {
   const rows: any[] = (opts.rows || []).map((row) => ({ ...row }));
+  const tripRows: any[] = (opts.tripRows || []).map((row) => ({ ...row }));
+  const packageRows: any[] = (opts.packages || []).map((row) => ({ ...row }));
   const upsert = (filter: any, update: any) => {
     const existing = rows.find((row) => row.companyId === filter.companyId && row.rentalModel === filter.rentalModel);
     if (existing) {
@@ -30,6 +32,51 @@ function buildService(opts: { rows?: any[]; settings?: any } = {}) {
       upsert(filter, update);
       return { acknowledged: true };
     }),
+    deleteOne: jest.fn(async (filter: any) => {
+      const index = rows.findIndex(
+        (row) => row.companyId === filter.companyId && row.rentalModel === filter.rentalModel,
+      );
+      if (index >= 0) {
+        rows.splice(index, 1);
+        return { deletedCount: 1 };
+      }
+      return { deletedCount: 0 };
+    }),
+  };
+  const tripTypes: any = {
+    find: jest.fn(() => ({
+      sort: () => ({
+        lean: async () => tripRows.map((row) => ({ ...row })),
+      }),
+    })),
+    create: jest.fn(async (doc: any) => {
+      const row = { ...doc, createdAt: new Date(), updatedAt: new Date() };
+      tripRows.push(row);
+      return row;
+    }),
+    updateOne: jest.fn(async (filter: any, update: any) => {
+      const row = tripRows.find((item) => item.companyId === filter.companyId && item.code === filter.code);
+      if (row) Object.assign(row, update.$set, { updatedAt: new Date() });
+      return { acknowledged: true };
+    }),
+    deleteOne: jest.fn(async (filter: any) => {
+      const index = tripRows.findIndex((item) => item.companyId === filter.companyId && item.code === filter.code);
+      if (index >= 0) {
+        tripRows.splice(index, 1);
+        return { deletedCount: 1 };
+      }
+      return { deletedCount: 0 };
+    }),
+  };
+  const packages: any = {
+    countDocuments: jest.fn(async (filter: any) => {
+      return packageRows.filter((row) => {
+        if (filter.companyId && row.companyId !== filter.companyId) return false;
+        if (filter.rentalModel && row.rentalModel !== filter.rentalModel) return false;
+        if (filter.tripType && filter.tripType.$in && !filter.tripType.$in.includes(row.tripType)) return false;
+        return true;
+      }).length;
+    }),
   };
   const settings: any = {
     findOne: jest.fn(() => {
@@ -39,8 +86,8 @@ function buildService(opts: { rows?: any[]; settings?: any } = {}) {
     }),
   };
   const auditLog: any = { write: jest.fn(async () => undefined) };
-  const svc = new ServiceOfferingsService(offerings, settings, auditLog);
-  return { svc, offerings, settings, auditLog, rows };
+  const svc = new ServiceOfferingsService(offerings, settings, auditLog, tripTypes, packages);
+  return { svc, offerings, settings, auditLog, rows, tripRows, packages, packageRows };
 }
 
 describe('ServiceOfferingsService', () => {
@@ -246,5 +293,128 @@ describe('ServiceOfferingsService', () => {
     await expect(svc.updateOne(user, 'selfDrive', { enabled: false })).rejects.toThrow(/Enable at least one service/);
     expect(offerings.updateOne).not.toHaveBeenCalled();
     await expect(svc.updateOne(user, 'chauffeur', null)).resolves.toBeDefined();
+  });
+
+  it('creates tenant-defined trip types and custom services with catalogue labels', async () => {
+    const { svc, tripRows } = buildService();
+    const trip = await svc.createTripType(user, { label: 'Drone Show', shortLabel: 'Drone show' });
+    expect(trip.tripType).toEqual(expect.objectContaining({
+      code: 'custom_drone-show',
+      label: 'Drone Show',
+      shortLabel: 'Drone show',
+      custom: true,
+    }));
+    expect(trip.tripTypes.map((entry) => entry.code)).toContain('custom_drone-show');
+    expect(tripRows).toHaveLength(1);
+
+    const created = await svc.createCustom(user, {
+      label: 'Drone Shows',
+      hint: 'Drone light shows',
+      mode: 'event',
+      assetClasses: ['car'],
+      tripTypes: ['Drone Show'],
+      defaults: { deposit: 1500 },
+    });
+    expect(created.offering).toEqual(expect.objectContaining({
+      rentalModel: 'custom_drone-shows',
+      label: 'Drone Shows',
+      hint: 'Drone light shows',
+      mode: 'event',
+      custom: true,
+      enabled: true,
+      assetClasses: ['car'],
+      tripTypes: ['custom_drone-show'],
+      defaults: expect.objectContaining({ deposit: 1500 }),
+    }));
+    expect(created.offering.tripTypeDetails).toEqual([
+      expect.objectContaining({ code: 'custom_drone-show', label: 'Drone Show', custom: true }),
+    ]);
+    expect(created.summary).toEqual({ total: 11, enabled: 11 });
+
+    await expect(svc.createCustom(user, {
+      label: 'Self-drive rentals',
+      assetClasses: ['car'],
+      tripTypes: ['daily'],
+    })).rejects.toThrow(/built-in service name/);
+    await expect(svc.createCustom(user, {
+      label: 'Drone Shows',
+      assetClasses: ['tempo'],
+      tripTypes: ['daily'],
+    })).rejects.toThrow(/already exists/);
+    await expect(svc.createTripType(user, { label: 'Daily Rental' })).rejects.toThrow(/built-in trip type/);
+    await expect(svc.createTripType(user, { label: 'Drone Show' })).rejects.toThrow(/already exists/);
+    await expect(svc.createCustom(user, {
+      label: 'Bad Trip Service',
+      assetClasses: ['car'],
+      tripTypes: ['moon-tour'],
+    })).rejects.toThrow(/Unknown trip type/);
+    await expect(svc.createCustom(user, {
+      label: 'Bad Vehicle Service',
+      assetClasses: ['spaceship'],
+      tripTypes: ['daily'],
+    })).rejects.toThrow(/Unknown vehicle type/);
+  });
+
+  it('updates custom services and trip types, and guards deletes with actionable errors', async () => {
+    const packages = [{ companyId: 'c1', rentalModel: 'custom_drone-shows', tripType: 'Drone Show' }];
+    const { svc, auditLog, packageRows } = buildService({ packages });
+    const trip = await svc.createTripType(user, { label: 'Drone Show' });
+    const tripCode = trip.tripType.code;
+    await svc.createCustom(user, {
+      label: 'Drone Shows',
+      assetClasses: ['car'],
+      tripTypes: [tripCode],
+    });
+
+    const renamed = await svc.updateOne(user, 'custom_drone-shows', {
+      label: 'Drone Light Shows',
+      hint: 'Night drone ballets',
+      assetClasses: ['car', 'tempo'],
+    });
+    expect(renamed.offerings.find((entry) => entry.rentalModel === 'custom_drone-shows')).toEqual(
+      expect.objectContaining({
+        label: 'Drone Light Shows',
+        hint: 'Night drone ballets',
+        assetClasses: ['car', 'tempo'],
+      }),
+    );
+    // saveAll patches the custom row alongside built-ins without dropping its metadata.
+    const saved = await svc.saveAll(user, {
+      offerings: [{ rentalModel: 'custom_drone-shows', tripTypes: ['Drone Show'], assetClasses: ['car'] }],
+    });
+    const custom = saved.offerings.find((entry) => entry.rentalModel === 'custom_drone-shows')!;
+    expect(custom.label).toBe('Drone Light Shows');
+    expect(custom.tripTypes).toEqual([tripCode]);
+    expect(custom.assetClasses).toEqual(['car']);
+
+    // Trip type in use by a service is protected; deleting its package/service unblocks removal.
+    await expect(svc.removeTripType(user, tripCode)).rejects.toThrow(/used by 1 service/);
+    await expect(svc.removeCustom(user, 'custom_drone-shows')).rejects.toThrow(/used by 1 package/);
+    packageRows.length = 0;
+    // Disable the custom service, clear its trip types, then remove both definitions.
+    await svc.updateOne(user, 'custom_drone-shows', { enabled: false, tripTypes: [] });
+    await expect(svc.removeTripType(user, tripCode)).resolves.toBeDefined();
+    const removed = await svc.removeCustom(user, 'custom_drone-shows');
+    expect(removed.offerings.some((entry) => entry.rentalModel === 'custom_drone-shows')).toBe(false);
+    expect(removed.summary.total).toBe(10);
+    expect(auditLog.write).toHaveBeenCalledWith(expect.objectContaining({ action: 'service_offering.deleted' }));
+    expect(auditLog.write).toHaveBeenCalledWith(expect.objectContaining({ action: 'catalog_trip_type.deleted' }));
+
+    await expect(svc.removeCustom(user, 'selfDrive')).rejects.toThrow(/Built-in services cannot be deleted/);
+    await expect(svc.removeTripType(user, 'daily')).rejects.toThrow(/Built-in trip types cannot be deleted/);
+    await expect(svc.updateTripType(user, 'daily', { label: 'Nope' })).rejects.toThrow(/Built-in trip types cannot be edited/);
+  });
+
+  it('renames custom trip types and rejects collisions', async () => {
+    const { svc, auditLog } = buildService();
+    const trip = await svc.createTripType(user, { label: 'Drone Show' });
+    const updated = await svc.updateTripType(user, trip.tripType.code, { label: 'Drone Ballet', shortLabel: 'Drone' });
+    expect(updated.tripTypes.find((entry) => entry.code === trip.tripType.code)).toEqual(
+      expect.objectContaining({ label: 'Drone Ballet', shortLabel: 'Drone' }),
+    );
+    await expect(svc.createTripType(user, { label: 'Drone Ballet' })).rejects.toThrow(/already exists/);
+    await expect(svc.updateTripType(user, 'missing', { label: 'Nope' })).rejects.toThrow(/Unknown trip type/);
+    await expect(svc.updateTripType(user, trip.tripType.code, { label: 'Airport Pickup' })).rejects.toThrow(/built-in trip type/);
+    expect(auditLog.write).toHaveBeenCalledWith(expect.objectContaining({ action: 'catalog_trip_type.updated' }));
   });
 });

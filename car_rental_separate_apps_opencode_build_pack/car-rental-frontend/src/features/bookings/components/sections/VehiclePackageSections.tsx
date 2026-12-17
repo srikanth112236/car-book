@@ -12,9 +12,10 @@ import { useVehicleAvailability } from '@/features/bookings/hooks/useVehicleAvai
 import type { WizardApi } from '@/features/bookings/hooks/useBookingWizard';
 import { classFromCategory } from '@/features/bookings/hooks/useBookingWizard';
 import { useBranchStore } from '@/app/branch-store';
+
 import { useServiceOfferings } from '@/features/catalog/hooks/useServiceOfferings';
 import { packageBookability } from '@/features/catalog/bookability';
-import { normalizeTripType } from '@/features/catalog/taxonomy';
+import { resolvePackageTripType } from '@/features/catalog/tenant-catalog';
 
 const CATEGORIES = [
   'Hatchback', 'Sedan', 'SUV', 'Luxury', 'Tempo', 'Bus',
@@ -518,8 +519,8 @@ export function PackageSection({ wizard }: { wizard: WizardApi }) {
   const matchesChosenService = (p: any) => {
     if (state.rentalModel && p.rentalModel && p.rentalModel !== state.rentalModel) return false;
     if (state.tripType && p.rentalModel && p.tripType) {
-      const pkgTrip = normalizeTripType(p.tripType);
-      if (pkgTrip && pkgTrip !== normalizeTripType(state.tripType)) return false;
+      const pkgTrip = resolvePackageTripType(offerings, p.tripType);
+      if (pkgTrip && pkgTrip !== resolvePackageTripType(offerings, state.tripType)) return false;
     }
     return true;
   };

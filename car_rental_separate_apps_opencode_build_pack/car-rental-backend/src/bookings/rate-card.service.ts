@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { RateCard, RateCardDocument } from './schemas/rate-card.schema';
@@ -7,6 +7,13 @@ import { AuthUser } from '../common/decorators/current-user.decorator';
 import { assertBranchAccess } from '../common/utils/scope.util';
 import { round2 } from '../common/utils/money.util';
 import { normalizeAssetClass, normalizeRentalModel, normalizeTripType } from '../catalog/taxonomy';
+import { ServiceOfferingsService, type ServiceOfferingView } from '../catalog/service-offerings.service';
+import {
+  BUILTIN_TRIP_TYPE_DEFINITIONS,
+  resolveRentalModelInOfferings,
+  resolveTripTypeInCatalog,
+  type TripTypeDefinition,
+} from '../catalog/tenant-catalog';
 
 const UNITS = ['hour', 'day', 'week', 'month', 'km', 'ton', 'lift', 'trip'];
 
@@ -37,7 +44,32 @@ export class RateCardService {
   constructor(
     @InjectModel(RateCard.name) private readonly cards: Model<RateCardDocument>,
     private readonly pricing: PricingService,
+    @Optional() private readonly serviceOfferings?: ServiceOfferingsService,
   ) {}
+
+  private async catalogFor(companyId: string): Promise<{
+    offerings: ServiceOfferingView[];
+    tripDefs: TripTypeDefinition[];
+  }> {
+    if (!this.serviceOfferings) {
+      return { offerings: [], tripDefs: [...BUILTIN_TRIP_TYPE_DEFINITIONS] };
+    }
+    const res = await this.serviceOfferings.list({ companyId } as AuthUser);
+    return {
+      offerings: res.offerings,
+      tripDefs: res.tripTypes?.length ? res.tripTypes : [...BUILTIN_TRIP_TYPE_DEFINITIONS],
+    };
+  }
+
+  private resolveModel(raw: unknown, catalog: { offerings: ServiceOfferingView[]; tripDefs: TripTypeDefinition[] }): string | undefined {
+    if (raw === undefined || raw === null || String(raw).trim() === '') return undefined;
+    return normalizeRentalModel(raw) ?? resolveRentalModelInOfferings(catalog.offerings, raw);
+  }
+
+  private resolveTrip(raw: unknown, catalog: { offerings: ServiceOfferingView[]; tripDefs: TripTypeDefinition[] }): string | undefined {
+    if (raw === undefined || raw === null || String(raw).trim() === '') return undefined;
+    return normalizeTripType(raw) ?? resolveTripTypeInCatalog(catalog.tripDefs, raw);
+  }
 
   async list(user: AuthUser, q: any = {}) {
     const filter: any = { companyId: user.companyId };
@@ -60,7 +92,8 @@ export class RateCardService {
     if (!assetClass) throw new BadRequestException('assetClass is required');
     const name = String(dto?.name || '').trim();
     if (!name) throw new BadRequestException('Rate card name is required');
-    const rules = this.normalizeRules(dto?.rules);
+    const catalog = await this.catalogFor(user.companyId);
+    const rules = this.normalizeRules(dto?.rules, catalog);
     if (rules.length === 0) throw new BadRequestException('At least one rate rule is required');
     const branchId = dto?.branchId && dto.branchId !== 'all' ? String(dto.branchId) : undefined;
     if (branchId) assertBranchAccess(user, branchId);
@@ -90,7 +123,8 @@ export class RateCardService {
     if (dto?.taxInclusive !== undefined) card.taxInclusive = Boolean(dto.taxInclusive);
     if (dto?.customerId !== undefined) card.customerId = dto.customerId ? String(dto.customerId) : undefined;
     if (dto?.rules !== undefined) {
-      const rules = this.normalizeRules(dto.rules);
+      const catalog = await this.catalogFor(user.companyId);
+      const rules = this.normalizeRules(dto.rules, catalog);
       if (!rules.length) throw new BadRequestException('At least one rate rule is required');
       card.rules = rules;
     }
@@ -119,17 +153,18 @@ export class RateCardService {
     const branchId = dto?.branchId && dto.branchId !== 'all' ? String(dto.branchId) : undefined;
     if (branchId) assertBranchAccess(user, branchId);
 
+    const catalog = await this.catalogFor(user.companyId);
     const rawRules = Array.isArray(dto?.rules) ? dto.rules.slice(0, 30) : [];
     if (!rawRules.length) throw new BadRequestException('Add at least one rate rule to preview');
     const rules = rawRules.map((r: any, index: number) => {
       let rentalModel: string | undefined;
       if (r?.rentalModel !== undefined && r?.rentalModel !== null && String(r.rentalModel).trim() !== '') {
-        rentalModel = normalizeRentalModel(r.rentalModel);
+        rentalModel = this.resolveModel(r.rentalModel, catalog);
         if (!rentalModel) throw new BadRequestException(`Unknown rental model '${String(r.rentalModel)}' in rate rule`);
       }
       let tripType: string | undefined;
       if (r?.tripType !== undefined && r?.tripType !== null && String(r.tripType).trim() !== '') {
-        tripType = normalizeTripType(r.tripType);
+        tripType = this.resolveTrip(r.tripType, catalog);
         if (!tripType) throw new BadRequestException(`Unknown trip type '${String(r.tripType)}' in rate rule`);
       }
       const unit = String(r?.unit || '').toLowerCase();
@@ -137,8 +172,8 @@ export class RateCardService {
     });
 
     const matchRuleIndexes = (rentalModel?: string | null, tripType?: string | null): number[] => {
-      const model = normalizeRentalModel(rentalModel);
-      const trip = normalizeTripType(tripType);
+      const model = this.resolveModel(rentalModel, catalog);
+      const trip = this.resolveTrip(tripType, catalog);
       return rules
         .filter((rule) => (!rule.rentalModel || rule.rentalModel === model) && (!rule.tripType || rule.tripType === trip))
         .map((rule) => rule.index);
@@ -175,8 +210,8 @@ export class RateCardService {
         _id: String(p._id),
         name: String(p.name || ''),
         vehicleCategory: String(p.vehicleCategory || ''),
-        rentalModel: normalizeRentalModel(p.rentalModel) ?? null,
-        tripType: normalizeTripType(p.tripType) ?? null,
+        rentalModel: this.resolveModel(p.rentalModel, catalog) ?? null,
+        tripType: this.resolveTrip(p.tripType, catalog) ?? null,
         assetClass: String(p.assetClass || 'car'),
         ruleIndexes: matchRuleIndexes(p.rentalModel, p.tripType),
       }))
@@ -187,8 +222,8 @@ export class RateCardService {
         bookingNumber: String(b.bookingNumber || ''),
         status: String(b.status || ''),
         scheduledAt: b.scheduledAt || null,
-        rentalModel: normalizeRentalModel(b.rentalModel) ?? null,
-        tripType: normalizeTripType(b.tripType) ?? null,
+        rentalModel: this.resolveModel(b.rentalModel, catalog) ?? null,
+        tripType: this.resolveTrip(b.tripType, catalog) ?? null,
         ruleIndexes: matchRuleIndexes(b.rentalModel, b.tripType),
       }))
       .filter((b) => b.ruleIndexes.length > 0)
@@ -210,7 +245,10 @@ export class RateCardService {
     };
   }
 
-  private normalizeRules(input: any): Record<string, any>[] {
+  private normalizeRules(
+    input: any,
+    catalog: { offerings: ServiceOfferingView[]; tripDefs: TripTypeDefinition[] },
+  ): Record<string, any>[] {
     if (!Array.isArray(input)) return [];
     return input
       .map((r) => {
@@ -219,12 +257,12 @@ export class RateCardService {
         const num = (v: any) => (Number.isFinite(Number(v)) ? Math.max(0, Number(v)) : 0);
         let rentalModel: string | undefined;
         if (r?.rentalModel !== undefined && r.rentalModel !== null && String(r.rentalModel).trim() !== '') {
-          rentalModel = normalizeRentalModel(r.rentalModel);
+          rentalModel = this.resolveModel(r.rentalModel, catalog);
           if (!rentalModel) throw new BadRequestException(`Unknown rental model '${String(r.rentalModel)}' in rate rule`);
         }
         let tripType: string | undefined;
         if (r?.tripType !== undefined && r.tripType !== null && String(r.tripType).trim() !== '') {
-          tripType = normalizeTripType(r.tripType);
+          tripType = this.resolveTrip(r.tripType, catalog);
           if (!tripType) throw new BadRequestException(`Unknown trip type '${String(r.tripType)}' in rate rule`);
         }
         return {
@@ -286,8 +324,12 @@ export class RateCardService {
       if (input.branchId && String(c.branchId) === String(input.branchId)) s += 4;
       if (input.customerId && String(c.customerId) === String(input.customerId)) s += 8;
       if (!c.branchId) s += 1;
-      if (input.rentalModel && Array.isArray(c.rules) && c.rules.some((r: any) => r.rentalModel === input.rentalModel)) s += 2;
-      if (input.tripType && Array.isArray(c.rules) && c.rules.some((r: any) => r.tripType === input.tripType)) s += 1;
+      const rawModel = input.rentalModel !== undefined && input.rentalModel !== null ? String(input.rentalModel).trim() : '';
+      const rawTrip = input.tripType !== undefined && input.tripType !== null ? String(input.tripType).trim() : '';
+      const rentalModel = normalizeRentalModel(rawModel) ?? (rawModel || undefined);
+      const tripType = normalizeTripType(rawTrip) ?? (rawTrip || undefined);
+      if (rentalModel && Array.isArray(c.rules) && c.rules.some((r: any) => r.rentalModel === rentalModel)) s += 2;
+      if (tripType && Array.isArray(c.rules) && c.rules.some((r: any) => r.tripType === tripType)) s += 1;
       return s;
     };
     return cards.sort((a, b) => score(b) - score(a))[0];
@@ -309,8 +351,10 @@ export class RateCardService {
     const rules: any[] = Array.isArray(card?.rules) ? card.rules : [];
     if (!rules.length) throw new BadRequestException('Rate card has no rules');
     const wanted = input.rateUnit ? String(input.rateUnit).toLowerCase() : '';
-    const rentalModel = normalizeRentalModel(input.rentalModel);
-    const tripType = normalizeTripType(input.tripType);
+    const rawModel = input.rentalModel !== undefined && input.rentalModel !== null ? String(input.rentalModel).trim() : '';
+    const rawTrip = input.tripType !== undefined && input.tripType !== null ? String(input.tripType).trim() : '';
+    const rentalModel = normalizeRentalModel(rawModel) ?? (rawModel || undefined);
+    const tripType = normalizeTripType(rawTrip) ?? (rawTrip || undefined);
     // Prefer rules targeting this rental model / trip type; otherwise generic rules.
     const scoped = rentalModel || tripType
       ? rules.filter(

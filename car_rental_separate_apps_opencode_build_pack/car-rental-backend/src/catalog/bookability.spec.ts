@@ -112,4 +112,55 @@ describe('service catalogue bookability', () => {
     expect(bookabilityIssue(OFFERINGS, { rentalModel: 'selfDrive', tripType: 'daily', assetClass: 'car' })).toBeNull();
     expect(isBookable(OFFERINGS, { rentalModel: 'selfDrive', tripType: 'daily', assetClass: 'bus' })).toBe(false);
   });
+
+  it('resolves tenant-defined rental models and trip types through the offering catalogue', () => {
+    const custom = {
+      rentalModel: 'custom_drone-shows',
+      label: 'Drone Shows',
+      custom: true,
+      enabled: true,
+      assetClasses: ['car', 'tempo'],
+      tripTypes: ['custom_drone-show'],
+      tripTypeDetails: [
+        { code: 'custom_drone-show', label: 'Drone Show', shortLabel: 'Drone show', custom: true },
+      ],
+    } as any;
+    const catalog = [...OFFERINGS, custom];
+    expect(resolveBookable({
+      offerings: catalog,
+      rentalModel: 'custom_drone-shows',
+      tripType: 'Drone Show',
+      assetClass: 'car',
+    })).toEqual({ rentalModel: 'custom_drone-shows', tripType: 'custom_drone-show', assetClass: 'car' });
+    expect(resolveBookable({
+      offerings: catalog,
+      rentalModel: 'Drone Shows',
+      tripType: 'custom_drone-show',
+      assetClass: 'tempo',
+    })).toEqual({ rentalModel: 'custom_drone-shows', tripType: 'custom_drone-show', assetClass: 'tempo' });
+    // Inference from a custom trip type picks the enabled service that offers it.
+    expect(resolveBookable({
+      offerings: catalog,
+      tripType: 'Drone Show',
+      assetClass: 'car',
+    }).rentalModel).toBe('custom_drone-shows');
+    expect(() => resolveBookable({
+      offerings: catalog,
+      rentalModel: 'custom_drone-shows',
+      tripType: 'Drone Show',
+      assetClass: 'bus',
+    })).toThrow(/Bus \/ coach is not enabled for Drone Shows/);
+    expect(() => resolveBookable({
+      offerings: catalog,
+      rentalModel: 'Drone Shows',
+      tripType: 'daily',
+      assetClass: 'car',
+    })).toThrow(/Daily Rental is not offered for Drone Shows/);
+    const disabled = catalog.map((entry) => (entry.rentalModel === 'custom_drone-shows' ? { ...entry, enabled: false } : entry));
+    expect(() => resolveBookable({
+      offerings: disabled,
+      rentalModel: 'Drone Shows',
+      assetClass: 'car',
+    })).toThrow(/Drone Shows is disabled/);
+  });
 });

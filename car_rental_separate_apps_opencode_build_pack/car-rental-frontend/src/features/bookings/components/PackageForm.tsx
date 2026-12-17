@@ -103,7 +103,7 @@ export function PackageForm({
     clearErrors('root');
     onSave({
       ...values,
-      tripType: values.tripType ? packageTripTypeLabel(values.tripType) : '',
+      tripType: values.tripType ? packageTripTypeLabel(values.tripType, offerings) : '',
       driverAllowance: values.driverAllowance ?? 0,
     });
   };

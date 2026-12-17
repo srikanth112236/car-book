@@ -12,6 +12,7 @@ import { useToast } from '@/shared/components/feedback/Toast';
 import { useCan } from '@/app/permissions';
 import { useBranchStore } from '@/app/branch-store';
 import { api } from '@/lib/api-client';
+import { useServiceOfferings } from '@/features/catalog/hooks/useServiceOfferings';
 import {
   changeRateRuleRentalModel,
   rateRuleRentalModelOptions,
@@ -37,7 +38,6 @@ const UNIT_LABELS: Record<string, string> = {
   trip: 'per trip',
 };
 const classLabel = (value?: string) => CLASSES.find(([code]) => code === value)?.[1] ?? 'All vehicles';
-const RATE_MODEL_OPTIONS = rateRuleRentalModelOptions();
 
 interface Rule {
   unit: string;
@@ -112,6 +112,9 @@ export function RateCardsPage() {
   const can = useCan();
   const toast = useToast();
   const { activeBranchId } = useBranchStore();
+  const { data: catalogue } = useServiceOfferings();
+  const offerings = catalogue?.offerings ?? [];
+  const rateModelOptions = rateRuleRentalModelOptions(offerings);
   const [cards, setCards] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
@@ -334,7 +337,7 @@ export function RateCardsPage() {
                       className="mr-2 inline-block rounded bg-white px-1.5 py-0.5 font-semibold text-brand-700 ring-1 ring-line"
                       data-testid="rate-rule-scope"
                     >
-                      {rateRuleScopeLabel(r)}
+                      {rateRuleScopeLabel(r, offerings)}
                     </span>
                     <span className="font-bold uppercase tracking-wide text-slate-700">{UNIT_LABELS[r.unit] ?? `per ${r.unit}`}</span>
                     <span className="ml-2 text-slate-600">₹{Number(r.baseRate || 0).toLocaleString('en-IN')}</span>
@@ -424,8 +427,8 @@ export function RateCardsPage() {
                     label="Rental model (optional)"
                     id={`rc-rule-${index}-model`}
                     value={rule.rentalModel}
-                    onChange={(v) => updateRule(index, changeRateRuleRentalModel(rule, v))}
-                    options={RATE_MODEL_OPTIONS}
+                    onChange={(v) => updateRule(index, changeRateRuleRentalModel(rule, v, offerings))}
+                    options={rateModelOptions}
                     placeholder=""
                   />
                   <LabeledSelect
@@ -433,7 +436,7 @@ export function RateCardsPage() {
                     id={`rc-rule-${index}-trip`}
                     value={rule.tripType}
                     onChange={(v) => updateRule(index, { tripType: v })}
-                    options={rateRuleTripTypeOptions(rule.rentalModel)}
+                    options={rateRuleTripTypeOptions(rule.rentalModel, offerings)}
                     placeholder=""
                   />
                   <LabeledInput
@@ -490,7 +493,7 @@ export function RateCardsPage() {
                   data-testid={`rate-rule-summary-${index}`}
                   className="mt-2 rounded-md bg-brand-50 px-2.5 py-1.5 text-[11px] font-semibold text-brand-700"
                 >
-                  {rateRuleSummary(rule)}
+                  {rateRuleSummary(rule, offerings)}
                 </p>
               </div>
             ))}
@@ -550,7 +553,7 @@ export function RateCardsPage() {
                               key={i}
                               className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700"
                             >
-                              Rule {i + 1} · {rateRuleScopeLabel(form.rules[i] ?? {})}
+                              Rule {i + 1} · {rateRuleScopeLabel(form.rules[i] ?? {}, offerings)}
                             </span>
                           ))}
                         </li>
@@ -575,7 +578,7 @@ export function RateCardsPage() {
                               key={i}
                               className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700"
                             >
-                              Rule {i + 1} · {rateRuleScopeLabel(form.rules[i] ?? {})}
+                              Rule {i + 1} · {rateRuleScopeLabel(form.rules[i] ?? {}, offerings)}
                             </span>
                           ))}
                         </li>

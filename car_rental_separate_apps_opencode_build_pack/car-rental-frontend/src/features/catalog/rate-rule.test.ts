@@ -64,4 +64,67 @@ describe('rate rule targeting helpers', () => {
       tripType: 'event',
     });
   });
+
+  it('includes tenant-defined services and trip types in rule options and labels', () => {
+    const customOfferings = [
+      {
+        rentalModel: 'selfDrive',
+        label: 'Self-drive rentals',
+        custom: false,
+        enabled: true,
+        assetClasses: ['car'],
+        tripTypes: ['daily'],
+        tripTypeDetails: [
+          { code: 'daily', label: 'Daily Rental', shortLabel: 'Daily', custom: false },
+        ],
+      },
+      {
+        rentalModel: 'custom_drone-shows',
+        label: 'Drone Shows',
+        custom: true,
+        enabled: true,
+        assetClasses: ['car'],
+        tripTypes: ['custom_drone-show'],
+        tripTypeDetails: [
+          { code: 'custom_drone-show', label: 'Drone Show', shortLabel: 'Drone show', custom: true },
+        ],
+      },
+    ] as any[];
+    expect(rateRuleRentalModelOptions(customOfferings)).toEqual([
+      { value: '', label: 'Any rental model' },
+      { value: 'selfDrive', label: 'Self-drive rentals' },
+      { value: 'custom_drone-shows', label: 'Drone Shows' },
+    ]);
+    expect(allowedRateRuleTripTypes('custom_drone-shows', customOfferings)).toEqual(['custom_drone-show']);
+    expect(rateRuleTripTypeOptions('custom_drone-shows', customOfferings)).toEqual([
+      { value: '', label: 'Any trip type' },
+      { value: 'custom_drone-show', label: 'Drone Show' },
+    ]);
+    expect(allowedRateRuleTripTypes('', customOfferings)).toEqual(
+      expect.arrayContaining(['daily', 'custom_drone-show']),
+    );
+    expect(
+      rateRuleScopeLabel({ rentalModel: 'custom_drone-shows', tripType: 'custom_drone-show' }, customOfferings),
+    ).toBe('Drone Shows · Drone Show');
+    expect(
+      rateRuleSummary(
+        { unit: 'day', baseRate: 25000, minUnits: 1, rentalModel: 'custom_drone-shows', tripType: 'custom_drone-show' },
+        customOfferings,
+      ),
+    ).toBe('Applies to Drone Shows · Drone Show — ₹25,000 per day · min 1');
+    expect(
+      changeRateRuleRentalModel(
+        { rentalModel: 'custom_drone-shows', tripType: 'custom_drone-show' },
+        'selfDrive',
+        customOfferings,
+      ),
+    ).toEqual({ rentalModel: 'selfDrive', tripType: '' });
+    expect(
+      changeRateRuleRentalModel(
+        { rentalModel: 'selfDrive', tripType: 'daily' },
+        'custom_drone-shows',
+        customOfferings,
+      ),
+    ).toEqual({ rentalModel: 'custom_drone-shows', tripType: '' });
+  });
 });

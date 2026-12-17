@@ -22,7 +22,8 @@ import { inr } from '@/lib/format';
 import type { RentalPackage } from '@/features/bookings/types';
 import { useServiceOfferings } from '@/features/catalog/hooks/useServiceOfferings';
 import { packageBookability } from '@/features/catalog/bookability';
-import { assetClassLabel, rentalModelLabel, tripTypeLabel } from '@/features/catalog/taxonomy';
+import { assetClassLabel, rentalModelLabel } from '@/features/catalog/taxonomy';
+import { collectTripTypeDefinitions, offeringForModel, tripTypeDisplayLabel } from '@/features/catalog/tenant-catalog';
 
 /** Effective per-day cost of a plan (base spread over its days + driver/day). */
 export function planPerDay(p: RentalPackage): { basePerDay: number; driverPerDay: number } {
@@ -40,6 +41,11 @@ export function PackagesPage() {
   const canManage = can('settings.manage');
   const { data: catalogue } = useServiceOfferings();
   const offerings = catalogue?.offerings ?? [];
+  const tripDefinitions = collectTripTypeDefinitions(offerings);
+  const modelLabelFor = (code?: string) =>
+    code ? offeringForModel(offerings, code)?.label || rentalModelLabel(code) : 'No rental model';
+  const tripLabelFor = (code?: string) =>
+    code ? tripTypeDisplayLabel(tripDefinitions, code) : 'All trip types';
   const { activeBranchId, activeBranchName } = useBranchStore();
 
   const { data, isLoading, error, refetch } = useQuery({
@@ -164,13 +170,13 @@ export function PackagesPage() {
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid="pkg-targeting-badges">
                 <span data-testid="pkg-model-badge">
-                  <Badge tone="info">{p.rentalModel ? rentalModelLabel(p.rentalModel) : 'No rental model'}</Badge>
+                  <Badge tone="info">{modelLabelFor(p.rentalModel)}</Badge>
                 </span>
                 <span data-testid="pkg-asset-badge">
                   <Badge tone="neutral">{assetClassLabel(p.assetClass ?? 'car')}</Badge>
                 </span>
                 <span data-testid="pkg-trip-badge">
-                  <Badge tone="neutral">{p.tripType ? tripTypeLabel(p.tripType) : 'All trip types'}</Badge>
+                  <Badge tone="neutral">{tripLabelFor(p.tripType)}</Badge>
                 </span>
                 {notBookable && (
                   <span title={bookability?.reason ?? undefined} data-testid="pkg-not-bookable-badge">

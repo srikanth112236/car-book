@@ -24,6 +24,11 @@ function normKey(value: unknown): string {
     .replace(/\s+/g, ' ');
 }
 
+/** Public access to the taxonomy comparison key (used by tenant-defined catalogues). */
+export function catalogLookupKey(value: unknown): string {
+  return normKey(value);
+}
+
 function buildLookup<T extends string>(
   entries: ReadonlyArray<{ code: T; aliases?: readonly string[] }>,
 ): Map<string, T> {

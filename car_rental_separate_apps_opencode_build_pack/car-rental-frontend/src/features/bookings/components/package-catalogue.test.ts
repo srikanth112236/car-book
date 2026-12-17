@@ -216,4 +216,61 @@ describe('package catalogue form helpers', () => {
     expect(packageTripTypeLabel('outstation-oneway')).toBe('Outstation One Way');
     expect(packageTripTypeLabel('')).toBe('');
   });
+
+  it('supports tenant-defined services and trip types in the package form', () => {
+    const droneOffering = offering({
+      rentalModel: 'custom_drone-shows',
+      label: 'Drone Shows',
+      hint: 'Drone light shows',
+      custom: true,
+      enabled: true,
+      assetClasses: ['car', 'tempo'],
+      tripTypes: ['custom_drone-show'],
+      tripTypeDetails: [
+        { code: 'custom_drone-show', label: 'Drone Show', shortLabel: 'Drone show', custom: true },
+      ],
+    });
+    const withCustom = [...offerings, droneOffering];
+    const selectOptions = rentalModelSelectOptions(withCustom);
+    expect(selectOptions[selectOptions.length - 1]).toEqual({
+      value: 'custom_drone-shows',
+      label: 'Drone Shows',
+    });
+    expect(tripTypeOptionsForOffering(droneOffering)).toEqual([
+      { value: '', label: 'All trip types (default)' },
+      { value: 'custom_drone-show', label: 'Drone Show' },
+    ]);
+    expect(packageTripTypeLabel('custom_drone-show', withCustom)).toBe('Drone Show');
+    expect(packageTripTypeLabel('Drone Show', withCustom)).toBe('Drone Show');
+
+    const defaults = buildPackageCatalogueDefaults(
+      pkg({ rentalModel: 'custom_drone-shows', tripType: 'Drone Show', assetClass: 'car' }),
+      withCustom,
+    );
+    expect(defaults).toEqual({
+      rentalModel: 'custom_drone-shows',
+      assetClass: 'car',
+      tripType: 'custom_drone-show',
+      inferred: false,
+      warnings: [],
+    });
+    expect(
+      validatePackageCatalogue(
+        { rentalModel: 'custom_drone-shows', assetClass: 'car', tripType: 'custom_drone-show' },
+        withCustom,
+      ),
+    ).toBeNull();
+    expect(
+      validatePackageCatalogue(
+        { rentalModel: 'custom_drone-shows', assetClass: 'car', tripType: 'daily' },
+        withCustom,
+      ),
+    ).toMatch(/Daily Rental is not offered for Drone Shows/);
+    expect(
+      validatePackageCatalogue(
+        { rentalModel: 'custom_drone-shows', assetClass: 'bus', tripType: 'custom_drone-show' },
+        withCustom,
+      ),
+    ).toMatch(/Bus \/ coach is not enabled for Drone Shows/);
+  });
 });

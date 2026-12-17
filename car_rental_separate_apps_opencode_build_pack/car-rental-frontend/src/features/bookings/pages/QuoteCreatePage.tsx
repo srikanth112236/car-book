@@ -19,7 +19,11 @@ import { AccessDenied } from '@/shared/components/feedback/AccessDenied';
 import type { Lead } from '@/features/leads/types';
 import { useServiceOfferings } from '@/features/catalog/hooks/useServiceOfferings';
 import { packageBookability } from '@/features/catalog/bookability';
-import { TRIP_TYPES, normalizeTripType } from '@/features/catalog/taxonomy';
+import {
+  resolvePackageTripType,
+  tripDefinitionsFromResponse,
+  tripTypeDisplayLabel,
+} from '@/features/catalog/tenant-catalog';
 
 const CATEGORIES = [
   { value: 'Hatchback', label: 'Hatchback (Swift, i20)' },
@@ -46,6 +50,7 @@ export function QuoteCreatePage() {
   const { mutateAsync: createQuote, isPending: creatingQuote } = useCreateQuote();
   const { data: catalogue } = useServiceOfferings();
   const offerings = catalogue?.offerings ?? [];
+  const tripDefinitions = tripDefinitionsFromResponse(catalogue?.tripTypes, offerings);
   const enabledOfferings = offerings.filter((entry) => entry.enabled);
   const [rentalModel, setRentalModel] = useState('');
   const [tripType, setTripType] = useState('');
@@ -53,7 +58,7 @@ export function QuoteCreatePage() {
   const quoteTripOptions = (selectedOffering
     ? selectedOffering.tripTypes
     : Array.from(new Set(enabledOfferings.flatMap((entry) => entry.tripTypes)))
-  ).map((code) => ({ value: code, label: TRIP_TYPES.find((entry) => entry.code === code)?.shortLabel ?? code }));
+  ).map((code) => ({ value: code, label: tripTypeDisplayLabel(tripDefinitions, code, { short: true }) }));
 
   // Form states
   const [selectedLeadId, setSelectedLeadId] = useState<string>(leadIdParam);
@@ -156,12 +161,13 @@ export function QuoteCreatePage() {
       for (const t of toks(target)) if (at.has(t)) return true;
       return false;
     };
+    const chosenTrip = resolvePackageTripType(offerings, tripType);
     return packages.filter(
       (p) =>
         match(p.vehicleCategory, vehicleCategory) &&
         (offerings.length ? packageBookability(p, offerings).bookable : true) &&
         (!rentalModel || !p.rentalModel || p.rentalModel === rentalModel) &&
-        (!tripType || !p.rentalModel || !p.tripType || normalizeTripType(p.tripType) === normalizeTripType(tripType)),
+        (!chosenTrip || !p.rentalModel || !p.tripType || resolvePackageTripType(offerings, p.tripType) === chosenTrip),
     );
   }, [packages, vehicleCategory, offerings, rentalModel, tripType]);
 

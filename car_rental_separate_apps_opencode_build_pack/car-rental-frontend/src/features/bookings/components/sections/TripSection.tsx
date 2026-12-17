@@ -7,7 +7,8 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
 import { useBranchStore } from '@/app/branch-store';
 import type { WizardApi } from '@/features/bookings/hooks/useBookingWizard';
-import { ASSET_CLASS_SELECT_OPTIONS, TRIP_TYPES, bookingTypeForTripType, defaultCategoryForAssetClass, normalizeTripType } from '@/features/catalog/taxonomy';
+import { ASSET_CLASS_SELECT_OPTIONS, bookingTypeForTripType, defaultCategoryForAssetClass } from '@/features/catalog/taxonomy';
+import { collectTripTypeDefinitions, resolveTripTypeInCatalog, tripTypeDisplayLabel } from '@/features/catalog/tenant-catalog';
 import { useServiceOfferings } from '@/features/catalog/hooks/useServiceOfferings';
 
 /**
@@ -25,13 +26,15 @@ export function TripSection({ wizard }: { wizard: WizardApi }) {
   const { state, patch } = wizard;
   const type = state.bookingType;
   const { data: catalogue } = useServiceOfferings();
-  const enabledOfferings = (catalogue?.offerings ?? []).filter((entry) => entry.enabled);
+  const allOfferings = catalogue?.offerings ?? [];
+  const enabledOfferings = allOfferings.filter((entry) => entry.enabled);
+  const tripDefinitions = collectTripTypeDefinitions(allOfferings);
   const selectedOffering = enabledOfferings.find((entry) => entry.rentalModel === state.rentalModel) ?? null;
-  const canonicalTrip = normalizeTripType(state.tripType);
+  const canonicalTrip = resolveTripTypeInCatalog(tripDefinitions, state.tripType);
   const tripTypeOptions = (selectedOffering
     ? selectedOffering.tripTypes
     : Array.from(new Set(enabledOfferings.flatMap((entry) => entry.tripTypes)))
-  ).map((code) => ({ value: code, label: TRIP_TYPES.find((entry) => entry.code === code)?.shortLabel ?? code }));
+  ).map((code) => ({ value: code, label: tripTypeDisplayLabel(tripDefinitions, code, { short: true }) }));
   const needsReturn = type === 'round-trip' || type === 'outstation' || canonicalTrip === 'round-trip' || canonicalTrip === 'outstation-roundtrip';
   const needsEnd = needsReturn || type === 'manual/custom';
   const isAirport = type === 'airport transfer' || Boolean(canonicalTrip && canonicalTrip.startsWith('airport-'));

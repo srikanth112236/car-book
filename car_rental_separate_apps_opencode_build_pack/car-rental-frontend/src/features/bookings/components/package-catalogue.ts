@@ -9,9 +9,15 @@ import {
   rentalModelLabel,
   tripTypeLabel,
   type AssetClassCode,
-  type RentalModelCode,
-  type TripTypeCode,
 } from '@/features/catalog/taxonomy';
+import {
+  collectTripTypeDefinitions,
+  offeringForModel,
+  resolveRentalModelInOfferings,
+  resolveTripTypeInCatalog,
+  tripTypeDefinitionFor,
+  tripTypeDisplayLabel,
+} from '@/features/catalog/tenant-catalog';
 
 export interface PackageCatalogueDefaults {
   /** Selected rental model code, or '' when the catalogue is empty. */
@@ -26,11 +32,22 @@ export interface PackageCatalogueDefaults {
   warnings: string[];
 }
 
-/** Exact legacy wire label saved on packages for a canonical trip type ('' when unknown). */
-export function packageTripTypeLabel(code?: string | null): string {
-  const canonical = normalizeTripType(code);
+/**
+ * Exact wire label saved on packages for a trip type ('' when unknown).
+ * Built-ins keep their legacy wire label (e.g. `Wedding & Events`); tenant-defined
+ * trip types save their display label and resolve back through the catalogue.
+ */
+export function packageTripTypeLabel(
+  code?: string | null,
+  offerings: readonly ServiceOffering[] = [],
+): string {
+  const definitions = collectTripTypeDefinitions(offerings);
+  const canonical = resolveTripTypeInCatalog(definitions, code);
   if (!canonical) return '';
-  return legacyTripTypeLabel(canonical) ?? tripTypeLabel(canonical);
+  const builtInLegacy = legacyTripTypeLabel(canonical);
+  if (builtInLegacy) return builtInLegacy;
+  const definition = tripTypeDefinitionFor(definitions, canonical);
+  return definition?.label || tripTypeLabel(canonical) || canonical;
 }
 
 export function rentalModelSelectOptions(
@@ -45,9 +62,13 @@ export function rentalModelSelectOptions(
 export function tripTypeOptionsForOffering(
   offering: ServiceOffering | undefined,
 ): { value: string; label: string }[] {
+  const definitions = collectTripTypeDefinitions(offering ? [offering] : []);
   return [
     { value: '', label: 'All trip types (default)' },
-    ...(offering?.tripTypes ?? []).map((code) => ({ value: code as string, label: tripTypeLabel(code) })),
+    ...(offering?.tripTypes ?? []).map((code) => ({
+      value: code,
+      label: tripTypeDisplayLabel(definitions, code),
+    })),
   ];
 }
 
@@ -77,6 +98,7 @@ export function buildPackageCatalogueDefaults(
       warnings: ['Your service catalogue has not loaded yet. Try again in a moment.'],
     };
   }
+  const definitions = collectTripTypeDefinitions(offerings);
   const enabled = offerings.filter((offering) => offering.enabled);
   if (!enabled.length) {
     warnings.push(
@@ -95,12 +117,16 @@ export function buildPackageCatalogueDefaults(
     };
   }
 
-  const storedModel = normalizeRentalModel(pkg.rentalModel);
-  const storedTrip = normalizeTripType(pkg.tripType);
+  const storedModel =
+    resolveRentalModelInOfferings(offerings, pkg.rentalModel) ??
+    normalizeRentalModel(pkg.rentalModel);
+  const storedTrip =
+    normalizeTripType(pkg.tripType) ??
+    resolveTripTypeInCatalog(definitions, pkg.tripType);
   const storedAsset = normalizeAssetClass(pkg.assetClass);
   let inferred = false;
 
-  let model: RentalModelCode | undefined = storedModel;
+  let model: string | undefined = storedModel;
   if (!model) {
     // Legacy inference: prefer an enabled service covering the stored trip/class.
     const candidates = enabled.filter(
@@ -116,9 +142,10 @@ export function buildPackageCatalogueDefaults(
     model = fallback?.rentalModel;
     if (model) {
       inferred = true;
+      const modelLabel = offeringForModel(offerings, model)?.label || rentalModelLabel(model);
       const from = pkg.tripType ? ` from its trip type “${pkg.tripType}”` : '';
       warnings.push(
-        `This plan had no rental model saved. We prefilled “${rentalModelLabel(model)}”${from} — review and save to confirm.`,
+        `This plan had no rental model saved. We prefilled “${modelLabel}”${from} — review and save to confirm.`,
       );
     }
   }
@@ -176,7 +203,9 @@ export function validatePackageCatalogue(
     return 'No services are enabled. Enable a service in Settings → Services & pricing before saving a plan.';
   }
   if (!selection.rentalModel) return 'Choose a rental model from your catalogue.';
-  const offering = offerings.find((entry) => entry.rentalModel === selection.rentalModel);
+  const offering =
+    offerings.find((entry) => entry.rentalModel === selection.rentalModel) ??
+    offeringForModel(offerings, selection.rentalModel);
   if (!offering) return `Unknown rental model “${selection.rentalModel}”. Choose a rental model from your catalogue.`;
   if (!offering.enabled) {
     return `${offering.label} is disabled for this workspace. Enable it in Settings → Services & pricing, or choose another rental model.`;
@@ -185,8 +214,9 @@ export function validatePackageCatalogue(
   if (!offering.assetClasses.includes(selection.assetClass as AssetClassCode)) {
     return `${assetClassLabel(selection.assetClass)} is not enabled for ${offering.label}. Add the vehicle type to this service in Settings → Services & pricing.`;
   }
-  if (selection.tripType && !offering.tripTypes.includes(selection.tripType as TripTypeCode)) {
-    return `${tripTypeLabel(selection.tripType)} is not offered for ${offering.label}. Choose a trip type offered by this service or “All trip types”.`;
+  if (selection.tripType && !offering.tripTypes.includes(selection.tripType)) {
+    const definitions = collectTripTypeDefinitions(offerings);
+    return `${tripTypeDisplayLabel(definitions, selection.tripType)} is not offered for ${offering.label}. Choose a trip type offered by this service or “All trip types”.`;
   }
   return null;
 }

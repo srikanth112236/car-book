@@ -50,4 +50,47 @@ describe('frontend catalogue bookability helper', () => {
     expect(packageBookability({ tripType: 'Airport Pickup', assetClass: 'car' }, OFFERINGS).bookable).toBe(true);
     expect(packageBookability({}, OFFERINGS).bookable).toBe(true);
   });
+
+  it('resolves tenant-defined services and trip types from offering details', () => {
+    const custom = {
+      rentalModel: 'custom_drone-shows',
+      label: 'Drone Shows',
+      custom: true,
+      enabled: true,
+      assetClasses: ['car', 'tempo'],
+      tripTypes: ['custom_drone-show'],
+      tripTypeDetails: [
+        { code: 'custom_drone-show', label: 'Drone Show', shortLabel: 'Drone show', custom: true },
+      ],
+    } as ServiceOffering;
+    const catalog = [...OFFERINGS, custom];
+    expect(
+      checkBookable(catalog, { rentalModel: 'custom_drone-shows', tripType: 'Drone Show', assetClass: 'car' }),
+    ).toEqual({
+      bookable: true,
+      reason: null,
+      rentalModel: 'custom_drone-shows',
+      tripType: 'custom_drone-show',
+      assetClass: 'car',
+    });
+    expect(
+      checkBookable(catalog, { rentalModel: 'Drone Shows', tripType: 'custom_drone-show', assetClass: 'tempo' })
+        .bookable,
+    ).toBe(true);
+    expect(checkBookable(catalog, { tripType: 'Drone Show', assetClass: 'car' }).rentalModel).toBe(
+      'custom_drone-shows',
+    );
+    const wrongClass = checkBookable(catalog, {
+      rentalModel: 'custom_drone-shows',
+      tripType: 'Drone Show',
+      assetClass: 'bus',
+    });
+    expect(wrongClass.bookable).toBe(false);
+    expect(wrongClass.reason).toMatch(/Buses & Coaches is not enabled for Drone Shows/);
+    const wrongTrip = packageBookability(
+      { rentalModel: 'custom_drone-shows', tripType: 'Daily Rental', assetClass: 'car' },
+      catalog,
+    );
+    expect(wrongTrip.reason).toMatch(/Daily Rental is not offered for Drone Shows/);
+  });
 });
