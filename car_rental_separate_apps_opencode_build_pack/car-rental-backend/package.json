@@ -25,6 +25,7 @@
     "export:audit-repair": "node scripts/export-audit-repair-report.js",
     "repair:payment-summaries": "node scripts/reconcile-payment-summaries.js",
     "migrate:legacy-handovers": "node scripts/migrate-legacy-handovers.js",
+    "migrate:service-offerings": "node scripts/migrate-service-offerings.js",
     "migrate:legacy-qr-tokens": "node scripts/provision-legacy-qr-tokens.js",
     "migrate:fleet-documents": "node scripts/migrate-legacy-fleet-documents.js",
     "cleanup:verification-handover": "node scripts/cleanup-verification-handover.js",

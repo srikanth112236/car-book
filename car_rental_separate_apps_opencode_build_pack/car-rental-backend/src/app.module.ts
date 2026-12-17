@@ -33,6 +33,7 @@ import { ApprovalsModule } from './common/approvals/approvals.module';
 import { TenantLifecycleModule } from './common/lifecycle/tenant-lifecycle.module';
 import { AssetAllocationModule } from './common/allocation/asset-allocation.module';
 import { CatalogueModule } from './catalogue/catalogue.module';
+import { CatalogModule } from './catalog/catalog.module';
 import { HealthModule } from './health/health.module';
 import { MetaWebhookModule } from './meta-webhook/meta-webhook.module';
 import { AuthModule } from './auth/auth.module';
@@ -124,6 +125,7 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
     TenantLifecycleModule,
     AssetAllocationModule,
     CatalogueModule,
+    CatalogModule,
     EventsModule,
     AuditModule,
     TurnstileModule,

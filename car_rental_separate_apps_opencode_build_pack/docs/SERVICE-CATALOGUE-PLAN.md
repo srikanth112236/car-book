@@ -158,6 +158,13 @@ Frontend:
   - Verification: backend `nest build` clean; backend unit **99 suites / 479 tests** (was 98 / 469); frontend `tsc --noEmit` clean; frontend unit **17 files / 62 tests** (was 16 / 55); eslint 0 errors on changed files.
   - Stored values, API contracts, pricing and UI copy are unchanged.
 
+- **P1 – Offerings + Settings: completed 2026-12-17.**
+  - Backend: `serviceofferings` collection (`companyId + rentalModel` unique), `CatalogModule`, `GET/PUT/PATCH /service-offerings`. Reads are open to signed-in tenant users; writes require `settings.manage`. Strict validation with actionable messages (unknown models/asset classes/trip types, invalid defaults, enabled service needs a vehicle type and trip type, at least one service stays enabled). Audit entries for bulk and single updates.
+  - Defaults: `src/catalog/offering-defaults.ts` holds built-in per-model defaults. Tenants with no saved configuration derive from legacy `CompanySettings.rentalModels` / `enabledAssetClasses`; tenants with empty legacy settings stay unrestricted (all 10 enabled).
+  - Migration: `scripts/migrate-service-offerings.js` (`npm run migrate:service-offerings`), dry-run by default, `--apply` writes only missing rows (`$setOnInsert`), idempotent. Applied locally: 20 rows across the 2 tenant workspaces; legacy settings untouched.
+  - Frontend: Settings → **Services & pricing** (`/admin/settings/services`) with enable switches, vehicle-type and trip-type chips, per-service default pricing fields, CaaS link for monthly subscriptions, dirty tracking, reset/save. Sidebar entry under Settings and link from Company Settings.
+  - Verification: backend build clean; backend unit **100 suites / 489 tests** (was 99 / 479); frontend `tsc --noEmit` clean; frontend unit **17 files / 62 tests**; eslint 0 errors on changed files; new E2E `e2e/service-catalogue.spec.ts` passed (8.1s); targeted regression `tenant-first-run.spec.ts` + `ui-admin.spec.ts`: 8 passed, 1 flaky (the flaky retry was a setup test whose `loginAs('platform')` cleanup request timed out; retry passed, no product failure).
+
 ### Out of scope for P0
 
 - No new collections, endpoints or schema fields.

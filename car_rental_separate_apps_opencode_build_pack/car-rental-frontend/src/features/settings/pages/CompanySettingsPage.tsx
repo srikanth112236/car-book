@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useCan } from '@/app/permissions';
 import { useCompanySettings, useSaveSettings } from '@/features/settings/hooks/useSettings';
 import { PageHeader } from '@/shared/components/layout/PageHeader';
@@ -403,7 +404,12 @@ function SettingsFormFields({
               <div className="sm:col-span-2">
                 <span className="field-label">Rental models offered</span>
                 <p className="mb-2 text-xs text-ink-mute">
-                  Shown on your profile and used across setup, packages and customer-facing views.
+                  Shown on your profile and used across setup, packages and customer-facing views. Configure vehicles,
+                  trip types and pricing defaults per service in{' '}
+                  <Link to="/admin/settings/services" className="font-semibold text-brand-700 hover:underline">
+                    Services &amp; pricing
+                  </Link>
+                  .
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {RENTAL_MODEL_OPTIONS.map((option) => {

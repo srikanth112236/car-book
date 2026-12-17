@@ -73,6 +73,7 @@ const ReportDetailPage = lazy(() => import('@/features/reports/pages/ReportDetai
 const ConsolidatedDashboardPage = lazy(() => import('@/features/reports/pages/ConsolidatedDashboardPage').then((m) => ({ default: m.ConsolidatedDashboardPage })));
 const Reports360Page = lazy(() => import('@/features/reports/pages/Reports360Page').then((m) => ({ default: m.Reports360Page })));
 const CompanySettingsPage = lazy(() => import('@/features/settings/pages/CompanySettingsPage').then((m) => ({ default: m.CompanySettingsPage })));
+const ServiceCataloguePage = lazy(() => import('@/features/catalog/pages/ServiceCataloguePage').then((m) => ({ default: m.ServiceCataloguePage })));
 const BranchesPage = lazy(() => import('@/features/settings/pages/BranchesPage').then((m) => ({ default: m.BranchesPage })));
 const FeatureFlagsPage = lazy(() => import('@/features/settings/pages/FeatureFlagsPage').then((m) => ({ default: m.FeatureFlagsPage })));
 const ApprovalsPage = lazy(() => import('@/features/settings/pages/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })));
@@ -1153,6 +1154,15 @@ export const router = createBrowserRouter(
           </RequirePermission>
         ),
         handle: { crumb: 'Company settings' },
+      },
+      {
+        path: 'settings/services',
+        element: (
+          <RequirePermission permission="settings.manage">
+            <ServiceCataloguePage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Services & pricing' },
       },
       {
         path: 'branches',
