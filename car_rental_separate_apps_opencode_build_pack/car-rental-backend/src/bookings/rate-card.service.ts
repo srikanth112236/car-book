@@ -6,7 +6,7 @@ import { PricingService, PricingResult } from './pricing.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { assertBranchAccess } from '../common/utils/scope.util';
 import { round2 } from '../common/utils/money.util';
-import { normalizeRentalModel, normalizeTripType } from '../catalog/taxonomy';
+import { normalizeAssetClass, normalizeRentalModel, normalizeTripType } from '../catalog/taxonomy';
 
 const UNITS = ['hour', 'day', 'week', 'month', 'km', 'ton', 'lift', 'trip'];
 
@@ -102,6 +102,112 @@ export class RateCardService {
     const res = await this.cards.deleteOne({ _id: id, companyId: user.companyId });
     if (!res.deletedCount) throw new NotFoundException('Rate card not found');
     return { success: true };
+  }
+
+  /**
+   * Dry-run preview: which packages and bookings would the supplied rules
+   * apply to? Rules are matched on their optional rentalModel / tripType
+   * targeting within the card's asset class and branch scope. Read-only.
+   */
+  async preview(user: AuthUser, dto: any) {
+    const rawAsset = dto?.assetClass;
+    const assetClass =
+      rawAsset === undefined || rawAsset === null || String(rawAsset).trim() === ''
+        ? 'car'
+        : normalizeAssetClass(rawAsset);
+    if (!assetClass) throw new BadRequestException(`Unknown asset class '${String(rawAsset)}'`);
+    const branchId = dto?.branchId && dto.branchId !== 'all' ? String(dto.branchId) : undefined;
+    if (branchId) assertBranchAccess(user, branchId);
+
+    const rawRules = Array.isArray(dto?.rules) ? dto.rules.slice(0, 30) : [];
+    if (!rawRules.length) throw new BadRequestException('Add at least one rate rule to preview');
+    const rules = rawRules.map((r: any, index: number) => {
+      let rentalModel: string | undefined;
+      if (r?.rentalModel !== undefined && r?.rentalModel !== null && String(r.rentalModel).trim() !== '') {
+        rentalModel = normalizeRentalModel(r.rentalModel);
+        if (!rentalModel) throw new BadRequestException(`Unknown rental model '${String(r.rentalModel)}' in rate rule`);
+      }
+      let tripType: string | undefined;
+      if (r?.tripType !== undefined && r?.tripType !== null && String(r.tripType).trim() !== '') {
+        tripType = normalizeTripType(r.tripType);
+        if (!tripType) throw new BadRequestException(`Unknown trip type '${String(r.tripType)}' in rate rule`);
+      }
+      const unit = String(r?.unit || '').toLowerCase();
+      return { index, unit: UNITS.includes(unit) ? unit : '', rentalModel, tripType };
+    });
+
+    const matchRuleIndexes = (rentalModel?: string | null, tripType?: string | null): number[] => {
+      const model = normalizeRentalModel(rentalModel);
+      const trip = normalizeTripType(tripType);
+      return rules
+        .filter((rule) => (!rule.rentalModel || rule.rentalModel === model) && (!rule.tripType || rule.tripType === trip))
+        .map((rule) => rule.index);
+    };
+
+    // Branch scope: this branch plus company-wide (branch-less) rows.
+    const and: any[] = [];
+    if (branchId) and.push({ $or: [{ branchId }, { branchId: { $exists: false } }, { branchId: null }] });
+    // Legacy car rows without an explicit assetClass still count as car.
+    and.push(
+      assetClass === 'car'
+        ? { $or: [{ assetClass: 'car' }, { assetClass: { $exists: false } }, { assetClass: null }] }
+        : { assetClass },
+    );
+    const filter: any = { companyId: user.companyId, ...(and.length ? { $and: and } : {}) };
+
+    const db = (this.cards as any).db;
+    const packageCursor: any = db.collection('rentalpackages')
+      .find({ ...filter, active: { $ne: false } })
+      .project({ name: 1, vehicleCategory: 1, rentalModel: 1, tripType: 1, assetClass: 1 })
+      .limit(200);
+    const bookingCursor: any = db.collection('bookings')
+      .find(filter)
+      .sort({ scheduledAt: -1 })
+      .project({ bookingNumber: 1, status: 1, scheduledAt: 1, rentalModel: 1, tripType: 1, assetClass: 1 })
+      .limit(200);
+    const [packageRows, bookingRows]: [any[], any[]] = await Promise.all([
+      Promise.resolve(packageCursor.toArray()).catch(() => []),
+      Promise.resolve(bookingCursor.toArray()).catch(() => []),
+    ]);
+
+    const packages = (packageRows || [])
+      .map((p: any) => ({
+        _id: String(p._id),
+        name: String(p.name || ''),
+        vehicleCategory: String(p.vehicleCategory || ''),
+        rentalModel: normalizeRentalModel(p.rentalModel) ?? null,
+        tripType: normalizeTripType(p.tripType) ?? null,
+        assetClass: String(p.assetClass || 'car'),
+        ruleIndexes: matchRuleIndexes(p.rentalModel, p.tripType),
+      }))
+      .filter((p) => p.ruleIndexes.length > 0);
+    const bookings = (bookingRows || [])
+      .map((b: any) => ({
+        _id: String(b._id),
+        bookingNumber: String(b.bookingNumber || ''),
+        status: String(b.status || ''),
+        scheduledAt: b.scheduledAt || null,
+        rentalModel: normalizeRentalModel(b.rentalModel) ?? null,
+        tripType: normalizeTripType(b.tripType) ?? null,
+        ruleIndexes: matchRuleIndexes(b.rentalModel, b.tripType),
+      }))
+      .filter((b) => b.ruleIndexes.length > 0)
+      .slice(0, 20);
+
+    return {
+      assetClass,
+      branchId: branchId ?? null,
+      rules: rules.map((rule) => ({
+        index: rule.index,
+        unit: rule.unit,
+        rentalModel: rule.rentalModel ?? null,
+        tripType: rule.tripType ?? null,
+        label: `Rule ${rule.index + 1}`,
+      })),
+      packages,
+      bookings,
+      counts: { packages: packages.length, bookings: bookings.length },
+    };
   }
 
   private normalizeRules(input: any): Record<string, any>[] {

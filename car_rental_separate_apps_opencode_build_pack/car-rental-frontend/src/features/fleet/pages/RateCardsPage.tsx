@@ -12,6 +12,13 @@ import { useToast } from '@/shared/components/feedback/Toast';
 import { useCan } from '@/app/permissions';
 import { useBranchStore } from '@/app/branch-store';
 import { api } from '@/lib/api-client';
+import {
+  changeRateRuleRentalModel,
+  rateRuleRentalModelOptions,
+  rateRuleScopeLabel,
+  rateRuleSummary,
+  rateRuleTripTypeOptions,
+} from '@/features/catalog/rate-rule';
 
 const UNITS = ['hour', 'day', 'week', 'month', 'km', 'ton', 'lift', 'trip'];
 const CLASSES = [
@@ -30,9 +37,14 @@ const UNIT_LABELS: Record<string, string> = {
   trip: 'per trip',
 };
 const classLabel = (value?: string) => CLASSES.find(([code]) => code === value)?.[1] ?? 'All vehicles';
+const RATE_MODEL_OPTIONS = rateRuleRentalModelOptions();
 
 interface Rule {
   unit: string;
+  /** Optional catalogue targeting: canonical rental model code, '' = any model. */
+  rentalModel: string;
+  /** Optional catalogue targeting: canonical trip type code, '' = any trip type. */
+  tripType: string;
   baseRate: string;
   minUnits: string;
   includedUnits: string;
@@ -46,6 +58,8 @@ interface Rule {
 
 const EMPTY_RULE: Rule = {
   unit: 'day',
+  rentalModel: '',
+  tripType: '',
   baseRate: '',
   minUnits: '',
   includedUnits: '',
@@ -56,6 +70,25 @@ const EMPTY_RULE: Rule = {
   mobilisation: '',
   permitFee: '',
 };
+
+function rulesPayload(rules: Rule[]) {
+  return rules
+    .filter((r) => r.unit)
+    .map((r) => ({
+      unit: r.unit,
+      ...(r.rentalModel ? { rentalModel: r.rentalModel } : {}),
+      ...(r.tripType ? { tripType: r.tripType } : {}),
+      baseRate: Number(r.baseRate) || 0,
+      minUnits: Number(r.minUnits) || 0,
+      includedUnits: Number(r.includedUnits) || 0,
+      extraKmRate: Number(r.extraKmRate) || 0,
+      extraHourRate: Number(r.extraHourRate) || 0,
+      driverBatta: Number(r.driverBatta) || 0,
+      nightHalt: Number(r.nightHalt) || 0,
+      mobilisation: Number(r.mobilisation) || 0,
+      permitFee: Number(r.permitFee) || 0,
+    }));
+}
 
 function LabeledInput({ label, ...props }: { label: string } & ComponentProps<typeof Input>) {
   return (
@@ -84,6 +117,11 @@ export function RateCardsPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<any | null>(null);
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<{ loading: boolean; data: any | null; error: string | null }>({
+    loading: false,
+    data: null,
+    error: null,
+  });
   const [form, setForm] = useState({
     name: '',
     assetClass: 'car',
@@ -91,6 +129,38 @@ export function RateCardsPage() {
     active: true,
     rules: [{ ...EMPTY_RULE }] as Rule[],
   });
+
+  const clearPreview = () => {
+    setPreview((prev) => (prev.data || prev.error || prev.loading ? { loading: false, data: null, error: null } : prev));
+  };
+
+  const updateRule = (index: number, patch: Partial<Rule>) => {
+    const rules = form.rules.map((rule, i) => (i === index ? { ...rule, ...patch } : rule));
+    setForm({ ...form, rules });
+    clearPreview();
+  };
+
+  const runPreview = async () => {
+    const rules = rulesPayload(form.rules);
+    if (!rules.length) {
+      toast('Add at least one rate rule to preview', 'danger');
+      return;
+    }
+    setPreview({ loading: true, data: null, error: null });
+    try {
+      const data = await api<any>('/rate-cards/preview', {
+        method: 'POST',
+        body: {
+          assetClass: form.assetClass,
+          branchId: activeBranchId && activeBranchId !== 'all' ? activeBranchId : undefined,
+          rules,
+        },
+      });
+      setPreview({ loading: false, data, error: null });
+    } catch (e: any) {
+      setPreview({ loading: false, data: null, error: e?.message || 'Could not preview rule matches' });
+    }
+  };
 
   const load = async () => {
     setLoading(true);
@@ -113,12 +183,14 @@ export function RateCardsPage() {
 
   const openCreate = () => {
     setEditing(null);
+    setPreview({ loading: false, data: null, error: null });
     setForm({ name: '', assetClass: 'car', taxInclusive: false, active: true, rules: [{ ...EMPTY_RULE }] });
     setOpen(true);
   };
 
   const openEdit = (card: any) => {
     setEditing(card);
+    setPreview({ loading: false, data: null, error: null });
     setForm({
       name: card.name,
       assetClass: card.assetClass,
@@ -126,6 +198,8 @@ export function RateCardsPage() {
       active: card.active !== false,
       rules: (card.rules ?? []).map((r: any) => ({
         unit: r.unit,
+        rentalModel: r.rentalModel ?? '',
+        tripType: r.tripType ?? '',
         baseRate: String(r.baseRate ?? ''),
         minUnits: String(r.minUnits ?? ''),
         includedUnits: String(r.includedUnits ?? ''),
@@ -145,20 +219,7 @@ export function RateCardsPage() {
       toast('Rate card name is required', 'danger');
       return;
     }
-    const rules = form.rules
-      .filter((r) => r.unit)
-      .map((r) => ({
-        unit: r.unit,
-        baseRate: Number(r.baseRate) || 0,
-        minUnits: Number(r.minUnits) || 0,
-        includedUnits: Number(r.includedUnits) || 0,
-        extraKmRate: Number(r.extraKmRate) || 0,
-        extraHourRate: Number(r.extraHourRate) || 0,
-        driverBatta: Number(r.driverBatta) || 0,
-        nightHalt: Number(r.nightHalt) || 0,
-        mobilisation: Number(r.mobilisation) || 0,
-        permitFee: Number(r.permitFee) || 0,
-      }));
+    const rules = rulesPayload(form.rules);
     if (!rules.length) {
       toast('Add at least one rate rule', 'danger');
       return;
@@ -225,6 +286,14 @@ export function RateCardsPage() {
               heading: 'GST-inclusive',
               body: 'Tick this when the prices you type already include GST. Leave it clear when GST should be added on the invoice.',
             },
+            {
+              heading: 'Rental model & trip type targeting',
+              body: 'Leave the targeting fields on “Any” for a rule that applies to every service. Pick a rental model and/or trip type to make a rule apply only to that combination — for example a Wedding & events rate that never prices a daily self-drive trip.',
+            },
+            {
+              heading: 'Preview matches',
+              body: 'Before saving, “Preview matches” shows which packages and bookings the rules would apply to. It is a dry run and never changes anything.',
+            },
           ],
         }}
         actions={can('settings.manage') ? <Button onClick={openCreate}>New rate card</Button> : undefined}
@@ -260,7 +329,13 @@ export function RateCardsPage() {
               </div>
               <div className="mt-3 space-y-2">
                 {(card.rules ?? []).map((r: any, i: number) => (
-                  <div key={i} className="rounded-lg border border-line bg-slate-50 px-3 py-2 text-xs">
+                  <div key={i} className="rounded-lg border border-line bg-slate-50 px-3 py-2 text-xs" data-testid="rate-rule-row">
+                    <span
+                      className="mr-2 inline-block rounded bg-white px-1.5 py-0.5 font-semibold text-brand-700 ring-1 ring-line"
+                      data-testid="rate-rule-scope"
+                    >
+                      {rateRuleScopeLabel(r)}
+                    </span>
                     <span className="font-bold uppercase tracking-wide text-slate-700">{UNIT_LABELS[r.unit] ?? `per ${r.unit}`}</span>
                     <span className="ml-2 text-slate-600">₹{Number(r.baseRate || 0).toLocaleString('en-IN')}</span>
                     {Number(r.minUnits) > 0 && <span className="ml-2 text-slate-500">minimum {r.minUnits}</span>}
@@ -277,18 +352,30 @@ export function RateCardsPage() {
         </div>
       )}
 
-      <Modal open={open} onClose={() => setOpen(false)} title={editing ? 'Edit rate card' : 'New rate card'}>
+      <Modal
+        open={open}
+        onClose={() => {
+          setOpen(false);
+          clearPreview();
+        }}
+        title={editing ? 'Edit rate card' : 'New rate card'}
+      >
         <div className="space-y-3">
           <LabeledInput
             label="Name"
+            id="rc-name"
             placeholder="e.g. Hyderabad bus — contract"
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
           />
           <LabeledSelect
             label="For which vehicles"
+            id="rc-asset-class"
             value={form.assetClass}
-            onChange={(v) => setForm({ ...form, assetClass: v })}
+            onChange={(v) => {
+              setForm({ ...form, assetClass: v });
+              clearPreview();
+            }}
             options={CLASSES.map(([value, label]) => ({ value, label }))}
           />
           <label className="flex items-center gap-2 text-sm">
@@ -302,14 +389,17 @@ export function RateCardsPage() {
 
           <div className="space-y-3">
             {form.rules.map((rule, index) => (
-              <div key={index} className="rounded-xl border border-line p-3">
+              <div key={index} className="rounded-xl border border-line p-3" data-testid={`rate-rule-editor-${index}`}>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Price line {index + 1}</span>
                   {form.rules.length > 1 && (
                     <button
                       type="button"
                       className="text-xs font-semibold text-red-600"
-                      onClick={() => setForm({ ...form, rules: form.rules.filter((_, i) => i !== index) })}
+                      onClick={() => {
+                        setForm({ ...form, rules: form.rules.filter((_, i) => i !== index) });
+                        clearPreview();
+                      }}
                     >
                       Remove
                     </button>
@@ -318,104 +408,186 @@ export function RateCardsPage() {
                 <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <LabeledSelect
                     label="Charged by"
+                    id={`rc-rule-${index}-unit`}
                     value={rule.unit}
-                    onChange={(v) => {
-                      const rules = [...form.rules];
-                      rules[index] = { ...rule, unit: v };
-                      setForm({ ...form, rules });
-                    }}
+                    onChange={(v) => updateRule(index, { unit: v })}
                     options={UNITS.map((u) => ({ value: u, label: u }))}
                   />
                   <LabeledInput
                     label="Base rate (₹)"
+                    id={`rc-rule-${index}-base`}
                     type="number"
                     value={rule.baseRate}
-                    onChange={(e) => {
-                      const rules = [...form.rules];
-                      rules[index] = { ...rule, baseRate: e.target.value };
-                      setForm({ ...form, rules });
-                    }}
+                    onChange={(e) => updateRule(index, { baseRate: e.target.value })}
+                  />
+                  <LabeledSelect
+                    label="Rental model (optional)"
+                    id={`rc-rule-${index}-model`}
+                    value={rule.rentalModel}
+                    onChange={(v) => updateRule(index, changeRateRuleRentalModel(rule, v))}
+                    options={RATE_MODEL_OPTIONS}
+                    placeholder=""
+                  />
+                  <LabeledSelect
+                    label="Trip type (optional)"
+                    id={`rc-rule-${index}-trip`}
+                    value={rule.tripType}
+                    onChange={(v) => updateRule(index, { tripType: v })}
+                    options={rateRuleTripTypeOptions(rule.rentalModel)}
+                    placeholder=""
                   />
                   <LabeledInput
                     label="Minimum charge (units)"
+                    id={`rc-rule-${index}-min`}
                     type="number"
                     value={rule.minUnits}
-                    onChange={(e) => {
-                      const rules = [...form.rules];
-                      rules[index] = { ...rule, minUnits: e.target.value };
-                      setForm({ ...form, rules });
-                    }}
+                    onChange={(e) => updateRule(index, { minUnits: e.target.value })}
                   />
                   <LabeledInput
                     label="Units included in the price"
+                    id={`rc-rule-${index}-included`}
                     type="number"
                     value={rule.includedUnits}
-                    onChange={(e) => {
-                      const rules = [...form.rules];
-                      rules[index] = { ...rule, includedUnits: e.target.value };
-                      setForm({ ...form, rules });
-                    }}
+                    onChange={(e) => updateRule(index, { includedUnits: e.target.value })}
                   />
                   <LabeledInput
                     label="Extra charge per km"
+                    id={`rc-rule-${index}-xkm`}
                     type="number"
                     value={rule.extraKmRate}
-                    onChange={(e) => {
-                      const rules = [...form.rules];
-                      rules[index] = { ...rule, extraKmRate: e.target.value };
-                      setForm({ ...form, rules });
-                    }}
+                    onChange={(e) => updateRule(index, { extraKmRate: e.target.value })}
                   />
                   <LabeledInput
                     label="Driver allowance (₹)"
+                    id={`rc-rule-${index}-driver`}
                     type="number"
                     value={rule.driverBatta}
-                    onChange={(e) => {
-                      const rules = [...form.rules];
-                      rules[index] = { ...rule, driverBatta: e.target.value };
-                      setForm({ ...form, rules });
-                    }}
+                    onChange={(e) => updateRule(index, { driverBatta: e.target.value })}
                   />
                   <LabeledInput
                     label="Night stay allowance (₹)"
+                    id={`rc-rule-${index}-night`}
                     type="number"
                     value={rule.nightHalt}
-                    onChange={(e) => {
-                      const rules = [...form.rules];
-                      rules[index] = { ...rule, nightHalt: e.target.value };
-                      setForm({ ...form, rules });
-                    }}
+                    onChange={(e) => updateRule(index, { nightHalt: e.target.value })}
                   />
                   <LabeledInput
                     label="Moving equipment to site (₹)"
+                    id={`rc-rule-${index}-mob`}
                     type="number"
                     value={rule.mobilisation}
-                    onChange={(e) => {
-                      const rules = [...form.rules];
-                      rules[index] = { ...rule, mobilisation: e.target.value };
-                      setForm({ ...form, rules });
-                    }}
+                    onChange={(e) => updateRule(index, { mobilisation: e.target.value })}
                   />
                   <LabeledInput
                     label="Permit fees (₹)"
+                    id={`rc-rule-${index}-permit`}
                     type="number"
                     value={rule.permitFee}
-                    onChange={(e) => {
-                      const rules = [...form.rules];
-                      rules[index] = { ...rule, permitFee: e.target.value };
-                      setForm({ ...form, rules });
-                    }}
+                    onChange={(e) => updateRule(index, { permitFee: e.target.value })}
                   />
                 </div>
+                <p
+                  data-testid={`rate-rule-summary-${index}`}
+                  className="mt-2 rounded-md bg-brand-50 px-2.5 py-1.5 text-[11px] font-semibold text-brand-700"
+                >
+                  {rateRuleSummary(rule)}
+                </p>
               </div>
             ))}
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => setForm({ ...form, rules: [...form.rules, { ...EMPTY_RULE }] })}
+              onClick={() => {
+                setForm({ ...form, rules: [...form.rules, { ...EMPTY_RULE }] });
+                clearPreview();
+              }}
             >
               Add rule
             </Button>
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-line p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="text-xs font-bold text-slate-800">Preview matches (dry run)</span>
+                <p className="text-[11px] text-ink-mute">
+                  Shows which packages and bookings these rules would apply to. Nothing is saved.
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                data-testid="rate-preview-btn"
+                loading={preview.loading}
+                onClick={() => void runPreview()}
+              >
+                Preview matches
+              </Button>
+            </div>
+            {preview.error && (
+              <p role="alert" className="rounded-md bg-rose-50 p-2 text-xs font-semibold text-rose-700">
+                {preview.error}
+              </p>
+            )}
+            {preview.data && (
+              <div data-testid="rate-rule-preview" className="space-y-2 text-xs">
+                <p className="font-bold text-slate-800">
+                  {preview.data.counts?.packages ?? 0} package(s) · {preview.data.counts?.bookings ?? 0} booking(s) match
+                </p>
+                {(preview.data.packages?.length ?? 0) > 0 && (
+                  <div>
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">Packages</span>
+                    <ul className="mt-1 space-y-1">
+                      {preview.data.packages.map((p: any) => (
+                        <li
+                          key={p._id}
+                          className="flex flex-wrap items-center gap-1.5 rounded-md border border-line px-2 py-1"
+                          data-testid="rate-preview-package"
+                        >
+                          <span className="font-semibold text-slate-800">{p.name}</span>
+                          {p.ruleIndexes.map((i: number) => (
+                            <span
+                              key={i}
+                              className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700"
+                            >
+                              Rule {i + 1} · {rateRuleScopeLabel(form.rules[i] ?? {})}
+                            </span>
+                          ))}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {(preview.data.bookings?.length ?? 0) > 0 && (
+                  <div>
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">Bookings</span>
+                    <ul className="mt-1 space-y-1">
+                      {preview.data.bookings.map((b: any) => (
+                        <li
+                          key={b._id}
+                          className="flex flex-wrap items-center gap-1.5 rounded-md border border-line px-2 py-1"
+                          data-testid="rate-preview-booking"
+                        >
+                          <span className="font-mono font-semibold text-slate-800">{b.bookingNumber}</span>
+                          <span className="text-slate-500">{b.status}</span>
+                          {b.ruleIndexes.map((i: number) => (
+                            <span
+                              key={i}
+                              className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700"
+                            >
+                              Rule {i + 1} · {rateRuleScopeLabel(form.rules[i] ?? {})}
+                            </span>
+                          ))}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {preview.data.counts?.packages === 0 && preview.data.counts?.bookings === 0 && (
+                  <p className="text-ink-mute">No packages or bookings match these rules yet.</p>
+                )}
+              </div>
+            )}
           </div>
 
           <Button loading={busy} onClick={() => void save()}>Save rate card</Button>

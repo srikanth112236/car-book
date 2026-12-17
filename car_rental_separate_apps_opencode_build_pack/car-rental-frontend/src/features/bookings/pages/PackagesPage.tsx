@@ -22,6 +22,7 @@ import { inr } from '@/lib/format';
 import type { RentalPackage } from '@/features/bookings/types';
 import { useServiceOfferings } from '@/features/catalog/hooks/useServiceOfferings';
 import { packageBookability } from '@/features/catalog/bookability';
+import { assetClassLabel, rentalModelLabel, tripTypeLabel } from '@/features/catalog/taxonomy';
 
 /** Effective per-day cost of a plan (base spread over its days + driver/day). */
 export function planPerDay(p: RentalPackage): { basePerDay: number; driverPerDay: number } {
@@ -155,19 +156,27 @@ export function PackagesPage() {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <CardTitle>{p.name}</CardTitle>
-                  <CardDescription>
-                    {p.vehicleCategory} {p.tripType ? `• ${p.tripType}` : '• All Trips'}
-                    {p.rentalModel ? ` • ${p.rentalModel}` : ''}
-                  </CardDescription>
+                  <CardDescription>{p.vehicleCategory}</CardDescription>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
                   <Badge tone={p.active === false ? 'neutral' : 'ok'}>{p.active === false ? 'Hidden' : 'Live'}</Badge>
-                  {notBookable && (
-                    <span title={bookability?.reason ?? undefined}>
-                      <Badge tone="danger">Not bookable</Badge>
-                    </span>
-                  )}
                 </div>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid="pkg-targeting-badges">
+                <span data-testid="pkg-model-badge">
+                  <Badge tone="info">{p.rentalModel ? rentalModelLabel(p.rentalModel) : 'No rental model'}</Badge>
+                </span>
+                <span data-testid="pkg-asset-badge">
+                  <Badge tone="neutral">{assetClassLabel(p.assetClass ?? 'car')}</Badge>
+                </span>
+                <span data-testid="pkg-trip-badge">
+                  <Badge tone="neutral">{p.tripType ? tripTypeLabel(p.tripType) : 'All trip types'}</Badge>
+                </span>
+                {notBookable && (
+                  <span title={bookability?.reason ?? undefined} data-testid="pkg-not-bookable-badge">
+                    <Badge tone="danger">Not bookable</Badge>
+                  </span>
+                )}
               </div>
               {notBookable && (
                 <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] leading-snug text-rose-700">
@@ -199,13 +208,22 @@ export function PackagesPage() {
         </div>
       )}
       <Drawer open={creating} onClose={() => setCreating(false)} title="New plan">
-        <PackageForm onSave={(values) => save.mutate({ values })} saving={save.isPending} />
+        {offerings.length === 0 ? (
+          <p className="text-sm text-ink-mute">Loading your service catalogue…</p>
+        ) : (
+          <PackageForm
+            offerings={offerings}
+            onSave={(values) => save.mutate({ values })}
+            saving={save.isPending}
+          />
+        )}
       </Drawer>
       <Drawer open={editing !== null} onClose={() => setEditing(null)} title={`Edit ${editing?.name ?? ''}`}>
         {editing && (
           <PackageForm
             key={editing._id}
             pkg={editing}
+            offerings={offerings}
             onSave={(values) => save.mutate({ id: editing._id, values })}
             saving={save.isPending}
           />

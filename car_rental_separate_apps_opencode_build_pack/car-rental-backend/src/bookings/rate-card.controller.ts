@@ -22,6 +22,12 @@ export class RateCardController {
     return this.rateCards.list(u, q);
   }
 
+  @RequirePermissions('quotes.view')
+  @Post('rate-cards/preview')
+  preview(@CurrentUser() u: AuthUser, @Body() dto: any) {
+    return this.rateCards.preview(u, dto || {});
+  }
+
   @RequirePermissions('settings.manage')
   @Post('rate-cards')
   create(@CurrentUser() u: AuthUser, @Body() dto: any) {
