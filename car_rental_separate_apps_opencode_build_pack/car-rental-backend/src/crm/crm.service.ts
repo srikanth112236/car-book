@@ -770,15 +770,199 @@ export class CrmService {
           },
         },
       );
-      const base = (process.env.WEB_URL || 'http://localhost:5173').split(',')[0].trim();
-      const tenant: any = await this.users.db
-        .collection('tenants')
-        .findOne({ companyId }, { projection: { slug: 1 } });
-      const company = tenant?.slug ? `&company=${encodeURIComponent(String(tenant.slug))}` : '';
-      return `${base}/accept-invite?token=${token}${company}`;
+      return this.portalInviteUrl(companyId, token);
     } catch {
       return undefined;
     }
+  }
+
+  /** Activation link with the tenant slug so the portal login lands on the right workspace. */
+  private async portalInviteUrl(companyId: string, token: string): Promise<string> {
+    const tenant: any = await this.users.db
+      .collection('tenants')
+      .findOne({ companyId }, { projection: { slug: 1 } });
+    const company = tenant?.slug ? `&company=${encodeURIComponent(String(tenant.slug))}` : '';
+    const base = (process.env.WEB_URL || 'http://localhost:5173').split(',')[0].trim();
+    return `${base}/accept-invite?token=${token}${company}`;
+  }
+
+  // ---- Customer portal access (status / resend invite / reset temporary password) ----
+
+  private async customerForPortalAccess(user: AuthUser, id: string): Promise<any> {
+    if (!Types.ObjectId.isValid(String(id))) throw new NotFoundException('Customer not found');
+    const customer: any = await this.customers.findOne({ _id: id, companyId: user.companyId }).lean();
+    if (!customer) throw new NotFoundException('Customer not found');
+    assertResourceBranch(user, customer.branchId);
+    return customer;
+  }
+
+  /** The portal login linked to a customer (explicit userId first, then email/phone). */
+  private async findPortalUser(companyId: string, customer: any): Promise<any | null> {
+    const or: any[] = [];
+    const linkedUserId = customer?.userId ? String(customer.userId) : '';
+    if (linkedUserId && Types.ObjectId.isValid(linkedUserId)) or.push({ _id: new Types.ObjectId(linkedUserId) });
+    const email = customer?.email ? String(customer.email).trim().toLowerCase() : '';
+    const phone = customer?.phone ? String(customer.phone).trim() : '';
+    if (email) or.push({ email });
+    if (phone) or.push({ phone });
+    if (!or.length) return null;
+    return this.users
+      .findOne({ companyId, role: 'CUSTOMER', $or: or })
+      .select('_id name email phone status mustChangePassword isTemporaryPassword inviteExpiresAt lastLoginAt createdAt')
+      .lean();
+  }
+
+  private async portalAccessView(companyId: string, customer: any) {
+    const portalUser: any = await this.findPortalUser(companyId, customer);
+    const inviteActive = Boolean(
+      portalUser?.inviteExpiresAt && new Date(portalUser.inviteExpiresAt).getTime() > Date.now(),
+    );
+    const needsPasswordChange = Boolean(
+      portalUser && (portalUser.mustChangePassword === true || portalUser.isTemporaryPassword === true),
+    );
+    const status = !portalUser
+      ? 'not_provisioned'
+      : portalUser.status !== 'active'
+        ? 'inactive'
+        : needsPasswordChange
+          ? inviteActive
+            ? 'invite_sent'
+            : 'temporary_password'
+          : 'active';
+    const labels: Record<string, string> = {
+      not_provisioned: 'No portal login yet',
+      invite_sent: 'Invite sent — waiting for activation',
+      temporary_password: 'Temporary password issued',
+      active: 'Active',
+      inactive: 'Inactive',
+    };
+    return {
+      customerId: String(customer._id),
+      customerName: customer.name || '',
+      email: portalUser?.email || customer.email || '',
+      userId: portalUser?._id ? String(portalUser._id) : null,
+      hasLogin: Boolean(portalUser),
+      status,
+      statusLabel: labels[status],
+      mustChangePassword: needsPasswordChange,
+      invitePending: inviteActive,
+      inviteExpiresAt: portalUser?.inviteExpiresAt || null,
+      lastLoginAt: portalUser?.lastLoginAt || null,
+      loginPath: '/customer/login',
+    };
+  }
+
+  /** Create the CUSTOMER login for a customer that has none (e.g. legacy records). */
+  private async ensurePortalUser(user: AuthUser, customer: any): Promise<{ portalUser: any; created: boolean }> {
+    const existing: any = await this.findPortalUser(user.companyId, customer);
+    if (existing) return { portalUser: existing, created: false };
+    const email = customer.email && String(customer.email).trim()
+      ? String(customer.email).trim().toLowerCase()
+      : `${String(customer.phone || '').replace(/\D/g, '')}@customer.local`;
+    const conflicting: any = await this.users
+      .findOne({ companyId: user.companyId, email })
+      .select('_id role')
+      .lean();
+    if (conflicting) {
+      throw new BadRequestException(
+        'This email is already used by a staff login in this workspace. Change the customer email to enable customer portal access.',
+      );
+    }
+    const customerRole: any = await this.users.db.collection('roles').findOne({
+      companyId: user.companyId,
+      name: { $regex: /^customer$/i },
+      status: { $ne: 'deleted' },
+    });
+    const tempPassword = generateDefaultPassword(customer.name, customer.phone, 'CUSTOMER');
+    const passwordHash = await bcrypt.hash(tempPassword, 10);
+    const created: any = await this.users.create({
+      companyId: user.companyId,
+      name: customer.name || 'Customer',
+      email,
+      phone: customer.phone || '',
+      passwordHash,
+      role: 'CUSTOMER',
+      roleIds: customerRole ? [String(customerRole._id)] : [],
+      status: 'active',
+      allBranches: true,
+      mustChangePassword: true,
+      isTemporaryPassword: true,
+    });
+    await Promise.all([
+      this.customers.updateOne({ _id: customer._id, companyId: user.companyId }, { $set: { userId: String(created._id) } }),
+      this.users.updateOne({ _id: created._id, companyId: user.companyId }, { $set: { customerId: String(customer._id) } }),
+    ]);
+    return {
+      portalUser: {
+        _id: created._id,
+        email,
+        phone: customer.phone || '',
+        status: 'active',
+        mustChangePassword: true,
+        isTemporaryPassword: true,
+      },
+      created: true,
+    };
+  }
+
+  /** Portal access status for the admin "Portal access" card. */
+  async getCustomerPortalAccess(user: AuthUser, id: string) {
+    const customer = await this.customerForPortalAccess(user, id);
+    return this.portalAccessView(user.companyId, customer);
+  }
+
+  /** Re-issue a one-time portal activation link (provisions the login if missing). */
+  async resendCustomerPortalInvite(user: AuthUser, id: string) {
+    const customer = await this.customerForPortalAccess(user, id);
+    const { portalUser } = await this.ensurePortalUser(user, customer);
+    if (portalUser.status !== 'active') {
+      throw new BadRequestException('The portal login is inactive. Reset the temporary password or reactivate the user first.');
+    }
+    const token = crypto.randomBytes(32).toString('hex');
+    const hash = crypto.createHash('sha256').update(token).digest('hex');
+    const expiresAt = new Date(Date.now() + 7 * 24 * 3600 * 1000);
+    await this.users.updateOne(
+      { _id: portalUser._id, companyId: user.companyId },
+      { $set: { inviteTokenHash: hash, inviteExpiresAt: expiresAt } },
+    );
+    return {
+      success: true,
+      inviteUrl: await this.portalInviteUrl(user.companyId, token),
+      expiresAt,
+      portalAccess: await this.portalAccessView(user.companyId, customer),
+    };
+  }
+
+  /** Issue a fresh temporary password (returned once); portal forces a change on next login. */
+  async resetCustomerPortalPassword(user: AuthUser, id: string) {
+    const customer = await this.customerForPortalAccess(user, id);
+    const { portalUser } = await this.ensurePortalUser(user, customer);
+    if (portalUser.status !== 'active') {
+      throw new BadRequestException('The portal login is inactive. Reactivate the user before resetting the password.');
+    }
+    const tempPassword = generateDefaultPassword(customer.name, customer.phone, 'CUSTOMER');
+    const passwordHash = await bcrypt.hash(tempPassword, 10);
+    await this.users.updateOne(
+      { _id: portalUser._id, companyId: user.companyId },
+      {
+        $set: {
+          passwordHash,
+          mustChangePassword: true,
+          isTemporaryPassword: true,
+          failedLoginAttempts: 0,
+          isLocked: false,
+        },
+        $unset: { lockedAt: 1, inviteTokenHash: 1, inviteExpiresAt: 1 },
+        $inc: { tokenVersion: 1 },
+      },
+    );
+    return {
+      success: true,
+      tempPassword,
+      email: portalUser.email || customer.email || '',
+      loginPath: '/customer/login',
+      portalAccess: await this.portalAccessView(user.companyId, customer),
+    };
   }
 
   async listCustomers(user: AuthUser, q: any) {

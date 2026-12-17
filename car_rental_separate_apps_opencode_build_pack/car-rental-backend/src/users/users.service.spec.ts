@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { UsersService } from './users.service';
 
 function buildService() {
@@ -6,11 +6,71 @@ function buildService() {
   const events = { publish: jest.fn() } as any;
   const model = {
     updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
-    findOne: jest.fn(),
+    findOne: jest.fn(() => ({ select: () => ({ lean: async () => null }) })),
+    create: jest.fn(),
   } as any;
   const roles = { find: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }) } as any;
   return new UsersService(model, roles, quotas, events);
 }
+
+const owner = {
+  sub: 'actor', companyId: 'comp_acme', permissions: ['*'], roleIds: [], branchIds: [], allBranches: true, email: 'a@x.com',
+} as any;
+
+describe('UsersService duplicate email conflicts (Phase 6)', () => {
+  it('returns a helpful 409 when a customer portal login already exists for the email', async () => {
+    const model: any = {
+      findOne: jest.fn(() => ({
+        select: () => ({
+          lean: async () => ({ _id: 'u-cust', role: 'CUSTOMER', roleIds: ['r-cust'], status: 'active' }),
+        }),
+      })),
+      create: jest.fn(),
+    };
+    const svc = new UsersService(model, { find: jest.fn(() => ({ lean: async () => [] })) } as any, { assertCanAdd: jest.fn() } as any, { publish: jest.fn() } as any);
+    let err: any;
+    try {
+      await svc.create(owner, { name: 'Asha', email: ' ASHA@Example.com ', phone: '9999999999', roleIds: ['r-staff'] } as any);
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(ConflictException);
+    const response = err.getResponse() as any;
+    expect(response.code).toBe('PORTAL_USER_EXISTS');
+    expect(String(response.message)).toMatch(/customer portal login already exists/i);
+    expect(String(response.message)).toMatch(/Portal access card/i);
+    expect(response.conflicts).toEqual({ existingUserId: 'u-cust', existingRole: 'CUSTOMER', inactive: false });
+    expect(model.findOne).toHaveBeenCalledWith({ companyId: 'comp_acme', email: 'asha@example.com' });
+    expect(model.create).not.toHaveBeenCalled();
+  });
+
+  it('returns a helpful 409 for an existing staff user and flags inactive accounts', async () => {
+    const model: any = {
+      findOne: jest.fn(() => ({
+        select: () => ({
+          lean: async () => ({ _id: 'u-staff', role: 'TENANT_ADMIN', roleIds: ['r-admin'], status: 'inactive' }),
+        }),
+      })),
+      create: jest.fn(),
+    };
+    const roles: any = {
+      find: jest.fn(() => ({ lean: async () => [{ _id: 'r-admin', name: 'Admin', permissions: ['*'] }] })),
+    };
+    const svc = new UsersService(model, roles, { assertCanAdd: jest.fn() } as any, { publish: jest.fn() } as any);
+    let err: any;
+    try {
+      await svc.create(owner, { name: 'Duplicate', email: 'staff@acme.com', phone: '9999999999', roleIds: ['r-admin'] } as any);
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(ConflictException);
+    const response = err.getResponse() as any;
+    expect(response.code).toBe('USER_EMAIL_EXISTS');
+    expect(String(response.message)).toMatch(/already exists in this workspace \(TENANT_ADMIN, inactive\)/i);
+    expect(String(response.message)).toMatch(/Reactivate the existing user/i);
+    expect(model.create).not.toHaveBeenCalled();
+  });
+});
 
 describe('UsersService hardening', () => {
   it('rejects staff creation without a role', async () => {

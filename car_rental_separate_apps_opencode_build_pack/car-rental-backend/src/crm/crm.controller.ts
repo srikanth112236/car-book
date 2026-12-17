@@ -180,6 +180,27 @@ export class CrmController {
   }
 
   @ApiBearerAuth()
+  @RequirePermissions('customers.view')
+  @Get('customers/:id/portal-access')
+  getCustomerPortalAccess(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.crm.getCustomerPortalAccess(u, id);
+  }
+
+  @ApiBearerAuth()
+  @RequirePermissions('customers.edit')
+  @Post('customers/:id/portal-access/resend-invite')
+  resendCustomerPortalInvite(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.crm.resendCustomerPortalInvite(u, id);
+  }
+
+  @ApiBearerAuth()
+  @RequirePermissions('customers.edit')
+  @Post('customers/:id/portal-access/reset-password')
+  resetCustomerPortalPassword(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.crm.resetCustomerPortalPassword(u, id);
+  }
+
+  @ApiBearerAuth()
   @RequirePermissions('customers.create')
   @Patch('customers/:id')
   updateCustomer(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() dto: Partial<CreateCustomerDto>) {

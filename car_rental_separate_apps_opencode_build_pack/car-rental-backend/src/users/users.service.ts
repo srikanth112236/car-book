@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types, isValidObjectId } from 'mongoose';
 import * as bcrypt from 'bcryptjs';
@@ -63,6 +63,32 @@ export class UsersService {
 
   async create(me: AuthUser, dto: CreateUserDto) {
     const companyId = me.companyId;
+    // Friendly duplicate handling: explain how to reach the existing account
+    // instead of surfacing a raw E11000 duplicate-key error.
+    const email = String(dto.email || '').trim().toLowerCase();
+    if (!email) throw new BadRequestException('Email is required');
+    const existingUser: any = await this.model
+      .findOne({ companyId, email })
+      .select('_id role roleIds status')
+      .lean();
+    if (existingUser) {
+      const roleFromIds = await this.roleLabelFor(companyId, (existingUser.roleIds ?? []).map(String));
+      const portalCustomer =
+        String(existingUser.role || '').toUpperCase() === 'CUSTOMER' ||
+        roleFromIds.toUpperCase() === 'CUSTOMER';
+      const inactive = Boolean(existingUser.status && existingUser.status !== 'active');
+      throw new ConflictException({
+        message: portalCustomer
+          ? `A customer portal login already exists for this email${inactive ? ' (inactive)' : ''}. Open the customer record and use its Portal access card to resend the invite or reset the temporary password.`
+          : `A user with this email already exists in this workspace (${roleFromIds}${inactive ? ', inactive' : ''}). ${inactive ? 'Reactivate the existing user instead of creating a duplicate.' : 'Edit the existing user instead of creating a duplicate.'}`,
+        code: portalCustomer ? 'PORTAL_USER_EXISTS' : 'USER_EMAIL_EXISTS',
+        conflicts: {
+          existingUserId: String(existingUser._id),
+          existingRole: portalCustomer ? 'CUSTOMER' : roleFromIds,
+          inactive,
+        },
+      });
+    }
     await this.quotas.assertCanAdd(companyId, 'staff');
     const roleIds = dto.roleIds ?? [];
     if (roleIds.length === 0) {
@@ -98,7 +124,7 @@ export class UsersService {
     const created = await this.model.create({
       companyId,
       name: dto.name,
-      email: dto.email.toLowerCase(),
+      email,
       phone: dto.phone,
       passwordHash,
       branchIds,

@@ -2,6 +2,7 @@ import { useParams } from 'react-router-dom';
 import { useCustomer } from '@/features/customers/hooks/useCustomers';
 import { useCan } from '@/app/permissions';
 import { CustomerOverview } from '@/features/customers/components/CustomerOverview';
+import { CustomerPortalAccess } from '@/features/customers/components/CustomerPortalAccess';
 import { CustomerBookings } from '@/features/customers/components/CustomerBookings';
 import { CustomerPayments } from '@/features/customers/components/CustomerPayments';
 import { CustomerInvoices } from '@/features/customers/components/CustomerInvoices';
@@ -32,6 +33,7 @@ export function CustomerDetailPage() {
         defaultTab="overview"
         tabs={[
           { id: 'overview', label: 'Overview', content: <CustomerOverview customer={customer} leads={customer.leads} /> },
+          { id: 'portal', label: 'Portal access', content: <CustomerPortalAccess customer={customer} /> },
           { id: 'bookings', label: 'Bookings', content: <CustomerBookings customerId={customer._id} /> },
           { id: 'payments', label: 'Payments', content: <CustomerPayments customerId={customer._id} /> },
           { id: 'invoices', label: 'Invoices', content: <CustomerInvoices customerId={customer._id} /> },

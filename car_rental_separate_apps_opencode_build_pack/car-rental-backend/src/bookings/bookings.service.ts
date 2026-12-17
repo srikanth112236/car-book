@@ -3417,16 +3417,31 @@ export class BookingsService implements OnModuleInit {
     if (!signatureDataUrl || typeof signatureDataUrl !== 'string') {
       throw new BadRequestException('Valid signatureDataUrl is required');
     }
-    if (this.isDriverUser(user)) {
-      throw new ForbiddenException('Drivers cannot sign the staff contract');
-    }
     if (signatureDataUrl.length > 2_000_000) {
       throw new BadRequestException('Signature data URL exceeds 2MB limit');
     }
+    const isDriver = this.isDriverUser(user);
     const b: any = await this.bookings.findById(bookingId);
     if (!b) throw new NotFoundException('Booking not found');
     assertSameCompany(user, b.companyId);
     assertResourceBranch(user, b.branchId);
+    // Chauffeur bookings need the assigned driver's signature in addition to
+    // the customer and staff ones. Self-drive bookings never take a driver
+    // signature, and a driver can only sign their own assigned trip.
+    let signingRole: 'staff' | 'driver' = 'staff';
+    if (isDriver) {
+      const ownDriverId = await this.ownDriverId(user);
+      if (!ownDriverId || String(b.driverId || '') !== ownDriverId) {
+        throw new ForbiddenException('Drivers can only sign the contract for their own assigned booking');
+      }
+      if (b.withDriver !== true) {
+        throw new ForbiddenException('Self-drive bookings do not require a driver signature');
+      }
+      if (['Cancelled', 'No Show', 'Refunded'].includes(String(b.status))) {
+        throw new BadRequestException('A closed booking contract cannot be signed');
+      }
+      signingRole = 'driver';
+    }
 
     const [customer, vehicle, driver, company] = await Promise.all([
       b.customerId
@@ -3448,9 +3463,9 @@ export class BookingsService implements OnModuleInit {
       customer: customer || b.customer || null,
       vehicle: vehicle || b.vehicle || null,
       driver: driver || b.driver || null,
-      role: 'staff',
+      role: signingRole,
       signer: {
-        role: 'staff',
+        role: signingRole,
         id: String(user.sub),
         name: user.name || user.email,
         email: user.email,
@@ -3473,7 +3488,7 @@ export class BookingsService implements OnModuleInit {
         entityId: String(b._id),
         after: {
           contractNumber: result.contract.contractNumber,
-          role: 'staff',
+          role: signingRole,
           provider: result.archive.provider,
           envelopeId: result.archive.envelopeId,
           documentHash: result.archive.documentHash,
