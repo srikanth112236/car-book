@@ -135,23 +135,36 @@ Nine specs were fixed (selector strictness, mobile viewport guards, stale-invoic
 | Flaky | 0 |
 | Skipped (mobile-only guards with stated reasons) | 7 |
 
+## Sealed full-suite run (final proof)
+
+After all fixes were committed, the entire suite was executed once more in a single run from the clean baseline:
+
+`npx playwright test --headed --workers=1 --project=desktop-chrome --project=mobile-chrome`
+
+| Metric | Count |
+|---|---|
+| Passed | **505** |
+| Failed | **0** |
+| Flaky | **0** |
+| Skipped (intentional mobile-viewport guards) | **7** |
+| Duration | 46.8 min |
+
+Evidence: `test-results/batches/final-full.log` and `final-full.json`.
+
+Post-run cleanup: 3,243 demo rows created by the suite were swept, ten `e2e:n2` leads that slipped past the timestamp cutoff were removed, and the baseline was verified: 3 tenants, 21 customers / 8 drivers / 4 branches / 34 vehicles / 24 leads / 10 roles / 8 packages, 20 offering rows. `comp_demo_seed01` audit chain remains valid (32,474 entries after the run's own audited activity).
+
 ## Aggregate
 
 | Metric | Count |
 |---|---|
 | Specs covered | **115** (every spec in `e2e/`) |
 | Test runs (both projects) | **512** |
-| Passed in batches 1–7 | **499** |
-| Failed in batches 1–7 (all triaged as spec-level) | **13** |
-| Passed after fixing and re-running the 9 affected specs | **31** |
-| Remaining failures | **0** |
-| Flaky | **0** |
-| Skipped in re-run (intentional mobile-viewport guards) | 7 |
+| Sealed full-suite run | **505 passed, 0 failed, 0 flaky, 7 skipped** |
 
 ## Final verification
 
 - Demo baseline restored after sweeping rows created during the run: 21 customers / 8 drivers / 4 branches / 34 vehicles / 24 leads / 10 roles / 8 packages; 20 `serviceofferings` rows.
-- Two leftover temporary workspaces from a notification isolation spec (`N2 Isolation 691aqe5x`, `N2 Isolation 007cfoqc`) were found after the run and purged through the platform API; `GET /superadmin/tenants` now lists exactly the **3 baseline tenants**.
+- Two leftover temporary workspaces from a notification isolation spec (`N2 Isolation 691aqe5x`, `N2 Isolation 007cfoqc`) were found after the first pass and purged through the platform API; the spec now purges its tenant in `afterEach` (commit `18f0bc1`), and the sealed run left **exactly the 3 baseline tenants**.
 - `catalogtriptypes` and `recurringbookings` have no demo rows.
-- `comp_demo_seed01` audit hash chain: **valid (32,441 entries)**.
-- Per-batch evidence: `test-results/batches/batch*.log` and `batch*.json`, `test-results/batches/rerun-fixed.log`, HTML report in `playwright-report/`.
+- `comp_demo_seed01` audit hash chain: **valid**.
+- Per-batch evidence: `test-results/batches/batch*.log` and `batch*.json`, `test-results/batches/rerun-fixed.log`, `test-results/batches/final-full.log`, HTML report in `playwright-report/`.
