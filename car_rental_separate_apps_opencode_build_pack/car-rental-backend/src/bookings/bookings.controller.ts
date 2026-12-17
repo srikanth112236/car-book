@@ -229,10 +229,22 @@ export class BookingsController {
     return this.recurring.list(u, q);
   }
 
+  @RequirePermissions('bookings.view')
+  @Get('recurring-bookings/roster')
+  rosterRecurring(@CurrentUser() u: AuthUser, @Query() q: any) {
+    return this.recurring.roster(u, q);
+  }
+
   @RequirePermissions('bookings.create')
   @Post('recurring-bookings')
   createRecurring(@CurrentUser() u: AuthUser, @Body() dto: any) {
     return this.recurring.create(u, dto);
+  }
+
+  @RequirePermissions('bookings.edit')
+  @Patch('recurring-bookings/:id')
+  updateRecurring(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() dto: any) {
+    return this.recurring.update(u, id, dto || {});
   }
 
   @RequirePermissions('bookings.create')

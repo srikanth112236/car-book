@@ -46,6 +46,7 @@ export const ROUTE_PERMISSIONS = {
   packages: 'quotes.view',
   calendar: 'bookings.view',
   availability: 'bookings.view',
+  staffRoutes: 'bookings.view',
   dispatch: 'bookings.view',
   relay: 'bookings.view',
 

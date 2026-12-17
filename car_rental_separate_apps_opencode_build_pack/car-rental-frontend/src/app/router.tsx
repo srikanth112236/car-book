@@ -31,6 +31,7 @@ const CustomerDetailPage = lazy(() => import('@/features/customers/pages/Custome
 const BookingListPage = lazy(() => import('@/features/bookings/pages/BookingListPage').then((m) => ({ default: m.BookingListPage })));
 const BookingCreatePage = lazy(() => import('@/features/bookings/pages/BookingCreatePage').then((m) => ({ default: m.BookingCreatePage })));
 const BookingAutomationPage = lazy(() => import('@/features/bookings/pages/BookingAutomationPage').then((m) => ({ default: m.BookingAutomationPage })));
+const StaffRouteRosterPage = lazy(() => import('@/features/bookings/pages/StaffRouteRosterPage').then((m) => ({ default: m.StaffRouteRosterPage })));
 const AllocationsPage = lazy(() => import('@/features/bookings/pages/AllocationsPage').then((m) => ({ default: m.AllocationsPage })));
 const BookingDetailPage = lazy(() => import('@/features/bookings/pages/BookingDetailPage').then((m) => ({ default: m.BookingDetailPage })));
 const AdminHandoverPage = lazy(() => import('@/features/bookings/pages/AdminHandoverPage').then((m) => ({ default: m.AdminHandoverPage })));
@@ -682,6 +683,15 @@ export const router = createBrowserRouter(
           </RequirePermission>
         ),
         handle: { crumb: 'Booking automation' },
+      },
+      {
+        path: 'staff-routes',
+        element: (
+          <RequirePermission permission="bookings.view">
+            <StaffRouteRosterPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Staff route roster' },
       },
       {
         path: 'bookings/:id',

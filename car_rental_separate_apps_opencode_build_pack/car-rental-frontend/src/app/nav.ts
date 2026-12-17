@@ -73,6 +73,7 @@ export const ADMIN_NAV: NavItem[] = [
     children: [
       { label: 'All bookings', to: '/admin/bookings', icon: 'dot', permission: 'bookings.view' },
       { label: 'Booking automation', to: '/admin/bookings/automation', icon: 'dot', permission: 'bookings.view' },
+      { label: 'Staff route roster', to: '/admin/staff-routes', icon: 'dot', permission: 'bookings.view' },
       { label: 'Digital Rental Contracts', to: '/admin/contracts', icon: 'dot', permission: 'bookings.view' },
       { label: 'Handover & Inspection', to: '/admin/handover', icon: 'dot', permission: ['bookings.view', 'driver.handover'] },
       { label: 'AI Route & Shift Dispatcher', to: '/admin/ai-optimizer', icon: 'dot', permission: 'bookings.view', feature: 'dispatchDriverDuty' },
