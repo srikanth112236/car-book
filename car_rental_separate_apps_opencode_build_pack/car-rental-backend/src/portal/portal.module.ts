@@ -35,6 +35,7 @@ import { PortalController } from './portal.controller';
 import { PublicBookingService } from './public-booking.service';
 import { PublicBookingController } from './public-booking.controller';
 import { BookingsModule } from '../bookings/bookings.module';
+import { CatalogModule } from '../catalog/catalog.module';
 import { BookingStateModule } from '../bookings/booking-state.module';
 import { FinanceModule } from '../finance/finance.module';
 import { CrmModule } from '../crm/crm.module';
@@ -84,6 +85,7 @@ import { RelayModule } from '../relay/relay.module';
     ContractsModule,
     NotificationsModule,
     RelayModule,
+    CatalogModule,
   ],
   providers: [PortalService, PublicBookingService],
   controllers: [PortalController, PublicBookingController],

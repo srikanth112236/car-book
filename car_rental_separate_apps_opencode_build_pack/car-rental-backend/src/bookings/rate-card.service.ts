@@ -6,6 +6,7 @@ import { PricingService, PricingResult } from './pricing.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { assertBranchAccess } from '../common/utils/scope.util';
 import { round2 } from '../common/utils/money.util';
+import { normalizeRentalModel, normalizeTripType } from '../catalog/taxonomy';
 
 const UNITS = ['hour', 'day', 'week', 'month', 'km', 'ton', 'lift', 'trip'];
 
@@ -16,6 +17,8 @@ export interface RateCardQuoteInput {
   customerId?: string;
   rateCardId?: string;
   rateUnit?: string;
+  rentalModel?: string;
+  tripType?: string;
   units?: number;
   estimatedKm?: number;
   estimatedHours?: number;
@@ -108,8 +111,20 @@ export class RateCardService {
         const unit = String(r?.unit || '').toLowerCase();
         if (!UNITS.includes(unit)) return null;
         const num = (v: any) => (Number.isFinite(Number(v)) ? Math.max(0, Number(v)) : 0);
+        let rentalModel: string | undefined;
+        if (r?.rentalModel !== undefined && r.rentalModel !== null && String(r.rentalModel).trim() !== '') {
+          rentalModel = normalizeRentalModel(r.rentalModel);
+          if (!rentalModel) throw new BadRequestException(`Unknown rental model '${String(r.rentalModel)}' in rate rule`);
+        }
+        let tripType: string | undefined;
+        if (r?.tripType !== undefined && r.tripType !== null && String(r.tripType).trim() !== '') {
+          tripType = normalizeTripType(r.tripType);
+          if (!tripType) throw new BadRequestException(`Unknown trip type '${String(r.tripType)}' in rate rule`);
+        }
         return {
           unit,
+          ...(rentalModel ? { rentalModel } : {}),
+          ...(tripType ? { tripType } : {}),
           baseRate: num(r.baseRate),
           minUnits: num(r.minUnits),
           includedUnits: num(r.includedUnits),
@@ -127,7 +142,7 @@ export class RateCardService {
       .filter(Boolean) as Record<string, any>[];
   }
 
-  async findFor(input: { companyId: string; branchId?: string; assetClass: string; customerId?: string; rateCardId?: string }) {
+  async findFor(input: { companyId: string; branchId?: string; assetClass: string; customerId?: string; rateCardId?: string; rentalModel?: string; tripType?: string }) {
     if (input.rateCardId) {
       const card: any = await this.cards.findOne({
         _id: input.rateCardId,
@@ -165,6 +180,8 @@ export class RateCardService {
       if (input.branchId && String(c.branchId) === String(input.branchId)) s += 4;
       if (input.customerId && String(c.customerId) === String(input.customerId)) s += 8;
       if (!c.branchId) s += 1;
+      if (input.rentalModel && Array.isArray(c.rules) && c.rules.some((r: any) => r.rentalModel === input.rentalModel)) s += 2;
+      if (input.tripType && Array.isArray(c.rules) && c.rules.some((r: any) => r.tripType === input.tripType)) s += 1;
       return s;
     };
     return cards.sort((a, b) => score(b) - score(a))[0];
@@ -186,7 +203,25 @@ export class RateCardService {
     const rules: any[] = Array.isArray(card?.rules) ? card.rules : [];
     if (!rules.length) throw new BadRequestException('Rate card has no rules');
     const wanted = input.rateUnit ? String(input.rateUnit).toLowerCase() : '';
-    const rule = rules.find((r) => r.unit === wanted) || rules[0];
+    const rentalModel = normalizeRentalModel(input.rentalModel);
+    const tripType = normalizeTripType(input.tripType);
+    // Prefer rules targeting this rental model / trip type; otherwise generic rules.
+    const scoped = rentalModel || tripType
+      ? rules.filter(
+          (r) => (!r.rentalModel || r.rentalModel === rentalModel) && (!r.tripType || r.tripType === tripType),
+        )
+      : rules;
+    const generic = rules.filter((r) => !r.rentalModel && !r.tripType);
+    const pool = scoped.length ? scoped : generic;
+    if (!pool.length) {
+      throw new BadRequestException(
+        `Rate card has no rule for ${rentalModel ? rentalModel : 'this service'}${tripType ? ` / ${tripType}` : ''}`,
+      );
+    }
+    const unitMatches = wanted ? pool.filter((r) => r.unit === wanted) : [];
+    const candidates = unitMatches.length ? unitMatches : pool;
+    const specificity = (r: any) => (r.rentalModel ? 2 : 0) + (r.tripType ? 1 : 0);
+    const rule = [...candidates].sort((a, b) => specificity(b) - specificity(a))[0];
     const units = Number.isFinite(Number(input.units)) && Number(input.units) > 0
       ? Number(input.units)
       : Math.max(1, Number(rule.minUnits) || 1);

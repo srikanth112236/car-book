@@ -6,7 +6,8 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
 import { useBranchStore } from '@/app/branch-store';
 import type { WizardApi } from '@/features/bookings/hooks/useBookingWizard';
-import { ASSET_CLASS_SELECT_OPTIONS, defaultCategoryForAssetClass } from '@/features/catalog/taxonomy';
+import { ASSET_CLASS_SELECT_OPTIONS, TRIP_TYPES, bookingTypeForTripType, defaultCategoryForAssetClass, normalizeTripType } from '@/features/catalog/taxonomy';
+import { useServiceOfferings } from '@/features/catalog/hooks/useServiceOfferings';
 
 /**
  * Trip fields adapt to the booking type AND the asset class:
@@ -22,10 +23,22 @@ import { ASSET_CLASS_SELECT_OPTIONS, defaultCategoryForAssetClass } from '@/feat
 export function TripSection({ wizard }: { wizard: WizardApi }) {
   const { state, patch } = wizard;
   const type = state.bookingType;
-  const needsReturn = type === 'round-trip' || type === 'outstation';
+  const { data: catalogue } = useServiceOfferings();
+  const enabledOfferings = (catalogue?.offerings ?? []).filter((entry) => entry.enabled);
+  const selectedOffering = enabledOfferings.find((entry) => entry.rentalModel === state.rentalModel) ?? null;
+  const canonicalTrip = normalizeTripType(state.tripType);
+  const tripTypeOptions = (selectedOffering
+    ? selectedOffering.tripTypes
+    : Array.from(new Set(enabledOfferings.flatMap((entry) => entry.tripTypes)))
+  ).map((code) => ({ value: code, label: TRIP_TYPES.find((entry) => entry.code === code)?.shortLabel ?? code }));
+  const needsReturn = type === 'round-trip' || type === 'outstation' || canonicalTrip === 'round-trip' || canonicalTrip === 'outstation-roundtrip';
   const needsEnd = needsReturn || type === 'manual/custom';
-  const isAirport = type === 'airport transfer';
-  const isLocal = type === 'local package' || type === 'hourly';
+  const isAirport = type === 'airport transfer' || Boolean(canonicalTrip && canonicalTrip.startsWith('airport-'));
+  const isLocal = type === 'local package' || type === 'hourly' || canonicalTrip === 'local-hourly' || canonicalTrip === 'local-package';
+  const isEvent = canonicalTrip === 'event' || state.rentalModel === 'wedding';
+  const isTour = canonicalTrip === 'tour' || state.rentalModel === 'tourPackage';
+  const isCorporate = state.rentalModel === 'corporate' || ['corporate-daily', 'monthly-billing', 'employee-shuttle'].includes(canonicalTrip || '');
+  const isStaffRoute = canonicalTrip === 'staff-route' || (state.rentalModel === 'busStaff' && canonicalTrip !== 'tour');
   const cls = state.assetClass;
   const isBus = cls === 'bus';
   const isTruck = cls === 'truck';
@@ -45,6 +58,56 @@ export function TripSection({ wizard }: { wizard: WizardApi }) {
 
   return (
     <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label htmlFor="bw-rental-model" className="field-label">Rental model</label>
+          <Select
+            id="bw-rental-model"
+            value={state.rentalModel}
+            onChange={(v) => {
+              const offering = enabledOfferings.find((entry) => entry.rentalModel === v);
+              const firstTrip = offering?.tripTypes[0] ?? '';
+              const vehicleOk = !offering || offering.assetClasses.some((code) => code === cls);
+              const nextClass = offering && !vehicleOk ? offering.assetClasses[0] || cls : cls;
+              patch({
+                rentalModel: v,
+                tripType: firstTrip,
+                bookingType: firstTrip ? bookingTypeForTripType(firstTrip) : state.bookingType,
+                ...(offering && !vehicleOk
+                  ? {
+                      assetClass: nextClass,
+                      vehicleCategory: defaultCategoryForAssetClass(nextClass),
+                      vehicleId: '',
+                      packageId: '',
+                      rateCardId: '',
+                      rateUnit: '',
+                      units: '',
+                    }
+                  : {}),
+              });
+            }}
+            options={enabledOfferings.map((entry) => ({ value: entry.rentalModel, label: entry.label }))}
+            placeholder="All enabled services"
+          />
+          <p className="mt-1 text-xs text-ink-mute">
+            Only services enabled in Settings → Services &amp; pricing can be booked.
+          </p>
+        </div>
+        <div>
+          <label htmlFor="bw-trip-type" className="field-label">Trip type</label>
+          <Select
+            id="bw-trip-type"
+            value={state.tripType}
+            onChange={(v) => patch({ tripType: v, bookingType: v ? bookingTypeForTripType(v) : state.bookingType })}
+            options={tripTypeOptions}
+            placeholder={state.rentalModel ? 'Choose trip type' : 'Any offered trip type'}
+            disabled={!enabledOfferings.length}
+          />
+          <p className="mt-1 text-xs text-ink-mute">
+            Trip types follow the selected service catalogue.
+          </p>
+        </div>
+      </div>
       <div>
         <label htmlFor="bw-class" className="field-label">Asset class</label>
         <Select
@@ -149,6 +212,42 @@ export function TripSection({ wizard }: { wizard: WizardApi }) {
           <p className="rounded-md bg-brand-50 p-3 text-sm text-brand-700 sm:col-span-2">
             Local {type === 'hourly' ? 'hourly' : 'package'} ride — set hours in the next step; billing follows the chosen plan or rate card.
           </p>
+        )}
+        {isEvent && (
+          <>
+            <div>
+              <label htmlFor="bw-venue" className="field-label">Event venue</label>
+              <Input id="bw-venue" value={state.eventVenue} onChange={(e) => patch({ eventVenue: e.target.value })} placeholder="Venue / function hall" />
+            </div>
+            <div>
+              <label htmlFor="bw-guests" className="field-label">Guest count</label>
+              <Input id="bw-guests" type="number" min={1} value={state.guestCount} onChange={(e) => patch({ guestCount: e.target.value })} placeholder="e.g. 120" />
+            </div>
+          </>
+        )}
+        {isTour && (
+          <div className="sm:col-span-2">
+            <label htmlFor="bw-itinerary" className="field-label">Tour itinerary</label>
+            <Textarea id="bw-itinerary" rows={3} value={state.itinerary} onChange={(e) => patch({ itinerary: e.target.value })} placeholder="Day 1 … Day 2 …" />
+          </div>
+        )}
+        {isCorporate && (
+          <>
+            <div>
+              <label htmlFor="bw-po" className="field-label">PO number</label>
+              <Input id="bw-po" value={state.poNumber} onChange={(e) => patch({ poNumber: e.target.value })} placeholder="Company PO / billing reference" />
+            </div>
+            <div>
+              <label htmlFor="bw-cc" className="field-label">Cost centre</label>
+              <Input id="bw-cc" value={state.costCentre} onChange={(e) => patch({ costCentre: e.target.value })} placeholder="Department / cost centre" />
+            </div>
+          </>
+        )}
+        {isStaffRoute && (
+          <div className="sm:col-span-2">
+            <label htmlFor="bw-route-name" className="field-label">Route / shift name</label>
+            <Input id="bw-route-name" value={state.routeName} onChange={(e) => patch({ routeName: e.target.value })} placeholder="e.g. Miyapur – Hitech City morning shift" />
+          </div>
         )}
         <div className="sm:col-span-2">
           <label htmlFor="bw-notes" className="field-label">Trip notes</label>

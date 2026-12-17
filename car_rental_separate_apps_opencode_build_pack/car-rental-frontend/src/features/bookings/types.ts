@@ -8,6 +8,8 @@ export interface RentalPackage {
   name: string;
   vehicleCategory: string;
   tripType?: string;
+  assetClass?: string;
+  rentalModel?: string;
   hours: number;
   km: number;
   basePrice: number;

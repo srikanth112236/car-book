@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, isValidObjectId } from 'mongoose';
 import * as crypto from 'crypto';
@@ -18,6 +18,8 @@ import { BookingsService } from '../bookings/bookings.service';
 import { FinanceService } from '../finance/finance.service';
 import { CrmService } from '../crm/crm.service';
 import { ContentService } from '../content/content.service';
+import { ServiceOfferingsService } from '../catalog/service-offerings.service';
+import { isBookable } from '../catalog/bookability';
 
 type GuestPayload = { bookingId: string; companyId: string; exp: number; scope?: 'guest' | 'tracking' };
 
@@ -39,6 +41,7 @@ export class PublicBookingService {
     private readonly finance: FinanceService,
     private readonly crm: CrmService,
     private readonly content: ContentService,
+    @Optional() private readonly serviceOfferings?: ServiceOfferingsService,
   ) {}
 
   private secret(): string {
@@ -397,8 +400,20 @@ export class PublicBookingService {
             ],
           },
         ],
-      }).select('name vehicleCategory assetClass rateUnit hours km basePrice extraKmRate extraHourRate minUnits mobilisationFee securityDeposit driverPerDay').sort({ basePrice: 1 }).limit(30).lean(),
+      }).select('name vehicleCategory assetClass rateUnit hours km basePrice extraKmRate extraHourRate minUnits mobilisationFee securityDeposit driverPerDay rentalModel tripType').sort({ basePrice: 1 }).limit(30).lean(),
     ]);
+    // Public availability only lists packages for services the tenant offers.
+    let bookablePackages: any[] = packages as any[];
+    if (this.serviceOfferings) {
+      const { offerings } = await this.serviceOfferings.list({ companyId: tenant.companyId } as AuthUser);
+      bookablePackages = bookablePackages.filter((pkg) =>
+        isBookable(offerings, {
+          rentalModel: pkg.rentalModel,
+          tripType: pkg.tripType,
+          assetClass: input.assetClass ?? pkg.assetClass,
+        }),
+      );
+    }
     return {
       company: { companyId: tenant.companyId, name: tenant.name, slug: tenant.slug },
       branch: { id: String(branch._id), name: branch.name, city: branch.city, timezone: branch.timezone },
@@ -414,7 +429,7 @@ export class PublicBookingService {
         pricePerDay: v.pricePerDay,
         image: v.mainImage,
       })),
-      packages,
+      packages: bookablePackages,
     };
   }
 

@@ -4,6 +4,8 @@ import { bookingTypeForTripType } from '@/features/catalog/taxonomy';
 
 export interface WizardState {
   bookingType: string;
+  rentalModel: string;
+  tripType: string;
   customerId: string;
   leadId: string;
   pickup: string;
@@ -19,6 +21,12 @@ export interface WizardState {
   rateUnit: string;
   units: string;
   passengers: string;
+  eventVenue: string;
+  guestCount: string;
+  poNumber: string;
+  costCentre: string;
+  itinerary: string;
+  routeName: string;
   manifestText: string;
   stopsText: string;
   consignor: string;
@@ -49,6 +57,8 @@ export interface WizardState {
 
 export const EMPTY_WIZARD: WizardState = {
   bookingType: 'one-way',
+  rentalModel: '',
+  tripType: '',
   customerId: '',
   leadId: '',
   pickup: '',
@@ -64,6 +74,12 @@ export const EMPTY_WIZARD: WizardState = {
   rateUnit: '',
   units: '',
   passengers: '',
+  eventVenue: '',
+  guestCount: '',
+  poNumber: '',
+  costCentre: '',
+  itinerary: '',
+  routeName: '',
   manifestText: '',
   stopsText: '',
   consignor: '',
@@ -146,6 +162,12 @@ export function buildTrip(state: WizardState): Record<string, any> {
     ...(state.returnAt ? { returnAt: new Date(state.returnAt).toISOString() } : {}),
     ...(state.flightNumber ? { flightNumber: state.flightNumber } : {}),
     ...(state.passengers ? { passengers: Number(state.passengers) } : {}),
+    ...(state.eventVenue.trim() ? { eventVenue: state.eventVenue.trim() } : {}),
+    ...(state.guestCount.trim() ? { guestCount: Number(state.guestCount) } : {}),
+    ...(state.poNumber.trim() ? { poNumber: state.poNumber.trim() } : {}),
+    ...(state.costCentre.trim() ? { costCentre: state.costCentre.trim() } : {}),
+    ...(state.itinerary.trim() ? { itinerary: state.itinerary.trim() } : {}),
+    ...(state.routeName.trim() ? { routeName: state.routeName.trim() } : {}),
     ...(manifest.length ? { manifest } : {}),
     ...(stops.length ? { stops } : {}),
     ...(state.containerNumber ? { containerNumber: state.containerNumber } : {}),

@@ -47,6 +47,8 @@ export class Booking {
   @Prop() quoteId?: string;
   @Prop({ required: true }) bookingType: string;
   @Prop() assetClass?: string;
+  @Prop({ index: true }) rentalModel?: string;
+  @Prop() tripType?: string;
   @Prop() templateCode?: string;
   @Prop({ type: Object, required: true }) trip: Record<string, any>;
   @Prop({ type: [Object], default: [] }) stops?: Record<string, any>[];

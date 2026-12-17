@@ -12,6 +12,9 @@ import { useVehicleAvailability } from '@/features/bookings/hooks/useVehicleAvai
 import type { WizardApi } from '@/features/bookings/hooks/useBookingWizard';
 import { classFromCategory } from '@/features/bookings/hooks/useBookingWizard';
 import { useBranchStore } from '@/app/branch-store';
+import { useServiceOfferings } from '@/features/catalog/hooks/useServiceOfferings';
+import { packageBookability } from '@/features/catalog/bookability';
+import { normalizeTripType } from '@/features/catalog/taxonomy';
 
 const CATEGORIES = [
   'Hatchback', 'Sedan', 'SUV', 'Luxury', 'Tempo', 'Bus',
@@ -509,17 +512,32 @@ export function PackageSection({ wizard }: { wizard: WizardApi }) {
   );
 
   const targets = [state.vehicleCategory, selectedVehicleCategory].filter(Boolean);
-  const all = ((packages as any[]) ?? []).filter((p: any) => p.active !== false);
+  const { data: catalogue } = useServiceOfferings();
+  const offerings = catalogue?.offerings ?? [];
+  const enabledPackages = ((packages as any[]) ?? []).filter((p: any) => p.active !== false);
+  const matchesChosenService = (p: any) => {
+    if (state.rentalModel && p.rentalModel && p.rentalModel !== state.rentalModel) return false;
+    if (state.tripType && p.rentalModel && p.tripType) {
+      const pkgTrip = normalizeTripType(p.tripType);
+      if (pkgTrip && pkgTrip !== normalizeTripType(state.tripType)) return false;
+    }
+    return true;
+  };
+  const all = enabledPackages.filter(
+    (p: any) => matchesChosenService(p) && (offerings.length ? packageBookability(p, offerings).bookable : true),
+  );
   const relevant =
     targets.length === 0
       ? all
       : all.filter((p: any) => targets.some((t) => matchPackageCategory(p.vehicleCategory, t)));
 
-  const selectedPkg = (all as any[]).find((p: any) => p._id === state.packageId) ?? null;
+  const selectedPkg = (enabledPackages as any[]).find((p: any) => p._id === state.packageId) ?? null;
+  const selectedBookable = !selectedPkg || !offerings.length || packageBookability(selectedPkg, offerings).bookable;
   const staleSelection =
     Boolean(state.packageId && selectedPkg) &&
-    targets.length > 0 &&
-    !targets.some((t) => matchPackageCategory(selectedPkg.vehicleCategory, t));
+    ((targets.length > 0 && !targets.some((t) => matchPackageCategory(selectedPkg.vehicleCategory, t))) ||
+      !selectedBookable ||
+      !matchesChosenService(selectedPkg));
   // If a stale plan is selected (e.g. category switched), drop it so pricing
   // never quotes against the wrong family.
   useEffect(() => {

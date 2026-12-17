@@ -17,6 +17,9 @@ import { Icon } from '@/shared/components/ui/Icon';
 import { useToast } from '@/shared/components/feedback/Toast';
 import { AccessDenied } from '@/shared/components/feedback/AccessDenied';
 import type { Lead } from '@/features/leads/types';
+import { useServiceOfferings } from '@/features/catalog/hooks/useServiceOfferings';
+import { packageBookability } from '@/features/catalog/bookability';
+import { TRIP_TYPES, normalizeTripType } from '@/features/catalog/taxonomy';
 
 const CATEGORIES = [
   { value: 'Hatchback', label: 'Hatchback (Swift, i20)' },
@@ -41,6 +44,16 @@ export function QuoteCreatePage() {
   const { activeBranchId, activeBranchName } = useBranchStore();
   const { data: packages, isLoading: loadingPackages } = usePackages(activeBranchId);
   const { mutateAsync: createQuote, isPending: creatingQuote } = useCreateQuote();
+  const { data: catalogue } = useServiceOfferings();
+  const offerings = catalogue?.offerings ?? [];
+  const enabledOfferings = offerings.filter((entry) => entry.enabled);
+  const [rentalModel, setRentalModel] = useState('');
+  const [tripType, setTripType] = useState('');
+  const selectedOffering = enabledOfferings.find((entry) => entry.rentalModel === rentalModel) ?? null;
+  const quoteTripOptions = (selectedOffering
+    ? selectedOffering.tripTypes
+    : Array.from(new Set(enabledOfferings.flatMap((entry) => entry.tripTypes)))
+  ).map((code) => ({ value: code, label: TRIP_TYPES.find((entry) => entry.code === code)?.shortLabel ?? code }));
 
   // Form states
   const [selectedLeadId, setSelectedLeadId] = useState<string>(leadIdParam);
@@ -143,8 +156,14 @@ export function QuoteCreatePage() {
       for (const t of toks(target)) if (at.has(t)) return true;
       return false;
     };
-    return packages.filter((p) => match(p.vehicleCategory, vehicleCategory));
-  }, [packages, vehicleCategory]);
+    return packages.filter(
+      (p) =>
+        match(p.vehicleCategory, vehicleCategory) &&
+        (offerings.length ? packageBookability(p, offerings).bookable : true) &&
+        (!rentalModel || !p.rentalModel || p.rentalModel === rentalModel) &&
+        (!tripType || !p.rentalModel || !p.tripType || normalizeTripType(p.tripType) === normalizeTripType(tripType)),
+    );
+  }, [packages, vehicleCategory, offerings, rentalModel, tripType]);
 
   // When package selection changes
   const selectedPackage = useMemo(() => {
@@ -229,6 +248,8 @@ export function QuoteCreatePage() {
         branchId: activeBranchId === 'all' ? undefined : activeBranchId,
         vehicleCategory,
         packageId: packageId || undefined,
+        rentalModel: rentalModel || undefined,
+        tripType: tripType || undefined,
         withDriver,
         trip: {
           pickup,
@@ -468,6 +489,33 @@ export function QuoteCreatePage() {
             </CardTitle>
 
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="field-label">Rental model</label>
+                <Select
+                  value={rentalModel}
+                  onChange={(v) => {
+                    setRentalModel(v);
+                    const offering = enabledOfferings.find((entry) => entry.rentalModel === v);
+                    setTripType(offering?.tripTypes[0] ?? '');
+                    setPackageId('');
+                  }}
+                  placeholder="All enabled services"
+                  options={enabledOfferings.map((entry) => ({ value: entry.rentalModel, label: entry.label }))}
+                />
+              </div>
+              <div>
+                <label className="field-label">Trip type</label>
+                <Select
+                  value={tripType}
+                  onChange={(v) => {
+                    setTripType(v);
+                    setPackageId('');
+                  }}
+                  placeholder={rentalModel ? 'Choose trip type' : 'Any offered trip type'}
+                  options={quoteTripOptions}
+                  disabled={!enabledOfferings.length}
+                />
+              </div>
               <div className="sm:col-span-2">
                 <label className="field-label">Rental Package Plan</label>
                 <Select

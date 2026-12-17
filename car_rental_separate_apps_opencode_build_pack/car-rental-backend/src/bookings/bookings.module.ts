@@ -37,6 +37,7 @@ import { ProjectSite, ProjectSiteSchema } from '../fleet/schemas/project-site.sc
 import { RateCardService } from './rate-card.service';
 import { BookingTemplateService } from './booking-templates.service';
 import { RateCardController } from './rate-card.controller';
+import { CatalogModule } from '../catalog/catalog.module';
 
 @Module({
   imports: [
@@ -68,6 +69,7 @@ import { RateCardController } from './rate-card.controller';
     ContractsModule,
     UploadsModule,
     BookingStateModule,
+    CatalogModule,
   ],
   providers: [BookingsService, PricingService, CounterService, RateCardService, BookingTemplateService, WaitlistService, RecurringBookingService],
   controllers: [BookingsController, RateCardController],

@@ -187,6 +187,8 @@ export function BookingCreatePage() {
     const trip = buildTrip(s);
     return {
       bookingType: s.bookingType,
+      rentalModel: s.rentalModel || undefined,
+      tripType: s.tripType || undefined,
       // Stamp the active hub so hub-scoped staff see their bookings.
       branchId: activeBranchId && activeBranchId !== 'all' ? activeBranchId : undefined,
       trip,

@@ -7,6 +7,8 @@ export class CreatePackageDto {
   @ApiProperty() @IsString() name: string;
   @ApiProperty() @IsString() vehicleCategory: string;
   @ApiProperty({ required: false }) @IsOptional() @IsString() assetClass?: string;
+  @ApiProperty({ required: false, description: 'Rental model code (catalog), e.g. selfDrive, airportTransfer.' })
+  @IsOptional() @IsString() rentalModel?: string;
   @ApiProperty({ required: false, enum: ['hour', 'day', 'month', 'km', 'ton', 'lift'] }) @IsOptional() @IsIn(['hour', 'day', 'month', 'km', 'ton', 'lift']) rateUnit?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsNumber() @Min(0) minUnits?: number;
   @ApiProperty({ required: false }) @IsOptional() @IsNumber() @Min(0) mobilisationFee?: number;
@@ -30,6 +32,8 @@ export class CreateQuoteDto {
   @ApiProperty() @IsObject() trip: Record<string, any>;
   @ApiProperty() @IsString() vehicleCategory: string;
   @ApiProperty({ required: false }) @IsOptional() @IsString() assetClass?: string;
+  @ApiProperty({ required: false, description: 'Rental model code (catalog).' }) @IsOptional() @IsString() rentalModel?: string;
+  @ApiProperty({ required: false, description: 'Trip type code or legacy label.' }) @IsOptional() @IsString() tripType?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsString() rateCardId?: string;
   @ApiProperty({ required: false, enum: ['hour', 'day', 'week', 'month', 'km', 'ton', 'lift', 'trip'] }) @IsOptional() @IsIn(['hour', 'day', 'week', 'month', 'km', 'ton', 'lift', 'trip']) rateUnit?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsArray() stops?: any[];
@@ -59,6 +63,8 @@ export class CreateBookingDto {
   @ApiProperty() @IsString() bookingType: string;
   @ApiProperty() @IsObject() trip: Record<string, any>;
   @ApiProperty({ required: false }) @IsOptional() @IsString() assetClass?: string;
+  @ApiProperty({ required: false, description: 'Rental model code (catalog).' }) @IsOptional() @IsString() rentalModel?: string;
+  @ApiProperty({ required: false, description: 'Trip type code or legacy label.' }) @IsOptional() @IsString() tripType?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsString() rateCardId?: string;
   @ApiProperty({ required: false, enum: ['hour', 'day', 'week', 'month', 'km', 'ton', 'lift', 'trip'] }) @IsOptional() @IsIn(['hour', 'day', 'week', 'month', 'km', 'ton', 'lift', 'trip']) rateUnit?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsArray() stops?: any[];

@@ -20,6 +20,8 @@ import { useToast } from '@/shared/components/feedback/Toast';
 import { ApiError } from '@/lib/api-client';
 import { inr } from '@/lib/format';
 import type { RentalPackage } from '@/features/bookings/types';
+import { useServiceOfferings } from '@/features/catalog/hooks/useServiceOfferings';
+import { packageBookability } from '@/features/catalog/bookability';
 
 /** Effective per-day cost of a plan (base spread over its days + driver/day). */
 export function planPerDay(p: RentalPackage): { basePerDay: number; driverPerDay: number } {
@@ -35,6 +37,8 @@ export function PackagesPage() {
   const [editing, setEditing] = useState<RentalPackage | null>(null);
   const [vehicleId, setVehicleId] = useState('');
   const canManage = can('settings.manage');
+  const { data: catalogue } = useServiceOfferings();
+  const offerings = catalogue?.offerings ?? [];
   const { activeBranchId, activeBranchName } = useBranchStore();
 
   const { data, isLoading, error, refetch } = useQuery({
@@ -144,6 +148,8 @@ export function PackagesPage() {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {plans.map((p) => {
             const perDay = planPerDay(p);
+            const bookability = offerings.length ? packageBookability(p, offerings) : null;
+            const notBookable = Boolean(bookability && !bookability.bookable && p.active !== false);
             return (
             <Card key={p._id}>
               <div className="flex items-start justify-between gap-2">
@@ -151,10 +157,23 @@ export function PackagesPage() {
                   <CardTitle>{p.name}</CardTitle>
                   <CardDescription>
                     {p.vehicleCategory} {p.tripType ? `• ${p.tripType}` : '• All Trips'}
+                    {p.rentalModel ? ` • ${p.rentalModel}` : ''}
                   </CardDescription>
                 </div>
-                <Badge tone={p.active === false ? 'neutral' : 'ok'}>{p.active === false ? 'Hidden' : 'Live'}</Badge>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  <Badge tone={p.active === false ? 'neutral' : 'ok'}>{p.active === false ? 'Hidden' : 'Live'}</Badge>
+                  {notBookable && (
+                    <span title={bookability?.reason ?? undefined}>
+                      <Badge tone="danger">Not bookable</Badge>
+                    </span>
+                  )}
+                </div>
               </div>
+              {notBookable && (
+                <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] leading-snug text-rose-700">
+                  {bookability?.reason}
+                </p>
+              )}
               <dl className="mt-3 space-y-1.5 text-sm">
                 <div className="flex justify-between"><dt className="text-ink-mute">Base</dt><dd className="font-bold">{inr(p.basePrice)}</dd></div>
                 <div className="flex justify-between"><dt className="text-ink-mute">Includes</dt><dd>{p.hours}h · {p.km}km</dd></div>

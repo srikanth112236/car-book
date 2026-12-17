@@ -263,6 +263,8 @@ export interface QuoteInput {
   trip: Record<string, unknown>;
   vehicleCategory: string;
   assetClass?: string;
+  rentalModel?: string;
+  tripType?: string;
   bookingType?: string;
   packageId?: string;
   rateCardId?: string;
@@ -291,6 +293,8 @@ export interface BookingInput {
   bookingType: string;
   trip: Record<string, unknown>;
   assetClass?: string;
+  rentalModel?: string;
+  tripType?: string;
   rateCardId?: string;
   rateUnit?: string;
   units?: number;
@@ -330,6 +334,8 @@ export const packagesApi = {
   create: (input: {
     name: string;
     vehicleCategory: string;
+    assetClass?: string;
+    rentalModel?: string;
     tripType?: string;
     hours: number;
     km: number;

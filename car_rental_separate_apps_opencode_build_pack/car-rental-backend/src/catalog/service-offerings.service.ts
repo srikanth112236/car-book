@@ -25,6 +25,7 @@ import {
   rentalModelDef,
   type ServiceOfferingDefaults,
 } from './offering-defaults';
+import { resolveBookable, type BookabilityInput, type BookabilityResolution } from './bookability';
 
 export interface ServiceOfferingView {
   rentalModel: RentalModelCode;
@@ -148,6 +149,15 @@ export class ServiceOfferingsService {
       offerings,
       summary: { total: offerings.length, enabled: offerings.filter((offering) => offering.enabled).length },
     };
+  }
+
+  /**
+   * Strict asset-class × model × trip-type gate for new quotes, packages and
+   * bookings. Existing documents are never touched.
+   */
+  async assertBookable(companyId: string, input: BookabilityInput): Promise<BookabilityResolution> {
+    const { offerings } = await this.list({ companyId } as AuthUser);
+    return resolveBookable({ offerings, ...input });
   }
 
   private normalizeCodeList<T extends string>(

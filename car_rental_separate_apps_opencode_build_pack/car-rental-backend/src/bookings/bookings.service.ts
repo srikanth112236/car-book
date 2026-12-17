@@ -6,6 +6,7 @@ import {
   Logger,
   NotFoundException,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -70,6 +71,8 @@ import { VehicleBlock, VehicleBlockDocument } from '../fleet/schemas/vehicle-blo
 import { ProjectSite, ProjectSiteDocument } from '../fleet/schemas/project-site.schema';
 import { Discount, DiscountDocument } from '../finance/schemas/discount.schema';
 import { DepositTransaction, DepositTransactionDocument } from '../finance/schemas/deposit-transaction.schema';
+import { ServiceOfferingsService } from '../catalog/service-offerings.service';
+import type { BookabilityInput, BookabilityResolution } from '../catalog/bookability';
 
 const ACTIVE_BOOKING_STATUSES = [
   'Pending', 'Confirmed', 'Driver Assigned', 'Driver Accepted',
@@ -114,6 +117,7 @@ export class BookingsService implements OnModuleInit {
     private readonly state: BookingStateService,
     private readonly storage: StorageProvider,
     private readonly localeResolver: LocaleResolverService,
+    @Optional() private readonly serviceOfferings?: ServiceOfferingsService,
   ) {}
 
   async onModuleInit() {
@@ -274,11 +278,116 @@ export class BookingsService implements OnModuleInit {
     }
   }
 
-  createPackage(user: AuthUser, dto: CreatePackageDto) {
+  /** Strict catalogue gate; optional injection keeps legacy unit harnesses working. */
+  private async assertBookableOrSkip(companyId: string, input: BookabilityInput): Promise<BookabilityResolution> {
+    if (!this.serviceOfferings) return { rentalModel: undefined, tripType: undefined, assetClass: undefined };
+    return this.serviceOfferings.assertBookable(companyId, input);
+  }
+
+  /**
+   * Single pricing resolver shared by quotes and bookings (staff, express,
+   * portal, public and recurring flows all funnel through these two).
+   */
+  private async resolveDocumentPricing(params: {
+    user: AuthUser;
+    branchId: string;
+    assetClass: string;
+    customerId?: string;
+    package: any | null;
+    card: any | null;
+    dto: any;
+    routeStops: number;
+    routeKm: number;
+    couponMeta: Record<string, any>;
+    rentalModel?: string;
+    tripType?: string;
+  }): Promise<{ priced: any; coupon: any; usageTerms: any }> {
+    const { user, branchId, assetClass, customerId, package: pkg, card, dto, routeStops, routeKm, couponMeta, rentalModel, tripType } = params;
+    const taxRate = await this.serverTaxRate(user.companyId, branchId);
+    const compute = (discount: number): any =>
+      card
+        ? this.rateCards.quote({
+            companyId: user.companyId,
+            branchId,
+            assetClass,
+            customerId,
+            rateCardId: String(card._id),
+            rateUnit: dto.rateUnit,
+            rentalModel,
+            tripType,
+            units: dto.units,
+            estimatedKm: dto.estimatedKm,
+            estimatedHours: dto.estimatedHours,
+            driverDays: dto.driverDays,
+            toll: dto.toll,
+            parking: dto.parking,
+            nightCharge: dto.nightCharge,
+            routeStops,
+            routeKm,
+            discount,
+            taxRate,
+          }, card)
+        : this.pricing.calculate({
+            packageBasePrice: pkg?.basePrice ?? 0,
+            includedKm: pkg?.km ?? 0,
+            includedHours: pkg?.hours ?? 0,
+            extraKmRate: pkg?.extraKmRate ?? 0,
+            extraHourRate: pkg?.extraHourRate ?? 0,
+            estimatedKm: dto.estimatedKm ?? pkg?.km ?? 0,
+            estimatedHours: dto.estimatedHours ?? pkg?.hours ?? 0,
+            rateUnit: pkg?.rateUnit as any,
+            units: dto.units,
+            minUnits: pkg?.minUnits,
+            mobilisationFee: pkg?.mobilisationFee,
+            driverCharge: dto.driverCharge ?? pkg?.driverAllowance ?? 0,
+            driverPerDay: pkg?.driverPerDay ?? 0,
+            driverDays: dto.driverDays ?? 0,
+            withDriver: dto.withDriver !== false,
+            toll: dto.toll,
+            parking: dto.parking,
+            airportFee: dto.airportFee,
+            nightCharge: dto.nightCharge,
+            routeStops,
+            perStopFee: pkg?.perStopFee ?? 0,
+            routeKm,
+            routeKmRate: pkg?.routeKmRate ?? 0,
+            customCharges: dto.customCharges,
+            discount,
+            taxRate,
+          });
+    const pricedBase = compute(0);
+    const coupon = await this.resolveCouponDiscount(user.companyId, dto.discountCode, pricedBase.subtotal, couponMeta);
+    const priced = coupon.discount > 0 ? compute(coupon.discount) : pricedBase;
+    const usageTerms = card
+      ? (priced as any).usageTerms || (pricedBase as any).usageTerms
+      : pkg
+        ? {
+            source: 'package',
+            unit: pkg.rateUnit,
+            includedKm: Number(pkg.km) || 0,
+            includedHours: Number(pkg.hours) || 0,
+            extraKmRate: Number(pkg.extraKmRate) || 0,
+            extraHourRate: Number(pkg.extraHourRate) || 0,
+          }
+        : null;
+    return { priced, coupon, usageTerms };
+  }
+
+  private packageBookabilityInput(pkg: any, patch: Partial<CreatePackageDto> = {}): BookabilityInput {
+    return {
+      rentalModel: patch.rentalModel ?? pkg?.rentalModel,
+      tripType: patch.tripType ?? pkg?.tripType,
+      assetClass: patch.assetClass ?? pkg?.assetClass ?? 'car',
+    };
+  }
+
+  async createPackage(user: AuthUser, dto: CreatePackageDto) {
     const branchId = dto.branchId || (!user.allBranches ? user.branchIds?.[0] : undefined);
     if (branchId) assertBranchAccess(user, branchId);
+    const bookability = await this.assertBookableOrSkip(user.companyId, this.packageBookabilityInput(null, dto));
     return this.packages.create({
       ...dto,
+      rentalModel: bookability.rentalModel ?? dto.rentalModel,
       branchId,
       companyId: user.companyId,
       driverAllowance: dto.driverAllowance ?? 0,
@@ -314,6 +423,12 @@ export class BookingsService implements OnModuleInit {
   async updatePackage(user: AuthUser, id: string, dto: Partial<CreatePackageDto> & { active?: boolean }) {
     const p = await this.loadPackageForWrite(user, id);
     if (dto.branchId && dto.branchId !== p.branchId) assertBranchAccess(user, dto.branchId);
+    const checkCombination =
+      dto.rentalModel !== undefined || dto.tripType !== undefined || dto.assetClass !== undefined || dto.active !== false;
+    if (checkCombination) {
+      const bookability = await this.assertBookableOrSkip(user.companyId, this.packageBookabilityInput(p, dto));
+      if (bookability.rentalModel) p.rentalModel = bookability.rentalModel;
+    }
     Object.assign(p, dto);
     await p.save();
     return p;
@@ -415,6 +530,12 @@ export class BookingsService implements OnModuleInit {
 
     const assetClass = dto.assetClass || pkg?.assetClass ||
       this.templates.classFromCategory(pkg?.vehicleCategory || dto.vehicleCategory);
+    const bookability = await this.assertBookableOrSkip(user.companyId, {
+      rentalModel: dto.rentalModel ?? pkg?.rentalModel,
+      tripType: dto.tripType ?? (dto.trip as any)?.tripType ?? pkg?.tripType,
+      assetClass,
+      bookingType: dto.bookingType,
+    });
     const template = this.templates.validate(assetClass, dto);
     const branchCfg = await this.branchConfig.resolve(user.companyId, targetBranchId);
     const configuredCardId =
@@ -428,6 +549,8 @@ export class BookingsService implements OnModuleInit {
           assetClass,
           customerId,
           rateCardId: dto.rateCardId || configuredCardId,
+          rentalModel: bookability.rentalModel,
+          tripType: bookability.tripType,
         });
       } catch (e) {
         if (dto.rateCardId) throw e;
@@ -437,6 +560,8 @@ export class BookingsService implements OnModuleInit {
           branchId: targetBranchId,
           assetClass,
           customerId,
+          rentalModel: bookability.rentalModel,
+          tripType: bookability.tripType,
         });
       }
     }
@@ -445,119 +570,20 @@ export class BookingsService implements OnModuleInit {
     const routeKm = Array.isArray(quoteStops)
       ? quoteStops.reduce((sum: number, stop: any) => sum + Math.max(0, Number(stop?.distanceKm ?? stop?.km ?? 0)), 0)
       : 0;
-    const pricedBase = card
-      ? this.rateCards.quote({
-          companyId: user.companyId,
-          branchId: targetBranchId,
-          assetClass,
-          customerId,
-          rateCardId: String(card._id),
-          rateUnit: dto.rateUnit,
-          units: dto.units,
-          estimatedKm: dto.estimatedKm,
-          estimatedHours: dto.estimatedHours,
-          driverDays: dto.driverDays,
-          toll: dto.toll,
-          parking: dto.parking,
-          nightCharge: dto.nightCharge,
-          routeStops,
-          routeKm,
-          discount: 0,
-          taxRate: await this.serverTaxRate(user.companyId, targetBranchId),
-        }, card)
-      : this.pricing.calculate({
-          packageBasePrice: pkg?.basePrice ?? 0,
-          includedKm: pkg?.km ?? 0,
-          includedHours: pkg?.hours ?? 0,
-          extraKmRate: pkg?.extraKmRate ?? 0,
-          extraHourRate: pkg?.extraHourRate ?? 0,
-          estimatedKm: dto.estimatedKm ?? pkg?.km ?? 0,
-          estimatedHours: dto.estimatedHours ?? pkg?.hours ?? 0,
-          rateUnit: pkg?.rateUnit as any,
-          units: dto.units,
-          minUnits: pkg?.minUnits,
-          mobilisationFee: pkg?.mobilisationFee,
-          driverCharge: dto.driverCharge ?? pkg?.driverAllowance ?? 0,
-          driverPerDay: pkg?.driverPerDay ?? 0,
-          driverDays: dto.driverDays ?? 0,
-          withDriver: dto.withDriver !== false,
-          toll: dto.toll, parking: dto.parking, airportFee: dto.airportFee,
-          nightCharge: dto.nightCharge,
-          routeStops,
-          perStopFee: pkg?.perStopFee ?? 0,
-          routeKm,
-          routeKmRate: pkg?.routeKmRate ?? 0,
-          customCharges: dto.customCharges,
-          discount: 0,
-          taxRate: await this.serverTaxRate(user.companyId, targetBranchId),
-        });
-    const coupon = await this.resolveCouponDiscount(
-      user.companyId,
-      dto.discountCode,
-      pricedBase.subtotal,
-      { customerId, vehicleCategory: dto.vehicleCategory, packageId: dto.packageId },
-    );
-    const priced = coupon.discount > 0
-      ? (card
-          ? this.rateCards.quote({
-              companyId: user.companyId,
-              branchId: targetBranchId,
-              assetClass,
-              customerId,
-              rateCardId: String(card._id),
-              rateUnit: dto.rateUnit,
-              units: dto.units,
-              estimatedKm: dto.estimatedKm,
-              estimatedHours: dto.estimatedHours,
-              driverDays: dto.driverDays,
-              toll: dto.toll,
-              parking: dto.parking,
-              nightCharge: dto.nightCharge,
-              routeStops,
-              routeKm,
-              discount: coupon.discount,
-              taxRate: await this.serverTaxRate(user.companyId, targetBranchId),
-            }, card)
-          : this.pricing.calculate({
-              packageBasePrice: pkg?.basePrice ?? 0,
-              includedKm: pkg?.km ?? 0,
-              includedHours: pkg?.hours ?? 0,
-              extraKmRate: pkg?.extraKmRate ?? 0,
-              extraHourRate: pkg?.extraHourRate ?? 0,
-              estimatedKm: dto.estimatedKm ?? pkg?.km ?? 0,
-              estimatedHours: dto.estimatedHours ?? pkg?.hours ?? 0,
-              rateUnit: pkg?.rateUnit as any,
-              units: dto.units,
-              minUnits: pkg?.minUnits,
-              mobilisationFee: pkg?.mobilisationFee,
-              driverCharge: dto.driverCharge ?? pkg?.driverAllowance ?? 0,
-              driverPerDay: pkg?.driverPerDay ?? 0,
-              driverDays: dto.driverDays ?? 0,
-              withDriver: dto.withDriver !== false,
-              toll: dto.toll, parking: dto.parking, airportFee: dto.airportFee,
-              nightCharge: dto.nightCharge,
-              routeStops,
-              perStopFee: pkg?.perStopFee ?? 0,
-              routeKm,
-              routeKmRate: pkg?.routeKmRate ?? 0,
-              customCharges: dto.customCharges,
-              discount: coupon.discount,
-              taxRate: await this.serverTaxRate(user.companyId, targetBranchId),
-            }))
-      : pricedBase;
-
-    const usageTerms = card
-      ? (priced as any).usageTerms || (pricedBase as any).usageTerms
-      : pkg
-        ? {
-            source: 'package',
-            unit: pkg.rateUnit,
-            includedKm: Number(pkg.km) || 0,
-            includedHours: Number(pkg.hours) || 0,
-            extraKmRate: Number(pkg.extraKmRate) || 0,
-            extraHourRate: Number(pkg.extraHourRate) || 0,
-          }
-        : null;
+    const { priced, coupon, usageTerms } = await this.resolveDocumentPricing({
+      user,
+      branchId: targetBranchId,
+      assetClass,
+      customerId,
+      package: pkg,
+      card,
+      dto,
+      routeStops,
+      routeKm,
+      couponMeta: { customerId, vehicleCategory: dto.vehicleCategory, packageId: dto.packageId },
+      rentalModel: bookability.rentalModel,
+      tripType: bookability.tripType,
+    });
 
     const quoteTaxCtx = await this.taxContext(user.companyId, targetBranchId, customerId);
     let maxExisting = 0;
@@ -592,6 +618,8 @@ export class BookingsService implements OnModuleInit {
       trip: dto.trip,
       vehicleCategory: dto.vehicleCategory,
       assetClass,
+      rentalModel: bookability.rentalModel,
+      tripType: bookability.tripType,
       templateCode: template.code,
       rateCardId: card ? String(card._id) : undefined,
       stops: dto.stops ?? dto.trip?.stops ?? [],
@@ -1456,6 +1484,8 @@ export class BookingsService implements OnModuleInit {
     let quote: any = null;
     let selectedPackage: any = null;
     let bookingAssetClass = dto.assetClass || 'car';
+    let bookingRentalModel: string | undefined;
+    let bookingTripType: string | undefined;
     let bookingTemplateCode: string | undefined;
     let bookingRateCardId: string | undefined;
     const earlyVehicle: any = dto.vehicleId
@@ -1495,6 +1525,14 @@ export class BookingsService implements OnModuleInit {
         this.templates.classFromCategory(quote.vehicleCategory);
       bookingTemplateCode = quote.templateCode || this.templates.forAssetClass(bookingAssetClass).code;
       bookingRateCardId = quote.rateCardId;
+      const quoteBookability = await this.assertBookableOrSkip(user.companyId, {
+        rentalModel: dto.rentalModel ?? (quote as any).rentalModel,
+        tripType: dto.tripType ?? (quote as any).tripType ?? (quote.trip as any)?.tripType,
+        assetClass: bookingAssetClass,
+        bookingType: dto.bookingType,
+      });
+      bookingRentalModel = quoteBookability.rentalModel;
+      bookingTripType = quoteBookability.tripType;
       this.templates.validate(bookingAssetClass, {
         ...dto,
         trip: { ...(quote.trip ?? {}), ...(dto.trip ?? {}) },
@@ -1511,6 +1549,14 @@ export class BookingsService implements OnModuleInit {
       }
       bookingAssetClass = dto.assetClass || earlyVehicle?.assetClass || pkg?.assetClass ||
         this.templates.classFromCategory(pkg?.vehicleCategory || dto.trip?.vehicleCategory);
+      const bookability = await this.assertBookableOrSkip(user.companyId, {
+        rentalModel: dto.rentalModel ?? pkg?.rentalModel,
+        tripType: dto.tripType ?? (dto.trip as any)?.tripType ?? pkg?.tripType,
+        assetClass: bookingAssetClass,
+        bookingType: dto.bookingType,
+      });
+      bookingRentalModel = bookability.rentalModel;
+      bookingTripType = bookability.tripType;
       const template = this.templates.validate(bookingAssetClass, dto);
       bookingTemplateCode = template.code;
       const branchCfg = await this.branchConfig.resolve(user.companyId, targetBranchId);
@@ -1524,6 +1570,8 @@ export class BookingsService implements OnModuleInit {
             assetClass: bookingAssetClass,
             customerId: dto.customerId,
             rateCardId: dto.rateCardId || configuredCardId,
+            rentalModel: bookability.rentalModel,
+            tripType: bookability.tripType,
           });
         } catch (e) {
           if (dto.rateCardId) throw e;
@@ -1532,6 +1580,8 @@ export class BookingsService implements OnModuleInit {
             branchId: targetBranchId,
             assetClass: bookingAssetClass,
             customerId: dto.customerId,
+            rentalModel: bookability.rentalModel,
+            tripType: bookability.tripType,
           });
         }
       }
@@ -1540,99 +1590,27 @@ export class BookingsService implements OnModuleInit {
       const routeKm = Array.isArray(bookingStops)
         ? bookingStops.reduce((sum: number, stop: any) => sum + Math.max(0, Number(stop?.distanceKm ?? stop?.km ?? 0)), 0)
         : 0;
-      const pricedBase = card
-        ? this.rateCards.quote({
-            companyId: user.companyId,
-            branchId: targetBranchId,
-            assetClass: bookingAssetClass,
-            customerId: dto.customerId,
-            rateCardId: String(card._id),
-            rateUnit: dto.rateUnit,
-            units: dto.units,
-            estimatedKm: dto.estimatedKm,
-            estimatedHours: dto.estimatedHours,
-            driverDays: dto.driverDays,
-            routeStops,
-            routeKm,
-            discount: 0,
-            taxRate: await this.serverTaxRate(user.companyId, targetBranchId),
-          }, card)
-        : this.pricing.calculate({
-            packageBasePrice: pkg?.basePrice ?? 0,
-            includedKm: pkg?.km ?? 0, includedHours: pkg?.hours ?? 0,
-            extraKmRate: pkg?.extraKmRate ?? 0, extraHourRate: pkg?.extraHourRate ?? 0,
-            estimatedKm: dto.estimatedKm ?? 0, estimatedHours: dto.estimatedHours ?? 0,
-            rateUnit: pkg?.rateUnit as any, units: dto.units, minUnits: pkg?.minUnits,
-            mobilisationFee: pkg?.mobilisationFee,
-            driverPerDay: pkg?.driverPerDay ?? 0, driverDays: dto.driverDays ?? 0,
-            withDriver: dto.withDriver !== false,
-            routeStops,
-            perStopFee: pkg?.perStopFee ?? 0,
-            routeKm,
-            routeKmRate: pkg?.routeKmRate ?? 0,
-            discount: 0,
-            taxRate: await this.serverTaxRate(user.companyId, targetBranchId),
-          });
-      const coupon = await this.resolveCouponDiscount(
-        user.companyId,
-        dto.discountCode,
-        pricedBase.subtotal,
-        {
+      const { priced, coupon, usageTerms: bookingUsageTerms } = await this.resolveDocumentPricing({
+        user,
+        branchId: targetBranchId,
+        assetClass: bookingAssetClass,
+        customerId: dto.customerId,
+        package: pkg,
+        card,
+        dto,
+        routeStops,
+        routeKm,
+        couponMeta: {
           customerId: dto.customerId,
           vehicleCategory: pkg?.vehicleCategory || dto.trip?.vehicleCategory || bookingAssetClass,
           packageId: dto.packageId,
         },
-      );
-      const priced = coupon.discount > 0
-        ? (card
-            ? this.rateCards.quote({
-                companyId: user.companyId,
-                branchId: targetBranchId,
-                assetClass: bookingAssetClass,
-                customerId: dto.customerId,
-                rateCardId: String(card._id),
-                rateUnit: dto.rateUnit,
-                units: dto.units,
-                estimatedKm: dto.estimatedKm,
-                estimatedHours: dto.estimatedHours,
-                driverDays: dto.driverDays,
-                routeStops,
-                routeKm,
-                discount: coupon.discount,
-                taxRate: await this.serverTaxRate(user.companyId, targetBranchId),
-              }, card)
-            : this.pricing.calculate({
-                packageBasePrice: pkg?.basePrice ?? 0,
-                includedKm: pkg?.km ?? 0, includedHours: pkg?.hours ?? 0,
-                extraKmRate: pkg?.extraKmRate ?? 0, extraHourRate: pkg?.extraHourRate ?? 0,
-                estimatedKm: dto.estimatedKm ?? 0, estimatedHours: dto.estimatedHours ?? 0,
-                rateUnit: pkg?.rateUnit as any, units: dto.units, minUnits: pkg?.minUnits,
-                mobilisationFee: pkg?.mobilisationFee,
-                driverPerDay: pkg?.driverPerDay ?? 0, driverDays: dto.driverDays ?? 0,
-                withDriver: dto.withDriver !== false,
-                routeStops,
-                perStopFee: pkg?.perStopFee ?? 0,
-                routeKm,
-                routeKmRate: pkg?.routeKmRate ?? 0,
-                discount: coupon.discount,
-                taxRate: await this.serverTaxRate(user.companyId, targetBranchId),
-              }))
-        : pricedBase;
+        rentalModel: bookingRentalModel,
+        tripType: bookingTripType,
+      });
       if (coupon.snapshot) discountSnapshot = coupon.snapshot;
       bookingRateCardId = card ? String(card._id) : undefined;
       pricingSnapshot = priced;
-      const bookingUsageTerms = card
-        ? (priced as any).usageTerms || (pricedBase as any).usageTerms
-        : pkg
-          ? {
-              source: 'package',
-              unit: pkg.rateUnit,
-              includedKm: Number(pkg.km) || 0,
-              includedHours: Number(pkg.hours) || 0,
-              extraKmRate: Number(pkg.extraKmRate) || 0,
-              extraHourRate: Number(pkg.extraHourRate) || 0,
-            }
-          : null;
       if (bookingUsageTerms) pricingSnapshot.usageTerms = bookingUsageTerms;
     }
 
@@ -1966,6 +1944,8 @@ export class BookingsService implements OnModuleInit {
         quoteId: dto.quoteId,
         bookingType: dto.bookingType,
         assetClass: bookingAssetClass,
+        rentalModel: bookingRentalModel,
+        tripType: bookingTripType,
         templateCode: bookingTemplateCode,
         trip: { ...(quote?.trip ?? {}), ...(dto.trip ?? {}) },
         stops: dto.stops ?? quote?.stops ?? dto.trip?.stops ?? [],
