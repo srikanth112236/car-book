@@ -562,6 +562,12 @@ export function buildRideTransitionSet(
   if (planned.arrival !== undefined) set.arrival = planned.arrival;
   if (planned.waiting !== undefined) set.waiting = planned.waiting;
   if (planned.trip !== undefined) set.trip = planned.trip;
+  if (planned.paymentMode !== undefined) set.paymentMode = planned.paymentMode;
+  if (planned.paymentStatus !== undefined) set.paymentStatus = planned.paymentStatus;
+  if (planned.payment !== undefined) set.payment = planned.payment;
+  if (planned.amountDuePaise !== undefined) set.amountDuePaise = planned.amountDuePaise;
+  if (planned.amountPaidPaise !== undefined) set.amountPaidPaise = planned.amountPaidPaise;
+  if (planned.paidAt !== undefined) set.paidAt = planned.paidAt;
   if (planned.pickupOtpVerifiedAt !== undefined) set.pickupOtpVerifiedAt = planned.pickupOtpVerifiedAt;
   if (planned.dropOtpVerifiedAt !== undefined) set.dropOtpVerifiedAt = planned.dropOtpVerifiedAt;
   for (const field of RIDE_TIMESTAMP_FIELDS) {

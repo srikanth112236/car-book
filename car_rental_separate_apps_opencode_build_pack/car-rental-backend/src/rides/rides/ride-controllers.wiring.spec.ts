@@ -28,6 +28,8 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RideCustomerController.prototype.get).toBe('function');
     expect(typeof RideCustomerController.prototype.cancel).toBe('function');
     expect(typeof RideCustomerController.prototype.createShareLink).toBe('function');
+    expect(typeof RideCustomerController.prototype.createPaymentOrder).toBe('function');
+    expect(typeof RideCustomerController.prototype.getPaymentStatus).toBe('function');
   });
 
   it('wires rider ride-mode controller to contract path, public + rider bearer guard and rides flag', () => {
@@ -45,6 +47,8 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RideRiderController.prototype.pickupVerify).toBe('function');
     expect(typeof RideRiderController.prototype.arrivedDrop).toBe('function');
     expect(typeof RideRiderController.prototype.dropVerify).toBe('function');
+    expect(typeof RideRiderController.prototype.selectPaymentMode).toBe('function');
+    expect(typeof RideRiderController.prototype.createPaymentQr).toBe('function');
   });
 
   it('wires public tracking controller + stream timing/cursor helpers', () => {

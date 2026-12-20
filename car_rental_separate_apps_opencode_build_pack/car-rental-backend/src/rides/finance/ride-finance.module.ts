@@ -9,6 +9,7 @@ import { MobilityLedgerEntry, MobilityLedgerEntrySchema } from './schemas/mobili
 import { RiderComplianceState, RiderComplianceStateSchema } from '../compliance/schemas/rider-compliance-state.schema';
 import { RideFinancialService } from './ride-financial.service';
 import { MobilityLedgerService } from './mobility-ledger.service';
+import { RidePaymentService } from './ride-payment.service';
 
 @Module({
   imports: [
@@ -22,7 +23,7 @@ import { MobilityLedgerService } from './mobility-ledger.service';
       { name: RiderAvailability.name, schema: RiderAvailabilitySchema },
     ]),
   ],
-  providers: [RideFinancialService, MobilityLedgerService],
-  exports: [RideFinancialService, MobilityLedgerService, MongooseModule],
+  providers: [RideFinancialService, MobilityLedgerService, RidePaymentService],
+  exports: [RideFinancialService, MobilityLedgerService, RidePaymentService, MongooseModule],
 })
 export class RideFinanceModule {}

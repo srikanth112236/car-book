@@ -12,8 +12,15 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Public } from '../../common/decorators/auth.decorators';
 import { RIDES_FEATURE_FLAGS } from '../contracts/ride-domain';
 import { RideCancelRequestDto } from '../contracts/ride.dto';
-import { RideArrivalDto, RideOfferDeclineDto, RideOtpVerifyDto } from '../contracts/rider-ride.dto';
+import {
+  RideArrivalDto,
+  RideOfferDeclineDto,
+  RideOtpVerifyDto,
+  RidePaymentModeSelectDto,
+  RidePaymentQrRequestDto,
+} from '../contracts/rider-ride.dto';
 import { RideTripService } from '../trip/ride-trip.service';
+import { RidePaymentService } from '../finance/ride-payment.service';
 import { RideContractHeadersInterceptor } from '../contracts/ride-contract-headers.interceptor';
 import { RideIdempotencyInterceptor } from '../idempotency/ride-idempotency.interceptor';
 import { RequireRideFlag, RidesFeatureGuard } from '../security/rides-feature-flags';
@@ -49,6 +56,7 @@ export class RideRiderController {
     private readonly riderService: RideRiderService,
     private readonly cancelService: RideCancelService,
     private readonly tripService: RideTripService,
+    private readonly paymentService: RidePaymentService,
   ) {}
 
   @Get('offers')
@@ -130,6 +138,28 @@ export class RideRiderController {
     @Body() dto: RideOtpVerifyDto,
   ) {
     return this.tripService.verifyDropOtp(rider, id, dto);
+  }
+
+  @Post(':id/payment-mode')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  selectPaymentMode(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Param('id') id: string,
+    @Body() dto: RidePaymentModeSelectDto,
+  ) {
+    return this.paymentService.selectPaymentMode(rider, id, dto);
+  }
+
+  @Post(':id/payment-qr')
+  @HttpCode(201)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  createPaymentQr(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Param('id') id: string,
+    @Body() dto: RidePaymentQrRequestDto,
+  ) {
+    return this.paymentService.createPaymentQr(rider, id, dto);
   }
 
   @Post(':id/cancel')

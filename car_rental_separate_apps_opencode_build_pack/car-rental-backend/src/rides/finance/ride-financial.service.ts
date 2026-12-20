@@ -30,6 +30,7 @@ import {
   isOnlineRidePaymentMode,
   resolveRideFinancialCompletedAt,
   resolveRideFinancialPaymentMode,
+  type RideFinancialSnapshot,
 } from './ride-financial.rules';
 
 /**
@@ -81,6 +82,8 @@ export interface CompleteRideFinancialInput {
   completedAt?: Date | string | null;
   now?: Date;
   env?: NodeJS.ProcessEnv;
+  /** Non-state-machine ride fields persisted atomically with completion (payment snapshot etc.). */
+  patch?: Record<string, any>;
   session?: any;
 }
 
@@ -203,10 +206,51 @@ export class RideFinancialService {
     return record;
   }
 
+  /** Tenant-scoped lookup without throwing when no financial row exists yet. */
+  async findFinancialByRideId(companyIdInput: string, rideIdInput: string): Promise<any | null> {
+    const companyId = clean(companyIdInput, 'companyId');
+    const rideId = clean(rideIdInput, 'rideId');
+    return findOneLean(this.financials, { companyId, rideId });
+  }
+
   async getDailyCounter(riderIdInput: string, dayKeyInput: string): Promise<any | null> {
     const riderId = clean(riderIdInput, 'riderId');
     const istDayKeyValue = clean(dayKeyInput, 'istDayKey');
     return findOneLean(this.counters, { riderId, istDayKey: istDayKeyValue });
+  }
+
+  /**
+   * Compute the financial snapshot preview (including the next slab position)
+   * for a not-yet-completed ride without mutating counters or writing rows.
+   * Used for cash eligibility cap checks and payment UI amounts.
+   */
+  async previewFinancialForRide(
+    ride: Record<string, any>,
+    options: {
+      completedAt?: Date | string | null;
+      now?: Date;
+      paymentMode?: string;
+      paymentStatus?: string;
+    } = {},
+  ): Promise<RideFinancialSnapshot> {
+    if (!ride || typeof ride !== 'object') {
+      throw new BadRequestException('ride snapshot is required');
+    }
+    const riderId = clean(ride.assignment?.riderId ?? ride.riderId, 'riderId');
+    const completedAt = resolveRideFinancialCompletedAt(ride, options.completedAt, options.now);
+    const dayKey = istDayKey(completedAt);
+    const counter = await findOneLean(this.counters, { riderId, istDayKey: dayKey });
+    const rideNumberToday = Math.max(1, Math.trunc(Number(counter?.completedRides ?? 0) || 0) + 1);
+    return buildRideFinancialSnapshot({
+      ride,
+      rideNumberToday,
+      completedAt,
+      now: options.now,
+      companyId: ride.companyId,
+      riderId,
+      ...(options.paymentMode ? { paymentMode: options.paymentMode } : {}),
+      ...(options.paymentStatus ? { paymentStatus: options.paymentStatus } : {}),
+    });
   }
 
   /**
@@ -373,6 +417,7 @@ export class RideFinancialService {
         actor: input.actor ?? { type: 'system', id: 'ride_completion' },
         reasonCode: input.reasonCode ?? 'RIDE_COMPLETED',
         note: input.note ?? 'Ride completed and financial snapshot recorded',
+        ...(input.patch ? { patch: { ...input.patch } } : {}),
         now,
       });
       const currentVersion = Number.isFinite(Number(ride.version)) ? Number(ride.version) : 0;

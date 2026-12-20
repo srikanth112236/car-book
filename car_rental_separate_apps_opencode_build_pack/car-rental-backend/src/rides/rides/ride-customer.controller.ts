@@ -13,7 +13,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Public } from '../../common/decorators/auth.decorators';
 import { RIDES_FEATURE_FLAGS } from '../contracts/ride-domain';
 import { PageQueryDto } from '../contracts/common.dto';
-import { RideCancelRequestDto, RideCreateRequestDto } from '../contracts/ride.dto';
+import { RideCancelRequestDto, RideCreateRequestDto, RidePaymentOrderRequestDto } from '../contracts/ride.dto';
 import { RideContractHeadersInterceptor } from '../contracts/ride-contract-headers.interceptor';
 import { RideIdempotencyInterceptor } from '../idempotency/ride-idempotency.interceptor';
 import { RequireRideFlag, RidesFeatureGuard } from '../security/rides-feature-flags';
@@ -25,6 +25,7 @@ import {
 import { RideCreateService } from './ride-create.service';
 import { RideCancelService } from './ride-cancel.service';
 import { RideTrackingService } from '../trip/ride-tracking.service';
+import { RidePaymentService } from '../finance/ride-payment.service';
 
 /**
  * Local Rides customer portal controller (Phase 2.3).
@@ -45,6 +46,7 @@ export class RideCustomerController {
     private readonly createService: RideCreateService,
     private readonly cancelService: RideCancelService,
     private readonly tracking: RideTrackingService,
+    private readonly paymentService: RidePaymentService,
   ) {}
 
   @Post()
@@ -80,5 +82,24 @@ export class RideCustomerController {
   @UseInterceptors(RideIdempotencyInterceptor)
   createShareLink(@CurrentRideCustomer() customer: RideCustomerPrincipal, @Param('id') id: string) {
     return this.tracking.createShareLink(customer, id);
+  }
+
+  @Post(':id/payment/order')
+  @HttpCode(201)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  createPaymentOrder(
+    @CurrentRideCustomer() customer: RideCustomerPrincipal,
+    @Param('id') id: string,
+    @Body() dto: RidePaymentOrderRequestDto,
+  ) {
+    return this.paymentService.createPaymentOrder(customer, id, dto);
+  }
+
+  @Get(':id/payment')
+  getPaymentStatus(
+    @CurrentRideCustomer() customer: RideCustomerPrincipal,
+    @Param('id') id: string,
+  ) {
+    return this.paymentService.getCustomerPaymentStatus(customer, id);
   }
 }

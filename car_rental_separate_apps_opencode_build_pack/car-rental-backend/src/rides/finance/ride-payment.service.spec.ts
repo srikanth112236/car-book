@@ -1,0 +1,919 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import { RideFinancialService } from './ride-financial.service';
+import { MobilityLedgerService } from './mobility-ledger.service';
+import { RidePaymentService } from './ride-payment.service';
+import { createInMemoryModel } from '../rides/ride-test.models';
+
+const NOW = new Date('2026-12-20T07:00:00.000Z');
+const RIDER = { companyId: 'comp_a', riderId: 'rider_1' } as any;
+const CUSTOMER = { companyId: 'comp_a', customerId: 'cust_1' } as any;
+const CASH_ENV = { RIDES_CASH_MODE_ENABLED: 'true' };
+
+function buildRide(rideId: string, overrides: Record<string, any> = {}) {
+  return {
+    rideId,
+    companyId: 'comp_a',
+    customerId: 'cust_1',
+    zoneId: 'zone_a',
+    vehicleClass: 'CAB_MINI',
+    status: 'payment_pending',
+    paymentStatus: 'pending',
+    amountDuePaise: 7400,
+    amountPaidPaise: 0,
+    payment: {},
+    allowedPaymentModes: ['online', 'company_qr', 'cash'],
+    dispatch: {
+      zoneSnapshot: { paymentMethods: ['online', 'company_qr', 'cash'] },
+    },
+    rateCardId: 'rc_1',
+    rateCardVersion: 2,
+    rateCardSnapshot: { rateCardId: 'rc_1', version: 2 },
+    appliedSnapshot: { roadKm: 6 },
+    assignment: {
+      assignmentId: `asg_${rideId}`,
+      riderId: 'rider_1',
+      vehicleId: 'veh_1',
+      status: 'payment_pending',
+      isActive: true,
+    },
+    timeline: [{ status: 'payment_pending', at: NOW.toISOString(), actor: { type: 'rider', id: 'rider_1' } }],
+    events: [{ seq: 1, rideId, type: 'ride.created', data: {}, sentAt: NOW.toISOString() }],
+    version: 4,
+    eventSequence: 1,
+    fareSnapshot: {
+      baseFarePaise: 2000,
+      distanceFarePaise: 3600,
+      timeFarePaise: 1000,
+      nightFarePaise: 0,
+      waitingFarePaise: 200,
+      pickupCompensationPaise: 300,
+      extraStopFarePaise: 0,
+      fareSubtotalPaise: 7100,
+      platformFeePaise: 300,
+      platformFeeChargePaise: 300,
+      taxPaise: 0,
+      passThroughPaise: 0,
+      totalChargePaise: 7400,
+      currency: 'INR',
+    },
+    ...overrides,
+  };
+}
+
+function buildHarness() {
+  const financials = createInMemoryModel({
+    name: 'ride_financials',
+    unique: [{ fields: ['rideId'] }],
+  });
+  const counters = createInMemoryModel({
+    name: 'ride_daily_counters',
+    unique: [{ name: 'ux_ride_daily_counters_rider_day', fields: ['riderId', 'istDayKey'] }],
+  });
+  const rides = createInMemoryModel({ name: 'rides', unique: [{ fields: ['rideId'] }] });
+  const assignments = createInMemoryModel({ name: 'ride_assignments' });
+  const availabilities = createInMemoryModel({ name: 'rideravailability' });
+  const states = createInMemoryModel({
+    name: 'rider_compliance_states',
+    unique: [{ name: 'ux_rider_compliance_states_company_rider', fields: ['companyId', 'riderId'] }],
+  });
+  const entries = createInMemoryModel({
+    name: 'mobility_ledger_entries',
+    unique: [
+      { name: 'ux_mobility_ledger_entries_entry_id', fields: ['entryId'] },
+      {
+        name: 'ux_mobility_ledger_entries_idempotency',
+        fields: ['riderId', 'referenceType', 'referenceId', 'type'],
+      },
+    ],
+  });
+  const audit = { write: jest.fn(async (_entry?: any) => undefined) };
+  const financialService = new RideFinancialService(
+    financials.model,
+    counters.model,
+    rides.model,
+    assignments.model,
+    availabilities.model,
+    audit as any,
+  );
+  const ledgerService = new MobilityLedgerService(entries.model, states.model, audit as any);
+  const paymentService = new RidePaymentService(
+    rides.model,
+    assignments.model,
+    states.model,
+    financialService,
+    ledgerService,
+    audit as any,
+  );
+  return {
+    paymentService,
+    financialService,
+    ledgerService,
+    financials,
+    counters,
+    rides,
+    assignments,
+    availabilities,
+    states,
+    entries,
+    audit,
+  };
+}
+
+async function seedRide(h: ReturnType<typeof buildHarness>, ride: Record<string, any>) {
+  await h.rides.model.create(ride);
+  if (String(ride.status) === 'payment_pending') {
+    await h.assignments.model.create({
+      assignmentId: ride.assignment?.assignmentId ?? `asg_${ride.rideId}`,
+      companyId: ride.companyId,
+      rideId: ride.rideId,
+      riderId: ride.assignment?.riderId ?? 'rider_1',
+      vehicleId: ride.assignment?.vehicleId ?? 'veh_1',
+      status: 'payment_pending',
+      isActive: true,
+      version: 2,
+    });
+    await h.availabilities.model.create({
+      riderId: ride.assignment?.riderId ?? 'rider_1',
+      companyId: ride.companyId,
+      status: 'BUSY',
+      activeJobId: ride.rideId,
+      activeAssignmentId: ride.assignment?.assignmentId ?? `asg_${ride.rideId}`,
+      version: 3,
+    });
+  }
+  return ride;
+}
+
+function auditCalls(h: ReturnType<typeof buildHarness>, action: string) {
+  return h.audit.write.mock.calls.filter((call: any[]) => call[0]?.action === action);
+}
+
+function errorResponse(error: any): any {
+  return error?.getResponse?.() ?? {};
+}
+
+describe('RidePaymentService end-ride payment selection + completion idempotency (Phase 3.3)', () => {
+  it('selects online/company_qr pending states, creates a stored pending order + company QR, and supports customer order/status', async () => {
+    const h = buildHarness();
+    await seedRide(h, buildRide('rd_1'));
+
+    const online = await h.paymentService.selectPaymentMode(RIDER, 'rd_1', { mode: 'online' }, { now: NOW, env: {} });
+    expect(online).toMatchObject({
+      rideId: 'rd_1',
+      mode: 'online',
+      status: 'pending',
+      amountDuePaise: 7400,
+      amountPaidPaise: 0,
+    });
+    expect(h.rides.rows[0]).toMatchObject({
+      status: 'payment_pending',
+      paymentMode: 'online',
+      paymentStatus: 'pending',
+      amountDuePaise: 7400,
+      version: 5,
+    });
+    expect(h.rides.rows[0].payment.order).toMatchObject({
+      rideId: 'rd_1',
+      mode: 'online',
+      provider: 'rides-dev-gateway',
+      amountPaise: 7400,
+      status: 'pending',
+      devMode: true,
+      live: false,
+    });
+    expect(h.financials.rows).toHaveLength(0);
+    expect(h.entries.rows).toHaveLength(0);
+    expect(auditCalls(h, 'rides.payment.mode_selected')).toHaveLength(1);
+
+    // Replay service call with same mode returns existing pending state (no version bump/audit/order churn).
+    const replay = await h.paymentService.selectPaymentMode(RIDER, 'rd_1', { mode: 'online' }, { now: NOW, env: {} });
+    expect(replay).toMatchObject({ mode: 'online', status: 'pending', amountDuePaise: 7400 });
+    expect(h.rides.rows[0].version).toBe(5);
+    expect(auditCalls(h, 'rides.payment.mode_selected')).toHaveLength(1);
+
+    // Switching to company_qr pending updates mode/order and drops stale fields.
+    const qrMode = await h.paymentService.selectPaymentMode(
+      RIDER,
+      'rd_1',
+      { mode: 'company_qr' },
+      { now: NOW, env: {} },
+    );
+    expect(qrMode).toMatchObject({ mode: 'company_qr', status: 'pending', amountDuePaise: 7400 });
+    expect(h.rides.rows[0].version).toBe(6);
+    expect(h.rides.rows[0].payment.order.mode).toBe('company_qr');
+
+    const qr = await h.paymentService.createPaymentQr(
+      RIDER,
+      'rd_1',
+      { ttlSeconds: 120 },
+      { now: NOW, env: {} },
+    );
+    expect(qr).toMatchObject({
+      rideId: 'rd_1',
+      amountPaise: 7400,
+      currency: 'INR',
+      provider: 'dev-upi-qr',
+      expiresAt: new Date(NOW.getTime() + 120_000).toISOString(),
+      devMode: true,
+      live: false,
+    });
+    expect(qr.qrId).toMatch(/^rqr_[a-f0-9]{16}$/);
+    expect(qr.qrPayload).toContain('tr=rd_1');
+    expect(h.rides.rows[0].payment.qr).toMatchObject({ qrId: qr.qrId, expiresAt: qr.expiresAt });
+    expect(h.rides.rows[0].payment.order.mode).toBe('company_qr');
+
+    const status = await h.paymentService.getCustomerPaymentStatus(CUSTOMER, 'rd_1');
+    expect(status).toMatchObject({
+      rideId: 'rd_1',
+      mode: 'company_qr',
+      status: 'pending',
+      amountDuePaise: 7400,
+      amountPaidPaise: 0,
+      qr: expect.objectContaining({ qrId: qr.qrId }),
+    });
+
+    // Customer order endpoint: server-side locked amount, idempotent order replay, no client amount field.
+    await seedRide(h, buildRide('rd_order', { customerId: 'cust_1' }));
+    const order = await h.paymentService.createPaymentOrder(
+      CUSTOMER,
+      'rd_order',
+      { mode: 'online' },
+      { now: NOW, env: {} },
+    );
+    expect(order).toMatchObject({
+      rideId: 'rd_order',
+      provider: 'rides-dev-gateway',
+      amountPaise: 7400,
+      currency: 'INR',
+      status: 'pending',
+      devMode: true,
+      live: false,
+    });
+    expect(order.paymentId).toMatch(/^rpay_[a-f0-9]{16}$/);
+    const order2 = await h.paymentService.createPaymentOrder(
+      CUSTOMER,
+      'rd_order',
+      { mode: 'online' },
+      { now: new Date(NOW.getTime() + 5000), env: {} },
+    );
+    expect(order2.paymentId).toBe(order.paymentId);
+    expect(order2.providerOrderId).toBe(order.providerOrderId);
+    expect(auditCalls(h, 'rides.payment.order_created')).toHaveLength(1);
+    const orderStatus = await h.paymentService.getCustomerPaymentStatus(CUSTOMER, 'rd_order');
+    expect(orderStatus).toMatchObject({ mode: 'online', status: 'pending', amountDuePaise: 7400 });
+    expect(orderStatus.qr).toBeUndefined();
+  });
+
+  it('completes a cash ride, records dues = commission + platform fee (+ tax/pass-through), releases assignment and replays idempotently', async () => {
+    const h = buildHarness();
+    await seedRide(h, buildRide('rd_cash'));
+
+    const result = await h.paymentService.selectPaymentMode(
+      RIDER,
+      'rd_cash',
+      { mode: 'cash' },
+      { now: NOW, env: CASH_ENV },
+    );
+    expect(result).toMatchObject({
+      rideId: 'rd_cash',
+      mode: 'cash',
+      status: 'paid',
+      amountDuePaise: 7400,
+      amountPaidPaise: 7400,
+      paidAt: NOW.toISOString(),
+    });
+    expect(result.qr).toBeUndefined();
+    expect(h.rides.rows[0]).toMatchObject({
+      status: 'completed',
+      paymentMode: 'cash',
+      paymentStatus: 'paid',
+      amountDuePaise: 7400,
+      amountPaidPaise: 7400,
+      version: 5,
+      completedAt: NOW,
+    });
+    expect(h.rides.rows[0].payment).toMatchObject({
+      mode: 'cash',
+      status: 'paid',
+      confirmedCashReceived: true,
+      cashCollectedPaise: 7400,
+    });
+    expect(h.financials.rows).toHaveLength(1);
+    expect(h.financials.rows[0]).toMatchObject({
+      rideId: 'rd_cash',
+      riderId: 'rider_1',
+      paymentMode: 'cash',
+      paymentStatus: 'paid',
+      commissionBasePaise: 7100,
+      commissionPaise: 1065,
+      platformFeeChargePaise: 300,
+      totalChargePaise: 7400,
+      amountPaidPaise: 7400,
+      paidAt: NOW,
+    });
+    expect(h.counters.rows[0]).toMatchObject({ completedRides: 1, onlineRides: 0, cashRides: 1 });
+    expect(h.assignments.rows[0]).toMatchObject({
+      status: 'completed',
+      isActive: false,
+      endedAt: NOW,
+      version: 3,
+    });
+    expect(h.availabilities.rows[0]).toMatchObject({ status: 'ONLINE', version: 4 });
+    expect(h.availabilities.rows[0].activeJobId).toBeUndefined();
+    expect(h.entries.rows.map((entry) => [entry.type, entry.amountPaise])).toEqual([
+      ['ride_fare', 7100],
+      ['commission', -1065],
+      ['cash_collected', -7400],
+    ]);
+    expect(await h.ledgerService.getBalance('comp_a', 'rider_1')).toMatchObject({
+      payablePaise: 0,
+      duesPaise: 1365,
+      signedBalancePaise: -1365,
+    });
+    expect((await h.ledgerService.reconcileRiderBalance('comp_a', 'rider_1')).matches).toBe(true);
+    expect(auditCalls(h, 'rides.payment.completed')).toHaveLength(1);
+    expect(auditCalls(h, 'rides.payment.completed')[0][0]).toMatchObject({
+      entity: 'rides.payment',
+      entityId: 'rd_cash',
+      after: expect.objectContaining({
+        mode: 'cash',
+        status: 'paid',
+        amountDuePaise: 7400,
+        duesPaise: 1365,
+        ledgerEntryTypes: ['ride_fare', 'commission', 'cash_collected'],
+      }),
+    });
+
+    // Replay is idempotent: no extra financial/counter/ledger/audit/balance mutation.
+    const replay = await h.paymentService.selectPaymentMode(
+      RIDER,
+      'rd_cash',
+      { mode: 'cash' },
+      { now: new Date(NOW.getTime() + 60_000), env: CASH_ENV },
+    );
+    expect(replay).toMatchObject({ mode: 'cash', status: 'paid', amountPaidPaise: 7400 });
+    expect(h.financials.rows).toHaveLength(1);
+    expect(h.counters.rows[0].completedRides).toBe(1);
+    expect(h.entries.rows).toHaveLength(3);
+    expect(auditCalls(h, 'rides.payment.completed')).toHaveLength(1);
+    expect(await h.ledgerService.getBalance('comp_a', 'rider_1')).toMatchObject({ duesPaise: 1365 });
+  });
+
+  it('records tax + pass-through in cash dues and supports pending cash until confirmedCashReceived', async () => {
+    const h = buildHarness();
+    await seedRide(
+      h,
+      buildRide('rd_tax', {
+        amountDuePaise: 7550,
+        fareSnapshot: {
+          ...buildRide('rd_tax').fareSnapshot,
+          taxPaise: 50,
+          passThroughPaise: 100,
+          totalChargePaise: 7550,
+        },
+      }),
+    );
+    const result = await h.paymentService.selectPaymentMode(
+      RIDER,
+      'rd_tax',
+      { mode: 'cash' },
+      { now: NOW, env: CASH_ENV },
+    );
+    expect(result).toMatchObject({ status: 'paid', amountDuePaise: 7550, amountPaidPaise: 7550 });
+    expect(await h.ledgerService.getBalance('comp_a', 'rider_1')).toMatchObject({
+      duesPaise: 1515, // commission 1065 + platform fee 300 + tax 50 + pass-through 100
+      payablePaise: 0,
+    });
+
+    const pendingHarness = buildHarness();
+    await seedRide(pendingHarness, buildRide('rd_cash_pending'));
+    const pending = await pendingHarness.paymentService.selectPaymentMode(
+      RIDER,
+      'rd_cash_pending',
+      { mode: 'cash', confirmedCashReceived: false },
+      { now: NOW, env: CASH_ENV },
+    );
+    expect(pending).toMatchObject({ mode: 'cash', status: 'pending', amountDuePaise: 7400, amountPaidPaise: 0 });
+    expect(pendingHarness.rides.rows[0]).toMatchObject({
+      status: 'payment_pending',
+      paymentMode: 'cash',
+      paymentStatus: 'pending',
+      version: 5,
+    });
+    expect(pendingHarness.rides.rows[0].payment.confirmedCashReceived).toBe(false);
+    expect(pendingHarness.financials.rows).toHaveLength(0);
+    expect(pendingHarness.entries.rows).toHaveLength(0);
+
+    const confirmed = await pendingHarness.paymentService.selectPaymentMode(
+      RIDER,
+      'rd_cash_pending',
+      { mode: 'cash', confirmedCashReceived: true },
+      { now: new Date(NOW.getTime() + 10_000), env: CASH_ENV },
+    );
+    expect(confirmed).toMatchObject({ status: 'paid', amountDuePaise: 7400, amountPaidPaise: 7400 });
+    expect(pendingHarness.rides.rows[0].status).toBe('completed');
+    expect(await pendingHarness.ledgerService.getBalance('comp_a', 'rider_1')).toMatchObject({ duesPaise: 1365 });
+  });
+
+  it('blocks cash when the cash flag is off, under ONLINE_ONLY policy/override, or above the hard dues cap', async () => {
+    const flagOff = buildHarness();
+    await seedRide(flagOff, buildRide('rd_cash_flag'));
+    const flagErr = await flagOff.paymentService
+      .selectPaymentMode(RIDER, 'rd_cash_flag', { mode: 'cash' }, { now: NOW, env: {} })
+      .catch((error) => error);
+    expect(flagErr).toBeInstanceOf(UnprocessableEntityException);
+    expect(errorResponse(flagErr)).toMatchObject({
+      code: 'RIDE_PAYMENT_MODE_NOT_ALLOWED',
+      reasonCode: 'CASH_MODE_DISABLED',
+    });
+    expect(flagOff.rides.rows[0].status).toBe('payment_pending');
+    expect(flagOff.rides.rows[0].version).toBe(4);
+    expect(flagOff.entries.rows).toHaveLength(0);
+
+    const onlineOnly = buildHarness();
+    await onlineOnly.states.model.create({
+      companyId: 'comp_a',
+      riderId: 'rider_1',
+      paymentPolicy: 'online_only',
+      duesPaise: 0,
+      payablePaise: 0,
+      version: 1,
+    });
+    await seedRide(onlineOnly, buildRide('rd_online_only'));
+    const policyErr = await onlineOnly.paymentService
+      .selectPaymentMode(RIDER, 'rd_online_only', { mode: 'cash' }, { now: NOW, env: CASH_ENV })
+      .catch((error) => error);
+    expect(policyErr).toBeInstanceOf(UnprocessableEntityException);
+    expect(errorResponse(policyErr)).toMatchObject({
+      code: 'RIDE_ONLINE_ONLY_POLICY',
+      projectedDuesPaise: 1365,
+    });
+    expect(onlineOnly.financials.rows).toHaveLength(0);
+    expect(onlineOnly.entries.rows).toHaveLength(0);
+
+    const overrideHarness = buildHarness();
+    await overrideHarness.states.model.create({
+      companyId: 'comp_a',
+      riderId: 'rider_1',
+      paymentPolicy: 'standard',
+      onlineOnlyOverride: true,
+      duesPaise: 0,
+      payablePaise: 0,
+      version: 1,
+    });
+    await seedRide(overrideHarness, buildRide('rd_override'));
+    const overrideErr = await overrideHarness.paymentService
+      .selectPaymentMode(RIDER, 'rd_override', { mode: 'cash' }, { now: NOW, env: CASH_ENV })
+      .catch((error) => error);
+    expect(errorResponse(overrideErr)).toMatchObject({ code: 'RIDE_ONLINE_ONLY_POLICY' });
+
+    const hardCap = buildHarness();
+    await hardCap.states.model.create({
+      companyId: 'comp_a',
+      riderId: 'rider_1',
+      paymentPolicy: 'standard',
+      duesPaise: 14000,
+      payablePaise: 0,
+      version: 1,
+    });
+    await seedRide(
+      hardCap,
+      buildRide('rd_cap', {
+        vehicleClass: 'BIKE',
+        amountDuePaise: 7400,
+      }),
+    );
+    const capErr = await hardCap.paymentService
+      .selectPaymentMode(RIDER, 'rd_cap', { mode: 'cash' }, { now: NOW, env: CASH_ENV })
+      .catch((error) => error);
+    expect(capErr).toBeInstanceOf(UnprocessableEntityException);
+    expect(errorResponse(capErr)).toMatchObject({
+      code: 'RIDE_CASH_DUES_CAP_EXCEEDED',
+      projectedDuesPaise: 15365,
+      caps: { softPaise: 10000, hardPaise: 15000 },
+    });
+    expect(hardCap.rides.rows[0].status).toBe('payment_pending');
+    expect(hardCap.entries.rows).toHaveLength(0);
+  });
+
+  it('confirms online payment once, replays duplicates, and keeps ledger/counter exact under concurrent confirmations', async () => {
+    const h = buildHarness();
+    await seedRide(h, buildRide('rd_online'));
+    await h.paymentService.selectPaymentMode(RIDER, 'rd_online', { mode: 'online' }, { now: NOW, env: {} });
+    const storedOrder = h.rides.rows[0].payment.order;
+    const confirmation = {
+      companyId: 'comp_a',
+      rideId: 'rd_online',
+      mode: 'online',
+      amountPaise: 7400,
+      currency: 'INR',
+      paymentId: storedOrder.paymentId,
+      providerOrderId: storedOrder.providerOrderId,
+      providerPaymentId: 'pay_captured_1',
+      actorId: 'webhook',
+      now: NOW,
+      env: {},
+    };
+    const first = await h.paymentService.confirmOnlinePayment(confirmation);
+    expect(first).toMatchObject({
+      rideId: 'rd_online',
+      mode: 'online',
+      status: 'paid',
+      amountDuePaise: 7400,
+      amountPaidPaise: 7400,
+      paymentReference: 'pay_captured_1',
+      paidAt: NOW.toISOString(),
+      replayed: false,
+      completed: true,
+    });
+    expect(h.rides.rows[0]).toMatchObject({
+      status: 'completed',
+      paymentMode: 'online',
+      paymentStatus: 'paid',
+      amountPaidPaise: 7400,
+      completedAt: NOW,
+      version: 6,
+    });
+    expect(h.financials.rows).toHaveLength(1);
+    expect(h.financials.rows[0]).toMatchObject({
+      paymentMode: 'online',
+      paymentStatus: 'paid',
+      paymentReference: 'pay_captured_1',
+      commissionPaise: 1065,
+      riderFareNetPaise: 6035,
+    });
+    expect(h.counters.rows[0]).toMatchObject({ completedRides: 1, onlineRides: 1, cashRides: 0 });
+    expect(h.entries.rows.map((entry) => [entry.type, entry.amountPaise])).toEqual([
+      ['ride_fare', 7100],
+      ['commission', -1065],
+    ]);
+    expect(await h.ledgerService.getBalance('comp_a', 'rider_1')).toMatchObject({
+      payablePaise: 6035,
+      duesPaise: 0,
+      signedBalancePaise: 6035,
+    });
+    expect((await h.ledgerService.reconcileRiderBalance('comp_a', 'rider_1')).matches).toBe(true);
+    expect(h.assignments.rows[0]).toMatchObject({ status: 'completed', isActive: false });
+    expect(h.availabilities.rows[0]).toMatchObject({ status: 'ONLINE' });
+    expect(auditCalls(h, 'rides.payment.completed')).toHaveLength(1);
+
+    // Duplicate webhook confirmation: replay without additional financial/counter/ledger/balance mutation.
+    const duplicate = await h.paymentService.confirmOnlinePayment({
+      ...confirmation,
+      providerPaymentId: 'pay_captured_1',
+      now: new Date(NOW.getTime() + 1000),
+    });
+    expect(duplicate).toMatchObject({ status: 'paid', replayed: true, completed: true });
+    expect(h.financials.rows).toHaveLength(1);
+    expect(h.counters.rows.length).toBe(1);
+    expect(h.counters.rows[0].completedRides).toBe(1);
+    expect(h.entries.rows).toHaveLength(2);
+    expect(await h.ledgerService.getBalance('comp_a', 'rider_1')).toMatchObject({ payablePaise: 6035, duesPaise: 0 });
+    expect(auditCalls(h, 'rides.payment.completed')).toHaveLength(1);
+
+    // Selecting the same mode after payment returns the paid state; another mode conflicts.
+    const same = await h.paymentService.selectPaymentMode(
+      RIDER,
+      'rd_online',
+      { mode: 'online' },
+      { now: new Date(NOW.getTime() + 2000), env: {} },
+    );
+    expect(same).toMatchObject({ mode: 'online', status: 'paid', amountPaidPaise: 7400 });
+    const other = await h.paymentService
+      .selectPaymentMode(RIDER, 'rd_online', { mode: 'cash' }, { now: new Date(NOW.getTime() + 3000), env: CASH_ENV })
+      .catch((error) => error);
+    expect(other).toBeInstanceOf(ConflictException);
+    expect(errorResponse(other)).toMatchObject({ code: 'RIDE_PAYMENT_ALREADY_PAID' });
+
+    // Concurrent duplicate confirmations: exactly one winner, one financial row, one ledger set.
+    const concurrent = buildHarness();
+    await seedRide(concurrent, buildRide('rd_conc'));
+    await concurrent.paymentService.selectPaymentMode(RIDER, 'rd_conc', { mode: 'online' }, { now: NOW, env: {} });
+    const concurrentOrder = concurrent.rides.rows[0].payment.order;
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        concurrent.paymentService.confirmOnlinePayment({
+          companyId: 'comp_a',
+          rideId: 'rd_conc',
+          mode: 'online',
+          amountPaise: 7400,
+          currency: 'INR',
+          providerOrderId: concurrentOrder.providerOrderId,
+          paymentId: concurrentOrder.paymentId,
+          providerPaymentId: 'pay_conc',
+          actorId: 'webhook',
+          now: NOW,
+          env: {},
+        }),
+      ),
+    );
+    expect(results.every((row) => row.status === 'paid')).toBe(true);
+    expect(results.filter((row) => row.replayed === false)).toHaveLength(1);
+    expect(concurrent.financials.rows).toHaveLength(1);
+    expect(concurrent.counters.rows).toHaveLength(1);
+    expect(concurrent.counters.rows[0].completedRides).toBe(1);
+    expect(concurrent.entries.rows).toHaveLength(2);
+    expect(await concurrent.ledgerService.getBalance('comp_a', 'rider_1')).toMatchObject({
+      payablePaise: 6035,
+      duesPaise: 0,
+    });
+    expect((await concurrent.ledgerService.reconcileRiderBalance('comp_a', 'rider_1')).matches).toBe(true);
+  });
+
+  it('completes idempotently regardless of webhook ordering (confirmation before mode selection and QR flow)', async () => {
+    const webhookFirst = buildHarness();
+    await seedRide(webhookFirst, buildRide('rd_webhook_first', { paymentMode: undefined, payment: {} }));
+    const confirmed = await webhookFirst.paymentService.confirmOnlinePayment({
+      companyId: 'comp_a',
+      rideId: 'rd_webhook_first',
+      mode: 'online',
+      amountPaise: 7400,
+      currency: 'INR',
+      providerPaymentId: 'pay_early',
+      actorId: 'webhook',
+      now: NOW,
+      env: {},
+    });
+    expect(confirmed).toMatchObject({
+      status: 'paid',
+      mode: 'online',
+      paymentReference: 'pay_early',
+      replayed: false,
+      completed: true,
+    });
+    expect(webhookFirst.financials.rows).toHaveLength(1);
+    expect(webhookFirst.entries.rows).toHaveLength(2);
+    expect(await webhookFirst.ledgerService.getBalance('comp_a', 'rider_1')).toMatchObject({
+      payablePaise: 6035,
+      duesPaise: 0,
+    });
+    // Late mode selection replays the completed paid state instead of creating an order/entry.
+    const lateSelection = await webhookFirst.paymentService.selectPaymentMode(
+      RIDER,
+      'rd_webhook_first',
+      { mode: 'online' },
+      { now: new Date(NOW.getTime() + 5000), env: {} },
+    );
+    expect(lateSelection).toMatchObject({ mode: 'online', status: 'paid', amountDuePaise: 7400 });
+    expect(webhookFirst.financials.rows).toHaveLength(1);
+    expect(webhookFirst.entries.rows).toHaveLength(2);
+    expect(auditCalls(webhookFirst, 'rides.payment.mode_selected')).toHaveLength(0);
+    // Confirmation with a conflicting mode after completion is rejected.
+    const conflict = await webhookFirst.paymentService
+      .confirmOnlinePayment({
+        companyId: 'comp_a',
+        rideId: 'rd_webhook_first',
+        mode: 'company_qr',
+        amountPaise: 7400,
+        providerPaymentId: 'pay_other',
+        now: NOW,
+        env: {},
+      })
+      .catch((error) => error);
+    expect(conflict).toBeInstanceOf(ConflictException);
+    expect(errorResponse(conflict)).toMatchObject({
+      code: 'RIDE_PAYMENT_ALREADY_PAID',
+      reasonCode: 'PAYMENT_MODE_CONFLICT',
+    });
+
+    const qrFlow = buildHarness();
+    await seedRide(qrFlow, buildRide('rd_qr_flow'));
+    const qr = await qrFlow.paymentService.createPaymentQr(RIDER, 'rd_qr_flow', {}, { now: NOW, env: {} });
+    const qrConfirmed = await qrFlow.paymentService.confirmOnlinePayment({
+      companyId: 'comp_a',
+      rideId: 'rd_qr_flow',
+      mode: 'company_qr',
+      amountPaise: 7400,
+      currency: 'INR',
+      providerPaymentId: 'pay_qr_1',
+      actorId: 'webhook',
+      now: new Date(NOW.getTime() + 30_000),
+      env: {},
+    });
+    expect(qrConfirmed).toMatchObject({
+      mode: 'company_qr',
+      status: 'paid',
+      amountPaidPaise: 7400,
+      qr: expect.objectContaining({ qrId: qr.qrId }),
+      replayed: false,
+      completed: true,
+    });
+    expect(await qrFlow.ledgerService.getBalance('comp_a', 'rider_1')).toMatchObject({
+      payablePaise: 6035,
+      duesPaise: 0,
+    });
+    expect(qrFlow.counters.rows[0]).toMatchObject({ completedRides: 1, onlineRides: 1, cashRides: 0 });
+  });
+
+  it('rejects amount/currency/order mismatches without marking the ride paid or changing state', async () => {
+    const h = buildHarness();
+    await seedRide(h, buildRide('rd_mismatch'));
+    await h.paymentService.selectPaymentMode(RIDER, 'rd_mismatch', { mode: 'online' }, { now: NOW, env: {} });
+    const order = h.rides.rows[0].payment.order;
+    const base = {
+      companyId: 'comp_a',
+      rideId: 'rd_mismatch',
+      mode: 'online',
+      amountPaise: 7400,
+      currency: 'INR',
+      providerOrderId: order.providerOrderId,
+      paymentId: order.paymentId,
+      now: NOW,
+      env: {},
+    };
+
+    const amountErr = await h.paymentService
+      .confirmOnlinePayment({ ...base, amountPaise: 7399 })
+      .catch((error) => error);
+    expect(amountErr).toBeInstanceOf(UnprocessableEntityException);
+    expect(errorResponse(amountErr)).toMatchObject({
+      code: 'RIDE_PAYMENT_AMOUNT_MISMATCH',
+      reasonCode: 'AMOUNT_MISMATCH',
+      expectedAmountPaise: 7400,
+      receivedAmountPaise: 7399,
+    });
+    const currencyErr = await h.paymentService
+      .confirmOnlinePayment({ ...base, currency: 'USD' })
+      .catch((error) => error);
+    expect(errorResponse(currencyErr)).toMatchObject({
+      code: 'RIDE_PAYMENT_AMOUNT_MISMATCH',
+      reasonCode: 'CURRENCY_MISMATCH',
+    });
+    const orderErr = await h.paymentService
+      .confirmOnlinePayment({ ...base, providerOrderId: 'dev_order_other' })
+      .catch((error) => error);
+    expect(errorResponse(orderErr)).toMatchObject({
+      code: 'RIDE_PAYMENT_AMOUNT_MISMATCH',
+      reasonCode: 'ORDER_MISMATCH',
+    });
+    const paymentIdErr = await h.paymentService
+      .confirmOnlinePayment({ ...base, paymentId: 'rpay_other' })
+      .catch((error) => error);
+    expect(errorResponse(paymentIdErr)).toMatchObject({
+      code: 'RIDE_PAYMENT_AMOUNT_MISMATCH',
+      reasonCode: 'ORDER_MISMATCH',
+    });
+    expect(h.rides.rows[0]).toMatchObject({
+      status: 'payment_pending',
+      paymentMode: 'online',
+      paymentStatus: 'pending',
+      version: 5,
+    });
+    expect(h.financials.rows).toHaveLength(0);
+    expect(h.entries.rows).toHaveLength(0);
+    expect(auditCalls(h, 'rides.payment.completed')).toHaveLength(0);
+  });
+
+  it('fails closed in production for payment protocol routes and enforces cash settlement gates', async () => {
+    const prod = { NODE_ENV: 'production' };
+    const h = buildHarness();
+    await seedRide(h, buildRide('rd_prod'));
+
+    const onlineErr = await h.paymentService
+      .selectPaymentMode(RIDER, 'rd_prod', { mode: 'online' }, { now: NOW, env: prod })
+      .catch((error) => error);
+    expect(onlineErr).toBeInstanceOf(Error);
+    expect(errorResponse(onlineErr)).toMatchObject({ code: 'RIDE_SETTLEMENT_NOT_CONFIGURED' });
+    const orderErr = await h.paymentService
+      .createPaymentOrder(CUSTOMER, 'rd_prod', { mode: 'online' }, { now: NOW, env: prod })
+      .catch((error) => error);
+    expect(errorResponse(orderErr)).toMatchObject({ code: 'RIDE_SETTLEMENT_NOT_CONFIGURED' });
+    const qrErr = await h.paymentService
+      .createPaymentQr(RIDER, 'rd_prod', {}, { now: NOW, env: prod })
+      .catch((error) => error);
+    expect(errorResponse(qrErr)).toMatchObject({ code: 'RIDE_SETTLEMENT_NOT_CONFIGURED' });
+    expect(h.rides.rows[0]).toMatchObject({ status: 'payment_pending', version: 4 });
+    expect(h.rides.rows[0].paymentMode).toBeUndefined();
+    expect(h.financials.rows).toHaveLength(0);
+    expect(h.entries.rows).toHaveLength(0);
+
+    const routeProd = {
+      NODE_ENV: 'production',
+      RIDES_SETTLEMENT_MODE: 'route_split',
+      RIDES_SPLIT_SETTLEMENT_ENABLED: 'true',
+      RIDES_ROUTE_ELIGIBILITY_REF: 'route-ref',
+      RIDES_CASH_MODE_ENABLED: 'true',
+    };
+    const providerErr = await h.paymentService
+      .selectPaymentMode(RIDER, 'rd_prod', { mode: 'online' }, { now: NOW, env: routeProd })
+      .catch((error) => error);
+    expect(errorResponse(providerErr)).toMatchObject({ code: 'RIDE_PAYMENT_PROVIDER_UNAVAILABLE' });
+    const providerQrErr = await h.paymentService
+      .createPaymentQr(RIDER, 'rd_prod', {}, { now: NOW, env: routeProd })
+      .catch((error) => error);
+    expect(errorResponse(providerQrErr)).toMatchObject({ code: 'RIDE_PAYMENT_PROVIDER_UNAVAILABLE' });
+    expect(h.rides.rows[0].version).toBe(4);
+
+    // Production cash requires route_split + split flag + Route eligibility ref (or cash pilot ref).
+    const missingRef = { ...routeProd, RIDES_ROUTE_ELIGIBILITY_REF: '' };
+    const cashGateErr = await h.paymentService
+      .selectPaymentMode(RIDER, 'rd_prod', { mode: 'cash' }, { now: NOW, env: missingRef })
+      .catch((error) => error);
+    expect(errorResponse(cashGateErr)).toMatchObject({
+      code: 'RIDE_SETTLEMENT_NOT_CONFIGURED',
+      reasonCode: 'CASH_MODE_GATE_BLOCKED',
+    });
+    expect(h.rides.rows[0].status).toBe('payment_pending');
+
+    const cashProd = buildHarness();
+    await seedRide(cashProd, buildRide('rd_cash_prod'));
+    const cashResult = await cashProd.paymentService.selectPaymentMode(
+      RIDER,
+      'rd_cash_prod',
+      { mode: 'cash' },
+      { now: NOW, env: routeProd },
+    );
+    expect(cashResult).toMatchObject({ mode: 'cash', status: 'paid', amountPaidPaise: 7400 });
+    expect(await cashProd.ledgerService.getBalance('comp_a', 'rider_1')).toMatchObject({ duesPaise: 1365 });
+  });
+
+  it('enforces ownership, tenant isolation, status and validation boundaries', async () => {
+    const h = buildHarness();
+    await seedRide(h, buildRide('rd_1'));
+
+    await expect(
+      h.paymentService.selectPaymentMode({ companyId: 'comp_a', riderId: 'rider_other' } as any, 'rd_1', { mode: 'online' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      h.paymentService.selectPaymentMode(RIDER, 'rd_missing', { mode: 'online' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(h.paymentService.selectPaymentMode(RIDER, 'rd_1', null as any)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    await expect(
+      h.paymentService.selectPaymentMode(RIDER, 'rd_1', { mode: 'upi' }, { now: NOW, env: {} }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      h.paymentService.createPaymentOrder(CUSTOMER, 'rd_1', { mode: 'cash' }, { now: NOW, env: {} }),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    await expect(
+      h.paymentService.createPaymentOrder({ companyId: 'comp_a', customerId: 'cust_other' } as any, 'rd_1', { mode: 'online' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      h.paymentService.createPaymentOrder(CUSTOMER, 'rd_missing', { mode: 'online' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      h.paymentService.createPaymentQr({ companyId: 'comp_a', riderId: 'rider_other' } as any, 'rd_1', {}),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      h.paymentService.getCustomerPaymentStatus({ companyId: 'comp_a', customerId: 'cust_other' } as any, 'rd_1'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(h.paymentService.getPaymentStatus('', 'rd_1')).rejects.toBeInstanceOf(BadRequestException);
+    await expect(h.paymentService.getPaymentStatus('comp_a', 'rd_missing')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(h.paymentService.confirmOnlinePayment(null as any)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      h.paymentService.confirmOnlinePayment({
+        companyId: 'comp_a',
+        rideId: 'rd_missing',
+        amountPaise: 7400,
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    // Disallowed mode from zone config -> 422 without state change.
+    const restricted = buildHarness();
+    await seedRide(
+      restricted,
+      buildRide('rd_restricted', {
+        allowedPaymentModes: ['online'],
+        dispatch: { zoneSnapshot: { paymentMethods: ['online'] } },
+      }),
+    );
+    const disallowed = await restricted.paymentService
+      .selectPaymentMode(RIDER, 'rd_restricted', { mode: 'cash' }, { now: NOW, env: CASH_ENV })
+      .catch((error) => error);
+    expect(disallowed).toBeInstanceOf(UnprocessableEntityException);
+    expect(errorResponse(disallowed)).toMatchObject({ code: 'RIDE_PAYMENT_MODE_NOT_ALLOWED' });
+    expect(restricted.rides.rows[0].version).toBe(4);
+
+    // Non-payment_pending ride -> 409.
+    const wrongStatus = buildHarness();
+    await seedRide(wrongStatus, buildRide('rd_progress', { status: 'in_progress' }));
+    const statusErr = await wrongStatus.paymentService
+      .selectPaymentMode(RIDER, 'rd_progress', { mode: 'online' }, { now: NOW, env: {} })
+      .catch((error) => error);
+    expect(statusErr).toBeInstanceOf(ConflictException);
+    expect(errorResponse(statusErr)).toMatchObject({
+      code: 'RIDE_INVALID_TRANSITION',
+      reasonCode: 'PAYMENT_NOT_PENDING',
+    });
+
+    // Paid/completed ride rejects new QR/order creation with RIDE_PAYMENT_ALREADY_PAID.
+    await h.paymentService.selectPaymentMode(RIDER, 'rd_1', { mode: 'cash' }, { now: NOW, env: CASH_ENV });
+    const qrPaidErr = await h.paymentService
+      .createPaymentQr(RIDER, 'rd_1', {}, { now: NOW, env: {} })
+      .catch((error) => error);
+    expect(qrPaidErr).toBeInstanceOf(ConflictException);
+    expect(errorResponse(qrPaidErr)).toMatchObject({ code: 'RIDE_PAYMENT_ALREADY_PAID' });
+    const orderPaidErr = await h.paymentService
+      .createPaymentOrder(CUSTOMER, 'rd_1', { mode: 'online' }, { now: NOW, env: {} })
+      .catch((error) => error);
+    expect(orderPaidErr).toBeInstanceOf(ConflictException);
+    expect(errorResponse(orderPaidErr)).toMatchObject({ code: 'RIDE_PAYMENT_ALREADY_PAID' });
+  });
+});
