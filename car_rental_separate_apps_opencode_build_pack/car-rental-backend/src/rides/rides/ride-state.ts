@@ -559,6 +559,11 @@ export function buildRideTransitionSet(
   if (planned.assignment !== undefined) set.assignment = planned.assignment;
   if (planned.dispatch !== undefined) set.dispatch = planned.dispatch;
   if (planned.cancellation !== undefined) set.cancellation = planned.cancellation;
+  if (planned.arrival !== undefined) set.arrival = planned.arrival;
+  if (planned.waiting !== undefined) set.waiting = planned.waiting;
+  if (planned.trip !== undefined) set.trip = planned.trip;
+  if (planned.pickupOtpVerifiedAt !== undefined) set.pickupOtpVerifiedAt = planned.pickupOtpVerifiedAt;
+  if (planned.dropOtpVerifiedAt !== undefined) set.dropOtpVerifiedAt = planned.dropOtpVerifiedAt;
   for (const field of RIDE_TIMESTAMP_FIELDS) {
     if (planned[field] !== undefined) set[field] = planned[field];
   }

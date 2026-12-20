@@ -10,6 +10,11 @@ import { RideLifecycleModule } from './ride-lifecycle.module';
 import { RideCustomerBearerGuard } from '../security/ride-customer-auth';
 import { RideRiderBearerGuard } from '../security/ride-rider-auth';
 import { RideLifecycleTickerService } from '../dispatch/ride-lifecycle.ticker';
+import {
+  RideTrackingController,
+  parseRideTrackingCursor,
+  resolveRideTrackingStreamTiming,
+} from '../trip/ride-tracking.controller';
 
 describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
   it('wires customer portal controller to contract path, public + customer bearer guard and rides flag', () => {
@@ -22,6 +27,7 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RideCustomerController.prototype.list).toBe('function');
     expect(typeof RideCustomerController.prototype.get).toBe('function');
     expect(typeof RideCustomerController.prototype.cancel).toBe('function');
+    expect(typeof RideCustomerController.prototype.createShareLink).toBe('function');
   });
 
   it('wires rider ride-mode controller to contract path, public + rider bearer guard and rides flag', () => {
@@ -35,6 +41,25 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RideRiderController.prototype.decline).toBe('function');
     expect(typeof RideRiderController.prototype.active).toBe('function');
     expect(typeof RideRiderController.prototype.cancel).toBe('function');
+    expect(typeof RideRiderController.prototype.arrivedPickup).toBe('function');
+    expect(typeof RideRiderController.prototype.pickupVerify).toBe('function');
+    expect(typeof RideRiderController.prototype.arrivedDrop).toBe('function');
+    expect(typeof RideRiderController.prototype.dropVerify).toBe('function');
+  });
+
+  it('wires public tracking controller + stream timing/cursor helpers', () => {
+    expect(Reflect.getMetadata(PATH_METADATA, RideTrackingController)).toBe('public/rides');
+    expect(Reflect.getMetadata(RIDE_FEATURE_FLAG_KEY, RideTrackingController)).toBe(RIDES_FEATURE_FLAGS.ridesEnabled);
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, RideTrackingController.prototype.getTracking)).toBe(true);
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, RideTrackingController.prototype.pollEvents)).toBe(true);
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, RideTrackingController.prototype.stream)).toBe(true);
+    expect(parseRideTrackingCursor('5')).toBe(5);
+    expect(parseRideTrackingCursor('-2')).toBe(0);
+    expect(parseRideTrackingCursor('bad')).toBe(0);
+    expect(resolveRideTrackingStreamTiming({})).toEqual({ pollIntervalMs: 1000, heartbeatIntervalMs: 15000 });
+    expect(
+      resolveRideTrackingStreamTiming({ RIDE_TRACKING_POLL_MS: '10', RIDE_TRACKING_HEARTBEAT_MS: '999999' }),
+    ).toEqual({ pollIntervalMs: 250, heartbeatIntervalMs: 60000 });
   });
 
   it('wires admin ops reassign controller with rides.ops.manage permission + rides flag', () => {

@@ -12,7 +12,8 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Public } from '../../common/decorators/auth.decorators';
 import { RIDES_FEATURE_FLAGS } from '../contracts/ride-domain';
 import { RideCancelRequestDto } from '../contracts/ride.dto';
-import { RideOfferDeclineDto } from '../contracts/rider-ride.dto';
+import { RideArrivalDto, RideOfferDeclineDto, RideOtpVerifyDto } from '../contracts/rider-ride.dto';
+import { RideTripService } from '../trip/ride-trip.service';
 import { RideContractHeadersInterceptor } from '../contracts/ride-contract-headers.interceptor';
 import { RideIdempotencyInterceptor } from '../idempotency/ride-idempotency.interceptor';
 import { RequireRideFlag, RidesFeatureGuard } from '../security/rides-feature-flags';
@@ -47,6 +48,7 @@ export class RideRiderController {
     private readonly acceptService: RideAcceptService,
     private readonly riderService: RideRiderService,
     private readonly cancelService: RideCancelService,
+    private readonly tripService: RideTripService,
   ) {}
 
   @Get('offers')
@@ -84,6 +86,50 @@ export class RideRiderController {
   @Get('active')
   active(@CurrentRideRider() rider: RideRiderPrincipal) {
     return this.riderService.getActiveRide(rider);
+  }
+
+  @Post(':id/arrived-pickup')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  arrivedPickup(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Param('id') id: string,
+    @Body() dto: RideArrivalDto,
+  ) {
+    return this.tripService.arrivePickup(rider, id, dto);
+  }
+
+  @Post(':id/pickup-verify')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  pickupVerify(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Param('id') id: string,
+    @Body() dto: RideOtpVerifyDto,
+  ) {
+    return this.tripService.verifyPickupOtp(rider, id, dto);
+  }
+
+  @Post(':id/arrived-drop')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  arrivedDrop(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Param('id') id: string,
+    @Body() dto: RideArrivalDto,
+  ) {
+    return this.tripService.arriveDrop(rider, id, dto);
+  }
+
+  @Post(':id/drop-verify')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  dropVerify(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Param('id') id: string,
+    @Body() dto: RideOtpVerifyDto,
+  ) {
+    return this.tripService.verifyDropOtp(rider, id, dto);
   }
 
   @Post(':id/cancel')

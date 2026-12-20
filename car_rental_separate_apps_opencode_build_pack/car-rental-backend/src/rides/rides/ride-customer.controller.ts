@@ -24,6 +24,7 @@ import {
 } from '../security/ride-customer-auth';
 import { RideCreateService } from './ride-create.service';
 import { RideCancelService } from './ride-cancel.service';
+import { RideTrackingService } from '../trip/ride-tracking.service';
 
 /**
  * Local Rides customer portal controller (Phase 2.3).
@@ -43,6 +44,7 @@ export class RideCustomerController {
   constructor(
     private readonly createService: RideCreateService,
     private readonly cancelService: RideCancelService,
+    private readonly tracking: RideTrackingService,
   ) {}
 
   @Post()
@@ -71,5 +73,12 @@ export class RideCustomerController {
     @Body() dto: RideCancelRequestDto,
   ) {
     return this.cancelService.cancelByCustomer(customer, id, dto);
+  }
+
+  @Post(':id/share-link')
+  @HttpCode(201)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  createShareLink(@CurrentRideCustomer() customer: RideCustomerPrincipal, @Param('id') id: string) {
+    return this.tracking.createShareLink(customer, id);
   }
 }

@@ -20,6 +20,11 @@ import {
 } from './ride-create.rules';
 import { resolveRideDispatchPolicy, rideWaveDefinition } from '../dispatch/ride-dispatch.rules';
 import { RideDispatchService } from '../dispatch/ride-dispatch.service';
+import {
+  generateRideOtp,
+  hashRideOtp,
+  resolveRideOtpTtlSeconds,
+} from '../trip/ride-otp.rules';
 import { Ride, type RideDocument } from './schemas/ride.schema';
 import {
   findManyLean,
@@ -137,6 +142,24 @@ export class RideCreateService {
     // Consume the single-use quote atomically before persisting the ride.
     await this.quotes.consumeQuoteToken(quoteToken, { now, env, rideId });
 
+    // Generate handover OTPs; only keyed hashes are persisted on the ride.
+    const otpTtlSeconds = resolveRideOtpTtlSeconds(env);
+    const otpExpiresAt = new Date(now.getTime() + otpTtlSeconds * 1000);
+    const pickupOtp = generateRideOtp({ stage: 'pickup', env });
+    const dropOtp = generateRideOtp({ stage: 'drop', env });
+    artifacts.doc.pickupOtpHash = hashRideOtp(
+      { companyId: quote.companyId, rideId, stage: 'pickup', otp: pickupOtp },
+      env,
+    );
+    artifacts.doc.dropOtpHash = hashRideOtp(
+      { companyId: quote.companyId, rideId, stage: 'drop', otp: dropOtp },
+      env,
+    );
+    artifacts.doc.pickupOtpExpiresAt = otpExpiresAt;
+    artifacts.doc.dropOtpExpiresAt = otpExpiresAt;
+    artifacts.doc.pickupOtpAttempts = 0;
+    artifacts.doc.dropOtpAttempts = 0;
+
     const persisted = await this.rides.create(artifacts.doc);
     const ride = toPlain(persisted) ?? artifacts.doc;
     if (this.audit) {
@@ -155,7 +178,7 @@ export class RideCreateService {
         /* ride remains searching_driver; dispatch tick can retry in Phase 2.4 */
       }
     }
-    return toRideDto(ride);
+    return { ...toRideDto(ride), pickupOtp };
   }
 
   async listMyRides(
