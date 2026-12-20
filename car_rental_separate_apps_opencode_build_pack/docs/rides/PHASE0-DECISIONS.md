@@ -1,0 +1,201 @@
+# Local Rides - Phase 0 Decision Record (Paise, Commission Base, Contracts, Route/Finance Path)
+
+Date: 20 Dec 2026
+Scope: Local on-demand Ola / Rapido / Uber style passenger rides only (bike, auto, hatchback, sedan, SUV).
+Status: **Phase 0 code + contract lock landed in the repository. External finance/CA/legal/Razorpay Route items remain OPEN with named owners below. No live payment or settlement is enabled.**
+
+Source of truth in code:
+
+- Money rules: `car-rental-backend/src/rides/contracts/ride-money.rules.ts` (+ `ride-money.rules.spec.ts`)
+- Domain enums / state machine / error codes / flags: `car-rental-backend/src/rides/contracts/ride-domain.ts`
+- Headers / auth namespaces: `car-rental-backend/src/rides/contracts/ride-contract-headers.ts`
+- Route manifest (52 operations): `car-rental-backend/src/rides/contracts/ride-route-manifest.ts`
+- OpenAPI builder + schemas: `car-rental-backend/src/rides/contracts/ride-openapi.ts`
+- Generated OpenAPI: `docs/rides/openapi-rides.json` (`npm run openapi:rides`)
+- RBAC matrix: `car-rental-backend/src/rides/security/ride-rbac.matrix.ts`
+- API contract doc: `docs/rides/API-CONTRACTS.md`
+- Payments / Route / compliance doc: `docs/rides/PAYMENTS-AND-ROUTE-COMPLIANCE.md`
+
+---
+
+## 1. Decision summary
+
+| # | Decision | Locked answer | Status | Owner |
+|---|---|---|---|---|
+| D1 | Money unit | Integer paise everywhere in rides domain (`...Paise` fields); no float/rupee decimals stored; convert at API/UI boundary only | LOCKED | Eng |
+| D2 | Rounding | Commission = half-up integer rounding `floor((basePaise * rateBps + 5000) / 10000)`; line items sum from integer paise | LOCKED | Eng / Finance note |
+| D3 | Commission base | Driver fare subtotal: base + distance + time + night + waiting + pickup compensation + extra-stop. Excludes platform fee, GST/taxes, tolls/parking pass-through, pass discounts | LOCKED (needs CA ack) | Finance |
+| D4 | Commission slabs | Marginal per completed ride per driver per IST calendar day: 1-10 = 15% (1500 bps), 11-20 = 12% (1200 bps), 21+ = 10% (1000 bps); locked at completion, never retroactive | LOCKED | Product / Finance |
+| D5 | Platform fee | Rs 3 (300 paise) additive customer charge; never deducted from driver fare. Pass waives up to 40 rides/IST month | LOCKED | Product / Finance |
+| D6 | IST day boundary | Slab counter key is `(riderId, istDayKey YYYY-MM-DD)` using fixed UTC+05:30 | LOCKED | Eng |
+| D7 | Ride state machine | 16 statuses / locked transition table; `closed` is the only terminal; active statuses occupy driver + vehicle | LOCKED | Product / Eng |
+| D8 | Payment modes | `online`, `company_qr`, `cash` (cash includes driver personal QR) | LOCKED | Product |
+| D9 | Ledger sign convention | Positive balance = platform owes rider; negative = rider dues. Append-only; corrections via `reversal` | LOCKED | Eng / Finance |
+| D10 | Cash dues | Cash ride debits `cash_collected` = full cash customer charge; dues = commission + fee + tax + pass-through (zero-tax/toll case = commission + fee) | LOCKED | Finance |
+| D11 | Online rule | Rolling 10 completed rides, min sample 10; below 40% -> `online_only`; recovery at >= 45% (hysteresis) | LOCKED (config da) | Product / Ops |
+| D12 | Negative caps | Bike/Auto: soft 10000 / hard 15000 paise. Cabs: soft 25000 / hard 35000 paise. Cash blocked if projected dues > hard cap | LOCKED (config by zone later) | Finance / Ops |
+| D13 | Pass defaults | 9900 paise/month; 40 fee-waived rides; 2 free cancellations; 10000 paise rental coupon over 150000 paise; 200000 paise delivery insurance; surge cap 12000 bps | LOCKED | Product / Finance |
+| D14 | Instant payout | 1 free instant/day above 30000 paise net, clean dues + >=40% online; extra instant fee 500 paise (configurable) | LOCKED default | Finance |
+| D15 | API contract | 52 operations / 46 paths / 57 schemas locked in manifest + generated OpenAPI; idempotency required on all money/state mutations | LOCKED | Eng |
+| D16 | Auth namespaces | public `/api/v1/public/rides/*`; customer `/api/v1/portal/rides/*` + `/portal/pass*`; rider `/api/v1/rider/rides/*`; admin `/api/v1/admin/rides/*`; webhooks `/webhook/rides/*` | LOCKED | Eng / Security |
+| D17 | Feature flags | `RIDES_ENABLED`, `RIDES_CASH_MODE_ENABLED`, `RIDES_SPLIT_SETTLEMENT_ENABLED`, `RIDES_PASS_ENABLED`, `RIDES_INSTANT_PAYOUT_ENABLED` (all default off) | LOCKED | Eng / Ops |
+| D18 | Settlement modes | `disabled` (default), `prepaid_direct` (online-only pilot), `route_split`, `route_split_instant`; production refuses Route modes without eligibility + finance + GST refs | LOCKED gate rules | Eng / Finance |
+| D19 | Razorpay Route / RBI PA eligibility | Route activation is an external gate (turnover threshold + use-case approval); until live, no cash/personal QR and no pooling strategy without finance/legal sign-off | OPEN external | Finance / Legal |
+| D20 | GST / TDS / aggregator rules / permits | CA + legal sign-off required before Phase 4/5 live money and before enabling cash | OPEN external | CA / Legal |
+
+---
+
+## 2. Paise convention (D1 / D2 / D6)
+
+- **All** new rides money fields end with `Paise` and are JSON integers (`type: integer, minimum: 0` for charges/amounts; signed integer where credits/debits are mixed).
+- Internally: no rupee decimals, no floating point math in money paths. Convert only at the boundary with `toPaise(rupees)` / `toRupees(paise)`.
+- Existing delivery code stays in rupee `round2`; do not mix units inside one calculation. Map at integration boundaries only.
+- Commission uses basis points (`rateBps`: 1500 / 1200 / 1000) and integer half-up rounding: `floor((basePaise * rateBps + 5000) / 10000)`.
+- Day key for slab counters: `istDayKey(date)` = IST calendar date `YYYY-MM-DD` at UTC+05:30 (tests cover 18:29:59Z vs 18:30:00Z boundary).
+- Slab position (`rideNumberToday`) is assigned once from an atomic per-driver/per-IST-day counter at completion. Exactly one position per completed ride; concurrent completion must produce unique positions.
+
+---
+
+## 3. Commission base + fee + worked reconciliation (D3 / D4 / D5)
+
+### Locked formulas (paise)
+
+```
+commissionBasePaise = baseFarePaise + distanceFarePaise + timeFarePaise
+                    + nightFarePaise + waitingFarePaise
+                    + pickupCompensationPaise + extraStopFarePaise
+
+commissionPaise     = floor((commissionBasePaise * rateBps + 5000) / 10000)
+riderFareNetPaise   = commissionBasePaise - commissionPaise
+
+platformFeePaise    = 300 (0 charged when active Pass waives the ride)
+customerChargePaise = commissionBasePaise + platformFeeChargePaise + taxPaise + passThroughPaise
+```
+
+Explicitly **excluded** from commission base: customer platform fee, GST/taxes, tolls/parking pass-through, pass discounts/coupons.
+
+### Resolution of the inconsistent 21-ride narrative in the strategy draft
+
+The strategy draft's 21-ride paragraph said platform earns Rs 343 across Rs 2,100 fares and the rider nets Rs 1,757 (`2,100 - 343`), which implicitly deducted the Rs 63 platform fees from the rider. The same document's 30-ride example treats the fee as additive: customers pay fare + Rs 3 (12 online x Rs 78 = Rs 936) and rider net is `fares - commission` (30 x Rs 75 = Rs 2,250 fares; minus Rs 277.50 commission = Rs 1,972.50).
+
+**Locked resolution (matches the 30-ride example and the "customer platform fee" label):**
+
+- Customer pays `fare + Rs 3` (Rs 103 per Rs 100 ride, unless Pass waives the fee).
+- Rider earns `fare - commission` = Rs 100 - commission.
+- Platform revenue = commission + platform fee (Rs 343 on the 21-ride day).
+- Rider net on 21 x Rs 100 = Rs 1,820 (not Rs 1,757). Total customer outflow = Rs 2,163 = Rs 1,820 + Rs 343.
+
+Verified in `ride-money.rules.spec.ts`:
+
+| Example | Commission | Platform fees | Platform revenue | Rider net | Customer outflow |
+|---|---:|---:|---:|---:|---:|
+| 21 rides @ Rs 100 (10@15%, 10@12%, 1@10%) | Rs 280.00 | Rs 63.00 | **Rs 343.00** | **Rs 1,820.00** | Rs 2,163.00 |
+| 30 rides @ Rs 75 (10@15%, 10@12%, 10@10%) | Rs 277.50 | Rs 90.00 | **Rs 367.50** | **Rs 1,972.50** | Rs 2,340.00 |
+
+Mixed 15 online / 6 cash on the 21-ride day (zero tax/tolls):
+
+- Online customer payments: `15 x Rs 103 = Rs 1,545`
+- Cash collected by rider: `6 x Rs 103 = Rs 618`
+- Platform retains full revenue incl. cash-ride dues: `Rs 343` (Rs 280 commission + Rs 63 fees; of which cash-ride commission+fees = Rs 70 + Rs 18 = Rs 88 offset from online settlement)
+- Rider gateway transfer = `1545 - 343 = Rs 1,202`; rider keeps cash `Rs 618`; total = **Rs 1,820**; platform = **Rs 343**; dues = **Rs 0**.
+
+If Finance instead wants the fee deducted from rider fare (old narrative), that is a product change requiring a new decision; it is not what is locked here.
+
+---
+
+## 4. Ride state machine (D7)
+
+Locked in `ride-domain.ts`; 16 statuses; `closed` is the only terminal.
+
+```
+searching_driver -> driver_assigned | no_driver_found | cancelled_by_customer | expired
+driver_assigned  -> en_route_pickup | cancelled_by_customer | cancelled_by_driver
+en_route_pickup  -> arrived_pickup | cancelled_by_customer | cancelled_by_driver
+arrived_pickup   -> in_progress | no_show_customer | cancelled_by_customer | cancelled_by_driver
+in_progress      -> arrived_drop
+arrived_drop     -> payment_pending
+payment_pending  -> completed | disputed | closed
+completed        -> closed | disputed
+disputed         -> completed | refunded | closed
+refunded         -> closed
+cancelled_by_customer -> refunded | closed
+cancelled_by_driver   -> searching_driver | cancelled_by_customer | closed
+no_driver_found       -> searching_driver | cancelled_by_customer | expired | closed
+no_show_customer      -> disputed | closed
+expired               -> closed
+closed                -> (terminal)
+```
+
+- Active assignment statuses (hold driver + vehicle; one active ride per driver and vehicle): `driver_assigned`, `en_route_pickup`, `arrived_pickup`, `in_progress`, `arrived_drop`, `payment_pending`.
+- Driver/vehicle released on: `completed`, `cancelled_by_customer`, `cancelled_by_driver`, `no_driver_found`, `no_show_customer`, `expired`, `closed`.
+- Cancellation/refund/dispute never moves a completed ride backward; money corrections use reversing ledger entries (`reversal`).
+
+---
+
+## 5. Payment, ledger and online-rule lock (D8 - D14)
+
+Full detail, postings and compliance path: `docs/rides/PAYMENTS-AND-ROUTE-COMPLIANCE.md`.
+
+- Modes: `online`, `company_qr`, `cash` (cash includes personal QR). `online` + `company_qr` count toward the 40% online share.
+- Ledger entry types: `ride_fare`, `commission`, `cash_collected`, `settlement_payout`, `payout`, `payout_fee`, `incentive`, `penalty`, `reversal`, `adjustment`.
+- Online completion: credit `ride_fare` (F), debit `commission` (C) -> balance += (F - C). Settlement transfer debits actual bank/UPI transfer net of dues.
+- Cash completion: credit `ride_fare` (F), debit `commission` (C), debit `cash_collected` (full cash customer charge T) -> dues = C + platform fee + tax + pass-through (zero tax/toll = C + fee).
+- 40% rule: window 10, min sample 10, entry below 40%, recovery at 45%.
+- Caps: Bike/Auto soft 10000 / hard 15000 paise; Cabs soft 25000 / hard 35000 paise. Cash blocked when projected dues > hard cap.
+- Slab/abuse override: audited admin override can lock 15% + `online_only`; clears on admin action.
+
+---
+
+## 6. Razorpay Route / finance compliance path (D18 / D19 / D20)
+
+Detailed gates, fee tables, env refs and checklist: `docs/rides/PAYMENTS-AND-ROUTE-COMPLIANCE.md`.
+
+Locked gate rules for implementation:
+
+| Mode | Live money? | Enabled features | Hard prerequisites |
+|---|---|---|---|
+| `disabled` (default) | No | dev adapters/test keys outside production only; never marks paid | none (safe default) |
+| `prepaid_direct` | Online prepaid only, no cash | `online` only; manual/approved payout path only with signed finance/legal exception | `RIDES_FINANCE_SIGNOFF_REF`, `RIDES_ESCROW_POLICY_REF`, `RIDES_RECON_REF`, `RIDES_GST_APPROVAL_REF` |
+| `route_split` | Split-settlement via gateway nodal account | `online`, `company_qr`, then `cash` with dues offset | Route live + `RIDES_ROUTE_ELIGIBILITY_REF` + linked accounts + webhook verification + settlement recon + finance/GST refs |
+| `route_split_instant` | Above + instant payout | Optional instant payout with fee/default free tier | Provider instant enabled + finance sign-off on fee/free-tier |
+
+Production must fail closed (refuse to start/enable money features) if a selected mode lacks its required refs. Cash/personal QR must never be enabled in production unless mode is `route_split*` (or an explicit signed `RIDES_CASH_PILOT_APPROVAL_REF` exception is recorded).
+
+External sign-off table:
+
+| Item | Owner | Status | Blocks |
+|---|---|---|---|
+| Razorpay account + Route eligibility/activation | Finance | OPEN | Phase 5 live split, cash mode |
+| Commission base / fee / GST treatment CA note | CA | OPEN | Phase 4 live money, invoices |
+| Rider commission GST invoicing/credit notes, TDS/TCS | CA / Finance | OPEN | Phase 5 payouts |
+| State aggregator guidelines (base fares, 80% payout, insurance), bike-taxi/auto permit rules | Legal | OPEN | Zone activation per state |
+| Escrow/nodal policy + refund policy | Legal / Finance | OPEN | Phase 4/5 |
+| Insurance / liability / contractor terms | Legal / Founder | OPEN | Launch |
+| DPDP / location retention & consent | Legal / Security | OPEN | Launch |
+
+---
+
+## 7. API + RBAC + flags lock (D15 - D17)
+
+- 52 operations / 46 paths / 57 schemas in `docs/rides/openapi-rides.json`, generated from the route manifest (`npm run openapi:rides`).
+- Every money/state mutation requires `Idempotency-Key` (24h TTL, `^[A-Za-z0-9._:-]{8,128}$`).
+- Public tracking uses ride-scoped expiring signed token; tracking endpoints are public only by token.
+- Proposed admin permissions (`rides.zones.manage`, `rides.ratecards.manage`, `rides.ops.manage`, `rides.compliance.manage`, `rides.settlements.manage`, `rides.disputes.manage`) are in the RBAC matrix; they are **not yet registered** in the global permission catalogue. Phase 1 (first rides admin controller) must register them together with role seeds and the route-permission test.
+- Feature flags default off; zone capability config is the second gate.
+
+---
+
+## 8. Phase 0 verification evidence
+
+- `npm run openapi:rides` -> `Wrote 52 rides contract routes (46 paths, 57 schemas)`.
+- `npx jest --runInBand "src/rides"` -> 2 suites / 33 tests passed (money rules + contract/state/RBAC/OpenAPI locks).
+- `npx tsc --noEmit` -> exit 0.
+- `npx eslint "src/rides/**/*.ts" --quiet` -> exit 0 (0 errors).
+- Existing tree had uncommitted changes before Phase 0; Phase 0 added only `src/rides/**`, `scripts/generate-rides-openapi.js`, `docs/rides/**`, one `openapi:rides` npm script and the roadmap status note.
+
+## 9. Residual Phase 0 / next-phase items
+
+- Register `RIDES_*` env vars in `.env.example` / deployment secret checklist when Phase 4-5 wiring lands (documented in the compliance doc).
+- Add collection/index manifest in Phase 1 with schemas (`rides`, `ridezones`, `ride_ratecards`, `ride_financials`, `mobility_ledger_entries`, `rider_compliance_states`, `customer_passes`, `settlement_transfers`).
+- Wire the proposed admin permissions into the canonical permission catalogue with the first admin controllers (Phase 1).
+- Obtain external sign-offs in the table above before enabling live money.

@@ -1,0 +1,380 @@
+import { RIDES_API_PREFIX } from './ride-contract-headers';
+import type { RideAuthScheme } from './ride-contract-headers';
+
+export type RideHttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+
+export type RideRouteTag =
+  | 'rides-public'
+  | 'rides-customer'
+  | 'rides-pass'
+  | 'rides-rider'
+  | 'rides-admin'
+  | 'rides-webhook';
+
+export interface RideRouteContract {
+  method: RideHttpMethod;
+  /** Full path including the /api/v1 prefix (webhooks are outside it). */
+  path: string;
+  tag: RideRouteTag;
+  auth: RideAuthScheme;
+  operationId: string;
+  summary: string;
+  requestDto?: string;
+  queryDto?: string;
+  responseDto: string;
+  responseContentType?: 'application/json' | 'text/event-stream';
+  successStatus: number;
+  idempotency?: 'required' | 'optional' | 'none';
+  rateLimit?: string;
+  featureFlag?: string;
+  notes?: string;
+}
+
+const PUB = `${RIDES_API_PREFIX}/public/rides`;
+const CUSTOMER = `${RIDES_API_PREFIX}/portal/rides`;
+const PASS = `${RIDES_API_PREFIX}/portal/pass`;
+const RIDER = `${RIDES_API_PREFIX}/rider/rides`;
+const ADMIN = `${RIDES_API_PREFIX}/admin/rides`;
+const WEBHOOK = '/webhook/rides';
+
+/**
+ * Canonical local rides API contract (Phase 0 lock, 52 operations).
+ * Phase 1+ controllers must implement these paths/methods/auth/idempotency;
+ * additive fields stay in v1, breaking changes require /v2.
+ *
+ * Reused rider workspace endpoints NOT repeated here:
+ *   /api/v1/rider/me, /rider/documents, /rider/vehicles,
+ *   /rider/availability/online|offline|pause, /rider/location, /rider/devices
+ */
+export const RIDE_ROUTES: RideRouteContract[] = [
+  // -------------------------------------------------------------------------
+  // Public customer discovery / quote / tracking (5)
+  // -------------------------------------------------------------------------
+  {
+    method: 'POST', path: `${PUB}/serviceability`, tag: 'rides-public', auth: 'public',
+    operationId: 'ridesPublicServiceability', summary: 'Check ride zone serviceability, enabled vehicle classes, road distance and ETA',
+    requestDto: 'RideServiceabilityRequestDto', responseDto: 'RideServiceabilityResponseDto',
+    successStatus: 200, idempotency: 'none',
+    notes: 'Fails closed in production when routing is unavailable; approximate flags/labels only when zone allows.',
+  },
+  {
+    method: 'POST', path: `${PUB}/quote`, tag: 'rides-public', auth: 'public',
+    operationId: 'ridesPublicQuote', summary: 'All-in upfront ride quote with itemized paise breakdown and signed quote token',
+    requestDto: 'RideQuoteRequestDto', responseDto: 'RideQuoteResponseDto',
+    successStatus: 200, idempotency: 'none',
+    notes: 'Quote token TTL default 300s (max 600s), single-use, HMAC-verified; all money fields are integer paise.',
+  },
+  {
+    method: 'GET', path: `${PUB}/track/{token}`, tag: 'rides-public', auth: 'public',
+    operationId: 'ridesPublicTrack', summary: 'Track a ride using a ride-scoped expiring token (share link friendly)',
+    responseDto: 'RideTrackResponseDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'GET', path: `${PUB}/track/{token}/stream`, tag: 'rides-public', auth: 'public',
+    operationId: 'ridesPublicTrackStream', summary: 'Server-Sent Events live ride stream with replay from lastSeq',
+    queryDto: 'RideTrackResumeQueryDto', responseDto: 'RideRealtimeEnvelopeDto',
+    responseContentType: 'text/event-stream', successStatus: 200, idempotency: 'none',
+    notes: 'SSE named realtime:ready event, default data frames with RideRealtimeEnvelopeDto JSON, 15s heartbeat.',
+  },
+  {
+    method: 'GET', path: `${PUB}/track/{token}/events`, tag: 'rides-public', auth: 'public',
+    operationId: 'ridesPublicTrackEvents', summary: 'Poll/resume missed ride events after lastSeq',
+    queryDto: 'RideTrackResumeQueryDto', responseDto: 'RideTrackPollResponseDto',
+    successStatus: 200, idempotency: 'none',
+  },
+
+  // -------------------------------------------------------------------------
+  // Customer portal rides (9) - customer JWT only
+  // -------------------------------------------------------------------------
+  {
+    method: 'POST', path: CUSTOMER, tag: 'rides-customer', auth: 'customerBearer',
+    operationId: 'ridesCustomerCreate', summary: 'Create a local ride from a signed quote token and start driver search',
+    requestDto: 'RideCreateRequestDto', responseDto: 'RideDto',
+    successStatus: 201, idempotency: 'required', featureFlag: 'RIDES_ENABLED',
+    notes: 'Revalidates quote token (single-use, TTL), zone capability, payment mode allow-list and pass entitlements.',
+  },
+  {
+    method: 'GET', path: CUSTOMER, tag: 'rides-customer', auth: 'customerBearer',
+    operationId: 'ridesCustomerList', summary: 'List my rides (paged)',
+    queryDto: 'PageQueryDto', responseDto: 'RideDto[]', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'GET', path: `${CUSTOMER}/{id}`, tag: 'rides-customer', auth: 'customerBearer',
+    operationId: 'ridesCustomerDetail', summary: 'Get one of my rides with fare snapshot and live status',
+    responseDto: 'RideDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'POST', path: `${CUSTOMER}/{id}/cancel`, tag: 'rides-customer', auth: 'customerBearer',
+    operationId: 'ridesCustomerCancel', summary: 'Cancel my ride with policy fee/refund snapshot',
+    requestDto: 'RideCancelRequestDto', responseDto: 'RideCancellationResultDto',
+    successStatus: 200, idempotency: 'required',
+    notes: 'No customer fee when driver has not moved toward pickup for 3+ minutes or is moving away (GPS evidence).',
+  },
+  {
+    method: 'POST', path: `${CUSTOMER}/{id}/rate`, tag: 'rides-customer', auth: 'customerBearer',
+    operationId: 'ridesCustomerRate', summary: 'Rate a completed ride',
+    requestDto: 'RideRateRequestDto', responseDto: 'RideActionAckDto',
+    successStatus: 201, idempotency: 'required',
+  },
+  {
+    method: 'POST', path: `${CUSTOMER}/{id}/dispute`, tag: 'rides-customer', auth: 'customerBearer',
+    operationId: 'ridesCustomerDispute', summary: 'Open a dispute on a completed ride with evidence references',
+    requestDto: 'RideDisputeRequestDto', responseDto: 'RideActionAckDto',
+    successStatus: 201, idempotency: 'required',
+  },
+  {
+    method: 'POST', path: `${CUSTOMER}/{id}/share-link`, tag: 'rides-customer', auth: 'customerBearer',
+    operationId: 'ridesCustomerShareLink', summary: 'Create an expiring live trip share link (no app needed)',
+    responseDto: 'RideShareLinkDto', successStatus: 201, idempotency: 'required',
+  },
+  {
+    method: 'POST', path: `${CUSTOMER}/{id}/payment/order`, tag: 'rides-customer', auth: 'customerBearer',
+    operationId: 'ridesCustomerPaymentOrder', summary: 'Create an online payment order for the locked ride charge',
+    requestDto: 'RidePaymentOrderRequestDto', responseDto: 'RidePaymentOrderDto',
+    successStatus: 201, idempotency: 'required',
+    notes: 'Amount is always taken from the immutable ride fare snapshot; client-sent amounts are rejected.',
+  },
+  {
+    method: 'GET', path: `${CUSTOMER}/{id}/payment`, tag: 'rides-customer', auth: 'customerBearer',
+    operationId: 'ridesCustomerPaymentStatus', summary: 'Get ride payment status, mode and receipt reference',
+    responseDto: 'RidePaymentStatusDto', successStatus: 200, idempotency: 'none',
+  },
+
+  // -------------------------------------------------------------------------
+  // Customer WheelHouse Pass (3) - customer JWT only
+  // -------------------------------------------------------------------------
+  {
+    method: 'GET', path: PASS, tag: 'rides-pass', auth: 'customerBearer',
+    operationId: 'ridesPassGet', summary: 'Get current WheelHouse Pass status, entitlements and usage',
+    responseDto: 'RidePassStatusDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'POST', path: `${PASS}/subscribe`, tag: 'rides-pass', auth: 'customerBearer',
+    operationId: 'ridesPassSubscribe', summary: 'Purchase or renew the monthly WheelHouse Pass (Rs 99)',
+    requestDto: 'RidePassSubscribeRequestDto', responseDto: 'RidePassStatusDto',
+    successStatus: 201, idempotency: 'required', featureFlag: 'RIDES_PASS_ENABLED',
+  },
+  {
+    method: 'POST', path: `${PASS}/cancel`, tag: 'rides-pass', auth: 'customerBearer',
+    operationId: 'ridesPassCancel', summary: 'Cancel Pass auto-renew at period end',
+    responseDto: 'RidePassStatusDto', successStatus: 200, idempotency: 'required',
+  },
+
+  // -------------------------------------------------------------------------
+  // Rider workspace ride mode (13) - riderBearer only
+  // -------------------------------------------------------------------------
+  {
+    method: 'GET', path: `${RIDER}/offers`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderOffersList', summary: 'List active ride offers with upfront pickup/drop area, km, mode and net earnings',
+    responseDto: 'RideOfferDto[]', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'POST', path: `${RIDER}/offers/{id}/accept`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderOfferAccept', summary: 'Atomically accept a ride offer (Redis lock + DB conditional + unique index)',
+    responseDto: 'RideAssignmentDto', successStatus: 200, idempotency: 'required',
+    notes: 'Losers receive 409 RIDE_OFFER_ALREADY_TAKEN / RIDE_RIDER_ALREADY_ON_ACTIVE_RIDE.',
+  },
+  {
+    method: 'POST', path: `${RIDER}/offers/{id}/decline`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderOfferDecline', summary: 'Decline a ride offer with a reason code',
+    requestDto: 'RideOfferDeclineDto', responseDto: 'RideActionAckDto',
+    successStatus: 200, idempotency: 'required',
+  },
+  {
+    method: 'GET', path: `${RIDER}/active`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderActive', summary: 'Get my active ride',
+    responseDto: 'RideDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'POST', path: `${RIDER}/{id}/arrived-pickup`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderArrivedPickup', summary: 'Mark arrived at pickup (geofence <=100m verified)',
+    requestDto: 'RideArrivalDto', responseDto: 'RideActionAckDto',
+    successStatus: 200, idempotency: 'required',
+  },
+  {
+    method: 'POST', path: `${RIDER}/{id}/pickup-verify`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderPickupVerify', summary: 'Verify customer pickup OTP and start the ride',
+    requestDto: 'RideOtpVerifyDto', responseDto: 'RideDto',
+    successStatus: 200, idempotency: 'required',
+  },
+  {
+    method: 'POST', path: `${RIDER}/{id}/arrived-drop`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderArrivedDrop', summary: 'Mark arrived at drop (geofence verified)',
+    requestDto: 'RideArrivalDto', responseDto: 'RideActionAckDto',
+    successStatus: 200, idempotency: 'required',
+  },
+  {
+    method: 'POST', path: `${RIDER}/{id}/drop-verify`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderDropVerify', summary: 'Verify drop OTP and move the ride to payment_pending',
+    requestDto: 'RideOtpVerifyDto', responseDto: 'RideDto',
+    successStatus: 200, idempotency: 'required',
+  },
+  {
+    method: 'POST', path: `${RIDER}/{id}/payment-mode`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderSelectPaymentMode', summary: 'Select end-of-ride payment mode (online, company_qr, cash)',
+    requestDto: 'RidePaymentModeSelectDto', responseDto: 'RidePaymentStatusDto',
+    successStatus: 200, idempotency: 'required',
+    notes: 'Cash blocked on ONLINE_ONLY drivers or when projected dues exceed the vehicle-class hard cap; online/QR creates a payment order.',
+  },
+  {
+    method: 'POST', path: `${RIDER}/{id}/payment-qr`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderCreatePaymentQr', summary: 'Create/refresh the company dynamic UPI QR bound to rideId and locked amount',
+    requestDto: 'RidePaymentQrRequestDto', responseDto: 'RideDynamicQrDto',
+    successStatus: 201, idempotency: 'required',
+    notes: 'Never present a personal QR as company payment; webhook confirmation triggers the rider paid chime.',
+  },
+  {
+    method: 'POST', path: `${RIDER}/{id}/cancel`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderCancel', summary: 'Driver cancels an accepted ride with reason and policy snapshot',
+    requestDto: 'RideCancelRequestDto', responseDto: 'RideCancellationResultDto',
+    successStatus: 200, idempotency: 'required',
+  },
+  {
+    method: 'GET', path: `${RIDER}/finance/summary`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderFinanceSummary', summary: 'Balance, dues, today earnings, slab progress, online ratio and payment policy',
+    responseDto: 'RiderFinanceSummaryDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'GET', path: `${RIDER}/ledger`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderLedgerList', summary: 'List append-only ride ledger entries (paise)',
+    queryDto: 'PageQueryDto', responseDto: 'RiderLedgerEntryDto[]',
+    successStatus: 200, idempotency: 'none',
+  },
+
+  // -------------------------------------------------------------------------
+  // Admin / ops console (19)
+  // -------------------------------------------------------------------------
+  {
+    method: 'GET', path: `${ADMIN}/zones`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminZonesList', summary: 'List ride zones and capability config',
+    responseDto: 'RideZoneDto[]', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'POST', path: `${ADMIN}/zones`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminZoneCreate', summary: 'Create ride zone with tier, classes, payment modes, policies and permit flags',
+    requestDto: 'RideZoneUpsertDto', responseDto: 'RideZoneDto',
+    successStatus: 201, idempotency: 'required', featureFlag: 'RIDES_ENABLED',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/zones/{id}`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminZoneGet', summary: 'Get one ride zone',
+    responseDto: 'RideZoneDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'PATCH', path: `${ADMIN}/zones/{id}`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminZoneUpdate', summary: 'Update ride zone capability config (audited)',
+    requestDto: 'RideZoneUpsertDto', responseDto: 'RideZoneDto',
+    successStatus: 200, idempotency: 'required',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/rate-cards`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminRateCardsList', summary: 'List versioned ride rate cards',
+    queryDto: 'RideRateCardQueryDto', responseDto: 'RideRateCardDto[]',
+    successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'POST', path: `${ADMIN}/rate-cards`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminRateCardCreate', summary: 'Create a versioned rate card for a zone/tier and vehicle class (paise)',
+    requestDto: 'RideRateCardUpsertDto', responseDto: 'RideRateCardDto',
+    successStatus: 201, idempotency: 'required',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/rate-cards/{id}`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminRateCardGet', summary: 'Get one rate card version',
+    responseDto: 'RideRateCardDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'PATCH', path: `${ADMIN}/rate-cards/{id}`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminRateCardUpdate', summary: 'Update rate card validity window (never mutate issued quotes)',
+    requestDto: 'RideRateCardUpsertDto', responseDto: 'RideRateCardDto',
+    successStatus: 200, idempotency: 'required',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/live`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminLiveOps', summary: 'Live rides ops snapshot: active rides, waiting timers, stale GPS, exceptions',
+    responseDto: 'RideLiveOpsSnapshotDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/settlements`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminSettlementsList', summary: 'List settlement transfers and statuses',
+    queryDto: 'RideSettlementQueryDto', responseDto: 'RideSettlementTransferDto[]',
+    successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/settlements/exceptions`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminSettlementExceptions', summary: 'List settlement reconciliation exceptions requiring ops/finance review',
+    responseDto: 'RideSettlementExceptionDto[]', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'POST', path: `${ADMIN}/settlements/reconcile`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminSettlementReconcile', summary: 'Run settlement/ledger/gateway reconciliation for a period',
+    requestDto: 'RideSettlementReconcileRequestDto', responseDto: 'RideSettlementReconcileResultDto',
+    successStatus: 200, idempotency: 'required',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/disputes`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminDisputesList', summary: 'List ride disputes',
+    queryDto: 'PageQueryDto', responseDto: 'RideDisputeDto[]', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'PATCH', path: `${ADMIN}/disputes/{id}`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminDisputeResolve', summary: 'Resolve a ride dispute with reversal/refund decision (audited)',
+    requestDto: 'RideDisputeResolveDto', responseDto: 'RideDisputeDto',
+    successStatus: 200, idempotency: 'required',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/riders/{riderId}/compliance`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminRiderComplianceGet', summary: 'Get rider payment policy, online ratio, dues cap status and overrides',
+    responseDto: 'RiderComplianceDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'PATCH', path: `${ADMIN}/riders/{riderId}/compliance`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminRiderComplianceUpdate', summary: 'Apply audited compliance override (15% slab lock, ONLINE_ONLY, cap)',
+    requestDto: 'RiderComplianceUpdateDto', responseDto: 'RiderComplianceDto',
+    successStatus: 200, idempotency: 'required',
+  },
+  {
+    method: 'POST', path: `${ADMIN}/riders/{riderId}/ledger-adjustments`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminLedgerAdjustment', summary: 'Create an audited rider ledger adjustment/incentive/penalty entry',
+    requestDto: 'RiderLedgerAdjustmentDto', responseDto: 'RiderLedgerEntryDto',
+    successStatus: 201, idempotency: 'required',
+  },
+  {
+    method: 'POST', path: `${ADMIN}/{id}/reassign`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminRideReassign', summary: 'Manual reassign with lease revoke and audit reason',
+    requestDto: 'RideReassignDto', responseDto: 'RideDto',
+    successStatus: 200, idempotency: 'required',
+  },
+  {
+    method: 'POST', path: `${ADMIN}/{id}/cancel`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminRideCancel', summary: 'Ops cancel a ride with reason and reversal/refund snapshot',
+    requestDto: 'RideCancelRequestDto', responseDto: 'RideCancellationResultDto',
+    successStatus: 200, idempotency: 'required',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/{id}`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminRideDetail', summary: 'Ride detail: timeline, offers, financial snapshot, ledger entries, payment/settlement refs',
+    responseDto: 'RideDetailDto', successStatus: 200, idempotency: 'none',
+    notes: 'Registered after literal admin paths so /zones, /rate-cards, /live, /settlements, /disputes, /riders resolve first.',
+  },
+
+  // -------------------------------------------------------------------------
+  // Webhooks (2) - raw body signature verification
+  // -------------------------------------------------------------------------
+  {
+    method: 'POST', path: `${WEBHOOK}/payment`, tag: 'rides-webhook', auth: 'webhookSignature',
+    operationId: 'ridesWebhookPayment', summary: 'Payment captured/failed/refunded webhook (order, dynamic QR, pass)',
+    requestDto: 'RidePaymentWebhookDto', responseDto: 'RideWebhookAckDto',
+    successStatus: 200, idempotency: 'none',
+    notes: 'Dedupe by provider event id; fast ack + queued idempotent processing; amount/order/currency validation before any state change.',
+  },
+  {
+    method: 'POST', path: `${WEBHOOK}/settlement`, tag: 'rides-webhook', auth: 'webhookSignature',
+    operationId: 'ridesWebhookSettlement', summary: 'Split-settlement transfer/settlement/reversal webhook (Razorpay Route style)',
+    requestDto: 'RideSettlementWebhookDto', responseDto: 'RideWebhookAckDto',
+    successStatus: 200, idempotency: 'none',
+    notes: 'Verify signature over raw body; dedupe by event id; reconcile transfer status with ride financial/ledger.',
+  },
+];
+
+export const RIDE_ROUTE_COUNT = RIDE_ROUTES.length;

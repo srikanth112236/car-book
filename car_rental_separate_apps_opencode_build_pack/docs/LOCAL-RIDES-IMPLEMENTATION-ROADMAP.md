@@ -1,0 +1,484 @@
+# WheelHouse Local Rides (Ola / Rapido / Uber style) - Implementation Roadmap & Decision Spec
+
+Date: 20 Dec 2026
+Status: Strategy + engineering delivery plan. No code changes yet.
+Scope: Local, on-demand, intra-city passenger rides only, plus the commission, payment-mode, ledger, settlement and pass rules from the Payments/Commission/Settlement spec.
+
+---
+
+## 1. Scope lock
+
+### In scope (local ride-hailing only)
+
+- Vehicle classes: Bike (bike taxi), Auto / 3W, Car Hatchback (Mini), Car Sedan (Prime), Car SUV, later local Tempo. No buses, trucks, JCB, trailers, equipment, self-drive rentals, or outstation.
+- On-demand point-to-point rides inside a city/pincode zone: pickup pin -> drop pin, upfront locked fare, driver matching, OTP handover, live tracking, end-of-ride payment.
+- Commission: marginal daily slabs 15% / 12% / 10%, Rs 3 customer platform fee, Rs 99/month customer pass.
+- Payment modes: in-app online (UPI/card/netbanking), company dynamic QR, cash / personal QR with dues.
+- Enforcement: 40% online rule, negative-credit soft/hard caps, first-priority auto-offset of dues, slab abuse guardrail.
+- Settlement: gateway split settlement (Razorpay Route style), linked accounts, on-hold until drop OTP, T+1/T+2 default, optional instant payout with fee.
+- Zone/city activation config per tier (Tier 1/2/3 capability flags), permit flags, payment methods, cancellation policy.
+
+### Out of scope for this build (reuse existing or defer)
+
+- Marketplace self-drive/chauffeur rentals, one-way intercity rides (`marketplace/rides`), hyperlocal delivery (`delivery`), bus/truck/JCB/trailer/equipment, multi-city org accounts, bulk booking, corporate billing, localized languages, partner API.
+- Delivery vertical already built stays as-is; only shared primitives are extracted/reused.
+- No microservices, no Kafka on day one, no surge pricing, no multi-stop rides, no native app in phase 1.
+
+### Important clarification
+
+`marketplace/rides` in the repo is scheduled one-way intercity per-seat listing/booking, not on-demand local ride-hailing. Local ride-hailing is a new domain. Do NOT extend `marketplace/rides`; build `rides` on top of the proven delivery dispatch/finance machinery.
+
+---
+
+## 2. Current-state audit (what exists, what is missing)
+
+Verified from the source tree on 20 Dec 2026. Working tree has uncommitted changes across many files; commit or isolate before starting.
+
+| Area | Exists today | Evidence | Gap for local rides |
+|---|---|---|---|
+| Zones / pincodes | `servicezones`: zoneId, companyId, city, pincodes, polygon, bbox, maxRoadKm (<=40), vehicleClasses, cutoff, timezone, active, allowApproximateDistance | `delivery/admin/schemas/service-zone.schema.ts` | No tier, no ride classes, no paymentMethods, no cancellation policy, no permit flags, no service hours, no commission rule, no supply readiness threshold |
+| Pincode / geo | 19,586 pincodes, H3 res-8 cells, Haversine + provider routing abstraction with fail-closed prod behavior | `delivery/geo`, `delivery/providers`, `marketplace/locations` | Candidate lookup is delivery-shaped; no Redis GEO hot-path presence yet |
+| Rider identity / KYC / docs | Separate rider auth, bearer guard, KYC, documents/expiry, vehicles, availability, heartbeat, device sessions | `delivery/auth`, `delivery/riders`, `delivery/kyc` | Vehicle classes are DELIVERY classes (2W/3W/TEMPO/MINI_TRUCK/TRUCK); no passenger categories/seats/AC; no passenger permit checks |
+| Rider subscriptions | Daily/weekly/monthly plans, catalog/admin, subscription lifecycle, invoices, quota/fair-use, priority weight, optional commissionRate field | `delivery/subscriptions`, `rider-plan.rules.ts` | Plans assume active subscription gates dispatch; `commissionRate` is stored but NOT applied in quote/earning path; no hybrid "pass OR low commission" earnings model |
+| Dispatch | H3 candidate grouping, weighted score (road ETA, heading, capacity, rating, acceptance, completion, subscription priority, idle fairness, zone familiarity), waves 0-15s/2km, 15-35s/5km, 35-60s/10km, sequential/micro-batch offers, TTL, backhaul rules | `delivery/dispatch/*` | Hard-coded to delivery jobs/vehicle classes; needs ride eligibility, ride classes, re-match policy, no per-ride acceptance constraints yet |
+| Zero double-booking | Redis lock + conditional DB update + unique partial indexes + assignment lease + clean 409s | `delivery/dispatch/dispatch-accept.service.ts`, `rider-lock.service.ts`, schemas | Reusable pattern, must be replicated/applied to ride + driver + vehicle (one active ride per driver; vehicle lock) |
+| Job lifecycle | Full state machine: quoted -> booked -> searching_rider -> assigned -> en_route_pickup -> arrived_pickup -> picked_up -> in_transit -> arrived_drop -> delivered -> closed + cancel/RTO/dispute/refund | `delivery/jobs/delivery-job-state.ts` | Ride states are close but terms/transitions differ (arrived pickup, OTP verified, in progress, arrived drop, payment pending, completed/cancelled/no-show); needs its own state machine |
+| OTP / proof / geofence | Pickup/drop OTP, handover proof photos, geofence <=100m arrival, safety events, dispute flow | `delivery/otp`, `delivery/proof`, `delivery/riders`, `delivery/disputes`, `delivery/safety` | Reusable; add ride-specific proof/photo requirements (vehicle/driver selfie optional), share link |
+| Quote / pricing | Quote engine with base, per-km, min km, weight/volume slabs, loading/helper, fragile/cold-chain, night fee, tax, flat `commissionPct`, rider payout preview, HMAC-signed quote token with TTL (default 300s, max 3600s), one-use quote persistence | `delivery/quotes/quote-engine.ts`, `delivery-quote.service.ts` | No ride fare components (per-minute, min fare, pickup dead-mile, waiting, night multiplier), no rate-card versioning, no route-level commission slabs, no pass effect |
+| Rider ledger | Append-only ledger: job_earning, incentive, penalty, reversal, payout, adjustment; signed amounts; unique `(riderId, referenceType, referenceId, type)`; materialized `ledgerBalance`, lifetime totals | `delivery/finance/rider-ledger.service.ts`, `rider-finance.rules.ts` | No `commission`, `platform_fee`, `cash_due`, `settlement`, `payout_fee`, `pass` entry types; no dues/negative balance semantics; commission is pre-deducted from payout preview, not tracked as its own debit; amounts in rupees not paise |
+| Rider payouts | Admin-created payout batches; bank/UPI; generic HTTP payout adapter; dev no-op / prod fail-closed; reconciliation + CSV | `delivery/finance/rider-payout.*`, `rider-payout.adapter.ts` | No automatic T+1/T+2 settlement, no instant payout, no dues auto-offset, no per-ride transfer, no gateway split |
+| Payments | Payment provider interface; Razorpay orders/webhook verify/refund; dev no-op, prod fail-closed; delivery booking payment intent + ledger stub; COD collection + generic UPI QR adapter (dev/live HTTP) | `delivery/providers/razorpay-payment.provider.ts`, `delivery/payments/*`, `delivery/cod/*` | No Razorpay Route linked accounts, split at capture, transfer on_hold/release, transfer webhooks; no dynamic per-ride QR tied to bookingId with voice chime; no end-of-ride payment mode selection; no cash dues capture |
+| Realtime / push | WS gateway with sequence numbers, resume buffer, Redis pub/sub, SSE/poll fallback contract, tracking tokens, rider notifications/reminders, push providers (dev/live) | `delivery/realtime/*`, `delivery/tracking/*`, `delivery/notifications/*` | Reusable; add ride channels and ride-specific events |
+| Idempotency / outbox / audit | Idempotency interceptor + records, transactional outbox, audit chain, metrics/observability | `delivery/idempotency`, `common/outbox`, `common/audit` | Reusable foundation |
+| Rider app UI | PWA rider workspace: auth, availability, job flow, offer card, docs, earnings, plans, support, active job panel | `features/rider/**` | Copy is delivery-centric; needs ride offer, pickup/drop OTP, end-ride payment choice, dues/slab/online-ratio UI |
+| Admin ops UI | Delivery live ops, rider directory, rider payouts, rider plans | `features/delivery-admin/**` | Needs ride live ops, ride pricing/rate cards, zone capability config, settlement exceptions |
+| Customer app | Public marketplace + customer portal for rentals/bookings; no local ride booking, fare estimate, matching, live ride map, payment, rating | `features/marketplace`, `features/customer*` | Entire local ride customer flow missing |
+| Codebases | `marketplace/rides` = one-way intercity; `delivery` = 243 source files / 58 spec files; subscriptions = rental/monthly plans, not Rs 99 ride pass | — | No local ride module at all |
+
+### Bottom line
+
+- Ready to reuse: rider onboarding/KYC, dispatch pattern (waves, locks, leases, scoring), realtime tracking, notification stack, OTP/proof, quote token pattern, ledger pattern, idempotency, outbox, audit.
+- Missing and must be built: local ride domain (state machine, ride classes, ride fare engine, quotes, request/accept/cancel, end-ride payment selection), marginal slab commission, Rs 3 fee, dues ledger semantics, 40% online rule, negative caps, auto-offset, Razorpay Route split settlement with linked accounts + on-hold/release, instant payout, customer Rs 99 pass, ride zone capability config, customer and rider ride UIs.
+- Stored-but-not-wired: rider plan `commissionRate` does not affect quote or earning computation in the files inspected.
+
+---
+
+## 3. Architecture decisions (simple, robust, scalable)
+
+### 3.1 Build one shared mobility core, not a second delivery clone
+
+Keep the modular monolith (NestJS) and introduce a `rides` domain that reuses extracted shared primitives rather than copying 243 delivery files.
+
+Recommended module map:
+
+- `rides/` - ride request, ride state machine, ride lifecycle controllers/services, cancellation, waiting, pickup compensation, ride events.
+- `mobility-pricing/` - pure fare math + rate cards + fare snapshots + signed quote token (new, does not touch delivery pricing).
+- `mobility-dispatch/` - extract generic eligibility, candidate selection, scoring, wave policy, offer lifecycle, locks, leases from `delivery/dispatch`; both delivery and rides call it. Keep delivery behavior unchanged via feature parity tests.
+- `mobility-ledger/` - new append-only money ledger in integer paise with entry types covering fare, commission, platform fee, cash dues, settlement/payout, fees, reversals. Delivery can keep its current ledger; do not big-bang migrate it.
+- `settlements/` - gateway split instructions, linked accounts, holds/releases, payout batches, settlement reconciliation, dues offsetting.
+- `ride-zones/` - zone capability config (tier, classes, payment methods, policies, permits, supply readiness).
+- `passes/` - customer Rs 99/month pass, entitlements, usage counters, purchase via existing payment provider.
+- `rides-realtime/` - reuse `delivery/realtime` gateway/presence patterns with ride channels, or generalize gateway to channel names `ride:{id}`, `driver:{id}`, `zone:{id}`.
+
+Why not microservices now: single team, shared DB, no need to pay network/distributed-tx cost at pilot scale. Design boundaries so dispatch workers, realtime gateway, payment webhook consumer, and settlement worker can be split into separate deployables later without code rewrite. This is the "simple now, scalable later" path.
+
+### 3.2 Money and time conventions (lock before coding)
+
+- Store all new money as integer paise (`...Paise`) to avoid float drift. Convert to rupees only at API/UI boundaries. Existing delivery code uses rupee round2; keep at boundaries and do not mix inside a single calculation.
+- Rounding: compute line items in paise, half-up only at defined points; final amounts integer paise. Commission rounded once from commission base, recorded on the immutable ride financial record.
+- Day boundary for slabs: IST (UTC+5:30, fixed). "Ride day" = IST calendar day 00:00-23:59. Slab counter keyed by `(riderId, istDayKey)`.
+- Commission base (define once, put in code + CA note): driver fare components = base fare + distance + time + night + waiting + pickup compensation + extra stops. Exclude customer platform fee, GST/taxes, tolls/parking pass-through, and pass discounts. Commission = round(commissionBase * slabRate).
+- No hidden fees, no post-booking tip prompts, no mid-checkout price changes. Quote token is immutable and expiring.
+
+### 3.3 Invariants that must never break (test them explicitly)
+
+1. One ride has at most one active assignment; one driver has at most one active ride; one vehicle has at most one active ride.
+2. Offer acceptance is atomic under concurrency; losers get 409; no double assignment, no double fare.
+3. A quote token is single-use, HMAC-verified, TTL-bound, and binds fare snapshot + zone + rate card version + user.
+4. A ride completion writes exactly one immutable fare/commission/fee record. Replaying completion, webhooks, or events never creates duplicate ledger entries (unique idempotency key per reference+type).
+5. Slab number is assigned exactly once per completed ride per driver per IST day; rate is locked at completion and never retroactively changed.
+6. Ledger sum for a rider equals materialized balance; reconciliation job asserts zero drift (with an allowlisted exception report).
+7. Online-only dispatch gate and negative caps cannot be bypassed by cached state: eligibility is rechecked at offer creation and at accept time.
+8. Payments: only a verified, deduplicated, amount-matching webhook (or explicit cash collection action) changes payment state. Dev/stub providers never mark money as paid.
+9. Fail closed in production for routing/payment/payout when required providers are missing; label approximate distances/ETAs clearly.
+10. No fabricated GPS/ETA/availability; stale heartbeats disqualify dispatch.
+
+---
+
+## 4. Local ride product rules (exact behavior to implement)
+
+### 4.1 Vehicle classes and eligibility
+
+- `BIKE` (bike taxi), `AUTO` (3W), `CAB_MINI` (hatchback), `CAB_PRIME` (sedan), `CAB_SUV`. Optional later: `TEMPO_LOCAL`.
+- Zone capability lists enabled classes. Driver eligibility: active plan/low-commission mode, valid KYC + documents (DL, RC, insurance, PUC, permit where required, vehicle class match), zone covered, online + fresh heartbeat, `activeRideCount == 0`, not in cooldown/suspension, payment policy compliance (see 4.5), and for cash: dues headroom (see 4.6).
+- Auto must be permitted in state/zone (`localPermitFlags`).
+
+### 4.2 Fare formula (all-in upfront)
+
+```
+Fare subtotal (driver earnings base)
+  = max(minFare, baseFare + max(roadKm, minKm) * perKm + max(durationMin, minDurationMin) * perMin)
+  + nightMultiplier applied to (base + distance + time) inside configured night window
+  + waitingCharge (after free grace, geofence-verified)
+  + pickupCompensation (max(0, pickupRoadKm - freePickupKm) * pickupPerKm, if enabled)
+  + extraStopFees (later)
+
+Customer charge
+  = Fare subtotal
+  - passDiscount (if any, e.g., fee waiver only; do not discount fare unless configured)
+  + customerPlatformFee (Rs 3, waived for active pass up to quota)
+  + GST/taxes per configured tax rules
+  + tolls/parking pass-through (declared or actual with proof)
+```
+
+- Rate card per `(zoneId or city tier, vehicleClass)`, versioned (`rateCardId`, `version`, effectiveFrom/To). Quote stores full snapshot.
+- Road distance/duration from routing provider; if unavailable in production, fail closed unless zone explicitly allows labelled approximate fallback (same policy as delivery).
+- Driver payout preview = Fare subtotal (incl. pickup comp, waiting) - commission. Platform fee and GST are not driver earnings.
+- Dead-mile pickup: free up to 2 km; beyond that Rs 3-5/km (configurable, funded either as customer line item or platform subsidy; decide per zone, default transparent customer line item beyond threshold).
+- Waiting: free grace 5 min after geofence arrival, then per-minute rate; requires arrival geofence evidence.
+- Cancellation matrix: no customer fee if driver has not moved toward pickup for 3+ min or is moving away (GPS evidence); otherwise configured fee per stage. Driver cancellation after accept affects acceptance/cancel-score, cooldown/penalty per policy. All evidence logged.
+
+### 4.3 Commission, fee, pass
+
+- Marginal slab per completed ride per driver per IST day:
+  - rides 1-10: 15%
+  - rides 11-20: 12%
+  - rides 21+: 10%
+- Never retroactive. If a ride is refunded/disputed after completion, write reversal entries; do not rewrite the original. If ride is cancelled before completion, no commission.
+- Abusive-cash guardrail (spec): drivers with unpaid dues or flagged for demanding personal QR stay on 15% slab and ONLINE_ONLY until cleared. Implement as an eligibility override stored on rider compliance state with reason + audit.
+- Rs 3 customer platform fee per ride (online or cash), waived for pass holders up to 40 rides per calendar month (IST). Track usage per pass period.
+- Pass (Rs 99/month): fee waiver 40 rides; 2 zero-penalty cancellations; Rs 100 coupon on one eligible rental > Rs 1,500 (hook into existing rental coupon/booking); free delivery insurance up to Rs 2,000 (hook to delivery); surge cap waiver up to 1.2x (only if surge exists; launch has no surge). Purchase/renewal via payment provider; entitlements server-enforced.
+
+### 4.4 Payment modes and the ledger model
+
+End-of-ride customer charge `T = fareSubtotal - discounts + platformFee + tax + passThrough` (driver entitlement `E = fareSubtotal - commissionC`).
+
+Modes:
+
+1. In-app online (UPI/card/netbanking) via payment provider, and
+2. Company dynamic QR generated in rider app, bound to `rideId` + amount + TTL, paid into gateway, confirmed by signed webhook with voice chime event on rider device. Never show/encourage a personal QR; customer app warns if amount/fare doesn't match and ties pass/dispute perks to online/company QR.
+3. Cash / personal QR: rider collects `T` directly.
+
+Ledger rules (new paise ledger, one immutable `ride_financial` record per completed ride carrying Fare subtotal, commission rate/slab number, commission, platform fee, tax, total, payment mode, net E, gateway/provider refs):
+
+- Completion always records fare revenue and commission. For driver balance:
+  - Online/split: rider payable increases by `E` (unsettled), then gateway split settles (see 4.7): platform share = `C + P + duesOffset`, rider transfer = `E - duesOffset`. If unsettled, `E` remains as withdrawable/payable.
+  - Cash/personal QR: rider holds `T`; rider owes `C + P` -> debit dues `C + P`. Net economic result equals `E` in rider's pocket, platform owed `C + P`, zero money in platform current account.
+- First-priority auto-offset: any incoming online/QR settlement for a rider first reduces outstanding dues before releasing net to rider bank. Dues are also cleared by explicit rider top-up/repayment.
+- Refunds/cancellations: reversing ledger entries only, never edits. Customer refunds from gateway; if rider already paid, negative balance/dues.
+
+### 4.5 40% online rule
+
+- Track rolling window of completed rides (recommend last 10, with a minimum sample before enforcement, e.g., first 10 rides grace or contract-level config).
+- Ratio = online+companyQR rides / completed rides in window.
+- If ratio < 40% -> rider payment policy switches to `ONLINE_ONLY`: dispatch only offers rides where customer pays online/company QR; cash mode disabled at end-ride until ratio recovers.
+- Recovery: recompute after each completed online ride; use hysteresis (e.g., restore full mode at >= 45%) to avoid flip-flopping. Never mutate historical rides.
+- Also expose daily and rolling ratio in rider earnings/plan UI with clear explanation.
+
+### 4.6 Negative-credit caps
+
+- Bike/Auto: soft warning around -Rs 100, hard pause at -Rs 150 dues.
+- Cab/Tempo/commercial: soft -Rs 250, hard -Rs 350 dues.
+- Soft: notify rider, keep dispatch but warn.
+- Hard: no new dispatch/offers until dues below threshold; before allowing CASH mode, estimate this ride's `C + P` and block cash if it would exceed hard cap (must pay online). All thresholds configurable per zone/tier.
+- Caps apply to `duesPaise` (negative balance), measured immediately after completion and before each offer.
+
+### 4.7 Split settlement and payouts
+
+Target architecture (Razorpay Route or equivalent split-settlement provider):
+
+- During onboarding create a Linked Account for each rider with verified bank/UPI.
+- On online/QR payment capture: create payment, compute final split from ride financial record + dues, hold transfer (`on_hold`) until drop OTP/completion verified, then release transfer. Platform share goes to WheelHouse account; rider share goes to linked account; rider dues offset inside the split.
+- Standard settlement follows gateway cycle (T+1/T+2 per account terms, no extra fee). Optional same-day/instant settlement with provider fee passed only to riders who choose it (e.g., flat Rs 3-5, or 1 free instant payout/day above Rs 300 with clean dues + >=40% online). Record fee as separate ledger entry; never deduct it from dues offset incorrectly.
+- Webhooks: payment captured, transfer created/processed/failed/reversed, settlement processed. Verify signatures, dedupe by event id, persist raw event hash, process idempotently via queue/outbox, reconcile daily against ledger.
+- Refunds/disputes after settlement: create reversal/transfer reversal or adjust next settlement; never edit original entries; show negative balance if needed.
+
+Compliance gate (must be explicit, not hand-waved):
+
+- Razorpay Route requires RBI PA eligibility (turnover threshold like Rs 40 lakh domestic in current/previous FY per provider policy + use-case approval). Until approved, do NOT pool customer fares into the company current account. Launch options:
+  a) Pilot with prepaid online only (customer pays before/at booking; gateway settlement to platform account until Route is live) + no cash mode; or
+  b) Wait for Route/PA eligibility before enabling cash/personal QR at scale.
+- Finance/CA must sign off: commission is platform revenue; GST on commission/platform fee; TDS/TCS where applicable; invoices/credit notes to riders; GST treatment of fare if platform acts as aggregator vs facilitator under state rules; Motor Vehicle Aggregator Guidelines base fare/80% payout rules; state permit rules for bike taxi/auto.
+- No manual payout of rider fare share from the company current account as a long-term pattern; batch payout adapter is allowed only where legally reviewed (e.g., pilot/tenant-owned fleet model).
+
+---
+
+## 5. Scale design: from pilot to 1,000,000 rides/day
+
+### 5.1 Load math (order of magnitude)
+
+- 1M rides/day = ~11.6 rides/s average; peak 4-6x = ~50-70 rides/s, ~100-300 quote requests/s, ~10-40 accepts/s.
+- Active drivers during peak: assume 15-30% of 1M daily rides happen in peak 2-3 hours, rides per driver-hour ~2-3 => 50k-150k active drivers. GPS heartbeats every 2-4s during trip, 15-30s idle => 50k-300k location updates/s at the top end.
+- 100k-500k concurrent customer/driver WebSocket connections.
+- Ledger/financial records: 30M rides/month max, 2-6 entries each (90M-180M rows/month) -> needs archival strategy, not just indexes.
+
+### 5.2 What must be true at that scale
+
+1. Location hot path must NOT write to MongoDB per ping. Redis (Cluster) GEO/H3 presence per city/zone with TTL; persist sampled snapshots to Mongo/TSDB only for audit/tracking history; active trip route points stored append-only with TTL/partition.
+2. Dispatch must be event/queue driven and sharded by city/zone. Offers created/expired via delayed queue (Redis sorted set or stream) with lease timers, not DB polling loops.
+3. Candidate matching: Redis geo radius + cached eligibility bit/state (online, class, payment policy, caps, active ride flag, cooldown) -> top 10 -> routing ETA only for finalists -> weighted score -> waves. Cache zone configs/rate cards in memory/Redis with versioned invalidation.
+4. One shared dispatch/ledger/realtime core, with idempotency and outbox. No per-service divergent locking.
+5. Data partitioning:
+   - Rides/jobs: shard by zone/city first; when a single cluster is saturated, shard by hash(zoneId) or company/tenant boundaries. Keep `rideId` globally unique with embedded zone/date prefix or ULID.
+   - Ledger: append-only, indexes `(riderId, occurredAt)` and unique idempotency; single-writer per rider via partitioned queue/actor or atomic `$inc` + unique constraint; monthly archive collections after retention (keep 8 years for finance per policy, hot 6-12 months).
+   - Events/outbox: TTL for consumed, partition by topic/zone; move to Kafka/Redpanda/NATS JetStream when outbox volume or multi-consumer needs justify (Phase 8), keeping outbox as source of truth.
+6. Realtime: stateless WS gateway pods behind LB; Redis Pub/Sub (cluster/sharded channels by ride/zone) or NATS; sequence numbers in Redis with short TTL; SSE/poll fallback. Sticky not required if session resume tokens are used.
+7. Payments/payouts: webhooks acked fast and enqueued; workers process idempotently; rate-limit and retry with DLQ; settlement daily batch + intraday reconciliation; provider calls outside DB transactions.
+8. Routing: Haversine prefilter; cache route ETA short TTL; provider budget guard; self-hosted OSRM/Valhalla at scale; batch or async re-score to avoid per-dispatch provider fan-out.
+9. Observability/SLOs: p95 quote < 300ms, p95 accept < 250ms, dispatch match p95 < 30-60s in dense zones, WS delivery lag p95 < 2s, zero double-booking, ledger drift zero, webhook processing lag < 5s, payment success dashboards, SLO alerts, on-call runbook.
+10. Deployment: stateless API pods; separate worker deployments (dispatch scheduler, offer expiry, payment webhook, payout/settlement, notification, reconciliation, archive); blue/green or rolling with feature flags; circuit breakers for providers; Redis cluster + Mongo replica set with backups/restore drills.
+
+### 5.3 Scaling stages (progressive, no premature rewrite)
+
+- Stage A (pilot, < 10k rides/day): single NestJS app + Mongo replica set + Redis (single or managed) + existing queue. Outbox + workers in same codebase. One city/zone cluster.
+- Stage B (10k-200k rides/day): Redis GEO presence + dispatch workers separated; WS gateway pods scaled; Mongo indexes + read preference/archival; queue workers for webhooks/settlement; rate limiting; load tests at 10x current peak.
+- Stage C (200k-1M+ rides/day): Kafka/Redpanda or NATS JetStream events partitioned by city/zone; Redis Cluster; Mongo sharding by zone/hash for hot collections (rides, events, locations) and possibly move ledger to a dedicated ledger store; independent autoscaling of dispatch, WS, payment workers; multi-region/DR for read surfaces and backups; active-active only where needed (payments/ledger single-writer per partition).
+
+---
+
+## 6. Phase-by-phase roadmap (small chunks, explicit checks)
+
+Rules for every phase:
+
+- Each chunk = 1 PR, 1-3 days, tests included, behind a feature flag (`RIDES_ENABLED` / zone-level flag).
+- No phase starts until previous phase gate passes in staging/production-like env.
+- Every phase ends with: quality gate (typecheck/lint/unit/integration/E2E where applicable), migration/index manifest update, docs update, rollback check with flag off, and named sign-off where external dependency applies.
+- "Done" means code + tests + observability + runbook note + no regressions in existing delivery/marketplace suites.
+
+### Phase 0 - Alignment, safety rails, contracts (approx 3-5 days)
+
+**Status (20 Dec 2026):** paise convention, commission base, domain/state machine, API contract (52 operations / 46 paths / 57 schemas + generated OpenAPI), RBAC matrix and Razorpay Route/finance compliance gate rules are **locked in code and docs**:
+- `docs/rides/PHASE0-DECISIONS.md`
+- `docs/rides/API-CONTRACTS.md`
+- `docs/rides/PAYMENTS-AND-ROUTE-COMPLIANCE.md`
+- `car-rental-backend/src/rides/contracts/*`, `src/rides/security/ride-rbac.matrix.ts`, `docs/rides/openapi-rides.json`
+- Verification: `npx jest --runInBand "src/rides"` -> 2 suites / 33 tests; `npx tsc --noEmit`; `npx eslint "src/rides/**/*.ts" --quiet`.
+
+Still open from Phase 0: external finance/CA/legal/Route sign-offs (tracked in the compliance doc), collection/index manifest (moves to Phase 1 with schemas), and wiring proposed `rides.*` permissions into the global permission catalogue with the first admin controller (Phase 1). The existing dirty working tree still needs review/commit separately.
+
+Chunks:
+
+- P0.1 Clean working tree: review/commit existing uncommitted changes on a branch; capture baseline test results.
+- P0.2 Write ADRs for: local ride scope, paise money convention, commission base definition, state machine, payment/settlement flow, Razorpay Route dependency, feature flags.
+- P0.3 Define API contract (OpenAPI) for serviceability, quote, create ride, cancel, accept/decline, arrival, OTP, start/end, payment mode select, pay online/QR, ledger summary, pass; shared DTO/error code catalogue.
+- P0.4 Create collection/index manifest entries for new collections (`rides`, `ridezones`, `ride_ratecards`, `ride_financials`, `mobility_ledger_entries`, `rider_compliance_states`, `customer_passes`, `settlement_transfers`) with index names; schema/index lint test.
+- P0.5 Feature flag + role/permission checks (who can call admin/ops endpoints, rider bearer auth reuse).
+
+Checks / exit gate:
+
+- Clean branch, CI green baseline recorded.
+- ADRs + API contract reviewed; no open ambiguity on commission base, money units, or payment flow.
+- Feature flag off: existing test suites unchanged and green.
+
+### Phase 1 - Zone capability config + ride fare engine + quote (approx 1.5-2 weeks)
+
+Chunks:
+
+- P1.1 `RideZone` schema + admin CRUD + pincode serviceability: tier, pincodes/polygon, enabled vehicle classes, payment methods, maxRoadKm, cancellation policy, commission rule ref, service hours, permit flags, fallbackDistanceAllowed, support coverage window, supply readiness thresholds, feature flag.
+- P1.2 Rate cards per (zone/tier, class), versioned, admin CRUD with validation; seed templates for Tier 1/2/3 (bike/auto/hatchback/sedan/SUV).
+- P1.3 Pure fare engine + unit/property tests: all components, min fare, night multiplier, waiting, dead-mile pickup, tax, platform fee, pass waiver hook, rounding in paise, no negative results.
+- P1.4 Quote service: routing call with fail-closed/fallback policy, signed HMAC token, TTL, one-use persistence, immutable fare snapshot, quote read API, rate-card cache with version invalidation.
+- P1.5 Route/zone resolver: pincode -> zone; approximate vs road distance labeling; prohibited/out-of-zone errors with clear codes.
+
+Checks / exit gate:
+
+- Table-driven + property tests for fare math; token tamper, expiry, replay, cross-user reuse rejected.
+- Rate card version change does not mutate in-flight quotes.
+- No routing provider in prod without configuration -> clean 503/fail-closed; approximate label only when zone allows.
+- API + admin UI (basic config) E2E happy path; quality gate green.
+
+### Phase 2 - Ride domain, atomic dispatch, trip lifecycle (approx 2.5-3 weeks)
+
+Chunks:
+
+- P2.1 Extract/generalize dispatch primitives from delivery (eligibility interface, candidate search, scoring, wave policy, offer TTL, lock, lease) with delivery regression tests proving identical behavior; add ride eligibility rules (classes, seats/AC, permits, plan/commission mode, compliance state).
+- P2.2 Ride domain schema + state machine: `requested -> quoted/confirmed -> searching -> driver_assigned -> en_route_pickup -> arrived_pickup -> otp_verified/in_progress -> arrived_drop -> otp_verified/payment_pending -> completed -> closed` plus `cancelled_*`, `no_show`, `expired`, `disputed`, `refunded`; pure transition table + audit events.
+- P2.3 Create ride API (idempotent, revalidates quote token, creates ride + search), cancel rules v1, wave dispatch offers to eligible drivers, atomic accept with three-layer lock (Redis + conditional DB update + unique partial indexes) for ride/driver/vehicle; clean 409 responses.
+- P2.4 Offer lifecycle: expiry timers, decline reasons, re-wave, silent re-match policy if accepted driver stalls (configurable, keeps locked fare), ops manual reassign with lease revoke.
+- P2.5 Trip flow: geofenced arrival <=100m, pickup/drop OTP, start/end ride, waiting timer (grace + per-minute with evidence), route/pin share token, realtime ride channel events + tracking endpoint.
+- P2.6 Driver/rider app skeleton integration in staging with mocked map or dev providers; admin live rides read model (list/detail/reassign).
+
+Checks / exit gate:
+
+- Race suite: 100 concurrent accepts on same offer -> exactly 1 success; 100 concurrent accepts by one driver across rides -> exactly 1; concurrent create/accept/cancel transitions consistent.
+- State machine exhaustive test: no illegal transition possible; every transition emits event + audit.
+- Fake-clock tests for offers, arrival geofence, waiting grace, stale GPS rejection.
+- E2E staging: customer requests -> driver accepts -> arrive -> pickup OTP -> in progress -> drop OTP -> completed; cancel before/after accept; driver cancel -> re-match.
+- Load check at >=10x pilot peak for request/accept path on staging; p95 accept latency target met.
+- Flag-off test: delivery flows unaffected.
+
+### Phase 3 - Financial core: commission slabs, fee, ledger, caps, 40% rule (approx 2-3 weeks)
+
+Chunks:
+
+- P3.1 `ride_financial` immutable record created atomically at completion from ride snapshot; paise amounts; commission base computation; slab assignment via atomic per-driver-per-IST-day counter; rate locked.
+- P3.2 Append-only mobility ledger service: entry types (`ride_fare`, `commission`, `platform_fee`, `cash_dues`, `settlement`, `payout`, `payout_fee`, `incentive`, `penalty`, `reversal`, `adjustment`, `pass_fee_waiver` as memo if needed); idempotency unique index; materialized rider balances (`payablePaise`, `duesPaise`); reversal-only corrections.
+- P3.3 End-ride payment mode selection API: online / company QR / cash; cash records dues `commission + platform fee`; online/QR pending state; completion idempotent regardless of webhook ordering.
+- P3.4 Rider compliance state: rolling online ratio (window config, hysteresis), payment policy `FULL`/`ONLINE_ONLY`, soft/hard negative caps by class, slab/abuse override to 15% + ONLINE_ONLY, cooldown; integrated into eligibility gate at offer and accept time.
+- P3.5 Cancellation/pickup/waiting charge rules implementation with evidence snapshots; refunds/reversals flow; no customer fee when driver not moved 3+ min or moving away.
+- P3.6 Ledger summary APIs for rider app (balance, dues, today earnings, slab progress, online ratio) + admin adjustment endpoint with audit; reconciliation job comparing ledger sum vs materialized balances.
+
+Checks / exit gate:
+
+- Property tests: ledger invariant (sum entries = balances) across random event sequences incl. duplicates/out-of-order deliveries; idempotent replay creates no extra entries.
+- Concurrency test: parallel completions for same driver assign unique slab numbers; count 1..10->15%, 11..20->12%, 21+->10%; IST midnight rollover test.
+- Worked example test: 21 rides at Rs 100 across modes reproduces exact spec numbers (Rs 343 platform, Rs 1,757 net for 15 online/6 cash etc.) in paise.
+- 40% rule threshold tests + hysteresis; negative caps soft/hard tests; cash blocked if it would cross hard cap; ONLNE_ONLY blocks cash offers, allows online.
+- Reconciliation job drift = 0 on seeded dataset; admin adjustment audited.
+- E2E: complete ride cash -> dues; complete online ride -> payable/offset; ledger screens.
+- Flag-off regression: delivery ledger untouched.
+
+### Phase 4 - Payment gateway modes + dynamic QR + webhook pipeline (approx 2.5-3 weeks)
+
+Chunks:
+
+- P4.1 Payment order/intent per ride at end (or prepaid mode), reusing provider interface; amount locked from ride financial snapshot; no client-supplied amount trust.
+- P4.2 Company dynamic QR: create per-ride UPI QR (provider adapter, dev no-op / prod fail-closed, HTTPS required), TTL, QR payload bound to ride id + amount; rider device voice chime event on paid; regenerate/expire; status polling fallback.
+- P4.3 Webhook pipeline: raw body verification (HMAC), event dedupe store, fast 202 ack + queue, idempotent processor for payment captured/failed/refunded, amount/order/ride validation, out-of-order safe, ledger + ride payment state update, DLQ and replay tool.
+- P4.4 Cash collection flow: driver confirms cash received (with drop OTP already verified), customer fare display shows exact locked amount, warning against personal QR; dues recorded immediately.
+- P4.5 Payment UX guardrails: exact fare display at drop, no advance tip prompts, payment mode availability from zone config, refunds for cancelled-after-pay, failure handling (retry/change mode), customer/pass receipts.
+- P4.6 Tests + sandbox integration: Razorpay test-mode order -> pay -> webhook -> ride paid; QR provider mock; webhook signature invalid/duplicate/forged; worker crash mid-processing -> retry exactly once; reconciling provider payment vs ledger.
+
+Checks / exit gate:
+
+- E2E staging all three modes: in-app online, company QR, cash; amounts match to the paise.
+- Duplicate/replayed/out-of-order webhooks produce zero double credits; invalid signature rejected 400; amount mismatch flags exception, does not mark paid.
+- Provider unavailable in prod -> clear error, no state change; dev adapter never marks paid.
+- No sensitive card/bank data logged; secrets not in repo; PII masked in logs.
+- Payment mode gating by zone verified; flag-off safe.
+
+### Phase 5 - Split settlement, linked accounts, dues auto-offset, payouts (approx 3 weeks)
+
+Chunks:
+
+- P5.1 Rider linked account onboarding via provider (bank/UPI, KYC status), admin status view, fail-closed when missing; sensitive data masked/encrypted.
+- P5.2 Split instruction builder (pure, tested): given ride financial + rider dues + payment mode: platform share = commission + fee + min(dues, riderShare), rider transfer = riderShare - offset, remaining dues update; idempotency key per ride/payment.
+- P5.3 Payment capture -> transfer on_hold -> release on drop OTP/completion (or immediate where completion already verified); transfer webhooks processed idempotently; failure retry/DLQ; refund/reversal handling; never retry a transfer blindly without status check.
+- P5.4 Settlement modes: default gateway cycle (T+1/T+2 per account terms, free); optional same-day/instant with fee; 1 free instant/day policy (threshold Rs 300, clean dues, >=40% online) configurable; fee ledger entry; rider payout UX data.
+- P5.5 Settlement reconciliation: daily provider settlement report vs ride financials vs ledger vs bank credits; variance report, exception queue, CSV export; admin ops page.
+- P5.6 Compliance-gated launch mode: config to disable cash/personal QR and/or gate settlement features per zone until Route/PA approval + finance sign-off; manual batch payout path (existing adapter) available only with explicit legal/finance approval.
+
+Checks / exit gate:
+
+- Simulated provider tests: capture+hold+release happy path; dues > rider share; partial offset; refund after transfer; transfer failed/reversed; webhook duplicates/order; provider timeout/retry idempotency.
+- Invariant test: for any sequence, platform revenue = commission + platform fee - refunds; rider net = fares - commission regardless of payment mix; total gateway flows reconcile with ledger.
+- Reconciliation test dataset zero unexplained variance; CSV totals match.
+- Security: linked account data encrypted/masked; RBAC on settlement admin endpoints; audit trail.
+- Finance/CA sign-off recorded for commission/GST/fee treatment and Route eligibility; if not signed, flags remain off and cash mode disabled.
+- Load test settlement worker at 10x projected peak; p95 webhook processing lag target.
+
+### Phase 6 - Customer pass, cancellation/pickup/waiting polish, safety (approx 1.5-2 weeks)
+
+Chunks:
+
+- P6.1 Pass product (Rs 99/month): plan config, purchase/renew via gateway, period + status, cancellation auto-renew policy, receipts; entitlement service with usage counters per IST calendar month.
+- P6.2 Entitlement enforcement: platform fee waiver <=40 rides/month, 2 zero-penalty cancellations, rental coupon >Rs 1,500, delivery insurance <=Rs 2,000 hook, surge cap hook (inactive until surge exists); boundary tests 40th/41st ride, expiry mid-ride, refund/chargeback on pass payment.
+- P6.3 Cancellation policy engine finalization by zone (free windows, driver-not-moved/wrong-way GPS evidence), customer fee matrix, driver penalty policy (post-accept cancel, no-show) with appeal.
+- P6.4 Waiting meter + dead-mile pickup compensation with geofence/GPS evidence and transparent line items; dispute evidence snapshots.
+- P6.5 Safety: share live trip link (no app), masked call/chat (reuse messaging), one-tap SOS with location snapshot to ops, ratings/review after ride, preferences profile minimal (optional quiet/AC/extra luggage tags stored for later), smooth-driver signal ingestion point (no enforcement yet).
+
+Checks / exit gate:
+
+- Entitlement property tests + boundary/rollover/expiry cases; pass payment webhook idempotent.
+- Cancellation evidence tests: no fee without movement evidence; fees computed once; reversals on ops override.
+- Waiting/pickup comp calculations property-tested; geofence spoof rejection.
+- E2E pass purchase -> ride fee waived (up to 40) -> 41st charged; cancellation waiver consumed.
+- Security review on SOS/share link token scope + expiry; privacy masking checks.
+
+### Phase 7 - Rider app (rides mode) + customer ride UI + ops console (approx 3 weeks)
+
+Chunks:
+
+- P7.1 Customer web/PWA ride flow: pickup/drop search with pincode/geo suggestions, category cards with all-in upfront estimate, confirm, searching/waves state, cancel with reason, live map/tracking, OTP display, payment choice/pay, rating, receipts. Explicit honesty labels for approximate ETA, no fake driver data.
+- P7.2 Rider app rides mode: online/offline + ride offers full-screen with countdown, upfront pickup km, drop area, road km, payment mode, net earnings preview; accept/decline; navigation handoff; geofence arrival; OTP entry; waiting timer; end ride; payment mode selector (online/QR/cash) with dues/cap/online-ratio warnings; QR screen with voice chime; dues repayment link; earnings page with today slabs progress + 40% indicator + balance/dues; break/pause toggle (no streak loss semantics v1).
+- P7.3 Admin/ops console: live rides map/list (status, SLA, stale GPS), manual reassign/cancel with audit reason, fare/ledger detail with entries, dues and cap override, settlement exceptions dashboard, zone/rate-card/pass config screens.
+- P7.4 Offline resilience: queue OTP/status actions with idempotency keys; reconnect/resume for WS; push notification deep links.
+- P7.5 Accessibility/responsive + copy review; Playwright specs with mocked geolocation/clock/network for both apps.
+
+Checks / exit gate:
+
+- Playwright E2E (mocked time/GPS/payment provider) for full customer and rider journeys, cancellation, payment modes, pass; mobile viewport coverage.
+- Rider sees exact net earnings preview matching backend calculation for same inputs (contract test shared pure function or golden fixtures).
+- No dark patterns: no pre-checked tips, no post-booking fee prompts, fare shown locked at start and end; copy verified.
+- Offline/reconnect E2E: actions queued and replayed idempotently.
+- Lighthouse/a11y budget for new pages; error states (no driver found, payment failed, expired quote) tested.
+
+### Phase 8 - Hardening, scale readiness, pilot launch (approx 3-4 weeks)
+
+Chunks:
+
+- P8.1 Redis GEO/H3 presence hot path + cached eligibility projection; remove per-ping DB writes; sampled persistence.
+- P8.2 Queue/stream backbone: outbox -> stream/queue partitioned by zone/city; delayed scheduler for offers/waiting/expiry; DLQ tooling; worker deployments separated from API.
+- P8.3 Realtime scale: WS gateway pods with Redis cluster pub/sub channels per ride/zone, sequence/resume, SSE/poll fallback; connection load test.
+- P8.4 Payments/settlement worker scale + provider circuit breakers, retry budgets, idempotency store durability; daily recon automation + alerting.
+- P8.5 Load/soak/chaos: parallel dispatch race at 100x, 24h soak at target peak, Redis/Mongo/worker/provider fault injection, backup/restore rehearsal, RTO/RPO check.
+- P8.6 Observability/SLO dashboards/alerts: dispatch funnel, match rate, accept rate, cancel rate, stale GPS, payment success, webhook lag, settlement variance, ledger drift, audit chain; runbooks + on-call.
+- P8.7 Security/legal gate: pen test, DPDP/PII review, consent/terms, insurance/declared value, state AVS/aggregator guidelines check, DPIA for location storage, secrets management, rate limiting/abuse tests.
+- P8.8 Pilot launch: seed supply in one anchor zone (Wave 1), enable zone flag with limited classes/payment modes, supply readiness threshold check (minimum verified riders/vehicles per pincode, support window), UAT script sign-off, staged ramp to next zones/tiers using config only.
+
+Checks / exit gate:
+
+- Load tests meet targets at >=10x pilot peak and projection validated for 1M rides/day trajectory; documented capacity plan with headroom.
+- Chaos results: no double-booking, no lost payment webhook, no ledger drift, system self-recovers within SLO; no phantom/fabricated GPS or ETA.
+- Restore drill evidence; dashboards/alerts live; runbook published.
+- Launch gate checklist signed: finance/CA, legal, security/pen test, ops on-call, support coverage, rollback flag tested.
+- Pilot KPIs tracked: active verified supply per pincode, search-to-booking conversion, cancel/no-show rates, on-time pickup/completion, stale-GPS rate, payout reconciliation, support SLA, zero double-booking, zero fabricated data incidents.
+- Scaling to next zones requires zero code changes: only zone/rate-card/payment config + supply readiness.
+
+---
+
+## 7. "Always-on" verification matrix (every PR / every phase)
+
+- Typecheck + lint + build (existing quality gate).
+- Unit tests for all pure rules (fare, slabs, caps, 40% rule, split math, state machine, quote token).
+- Property-based tests for money/ledger (invariants, rounding, idempotency).
+- Integration tests with in-memory Mongo/Redis where available; contract tests for provider adapters (no real external call).
+- Race/concurrency tests for dispatch/accept and payment webhook processing.
+- Reconciliation test comparing ledger vs materialized balances vs provider settlement (staging cron + test fixture).
+- Flag-off regression: delivery + marketplace + existing booking suites green.
+- E2E staging journeys updated when flow changes.
+- Load smoke for hot endpoints after Phase 4+; full load/chaos at Phase 8.
+- Security checks: RBAC on all new endpoints, IDOR tests across riders/tenants, PII masking in logs, webhook signature tests, no secrets in repo.
+- Documentation: API docs + runbook + migration/index manifest updated.
+
+---
+
+## 8. Key risks and open decisions (resolve in Phase 0/5)
+
+1. Razorpay Route / RBI PA eligibility (turnover threshold + approval). Until live, do not pool rider fares in company current account; pilot with prepaid online only or wait. Owner: Finance.
+2. GST/commission/TCS/TDS and Motor Vehicle Aggregator Guidelines (state base fares, 80% payout rule, bike-taxi permissions, permits, insurance). Owner: CA/Legal. State-specific flags in zone config.
+3. Commission base definition (what is included/excluded) must be signed by finance before Phase 3 launches.
+4. Insurance/liability for ride-hailing (passenger, driver, vehicle), prohibited items not applicable but cancellation/damage disputes are.
+5. Data/privacy (DPDP Act): location trace retention, consent, erasure, data localization if any. Location history TTL/archival design.
+6. Provider budget (routing/maps, SMS/WhatsApp DLT, push, payment MDR/Route fees) and fail-closed behavior in prod.
+7. Whether to enforce rider subscription plan gating as delivery does; for local rides the earnings model is marginal commission with optional plan, so decouple ride eligibility from mandatory subscription unless plan explicitly required.
+8. Payout fee pass-through amount and free instant/day policy; provider charges 0.15-0.30% + GST per instant transfer, so flat Rs 3-5 may lose money on large tickets -> cap or percentage.
+
+---
+
+## 9. File/module impact map (for implementation)
+
+New (suggested paths under `car-rental-backend/src`):
+
+- `rides/` controllers, services, schemas (`ride.schema.ts`), state machine, cancellation, completion, events.
+- `rides/zones/` (`ride-zone.schema.ts`, serviceability controller/service).
+- `rides/pricing/` (`ride-fare.rules.ts` pure, `rate-card.schema.ts`, quote token service).
+- `rides/finance/` (`ride-financial.schema.ts`, commission slab counter, mobility ledger, compliance state, caps/online ratio rules).
+- `rides/payments/` (payment mode selection, dynamic QR service, webhook processor; reuse `delivery/providers/razorpay-payment.provider.ts` or extract provider-neutral `payments/razorpay` shared module).
+- `rides/settlements/` (linked account, split builder, transfer hold/release, webhook, reconciliation, payout fee policy).
+- `rides/passes/` (customer pass schema, entitlement service, purchase).
+- `common/mobility-dispatch/` (extracted generic wave/offer/lock/lease primitives; delivery keeps thin adapter).
+- Frontend: `features/rides-customer/`, `features/rider/rides/` additions, `features/rides-admin/`.
+- Docs: this file + ADRs + UAT script + runbooks.
+
+Reuse without duplicating: `common/outbox`, `common/audit`, idempotency interceptor, `delivery/realtime` patterns, `delivery/notifications` transport, auth guards, `marketplace/locations` pincode data, provider validation/fail-closed patterns, `delivery/geo` H3 util.
+
+---
+
+## 10. Recommended first three moves
+
+1. Commit/stash and understand the current dirty working tree; run baseline tests; tag a starting branch.
+2. Run Phase 0: lock money conventions, commission base, API contract, and payment/settlement compliance path with finance.
+3. Start Phase 1 chunks P1.1-P1.3 (zone config + rate cards + pure fare engine) because they are pure, low-risk, fully testable, and unblock quote/dispatch/payments.
+
+Do not start UI or gateway integration before Phase 1-3 gates pass. Do not enable cash mode or split settlement until Phase 5 gate + finance/legal sign-off is recorded.

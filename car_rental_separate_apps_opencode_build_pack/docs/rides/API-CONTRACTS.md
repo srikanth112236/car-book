@@ -1,0 +1,213 @@
+# Local Rides API Contracts (Phase 0 lock)
+
+Date: 20 Dec 2026
+Status: **Phase 0 contract lock complete** - 52 operations / 46 paths / 57 schemas, route manifest + generated OpenAPI + tests green. No controllers implemented yet; Phase 1+ implements to this manifest.
+
+Sources of truth:
+
+- Route manifest: `car-rental-backend/src/rides/contracts/ride-route-manifest.ts`
+- Headers / auth namespaces: `car-rental-backend/src/rides/contracts/ride-contract-headers.ts`
+- Domain enums / state machine / errors / flags: `car-rental-backend/src/rides/contracts/ride-domain.ts`
+- Money rules: `car-rental-backend/src/rides/contracts/ride-money.rules.ts`
+- OpenAPI builder + schemas: `car-rental-backend/src/rides/contracts/ride-openapi.ts`
+- Generated OpenAPI: `docs/rides/openapi-rides.json`
+- RBAC matrix: `car-rental-backend/src/rides/security/ride-rbac.matrix.ts`
+
+---
+
+## 1. Versioning and headers
+
+| Concern | Contract |
+|---|---|
+| Major version | URI `/api/v1` (same as platform). Breaking changes go to `/api/v2`; additive fields ship in v1. |
+| Response version | Every rides 2xx response includes `X-API-Version: 1`. |
+| Correlation | Every response includes `X-Correlation-Id`. |
+| Idempotency | `Idempotency-Key` header REQUIRED on all money/state mutations. Pattern `^[A-Za-z0-9._:-]{8,128}$`, TTL 24h. Same key + same body replays result; same key + different body -> 409. |
+| Client identity | Optional `X-Client-Version`; rider location/device payloads carry platform/app version (reuse delivery pattern). |
+| Gateway webhooks | `X-Razorpay-Signature` over raw body + `X-Razorpay-Event-Id` (or timestamped HMAC `X-Rides-Signature` over `${X-Rides-Timestamp}.${rawBody}`, `X-Rides-Timestamp` +/-300s, `X-Rides-Event-Id`). Raw body preserved before JSON parsing. |
+| Errors | JSON `RideApiError`: `{ statusCode, code, message, correlationId?, details? }`. Status mapping: 400 validation, 401 unauthenticated, 403 forbidden/wrong namespace/ownership, 404 missing, 409 conflict/expired/already-taken/invalid transition, 422 policy rejection (caps, online-only, serviceability, amount mismatch), 429 rate-limited, 503 provider unavailable/disabled. |
+| Money | All money fields are integer paise named `...Paise`; currency `INR`; never decimal rupee floats. |
+
+---
+
+## 2. Auth namespaces (must stay isolated)
+
+| Namespace | Paths | Auth scheme |
+|---|---|---|
+| Public discovery / quote / tracking | `/api/v1/public/rides/*` | none (`security: []`); tracking requires valid ride-scoped signed token |
+| Customer portal | `/api/v1/portal/rides/*`, `/api/v1/portal/pass*` | `customerBearer` (customer JWT only; same portal customer identity pattern as marketplace customer portal) |
+| Rider workspace (ride mode) | `/api/v1/rider/rides/*` | `riderBearer` (rider-namespace JWT only; staff/customer tokens rejected) |
+| Admin / ops | `/api/v1/admin/rides/*` | `bearerAuth` (staff JWT + proposed `rides.*` permissions) |
+| Webhooks | `/webhook/rides/*` | `webhookSignature` (raw-body HMAC / provider signature) |
+
+Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`, `/rider/documents`, `/rider/vehicles`, `/rider/availability/online|offline|pause`, `/rider/location`, `/rider/devices` (existing delivery rider namespace; Phase 2/7 decides whether ride mode shares availability state with delivery or keeps a separate ride online flag if both verticals are active on the same account).
+
+`RIDE_PRINCIPAL_MATRIX` proves `anonymous`, `customerA/B`, `riderA/B`, `tenantAdminA/B`, `tenantStaffNoOpsA` and `webhookSigner` scope isolation; cross-tenant access is always false.
+
+---
+
+## 3. Route inventory (52 operations / 46 paths)
+
+### Public (5)
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/v1/public/rides/serviceability` | Zone check, enabled classes, road distance/ETA (fail-closed prod; approximate flag only when zone allows) |
+| POST | `/api/v1/public/rides/quote` | Itemized all-in upfront quote + signed quote token (TTL 300s default, max 600s, single-use) |
+| GET | `/api/v1/public/rides/track/{token}` | Share-link tracking read model |
+| GET | `/api/v1/public/rides/track/{token}/stream` | SSE live stream with `?lastSeq=` replay |
+| GET | `/api/v1/public/rides/track/{token}/events` | Poll/resume events after `lastSeq` |
+
+### Customer portal rides (9)
+
+| Method | Path | Idempotency | Purpose |
+|---|---|---|---|
+| POST | `/api/v1/portal/rides` | required | Create ride from quote token (`RIDES_ENABLED`) |
+| GET | `/api/v1/portal/rides` | none | List my rides |
+| GET | `/api/v1/portal/rides/{id}` | none | Ride detail (fare snapshot, live status) |
+| POST | `/api/v1/portal/rides/{id}/cancel` | required | Cancel with policy fee/refund snapshot (no fee if driver hasn't moved 3+ min or moving away) |
+| POST | `/api/v1/portal/rides/{id}/rate` | required | Rate completed ride |
+| POST | `/api/v1/portal/rides/{id}/dispute` | required | Open dispute |
+| POST | `/api/v1/portal/rides/{id}/share-link` | required | Expiring live share link |
+| POST | `/api/v1/portal/rides/{id}/payment/order` | required | Create online payment order for locked charge (amount always server-side) |
+| GET | `/api/v1/portal/rides/{id}/payment` | none | Payment status / receipt reference |
+
+### Customer WheelHouse Pass (3)
+
+| Method | Path | Idempotency | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/portal/pass` | none | Pass status, entitlements, usage |
+| POST | `/api/v1/portal/pass/subscribe` | required | Purchase/renew Rs 99 pass (`RIDES_PASS_ENABLED`) |
+| POST | `/api/v1/portal/pass/cancel` | required | Cancel auto-renew at period end |
+
+### Rider ride mode (13)
+
+| Method | Path | Idempotency | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/rider/rides/offers` | none | Active offers with pickup/drop area, km, payment mode, net earnings preview |
+| POST | `/api/v1/rider/rides/offers/{id}/accept` | required | Atomic accept (Redis lock + conditional DB + unique partial index); losers get 409 |
+| POST | `/api/v1/rider/rides/offers/{id}/decline` | required | Decline with reason |
+| GET | `/api/v1/rider/rides/active` | none | Current active ride |
+| POST | `/api/v1/rider/rides/{id}/arrived-pickup` | required | Geofence <=100m verified arrival |
+| POST | `/api/v1/rider/rides/{id}/pickup-verify` | required | Pickup OTP -> `in_progress` |
+| POST | `/api/v1/rider/rides/{id}/arrived-drop` | required | Geofenced arrival at drop |
+| POST | `/api/v1/rider/rides/{id}/drop-verify` | required | Drop OTP -> `payment_pending` |
+| POST | `/api/v1/rider/rides/{id}/payment-mode` | required | Select `online` / `company_qr` / `cash`; enforces ONLINE_ONLY and dues caps |
+| POST | `/api/v1/rider/rides/{id}/payment-qr` | required | Create/refresh company dynamic UPI QR bound to rideId + locked amount |
+| POST | `/api/v1/rider/rides/{id}/cancel` | required | Driver cancel with reason/policy snapshot |
+| GET | `/api/v1/rider/rides/finance/summary` | none | Balance, dues, today earnings, slab progress, online ratio, policy, caps |
+| GET | `/api/v1/rider/rides/ledger` | none | Append-only ledger entries (signed paise) |
+
+### Admin / ops (19)
+
+| Method | Path | Idempotency | Permission (proposed) |
+|---|---|---|---|
+| GET | `/api/v1/admin/rides/zones` | none | `rides.zones.manage` |
+| POST | `/api/v1/admin/rides/zones` | required | `rides.zones.manage` (`RIDES_ENABLED`) |
+| GET | `/api/v1/admin/rides/zones/{id}` | none | `rides.zones.manage` |
+| PATCH | `/api/v1/admin/rides/zones/{id}` | required | `rides.zones.manage` |
+| GET | `/api/v1/admin/rides/rate-cards` | none | `rides.ratecards.manage` |
+| POST | `/api/v1/admin/rides/rate-cards` | required | `rides.ratecards.manage` |
+| GET | `/api/v1/admin/rides/rate-cards/{id}` | none | `rides.ratecards.manage` |
+| PATCH | `/api/v1/admin/rides/rate-cards/{id}` | required | `rides.ratecards.manage` |
+| GET | `/api/v1/admin/rides/live` | none | `rides.ops.manage` |
+| GET | `/api/v1/admin/rides/settlements` | none | `rides.settlements.manage` |
+| GET | `/api/v1/admin/rides/settlements/exceptions` | none | `rides.settlements.manage` |
+| POST | `/api/v1/admin/rides/settlements/reconcile` | required | `rides.settlements.manage` |
+| GET | `/api/v1/admin/rides/disputes` | none | `rides.disputes.manage` |
+| PATCH | `/api/v1/admin/rides/disputes/{id}` | required | `rides.disputes.manage` |
+| GET | `/api/v1/admin/rides/riders/{riderId}/compliance` | none | `rides.compliance.manage` |
+| PATCH | `/api/v1/admin/rides/riders/{riderId}/compliance` | required | `rides.compliance.manage` |
+| POST | `/api/v1/admin/rides/riders/{riderId}/ledger-adjustments` | required | `rides.compliance.manage` |
+| POST | `/api/v1/admin/rides/{id}/reassign` | required | `rides.ops.manage` |
+| POST | `/api/v1/admin/rides/{id}/cancel` | required | `rides.ops.manage` |
+| GET | `/api/v1/admin/rides/{id}` | none | `rides.ops.manage` |
+
+Note: `{id}` detail route is last in the manifest so literal admin prefixes resolve first.
+
+### Webhooks (2)
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/webhook/rides/payment` | Payment captured/failed/refunded (orders, dynamic QR, pass purchase); idempotent by provider event id; amount/order/currency verified before state change |
+| POST | `/webhook/rides/settlement` | Route-style transfer/settlement/reversal events; reconciled against ride financial + ledger |
+
+---
+
+## 4. Core DTO shapes (see generated OpenAPI for all 57 schemas)
+
+### Quote
+
+`RideFareBreakdownDto` (all integer paise):
+
+```
+baseFarePaise, distanceFarePaise, timeFarePaise, nightFarePaise,
+waitingFarePaise, pickupCompensationPaise, extraStopFarePaise,
+fareSubtotalPaise, platformFeePaise, platformFeeChargePaise,
+taxPaise, passThroughPaise, totalChargePaise, currency: "INR"
+```
+
+`RideQuoteResponseDto`: `quoteId`, `quoteToken`, `expiresAt`, `zoneId`, `vehicleClass`, `distanceKm`, `durationMin`, `approximate`, `fare`, `rateCardId`, `rateCardVersion`, `passApplied`, `allowedPaymentModes`, `cancellationPolicy`, `contractVersion`.
+
+`RideCreateRequestDto`: `quoteToken` (required), `paymentMode?`, `pickupNote?`, `dropNote?`. Server revalidates token single-use + TTL + zone + payment mode + pass.
+
+### Ride
+
+`RideDto`: `rideId`, `companyId`, `status` (enum of 16), `vehicleClass` (`BIKE|AUTO|CAB_MINI|CAB_PRIME|CAB_SUV`), `zoneId`, `quoteId`, `pickup`, `drop`, `fare` (`RideFareBreakdownDto`), `paymentMode`, `paymentStatus`, `driver` snapshot, `distanceKm`, `durationMin`, `etaMin`, `approximate`, timestamps, `pickupOtp` (customer handover only while pending).
+
+`RideOfferDto` (driver upfront card): `offerId`, `rideId`, `vehicleClass`, `expiresAt`, `pickupAreaLabel`, `dropAreaLabel`, `pickupDistanceKm`, `roadKm`, `estimatedDurationMin`, `paymentMode`, `fareSubtotalPaise`, `pickupCompensationPaise`, `netEarningsPaise`, `slabPreview`, `approximate`.
+
+### Payment
+
+- `RidePaymentModeSelectDto`: `{ mode: online|company_qr|cash, confirmedCashReceived? }`
+- `RideDynamicQrDto`: `qrId`, `rideId`, `provider`, `upiUri`, `qrPayload`, `amountPaise`, `currency`, `expiresAt`, `live`, `devMode`, `disclosure`
+- `RidePaymentOrderDto`: `paymentId`, `rideId`, `provider`, `providerOrderId`, `amountPaise`, `currency`, `status`, `live`, `devMode`, `disclosure`, `checkout`
+- `RidePaymentStatusDto`: `rideId`, `mode`, `status` (`pending|paid|failed|refunded|partially_refunded`), `amountDuePaise`, `amountPaidPaise`, `paymentReference`, `qr`, `paidAt`
+
+### Rider finance / compliance
+
+- `RiderLedgerEntryDto`: `entryId`, `riderId`, `type` (10 locked types), `amountPaise` (signed: positive credit/payable, negative debit), `balanceAfterPaise`, `rideId`, `referenceType`, `referenceId`, `description`, `occurredAt`
+- `RiderFinanceSummaryDto`: `payablePaise`, `duesPaise`, `todayEarningsPaise`, `todayRideCount`, `todayCommissionPaise`, `slabNumber`, `rateBps`, `nextSlabRidesRemaining`, `onlineSharePct`, `rollingWindowRides`, `paymentPolicy` (`standard|online_only`), `duesCaps`, `instantPayout`, `commissionSlabs`, `onlinePolicy`
+- `RiderComplianceDto`: `paymentPolicy`, `onlineSharePct`, `payablePaise`, `duesPaise`, `slabOverrideRateBps`, `onlineOnlyOverride`, `duesCaps`, `reason`, `updatedAt`
+
+### Zone / rate card / settlement
+
+- `RideZoneDto`: `zoneId`, `name`, `city`, `tier` (`tier_1|tier_2|tier_3`), `pincodes`, `maxRoadKm`, `enabledVehicleClasses`, `paymentMethods`, `serviceHours`, `supportCoverageWindow`, `fallbackDistanceAllowed`, `permitFlags`, `cancellationPolicy`, `commissionRuleRef`, `minimumSupply`, `active`
+- `RideRateCardDto`: `rateCardId`, `version`, `zoneId`, `cityTier`, `vehicleClass`, `currency`, `effectiveFrom/To`, `baseFarePaise`, `includedKm`, `perKmPaise`, `perMinPaise`, `minFarePaise`, `nightWindow`, `nightMultiplierBps`, `waitingFreeMinutes`, `waitingPerMinPaise`, `freePickupKm`, `pickupPerKmPaise`, `platformFeePaise`, `taxPct`, `active`
+- `RideSettlementTransferDto`: `transferId`, `rideId`, `riderId`, `paymentMode`, `grossChargePaise`, `commissionPaise`, `platformFeePaise`, `duesOffsetPaise`, `platformSharePaise`, `riderTransferPaise`, `settlementMode`, `status`, `providerReference`, `createdAt`
+- `RideSettlementReconcileResultDto`: period bounds, matched/exception counts, totals (commission, fee, dues offset, rider transfer), `ledgerDriftPaise`
+
+---
+
+## 5. Contract rules encoded now
+
+- D1/D2: every fare/payment/ledger/settlement money field is integer paise; tests assert fare schema fields ending `Paise` are integer.
+- D3/D5: quote exposes `platformFeePaise` and `platformFeeChargePaise` separately; fee additive.
+- D7: status enums come from locked state machine; client never receives an invented status.
+- D8: payment modes locked to `online|company_qr|cash`; cash availability is server-decided from zone config + rider compliance (never client-set).
+- D11/D12: finance summary exposes policy/caps/online share so UI never invents or hides them.
+- D15: all money/state mutations require `Idempotency-Key`; webhooks dedupe by provider event id.
+- D16: auth namespaces isolated; public tracking only via signed expiring token.
+- Honesty: serviceability/quote/track carry `approximate` and `distanceSource`; no fabricated ETA/GPS; production fail-closed when routing unavailable.
+
+---
+
+## 6. Verification commands
+
+From `car-rental-backend`:
+
+```powershell
+npm run openapi:rides                     # regenerate docs/rides/openapi-rides.json
+npx jest --runInBand "src/rides"          # 2 suites / 33 tests (money + contract lock)
+npx tsc --noEmit
+npx eslint "src/rides/**/*.ts" --quiet
+```
+
+Expected: `Wrote 52 rides contract routes (46 paths, 57 schemas)`, tests pass, zero TS/ESLint errors.
+
+## 7. Change process
+
+1. Change domain constants/money rules in `src/rides/contracts/*` and tests together.
+2. Change manifest + schema registry together, run `npm run openapi:rides`.
+3. Run the rides Jest suites + tsc + eslint.
+4. Controllers added in later phases must match manifest paths/methods/auth/idempotency; a spec failure blocks merge.

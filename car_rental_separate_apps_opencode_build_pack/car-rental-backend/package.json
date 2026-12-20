@@ -76,6 +76,7 @@
     "openapi:delivery:client": "npm run openapi:delivery && openapi-typescript ../docs/delivery/openapi-delivery.json -o ../car-rental-frontend/src/generated/delivery-api-types.ts",
     "openapi:delivery:lint": "node scripts/delivery-contract-lint.js",
     "openapi:delivery:check": "npm run openapi:delivery && npm run openapi:delivery:lint && npm run openapi:delivery:client",
+    "openapi:rides": "node scripts/generate-rides-openapi.js",
     "verify:delivery-providers": "node scripts/check-delivery-providers.js",
     "verify:delivery-payments": "node scripts/check-delivery-payments-readiness.js",
     "verify:delivery-kyc": "node scripts/check-delivery-kyc-readiness.js",

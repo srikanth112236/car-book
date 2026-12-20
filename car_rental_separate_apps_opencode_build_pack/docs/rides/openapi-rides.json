@@ -1,0 +1,5146 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "WheelHouse Local Rides API (Phase 0 contract)",
+    "version": "1.0",
+    "description": "Contract version 2026-12-20. Local on-demand passenger rides only (bike, auto, cab hatchback/sedan/SUV). Money convention: all amounts are integer paise (`...Paise`). Commission slabs (marginal per IST day): 1-10 @ 15%, 11-20 @ 12%, 21-+ @ 10%. Platform fee 300 paise (additive customer charge). Pass 9900 paise/month. Online rule 40% over last 10 rides (min sample 10, recovery 45%). Dues caps paise: BIKE soft 10000/hard 15000, AUTO soft 10000/hard 15000, CAB_MINI soft 25000/hard 35000, CAB_PRIME soft 25000/hard 35000, CAB_SUV soft 25000/hard 35000. Instant payout defaults: 1 free/day above 30000 paise, extra fee 500 paise. Settlement modes: disabled, prepaid_direct, route_split, route_split_instant. Razorpay Route split is gated until finance/PA approval (see docs/rides/PAYMENTS-AND-ROUTE-COMPLIANCE.md). Base path: /api/v1 (webhooks at /webhook/rides/*). All money/state mutations require Idempotency-Key. Common headers: X-API-Version, X-Correlation-Id, Idempotency-Key, X-Client-Version, X-Rides-Signature, X-Rides-Timestamp, X-Rides-Event-Id, X-Razorpay-Signature, X-Razorpay-Event-Id. Prefix: /api/v1."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "paths": {
+    "/api/v1/public/rides/serviceability": {
+      "post": {
+        "tags": [
+          "rides-public"
+        ],
+        "operationId": "ridesPublicServiceability",
+        "summary": "Check ride zone serviceability, enabled vehicle classes, road distance and ETA",
+        "description": "Fails closed in production when routing is unavailable; approximate flags/labels only when zone allows.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideServiceabilityResponseDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideServiceabilityRequestDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/rides/quote": {
+      "post": {
+        "tags": [
+          "rides-public"
+        ],
+        "operationId": "ridesPublicQuote",
+        "summary": "All-in upfront ride quote with itemized paise breakdown and signed quote token",
+        "description": "Quote token TTL default 300s (max 600s), single-use, HMAC-verified; all money fields are integer paise.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideQuoteResponseDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideQuoteRequestDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/rides/track/{token}": {
+      "get": {
+        "tags": [
+          "rides-public"
+        ],
+        "operationId": "ridesPublicTrack",
+        "summary": "Track a ride using a ride-scoped expiring token (share link friendly)",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideTrackResponseDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/rides/track/{token}/stream": {
+      "get": {
+        "tags": [
+          "rides-public"
+        ],
+        "operationId": "ridesPublicTrackStream",
+        "summary": "Server-Sent Events live ride stream with replay from lastSeq",
+        "description": "SSE named realtime:ready event, default data frames with RideRealtimeEnvelopeDto JSON, 15s heartbeat.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RideTrackResumeQueryDto"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideRealtimeEnvelopeDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/rides/track/{token}/events": {
+      "get": {
+        "tags": [
+          "rides-public"
+        ],
+        "operationId": "ridesPublicTrackEvents",
+        "summary": "Poll/resume missed ride events after lastSeq",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RideTrackResumeQueryDto"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideTrackPollResponseDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/rides": {
+      "post": {
+        "tags": [
+          "rides-customer"
+        ],
+        "operationId": "ridesCustomerCreate",
+        "summary": "Create a local ride from a signed quote token and start driver search",
+        "description": "Revalidates quote token (single-use, TTL), zone capability, payment mode allow-list and pass entitlements.",
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideCreateRequestDto"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "rides-customer"
+        ],
+        "operationId": "ridesCustomerList",
+        "summary": "List my rides (paged)",
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PageQueryDto"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RideDto"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/rides/{id}": {
+      "get": {
+        "tags": [
+          "rides-customer"
+        ],
+        "operationId": "ridesCustomerDetail",
+        "summary": "Get one of my rides with fare snapshot and live status",
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/rides/{id}/cancel": {
+      "post": {
+        "tags": [
+          "rides-customer"
+        ],
+        "operationId": "ridesCustomerCancel",
+        "summary": "Cancel my ride with policy fee/refund snapshot",
+        "description": "No customer fee when driver has not moved toward pickup for 3+ minutes or is moving away (GPS evidence).",
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideCancellationResultDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideCancelRequestDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/rides/{id}/rate": {
+      "post": {
+        "tags": [
+          "rides-customer"
+        ],
+        "operationId": "ridesCustomerRate",
+        "summary": "Rate a completed ride",
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideActionAckDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideRateRequestDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/rides/{id}/dispute": {
+      "post": {
+        "tags": [
+          "rides-customer"
+        ],
+        "operationId": "ridesCustomerDispute",
+        "summary": "Open a dispute on a completed ride with evidence references",
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideActionAckDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideDisputeRequestDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/rides/{id}/share-link": {
+      "post": {
+        "tags": [
+          "rides-customer"
+        ],
+        "operationId": "ridesCustomerShareLink",
+        "summary": "Create an expiring live trip share link (no app needed)",
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideShareLinkDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/rides/{id}/payment/order": {
+      "post": {
+        "tags": [
+          "rides-customer"
+        ],
+        "operationId": "ridesCustomerPaymentOrder",
+        "summary": "Create an online payment order for the locked ride charge",
+        "description": "Amount is always taken from the immutable ride fare snapshot; client-sent amounts are rejected.",
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RidePaymentOrderDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RidePaymentOrderRequestDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/rides/{id}/payment": {
+      "get": {
+        "tags": [
+          "rides-customer"
+        ],
+        "operationId": "ridesCustomerPaymentStatus",
+        "summary": "Get ride payment status, mode and receipt reference",
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RidePaymentStatusDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/pass": {
+      "get": {
+        "tags": [
+          "rides-pass"
+        ],
+        "operationId": "ridesPassGet",
+        "summary": "Get current WheelHouse Pass status, entitlements and usage",
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RidePassStatusDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/pass/subscribe": {
+      "post": {
+        "tags": [
+          "rides-pass"
+        ],
+        "operationId": "ridesPassSubscribe",
+        "summary": "Purchase or renew the monthly WheelHouse Pass (Rs 99)",
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RidePassStatusDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RidePassSubscribeRequestDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/pass/cancel": {
+      "post": {
+        "tags": [
+          "rides-pass"
+        ],
+        "operationId": "ridesPassCancel",
+        "summary": "Cancel Pass auto-renew at period end",
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RidePassStatusDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rider/rides/offers": {
+      "get": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderOffersList",
+        "summary": "List active ride offers with upfront pickup/drop area, km, mode and net earnings",
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RideOfferDto"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rider/rides/offers/{id}/accept": {
+      "post": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderOfferAccept",
+        "summary": "Atomically accept a ride offer (Redis lock + DB conditional + unique index)",
+        "description": "Losers receive 409 RIDE_OFFER_ALREADY_TAKEN / RIDE_RIDER_ALREADY_ON_ACTIVE_RIDE.",
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideAssignmentDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rider/rides/offers/{id}/decline": {
+      "post": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderOfferDecline",
+        "summary": "Decline a ride offer with a reason code",
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideActionAckDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideOfferDeclineDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rider/rides/active": {
+      "get": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderActive",
+        "summary": "Get my active ride",
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rider/rides/{id}/arrived-pickup": {
+      "post": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderArrivedPickup",
+        "summary": "Mark arrived at pickup (geofence <=100m verified)",
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideActionAckDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideArrivalDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rider/rides/{id}/pickup-verify": {
+      "post": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderPickupVerify",
+        "summary": "Verify customer pickup OTP and start the ride",
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideOtpVerifyDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rider/rides/{id}/arrived-drop": {
+      "post": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderArrivedDrop",
+        "summary": "Mark arrived at drop (geofence verified)",
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideActionAckDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideArrivalDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rider/rides/{id}/drop-verify": {
+      "post": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderDropVerify",
+        "summary": "Verify drop OTP and move the ride to payment_pending",
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideOtpVerifyDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rider/rides/{id}/payment-mode": {
+      "post": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderSelectPaymentMode",
+        "summary": "Select end-of-ride payment mode (online, company_qr, cash)",
+        "description": "Cash blocked on ONLINE_ONLY drivers or when projected dues exceed the vehicle-class hard cap; online/QR creates a payment order.",
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RidePaymentStatusDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RidePaymentModeSelectDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rider/rides/{id}/payment-qr": {
+      "post": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderCreatePaymentQr",
+        "summary": "Create/refresh the company dynamic UPI QR bound to rideId and locked amount",
+        "description": "Never present a personal QR as company payment; webhook confirmation triggers the rider paid chime.",
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideDynamicQrDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RidePaymentQrRequestDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rider/rides/{id}/cancel": {
+      "post": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderCancel",
+        "summary": "Driver cancels an accepted ride with reason and policy snapshot",
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideCancellationResultDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideCancelRequestDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rider/rides/finance/summary": {
+      "get": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderFinanceSummary",
+        "summary": "Balance, dues, today earnings, slab progress, online ratio and payment policy",
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiderFinanceSummaryDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rider/rides/ledger": {
+      "get": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderLedgerList",
+        "summary": "List append-only ride ledger entries (paise)",
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PageQueryDto"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RiderLedgerEntryDto"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rides/zones": {
+      "get": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminZonesList",
+        "summary": "List ride zones and capability config",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RideZoneDto"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminZoneCreate",
+        "summary": "Create ride zone with tier, classes, payment modes, policies and permit flags",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideZoneDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideZoneUpsertDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rides/zones/{id}": {
+      "get": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminZoneGet",
+        "summary": "Get one ride zone",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideZoneDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminZoneUpdate",
+        "summary": "Update ride zone capability config (audited)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideZoneDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideZoneUpsertDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rides/rate-cards": {
+      "get": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminRateCardsList",
+        "summary": "List versioned ride rate cards",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RideRateCardQueryDto"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RideRateCardDto"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminRateCardCreate",
+        "summary": "Create a versioned rate card for a zone/tier and vehicle class (paise)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideRateCardDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideRateCardUpsertDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rides/rate-cards/{id}": {
+      "get": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminRateCardGet",
+        "summary": "Get one rate card version",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideRateCardDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminRateCardUpdate",
+        "summary": "Update rate card validity window (never mutate issued quotes)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideRateCardDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideRateCardUpsertDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rides/live": {
+      "get": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminLiveOps",
+        "summary": "Live rides ops snapshot: active rides, waiting timers, stale GPS, exceptions",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideLiveOpsSnapshotDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rides/settlements": {
+      "get": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminSettlementsList",
+        "summary": "List settlement transfers and statuses",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RideSettlementQueryDto"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RideSettlementTransferDto"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rides/settlements/exceptions": {
+      "get": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminSettlementExceptions",
+        "summary": "List settlement reconciliation exceptions requiring ops/finance review",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RideSettlementExceptionDto"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rides/settlements/reconcile": {
+      "post": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminSettlementReconcile",
+        "summary": "Run settlement/ledger/gateway reconciliation for a period",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideSettlementReconcileResultDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideSettlementReconcileRequestDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rides/disputes": {
+      "get": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminDisputesList",
+        "summary": "List ride disputes",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PageQueryDto"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RideDisputeDto"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rides/disputes/{id}": {
+      "patch": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminDisputeResolve",
+        "summary": "Resolve a ride dispute with reversal/refund decision (audited)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideDisputeDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideDisputeResolveDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rides/riders/{riderId}/compliance": {
+      "get": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminRiderComplianceGet",
+        "summary": "Get rider payment policy, online ratio, dues cap status and overrides",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "riderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiderComplianceDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminRiderComplianceUpdate",
+        "summary": "Apply audited compliance override (15% slab lock, ONLINE_ONLY, cap)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "riderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiderComplianceDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RiderComplianceUpdateDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rides/riders/{riderId}/ledger-adjustments": {
+      "post": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminLedgerAdjustment",
+        "summary": "Create an audited rider ledger adjustment/incentive/penalty entry",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "riderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiderLedgerEntryDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RiderLedgerAdjustmentDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rides/{id}/reassign": {
+      "post": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminRideReassign",
+        "summary": "Manual reassign with lease revoke and audit reason",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideReassignDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rides/{id}/cancel": {
+      "post": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminRideCancel",
+        "summary": "Ops cancel a ride with reason and reversal/refund snapshot",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            },
+            "description": "Idempotency key; replay window 24h; same key + different body returns 409."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideCancellationResultDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideCancelRequestDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rides/{id}": {
+      "get": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminRideDetail",
+        "summary": "Ride detail: timeline, offers, financial snapshot, ledger entries, payment/settlement refs",
+        "description": "Registered after literal admin paths so /zones, /rate-cards, /live, /settlements, /disputes, /riders resolve first.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideDetailDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/webhook/rides/payment": {
+      "post": {
+        "tags": [
+          "rides-webhook"
+        ],
+        "operationId": "ridesWebhookPayment",
+        "summary": "Payment captured/failed/refunded webhook (order, dynamic QR, pass)",
+        "description": "Dedupe by provider event id; fast ack + queued idempotent processing; amount/order/currency validation before any state change.",
+        "security": [
+          {
+            "webhookSignature": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Razorpay-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Razorpay-Event-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Rides-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Rides-Timestamp",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Rides-Event-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideWebhookAckDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RidePaymentWebhookDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/webhook/rides/settlement": {
+      "post": {
+        "tags": [
+          "rides-webhook"
+        ],
+        "operationId": "ridesWebhookSettlement",
+        "summary": "Split-settlement transfer/settlement/reversal webhook (Razorpay Route style)",
+        "description": "Verify signature over raw body; dedupe by event id; reconcile transfer status with ride financial/ledger.",
+        "security": [
+          {
+            "webhookSignature": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Razorpay-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Razorpay-Event-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Rides-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Rides-Timestamp",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Rides-Event-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideWebhookAckDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideSettlementWebhookDto"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "customerBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Customer portal JWT (portal routes only)"
+      },
+      "riderBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Rider workspace JWT (rider routes only)"
+      },
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Staff JWT (admin routes + permissions)"
+      },
+      "webhookSignature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Rides-Signature",
+        "description": "HMAC-SHA256 over `${X-Rides-Timestamp}.${rawBody}`; Razorpay live webhooks use X-Razorpay-Signature over raw body."
+      }
+    },
+    "schemas": {
+      "RideSettlementWebhookDto": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Raw gateway settlement/transfer payload; verified over raw body."
+      },
+      "RideWebhookAckDto": {
+        "type": "object",
+        "required": [
+          "received"
+        ],
+        "properties": {
+          "received": {
+            "type": "boolean"
+          },
+          "duplicate": {
+            "type": "boolean"
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "RidePaymentWebhookDto": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Raw gateway payload; verified over raw body before parsing."
+      },
+      "RideDetailDto": {
+        "type": "object",
+        "required": [
+          "ride"
+        ],
+        "properties": {
+          "ride": {
+            "$ref": "#/components/schemas/RideDto"
+          },
+          "financial": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Admin-only immutable financial snapshot (paise)"
+          },
+          "offers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "assignments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "ledgerEntries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RiderLedgerEntryDto"
+            }
+          },
+          "settlement": {
+            "$ref": "#/components/schemas/RideSettlementTransferDto"
+          }
+        }
+      },
+      "RideSettlementTransferDto": {
+        "type": "object",
+        "required": [
+          "transferId",
+          "rideId",
+          "riderId",
+          "platformSharePaise",
+          "riderTransferPaise",
+          "status"
+        ],
+        "properties": {
+          "transferId": {
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string"
+          },
+          "riderId": {
+            "type": "string"
+          },
+          "paymentMode": {
+            "type": "string",
+            "enum": [
+              "online",
+              "company_qr",
+              "cash"
+            ]
+          },
+          "grossChargePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "commissionPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "platformFeePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "duesOffsetPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "platformSharePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "riderTransferPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "settlementMode": {
+            "type": "string",
+            "enum": [
+              "disabled",
+              "prepaid_direct",
+              "route_split",
+              "route_split_instant"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "on_hold",
+              "processing",
+              "paid",
+              "failed",
+              "reversed",
+              "cancelled"
+            ]
+          },
+          "providerReference": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RiderLedgerEntryDto": {
+        "type": "object",
+        "required": [
+          "entryId",
+          "riderId",
+          "type",
+          "amountPaise",
+          "occurredAt"
+        ],
+        "properties": {
+          "entryId": {
+            "type": "string"
+          },
+          "riderId": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "ride_fare",
+              "commission",
+              "cash_collected",
+              "settlement_payout",
+              "payout",
+              "payout_fee",
+              "incentive",
+              "penalty",
+              "reversal",
+              "adjustment"
+            ]
+          },
+          "amountPaise": {
+            "type": "integer",
+            "description": "Signed paise: positive credit (payable), negative debit."
+          },
+          "balanceAfterPaise": {
+            "type": "integer"
+          },
+          "rideId": {
+            "type": "string"
+          },
+          "referenceType": {
+            "type": "string"
+          },
+          "referenceId": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RideDto": {
+        "type": "object",
+        "required": [
+          "rideId",
+          "status",
+          "vehicleClass",
+          "fare"
+        ],
+        "properties": {
+          "rideId": {
+            "type": "string"
+          },
+          "companyId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "searching_driver",
+              "driver_assigned",
+              "en_route_pickup",
+              "arrived_pickup",
+              "in_progress",
+              "arrived_drop",
+              "payment_pending",
+              "completed",
+              "closed",
+              "cancelled_by_customer",
+              "cancelled_by_driver",
+              "no_driver_found",
+              "no_show_customer",
+              "expired",
+              "disputed",
+              "refunded"
+            ]
+          },
+          "vehicleClass": {
+            "type": "string",
+            "enum": [
+              "BIKE",
+              "AUTO",
+              "CAB_MINI",
+              "CAB_PRIME",
+              "CAB_SUV"
+            ]
+          },
+          "zoneId": {
+            "type": "string"
+          },
+          "quoteId": {
+            "type": "string"
+          },
+          "pickup": {
+            "$ref": "#/components/schemas/RideGeoPointDto"
+          },
+          "drop": {
+            "$ref": "#/components/schemas/RideGeoPointDto"
+          },
+          "fare": {
+            "$ref": "#/components/schemas/RideFareBreakdownDto"
+          },
+          "paymentMode": {
+            "type": "string",
+            "enum": [
+              "online",
+              "company_qr",
+              "cash"
+            ]
+          },
+          "paymentStatus": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "paid",
+              "failed",
+              "refunded",
+              "partially_refunded"
+            ]
+          },
+          "driver": {
+            "$ref": "#/components/schemas/RideDriverSnapshotDto"
+          },
+          "distanceKm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "durationMin": {
+            "type": "number",
+            "minimum": 0
+          },
+          "etaMin": {
+            "type": "number",
+            "minimum": 0
+          },
+          "approximate": {
+            "type": "boolean"
+          },
+          "pickupOtp": {
+            "type": "string",
+            "description": "Returned to customer only while pickup handover is pending"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "assignedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "arrivedPickupAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "arrivedDropAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cancelledAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RideDriverSnapshotDto": {
+        "type": "object",
+        "properties": {
+          "riderId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "vehicleClass": {
+            "type": "string",
+            "enum": [
+              "BIKE",
+              "AUTO",
+              "CAB_MINI",
+              "CAB_PRIME",
+              "CAB_SUV"
+            ]
+          },
+          "vehicleNumber": {
+            "type": "string"
+          },
+          "vehicleModel": {
+            "type": "string"
+          },
+          "rating": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "photoUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "RideFareBreakdownDto": {
+        "type": "object",
+        "required": [
+          "baseFarePaise",
+          "distanceFarePaise",
+          "timeFarePaise",
+          "nightFarePaise",
+          "waitingFarePaise",
+          "pickupCompensationPaise",
+          "extraStopFarePaise",
+          "fareSubtotalPaise",
+          "platformFeePaise",
+          "platformFeeChargePaise",
+          "taxPaise",
+          "passThroughPaise",
+          "totalChargePaise"
+        ],
+        "properties": {
+          "baseFarePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "distanceFarePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "timeFarePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "nightFarePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "waitingFarePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "pickupCompensationPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "extraStopFarePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "fareSubtotalPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "platformFeePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "platformFeeChargePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "taxPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "passThroughPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "totalChargePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "INR"
+            ]
+          }
+        }
+      },
+      "RideGeoPointDto": {
+        "type": "object",
+        "required": [
+          "lat",
+          "lng"
+        ],
+        "properties": {
+          "lat": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "lng": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "pincode": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{5}$"
+          },
+          "addressLabel": {
+            "type": "string"
+          }
+        }
+      },
+      "RideReassignDto": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "riderId": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "RiderLedgerAdjustmentDto": {
+        "type": "object",
+        "required": [
+          "type",
+          "amountPaise",
+          "reason"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "incentive",
+              "penalty",
+              "adjustment"
+            ]
+          },
+          "amountPaise": {
+            "type": "integer",
+            "description": "Signed integer paise; positive credit, negative debit."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500
+          },
+          "referenceId": {
+            "type": "string"
+          }
+        }
+      },
+      "RiderComplianceUpdateDto": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "slabOverrideRateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "onlineOnlyOverride": {
+            "type": "boolean"
+          },
+          "clearOverrides": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500
+          }
+        }
+      },
+      "RiderComplianceDto": {
+        "type": "object",
+        "required": [
+          "riderId",
+          "paymentPolicy",
+          "duesPaise"
+        ],
+        "properties": {
+          "riderId": {
+            "type": "string"
+          },
+          "paymentPolicy": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "online_only"
+            ]
+          },
+          "onlineSharePct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "rollingWindowRides": {
+            "type": "integer"
+          },
+          "payablePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "duesPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "slabOverrideRateBps": {
+            "type": "integer"
+          },
+          "onlineOnlyOverride": {
+            "type": "boolean"
+          },
+          "duesCaps": {
+            "type": "object",
+            "properties": {
+              "softPaise": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Integer paise (INR x 100). Never a decimal rupee float."
+              },
+              "hardPaise": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Integer paise (INR x 100). Never a decimal rupee float."
+              }
+            }
+          },
+          "reason": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RideDisputeResolveDto": {
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "refund",
+              "adjust",
+              "close"
+            ]
+          },
+          "refundPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "adjustmentPaise": {
+            "type": "integer"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "RideDisputeDto": {
+        "type": "object",
+        "required": [
+          "disputeId",
+          "rideId",
+          "status"
+        ],
+        "properties": {
+          "disputeId": {
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "under_review",
+              "resolved",
+              "rejected"
+            ]
+          },
+          "reasonCode": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string"
+          },
+          "refundPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "adjustmentPaise": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolvedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RideSettlementReconcileResultDto": {
+        "type": "object",
+        "required": [
+          "matchedCount",
+          "exceptionCount",
+          "ledgerDriftPaise"
+        ],
+        "properties": {
+          "periodFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "periodTo": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "matchedCount": {
+            "type": "integer"
+          },
+          "exceptionCount": {
+            "type": "integer"
+          },
+          "totalCommissionPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "totalPlatformFeePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "totalDuesOffsetPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "totalRiderTransferPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "ledgerDriftPaise": {
+            "type": "integer"
+          }
+        }
+      },
+      "RideSettlementReconcileRequestDto": {
+        "type": "object",
+        "required": [
+          "periodFrom",
+          "periodTo"
+        ],
+        "properties": {
+          "periodFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "periodTo": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RideSettlementExceptionDto": {
+        "type": "object",
+        "required": [
+          "exceptionId",
+          "type",
+          "message"
+        ],
+        "properties": {
+          "exceptionId": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string"
+          },
+          "transferId": {
+            "type": "string"
+          },
+          "expectedPaise": {
+            "type": "integer"
+          },
+          "actualPaise": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RideSettlementQueryDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "riderId": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        }
+      },
+      "RideLiveOpsSnapshotDto": {
+        "type": "object",
+        "required": [
+          "generatedAt",
+          "counts",
+          "activeRides"
+        ],
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "activeRides": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "staleLocationRiderIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "RideRateCardUpsertDto": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "RideRateCardDto": {
+        "type": "object",
+        "required": [
+          "rateCardId",
+          "version",
+          "vehicleClass",
+          "baseFarePaise",
+          "perKmPaise",
+          "minFarePaise",
+          "active"
+        ],
+        "properties": {
+          "rateCardId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "zoneId": {
+            "type": "string"
+          },
+          "cityTier": {
+            "type": "string",
+            "enum": [
+              "tier_1",
+              "tier_2",
+              "tier_3"
+            ]
+          },
+          "vehicleClass": {
+            "type": "string",
+            "enum": [
+              "BIKE",
+              "AUTO",
+              "CAB_MINI",
+              "CAB_PRIME",
+              "CAB_SUV"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "INR"
+            ]
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "effectiveTo": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "baseFarePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "includedKm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "perKmPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "perMinPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "minFarePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "nightWindow": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "nightMultiplierBps": {
+            "type": "integer",
+            "minimum": 10000
+          },
+          "waitingFreeMinutes": {
+            "type": "number",
+            "minimum": 0
+          },
+          "waitingPerMinPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "freePickupKm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "pickupPerKmPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "platformFeePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "taxPct": {
+            "type": "number",
+            "minimum": 0
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RideRateCardQueryDto": {
+        "type": "object",
+        "properties": {
+          "zoneId": {
+            "type": "string"
+          },
+          "vehicleClass": {
+            "type": "string"
+          },
+          "active": {
+            "type": "string"
+          }
+        }
+      },
+      "RideZoneUpsertDto": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "RideZoneDto": {
+        "type": "object",
+        "required": [
+          "zoneId",
+          "city",
+          "tier",
+          "pincodes",
+          "enabledVehicleClasses",
+          "paymentMethods",
+          "active"
+        ],
+        "properties": {
+          "zoneId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "tier_1",
+              "tier_2",
+              "tier_3"
+            ]
+          },
+          "pincodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "maxRoadKm": {
+            "type": "number",
+            "minimum": 1
+          },
+          "enabledVehicleClasses": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "BIKE",
+                "AUTO",
+                "CAB_MINI",
+                "CAB_PRIME",
+                "CAB_SUV"
+              ]
+            }
+          },
+          "paymentMethods": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "online",
+                "company_qr",
+                "cash"
+              ]
+            }
+          },
+          "serviceHours": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "supportCoverageWindow": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "fallbackDistanceAllowed": {
+            "type": "boolean"
+          },
+          "permitFlags": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "cancellationPolicy": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "commissionRuleRef": {
+            "type": "string"
+          },
+          "minimumSupply": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RiderFinanceSummaryDto": {
+        "type": "object",
+        "required": [
+          "payablePaise",
+          "duesPaise",
+          "todayEarningsPaise",
+          "todayRideCount",
+          "paymentPolicy"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string",
+            "enum": [
+              "INR"
+            ]
+          },
+          "payablePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "duesPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "todayEarningsPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "todayRideCount": {
+            "type": "integer"
+          },
+          "todayCommissionPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "slabNumber": {
+            "type": "integer"
+          },
+          "rateBps": {
+            "type": "integer"
+          },
+          "nextSlabRidesRemaining": {
+            "type": "integer"
+          },
+          "onlineSharePct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "rollingWindowRides": {
+            "type": "integer"
+          },
+          "paymentPolicy": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "online_only"
+            ]
+          },
+          "duesCaps": {
+            "type": "object",
+            "properties": {
+              "softPaise": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Integer paise (INR x 100). Never a decimal rupee float."
+              },
+              "hardPaise": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Integer paise (INR x 100). Never a decimal rupee float."
+              }
+            }
+          },
+          "instantPayout": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "commissionSlabs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "onlinePolicy": {
+            "type": "object"
+          }
+        }
+      },
+      "RideDynamicQrDto": {
+        "type": "object",
+        "required": [
+          "qrId",
+          "rideId",
+          "upiUri",
+          "amountPaise",
+          "currency",
+          "expiresAt"
+        ],
+        "properties": {
+          "qrId": {
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "upiUri": {
+            "type": "string"
+          },
+          "qrPayload": {
+            "type": "string"
+          },
+          "amountPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "INR"
+            ]
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "devMode": {
+            "type": "boolean"
+          },
+          "disclosure": {
+            "type": "string"
+          }
+        }
+      },
+      "RidePaymentQrRequestDto": {
+        "type": "object",
+        "properties": {
+          "ttlSeconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 3600
+          }
+        }
+      },
+      "RidePaymentModeSelectDto": {
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "online",
+              "company_qr",
+              "cash"
+            ]
+          },
+          "confirmedCashReceived": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RideOtpVerifyDto": {
+        "type": "object",
+        "required": [
+          "otp"
+        ],
+        "properties": {
+          "otp": {
+            "type": "string",
+            "pattern": "^[0-9]{4,6}$"
+          },
+          "lat": {
+            "type": "number"
+          },
+          "lng": {
+            "type": "number"
+          },
+          "photoRef": {
+            "type": "string"
+          }
+        }
+      },
+      "RideArrivalDto": {
+        "type": "object",
+        "required": [
+          "lat",
+          "lng"
+        ],
+        "properties": {
+          "lat": {
+            "type": "number"
+          },
+          "lng": {
+            "type": "number"
+          },
+          "accuracyM": {
+            "type": "number",
+            "minimum": 0
+          },
+          "capturedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RideOfferDeclineDto": {
+        "type": "object",
+        "required": [
+          "reasonCode"
+        ],
+        "properties": {
+          "reasonCode": {
+            "type": "string"
+          }
+        }
+      },
+      "RideAssignmentDto": {
+        "type": "object",
+        "required": [
+          "assignmentId",
+          "rideId",
+          "leaseToken",
+          "leaseExpiresAt"
+        ],
+        "properties": {
+          "assignmentId": {
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string"
+          },
+          "leaseToken": {
+            "type": "string"
+          },
+          "leaseExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ride": {
+            "$ref": "#/components/schemas/RideDto"
+          }
+        }
+      },
+      "RideOfferDto": {
+        "type": "object",
+        "required": [
+          "offerId",
+          "rideId",
+          "expiresAt",
+          "paymentMode",
+          "netEarningsPaise"
+        ],
+        "properties": {
+          "offerId": {
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string"
+          },
+          "vehicleClass": {
+            "type": "string",
+            "enum": [
+              "BIKE",
+              "AUTO",
+              "CAB_MINI",
+              "CAB_PRIME",
+              "CAB_SUV"
+            ]
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "pickupAreaLabel": {
+            "type": "string"
+          },
+          "dropAreaLabel": {
+            "type": "string"
+          },
+          "pickupDistanceKm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "roadKm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "estimatedDurationMin": {
+            "type": "number",
+            "minimum": 0
+          },
+          "paymentMode": {
+            "type": "string",
+            "enum": [
+              "online",
+              "company_qr",
+              "cash"
+            ]
+          },
+          "fareSubtotalPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "pickupCompensationPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "netEarningsPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "slabPreview": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "approximate": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RidePassSubscribeRequestDto": {
+        "type": "object",
+        "properties": {
+          "autoRenew": {
+            "type": "boolean"
+          },
+          "paymentOrderId": {
+            "type": "string"
+          }
+        }
+      },
+      "RidePassStatusDto": {
+        "type": "object",
+        "required": [
+          "active",
+          "status",
+          "pricePaise",
+          "feeWaivedRidesUsed",
+          "feeWaivedRidesLimit"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "none",
+              "active",
+              "cancelled_at_period_end",
+              "expired"
+            ]
+          },
+          "pricePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "feeWaivedRidesUsed": {
+            "type": "integer"
+          },
+          "feeWaivedRidesLimit": {
+            "type": "integer"
+          },
+          "freeCancellationsUsed": {
+            "type": "integer"
+          },
+          "freeCancellationsLimit": {
+            "type": "integer"
+          },
+          "entitlements": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "RidePaymentStatusDto": {
+        "type": "object",
+        "required": [
+          "rideId",
+          "status",
+          "amountDuePaise",
+          "amountPaidPaise"
+        ],
+        "properties": {
+          "rideId": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "online",
+              "company_qr",
+              "cash"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "paid",
+              "failed",
+              "refunded",
+              "partially_refunded"
+            ]
+          },
+          "amountDuePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "amountPaidPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "paymentReference": {
+            "type": "string"
+          },
+          "qr": {
+            "$ref": "#/components/schemas/RideDynamicQrDto"
+          },
+          "paidAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RidePaymentOrderDto": {
+        "type": "object",
+        "required": [
+          "paymentId",
+          "rideId",
+          "providerOrderId",
+          "amountPaise",
+          "status"
+        ],
+        "properties": {
+          "paymentId": {
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "providerOrderId": {
+            "type": "string"
+          },
+          "amountPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "INR"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "paid",
+              "failed",
+              "refunded",
+              "partially_refunded"
+            ]
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "devMode": {
+            "type": "boolean"
+          },
+          "disclosure": {
+            "type": "string"
+          },
+          "checkout": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "RidePaymentOrderRequestDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "online",
+              "company_qr",
+              "cash"
+            ],
+            "default": "online"
+          }
+        },
+        "description": "Amount is read from the locked ride snapshot; client-supplied amount is rejected."
+      },
+      "RideShareLinkDto": {
+        "type": "object",
+        "required": [
+          "url",
+          "token",
+          "expiresAt"
+        ],
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RideDisputeRequestDto": {
+        "type": "object",
+        "required": [
+          "reasonCode",
+          "description"
+        ],
+        "properties": {
+          "reasonCode": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "RideActionAckDto": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "rideId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "RideRateRequestDto": {
+        "type": "object",
+        "required": [
+          "rating"
+        ],
+        "properties": {
+          "rating": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 500
+          }
+        }
+      },
+      "RideCancellationResultDto": {
+        "type": "object",
+        "required": [
+          "ride",
+          "cancelledBy",
+          "feePaise",
+          "refundDuePaise"
+        ],
+        "properties": {
+          "ride": {
+            "$ref": "#/components/schemas/RideDto"
+          },
+          "cancelledBy": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "driver",
+              "ops",
+              "system"
+            ]
+          },
+          "feePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "refundDuePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "driverCompensationPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Integer paise (INR x 100). Never a decimal rupee float."
+          },
+          "policySnapshot": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "RideCancelRequestDto": {
+        "type": "object",
+        "required": [
+          "reasonCode"
+        ],
+        "properties": {
+          "reasonCode": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "lat": {
+            "type": "number"
+          },
+          "lng": {
+            "type": "number"
+          }
+        }
+      },
+      "PageQueryDto": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        }
+      },
+      "RideCreateRequestDto": {
+        "type": "object",
+        "required": [
+          "quoteToken"
+        ],
+        "properties": {
+          "quoteToken": {
+            "type": "string"
+          },
+          "paymentMode": {
+            "type": "string",
+            "enum": [
+              "online",
+              "company_qr",
+              "cash"
+            ]
+          },
+          "pickupNote": {
+            "type": "string"
+          },
+          "dropNote": {
+            "type": "string"
+          }
+        },
+        "description": "Requires Idempotency-Key header; quote token is single-use and TTL bound."
+      },
+      "RideTrackPollResponseDto": {
+        "type": "object",
+        "required": [
+          "events",
+          "nextSeq"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RideRealtimeEnvelopeDto"
+            }
+          },
+          "nextSeq": {
+            "type": "integer"
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RideRealtimeEnvelopeDto": {
+        "type": "object",
+        "required": [
+          "seq",
+          "rideId",
+          "type"
+        ],
+        "properties": {
+          "seq": {
+            "type": "integer"
+          },
+          "rideId": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RideTrackResumeQueryDto": {
+        "type": "object",
+        "properties": {
+          "lastSeq": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "RideTrackResponseDto": {
+        "type": "object",
+        "required": [
+          "rideId",
+          "status"
+        ],
+        "properties": {
+          "rideId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "searching_driver",
+              "driver_assigned",
+              "en_route_pickup",
+              "arrived_pickup",
+              "in_progress",
+              "arrived_drop",
+              "payment_pending",
+              "completed",
+              "closed",
+              "cancelled_by_customer",
+              "cancelled_by_driver",
+              "no_driver_found",
+              "no_show_customer",
+              "expired",
+              "disputed",
+              "refunded"
+            ]
+          },
+          "etaMin": {
+            "type": "number",
+            "minimum": 0
+          },
+          "approximate": {
+            "type": "boolean"
+          },
+          "driver": {
+            "$ref": "#/components/schemas/RideDriverSnapshotDto"
+          },
+          "pickup": {
+            "$ref": "#/components/schemas/RideGeoPointDto"
+          },
+          "drop": {
+            "$ref": "#/components/schemas/RideGeoPointDto"
+          },
+          "timeline": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        }
+      },
+      "RideQuoteResponseDto": {
+        "type": "object",
+        "required": [
+          "quoteId",
+          "quoteToken",
+          "expiresAt",
+          "zoneId",
+          "vehicleClass",
+          "fare",
+          "rateCardId",
+          "rateCardVersion",
+          "allowedPaymentModes"
+        ],
+        "properties": {
+          "quoteId": {
+            "type": "string"
+          },
+          "quoteToken": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "zoneId": {
+            "type": "string"
+          },
+          "vehicleClass": {
+            "type": "string",
+            "enum": [
+              "BIKE",
+              "AUTO",
+              "CAB_MINI",
+              "CAB_PRIME",
+              "CAB_SUV"
+            ]
+          },
+          "distanceKm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "durationMin": {
+            "type": "number",
+            "minimum": 0
+          },
+          "approximate": {
+            "type": "boolean"
+          },
+          "fare": {
+            "$ref": "#/components/schemas/RideFareBreakdownDto"
+          },
+          "rateCardId": {
+            "type": "string"
+          },
+          "rateCardVersion": {
+            "type": "integer"
+          },
+          "passApplied": {
+            "type": "boolean"
+          },
+          "allowedPaymentModes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "online",
+                "company_qr",
+                "cash"
+              ]
+            }
+          },
+          "cancellationPolicy": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "contractVersion": {
+            "type": "string"
+          }
+        }
+      },
+      "RideQuoteRequestDto": {
+        "type": "object",
+        "required": [
+          "pickup",
+          "drop",
+          "vehicleClass"
+        ],
+        "properties": {
+          "pickup": {
+            "$ref": "#/components/schemas/RideGeoPointDto"
+          },
+          "drop": {
+            "$ref": "#/components/schemas/RideGeoPointDto"
+          },
+          "vehicleClass": {
+            "type": "string",
+            "enum": [
+              "BIKE",
+              "AUTO",
+              "CAB_MINI",
+              "CAB_PRIME",
+              "CAB_SUV"
+            ]
+          },
+          "paymentMode": {
+            "type": "string",
+            "enum": [
+              "online",
+              "company_qr",
+              "cash"
+            ]
+          },
+          "pickupAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "Server resolves zone, rate card and pass entitlement; client never supplies amounts."
+      },
+      "RideServiceabilityResponseDto": {
+        "type": "object",
+        "required": [
+          "serviceable",
+          "distanceSource",
+          "approximate",
+          "enabledVehicleClasses"
+        ],
+        "properties": {
+          "serviceable": {
+            "type": "boolean"
+          },
+          "zoneId": {
+            "type": "string"
+          },
+          "distanceKm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "durationMin": {
+            "type": "number",
+            "minimum": 0
+          },
+          "distanceSource": {
+            "type": "string",
+            "enum": [
+              "road",
+              "haversine_approx"
+            ]
+          },
+          "approximate": {
+            "type": "boolean"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "INR"
+            ]
+          },
+          "enabledVehicleClasses": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "BIKE",
+                "AUTO",
+                "CAB_MINI",
+                "CAB_PRIME",
+                "CAB_SUV"
+              ]
+            }
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "vehicleClass": {
+                  "type": "string",
+                  "enum": [
+                    "BIKE",
+                    "AUTO",
+                    "CAB_MINI",
+                    "CAB_PRIME",
+                    "CAB_SUV"
+                  ]
+                },
+                "available": {
+                  "type": "boolean"
+                },
+                "etaMin": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "RideServiceabilityRequestDto": {
+        "type": "object",
+        "required": [
+          "pickup",
+          "drop"
+        ],
+        "properties": {
+          "pickup": {
+            "$ref": "#/components/schemas/RideGeoPointDto"
+          },
+          "drop": {
+            "$ref": "#/components/schemas/RideGeoPointDto"
+          },
+          "vehicleClass": {
+            "type": "string",
+            "enum": [
+              "BIKE",
+              "AUTO",
+              "CAB_MINI",
+              "CAB_PRIME",
+              "CAB_SUV"
+            ]
+          }
+        }
+      },
+      "RideApiError": {
+        "type": "object",
+        "required": [
+          "statusCode",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "statusCode": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "RIDES_DISABLED",
+              "RIDE_ZONE_NOT_SERVICEABLE",
+              "RIDE_VEHICLE_CLASS_NOT_ENABLED",
+              "RIDE_PAYMENT_MODE_NOT_ALLOWED",
+              "RIDE_QUOTE_INVALID",
+              "RIDE_QUOTE_EXPIRED",
+              "RIDE_QUOTE_ALREADY_USED",
+              "RIDE_OFFER_EXPIRED",
+              "RIDE_OFFER_ALREADY_TAKEN",
+              "RIDE_RIDER_ALREADY_ON_ACTIVE_RIDE",
+              "RIDE_VEHICLE_ALREADY_ASSIGNED",
+              "RIDE_INVALID_TRANSITION",
+              "RIDE_NOT_FOUND",
+              "RIDE_FORBIDDEN",
+              "RIDE_RIDER_NOT_ELIGIBLE",
+              "RIDE_ONLINE_ONLY_POLICY",
+              "RIDE_CASH_DUES_CAP_EXCEEDED",
+              "RIDE_ROUTING_UNAVAILABLE",
+              "RIDE_PAYMENT_PROVIDER_UNAVAILABLE",
+              "RIDE_PAYMENT_AMOUNT_MISMATCH",
+              "RIDE_PAYMENT_ALREADY_PAID",
+              "RIDE_SETTLEMENT_NOT_CONFIGURED",
+              "RIDE_PAYOUT_PROVIDER_UNAVAILABLE",
+              "RIDE_REFUND_NOT_ALLOWED",
+              "RIDE_PASS_NOT_ACTIVE",
+              "RIDE_PASS_ALREADY_ACTIVE",
+              "RIDE_WAITING_NOT_VERIFIED",
+              "RIDE_RATE_LIMITED",
+              "RIDE_PROVIDER_NOT_CONFIGURED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "correlationId": {
+            "type": "string"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      }
+    }
+  }
+}
