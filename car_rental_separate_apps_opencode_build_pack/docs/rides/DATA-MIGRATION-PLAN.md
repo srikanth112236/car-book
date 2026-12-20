@@ -7,7 +7,7 @@ Source of truth: `car-rental-backend/src/rides/schemas/rides-index-manifest.ts`
 Runner: `car-rental-backend/scripts/rides-migrations.js` (`npm run rides:migrate:*`)
 Spec: `src/rides/schemas/rides-index-manifest.spec.ts`
 
-Current manifest: **15 collections / 64 indexes / 79 migration ops** (each collection + index has a matching rollback op). Phase 4.1 added `ride_payment_intents` (5 indexes); Phase 4.2 adds no collection/index (QR state is stored on the existing ride payment snapshot).
+Current manifest: **16 collections / 71 indexes / 87 migration ops** (each collection + index has a matching rollback op). Phase 4.1 added `ride_payment_intents` (5 indexes); Phase 4.2 adds no collection/index (QR state is stored on the existing ride payment snapshot); Phase 4.3 added `ride_webhook_events` (7 indexes: unique `dedupeKey` for exactly-once ingestion, queue claim, tenant listing, ride lookup, provider-order correlation and DLQ sweep).
 
 ---
 
@@ -23,6 +23,7 @@ Current manifest: **15 collections / 64 indexes / 79 migration ops** (each colle
 | `ride_assignments` | rides | unique `assignmentId`; **unique partial** `rideId` / `riderId` / `vehicleId` where `isActive: true`; `(rideId, createdAt)`; `(riderId, createdAt)` |
 | `ride_financials` | rides | unique `rideId`; `(companyId, completedAt)`; `(companyId, riderId, completedAt)`; `(companyId, paymentMode, paymentStatus)`; `(riderId, istDayKey)` |
 | `ride_payment_intents` | rides | unique `intentId`; unique `(companyId, rideId, mode)`; `(providerOrderId)`; `(companyId, rideId)`; `(companyId, status)` |
+| `ride_webhook_events` | rides | unique `dedupeKey` (`scheme:eventId`); `(eventId)`; `(status, nextAttemptAt, createdAt)`; `(companyId, status, createdAt)`; `(companyId, rideId, createdAt)`; `(providerOrderId)`; `(status, deadLetteredAt)` |
 | `mobility_ledger_entries` | rider | unique `entryId`; **unique idempotency** `(riderId, referenceType, referenceId, type)`; `(companyId, riderId, occurredAt)`; `(companyId, rideId)`; `(companyId, type, occurredAt)` |
 | `ride_daily_counters` | rider | unique `(riderId, istDayKey)`; `(companyId, istDayKey)` |
 | `rider_compliance_states` | rider | unique `(companyId, riderId)`; `(companyId, paymentPolicy)`; `(companyId, updatedAt)` |

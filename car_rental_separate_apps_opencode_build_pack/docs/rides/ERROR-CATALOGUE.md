@@ -36,12 +36,14 @@ All codes follow `^RIDES?_[A-Z0-9_]+$` and are verified by `ride-dto-validation.
 | `RIDE_WAITING_NOT_VERIFIED` | 422 | Waiting charge requires verified geofence arrival | Waiting charge without arrival proof |
 | `RIDE_RATE_LIMITED` | 429 | Too many requests | Rate limiter |
 | `RIDE_PROVIDER_NOT_CONFIGURED` | 503 | Required provider is not configured | Missing provider credentials/config |
+| `RIDE_WEBHOOK_SIGNATURE_INVALID` | 400 | Webhook signature is missing or invalid | Bad/missing HMAC signature or stale timestamp |
+| `RIDE_WEBHOOK_PAYLOAD_INVALID` | 400 | Webhook payload is invalid | Non-JSON or non-object webhook body |
 
 ## Status mapping
 
 | HTTP | Codes |
 |---|---|
-| 400 | `RIDE_QUOTE_INVALID` |
+| 400 | `RIDE_QUOTE_INVALID`, `RIDE_WEBHOOK_SIGNATURE_INVALID`, `RIDE_WEBHOOK_PAYLOAD_INVALID` |
 | 403 | `RIDE_FORBIDDEN` |
 | 404 | `RIDE_NOT_FOUND` |
 | 409 | `RIDE_QUOTE_EXPIRED`, `RIDE_QUOTE_ALREADY_USED`, `RIDE_OFFER_EXPIRED`, `RIDE_OFFER_ALREADY_TAKEN`, `RIDE_RIDER_ALREADY_ON_ACTIVE_RIDE`, `RIDE_VEHICLE_ALREADY_ASSIGNED`, `RIDE_INVALID_TRANSITION`, `RIDE_PAYMENT_ALREADY_PAID`, `RIDE_PASS_ALREADY_ACTIVE` |

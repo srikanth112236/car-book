@@ -3,7 +3,7 @@
   "info": {
     "title": "WheelHouse Local Rides API (Phase 0 contract)",
     "version": "1.0",
-    "description": "Contract version 2026-12-20. Local on-demand passenger rides only (bike, auto, cab hatchback/sedan/SUV). Money convention: all amounts are integer paise (`...Paise`). Commission slabs (marginal per IST day): 1-10 @ 15%, 11-20 @ 12%, 21-+ @ 10%. Platform fee 300 paise (additive customer charge). Pass 9900 paise/month. Online rule 40% over last 10 rides (min sample 10, recovery 45%). Dues caps paise: BIKE soft 10000/hard 15000, AUTO soft 10000/hard 15000, CAB_MINI soft 25000/hard 35000, CAB_PRIME soft 25000/hard 35000, CAB_SUV soft 25000/hard 35000. Instant payout defaults: 1 free/day above 30000 paise, extra fee 500 paise. Settlement modes: disabled, prepaid_direct, route_split, route_split_instant. Razorpay Route split is gated until finance/PA approval (see docs/rides/PAYMENTS-AND-ROUTE-COMPLIANCE.md). Error codes: 30 locked RIDE_* codes in RideApiError.code. Base path: /api/v1 (webhooks at /webhook/rides/*). All money/state mutations require Idempotency-Key. Common headers: X-API-Version, X-Correlation-Id, Idempotency-Key, X-Client-Version, X-Rides-Signature, X-Rides-Timestamp, X-Rides-Event-Id, X-Razorpay-Signature, X-Razorpay-Event-Id."
+    "description": "Contract version 2026-12-20. Local on-demand passenger rides only (bike, auto, cab hatchback/sedan/SUV). Money convention: all amounts are integer paise (`...Paise`). Commission slabs (marginal per IST day): 1-10 @ 15%, 11-20 @ 12%, 21-+ @ 10%. Platform fee 300 paise (additive customer charge). Pass 9900 paise/month. Online rule 40% over last 10 rides (min sample 10, recovery 45%). Dues caps paise: BIKE soft 10000/hard 15000, AUTO soft 10000/hard 15000, CAB_MINI soft 25000/hard 35000, CAB_PRIME soft 25000/hard 35000, CAB_SUV soft 25000/hard 35000. Instant payout defaults: 1 free/day above 30000 paise, extra fee 500 paise. Settlement modes: disabled, prepaid_direct, route_split, route_split_instant. Razorpay Route split is gated until finance/PA approval (see docs/rides/PAYMENTS-AND-ROUTE-COMPLIANCE.md). Error codes: 32 locked RIDE_* codes in RideApiError.code. Base path: /api/v1 (webhooks at /webhook/rides/*). All money/state mutations require Idempotency-Key. Common headers: X-API-Version, X-Correlation-Id, Idempotency-Key, X-Client-Version, X-Rides-Signature, X-Rides-Timestamp, X-Rides-Event-Id, X-Razorpay-Signature, X-Razorpay-Event-Id."
   },
   "servers": [
     {
@@ -7331,7 +7331,7 @@
         ],
         "operationId": "ridesWebhookPayment",
         "summary": "Payment captured/failed/refunded webhook (order, dynamic QR, pass)",
-        "description": "Dedupe by provider event id; fast ack + queued idempotent processing; amount/order/currency validation before any state change.",
+        "description": "Raw-body signature verification (X-Razorpay-Signature or timestamped X-Rides-Signature), dedupe by provider event id, fast 202 ack + durable queue, idempotent out-of-order-safe processing with amount/order/currency/ride validation, DLQ + replay.",
         "x-auth-namespace": "webhookSignature",
         "x-idempotency": "none",
         "parameters": [
@@ -7382,7 +7382,7 @@
           }
         ],
         "responses": {
-          "200": {
+          "202": {
             "description": "Success",
             "headers": {
               "X-API-Version": {
@@ -7824,7 +7824,9 @@
               "RIDE_PASS_ALREADY_ACTIVE",
               "RIDE_WAITING_NOT_VERIFIED",
               "RIDE_RATE_LIMITED",
-              "RIDE_PROVIDER_NOT_CONFIGURED"
+              "RIDE_PROVIDER_NOT_CONFIGURED",
+              "RIDE_WEBHOOK_SIGNATURE_INVALID",
+              "RIDE_WEBHOOK_PAYLOAD_INVALID"
             ],
             "type": "string"
           },

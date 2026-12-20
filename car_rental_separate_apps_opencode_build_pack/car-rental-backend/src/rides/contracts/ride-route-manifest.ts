@@ -365,8 +365,8 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     method: 'POST', path: `${WEBHOOK}/payment`, tag: 'rides-webhook', auth: 'webhookSignature',
     operationId: 'ridesWebhookPayment', summary: 'Payment captured/failed/refunded webhook (order, dynamic QR, pass)',
     requestDto: 'RidePaymentWebhookDto', responseDto: 'RideWebhookAckDto',
-    successStatus: 200, idempotency: 'none',
-    notes: 'Dedupe by provider event id; fast ack + queued idempotent processing; amount/order/currency validation before any state change.',
+    successStatus: 202, idempotency: 'none',
+    notes: 'Raw-body signature verification (X-Razorpay-Signature or timestamped X-Rides-Signature), dedupe by provider event id, fast 202 ack + durable queue, idempotent out-of-order-safe processing with amount/order/currency/ride validation, DLQ + replay.',
   },
   {
     method: 'POST', path: `${WEBHOOK}/settlement`, tag: 'rides-webhook', auth: 'webhookSignature',

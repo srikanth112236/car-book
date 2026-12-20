@@ -240,6 +240,39 @@ export function buildRideCollectionSpecs(env: NodeJS.ProcessEnv = process.env): 
       ],
     },
     {
+      name: 'ride_webhook_events',
+      domain: 'rides',
+      tenantScoped: true,
+      retention:
+        'Signed webhook event dedupe/queue/DLQ records retained 8 years for finance/chargeback audit; no card or bank data is stored, payloads are bounded and raw signatures are never persisted.',
+      indexes: [
+        {
+          name: 'ux_ride_webhook_events_dedupe_key',
+          key: { dedupeKey: 1 },
+          unique: true,
+          purpose: 'Exactly-once webhook ingestion per signature scheme + provider event id',
+        },
+        { name: 'ix_ride_webhook_events_event_id', key: { eventId: 1 }, purpose: 'Replay/audit lookup by provider event id' },
+        {
+          name: 'ix_ride_webhook_events_status_next_attempt',
+          key: { status: 1, nextAttemptAt: 1, createdAt: 1 },
+          purpose: 'Durable queue claim of due queued/failed/deferred events',
+        },
+        {
+          name: 'ix_ride_webhook_events_company_status',
+          key: { companyId: 1, status: 1, createdAt: -1 },
+          purpose: 'Tenant webhook ops listing (DLQ/failed filters)',
+        },
+        {
+          name: 'ix_ride_webhook_events_company_ride',
+          key: { companyId: 1, rideId: 1, createdAt: -1 },
+          purpose: 'All webhook deliveries for a ride (support/disputes)',
+        },
+        { name: 'ix_ride_webhook_events_provider_order', key: { providerOrderId: 1 }, purpose: 'Correlate deliveries to payment intent/order' },
+        { name: 'ix_ride_webhook_events_status_dead', key: { status: 1, deadLetteredAt: 1 }, purpose: 'Dead-letter queue sweep and replay tool' },
+      ],
+    },
+    {
       name: 'mobility_ledger_entries',
       domain: 'rider',
       tenantScoped: true,

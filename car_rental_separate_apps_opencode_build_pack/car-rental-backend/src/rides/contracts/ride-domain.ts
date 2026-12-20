@@ -198,6 +198,8 @@ export const RIDE_ERROR_CODES = {
   RIDE_WAITING_NOT_VERIFIED: { status: 422, message: 'Waiting charge requires verified geofence arrival' },
   RIDE_RATE_LIMITED: { status: 429, message: 'Too many requests' },
   RIDE_PROVIDER_NOT_CONFIGURED: { status: 503, message: 'Required provider is not configured' },
+  RIDE_WEBHOOK_SIGNATURE_INVALID: { status: 400, message: 'Webhook signature is missing or invalid' },
+  RIDE_WEBHOOK_PAYLOAD_INVALID: { status: 400, message: 'Webhook payload is invalid' },
 } as const;
 export type RideErrorCode = keyof typeof RIDE_ERROR_CODES;
 

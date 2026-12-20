@@ -57,6 +57,10 @@ export class RidePaymentIntent {
   @Prop({ type: Date }) paidAt?: Date;
   @Prop({ type: Date }) failedAt?: Date;
   @Prop({ type: Date }) cancelledAt?: Date;
+  @Prop() refundId?: string;
+  @Prop({ min: 0 }) refundedPaise?: number;
+  @Prop() refundStatus?: string;
+  @Prop({ type: Date }) refundedAt?: Date;
   createdAt?: Date;
   updatedAt?: Date;
 }

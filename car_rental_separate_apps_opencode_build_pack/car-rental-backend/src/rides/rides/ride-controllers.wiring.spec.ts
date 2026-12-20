@@ -1,5 +1,5 @@
 import { PERMISSIONS_KEY } from '../../common/decorators/auth.decorators';
-import { PATH_METADATA } from '@nestjs/common/constants';
+import { HTTP_CODE_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { IS_PUBLIC_KEY } from '../../common/decorators/auth.decorators';
 import { RIDES_FEATURE_FLAGS } from '../contracts/ride-domain';
 import { RIDE_FEATURE_FLAG_KEY } from '../security/rides-feature-flags';
@@ -12,6 +12,8 @@ import { RideComplianceModule } from '../compliance/ride-compliance.module';
 import { RideDisputesAdminController } from '../disputes/ride-disputes.admin.controller';
 import { RideDisputesModule } from '../disputes/ride-disputes.module';
 import { RideLedgerAdminController } from '../finance/ride-ledger-admin.controller';
+import { RideWebhookController } from '../webhooks/ride-webhook.controller';
+import { RideWebhooksModule } from '../webhooks/ride-webhooks.module';
 import { RideCustomerBearerGuard } from '../security/ride-customer-auth';
 import { RideRiderBearerGuard } from '../security/ride-rider-auth';
 import { RideLifecycleTickerService } from '../dispatch/ride-lifecycle.ticker';
@@ -122,6 +124,14 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RideDisputesAdminController.prototype.list).toBe('function');
     expect(typeof RideDisputesAdminController.prototype.resolve).toBe('function');
     expect(RideDisputesModule).toBeDefined();
+  });
+
+  it('wires public rides webhook controller at root path, public, fast 202 ack (Phase 4.3)', () => {
+    expect(Reflect.getMetadata(PATH_METADATA, RideWebhookController)).toBe('webhook/rides');
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, RideWebhookController.prototype.payment)).toBe(true);
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, RideWebhookController.prototype.payment)).toBe(202);
+    expect(typeof RideWebhookController.prototype.payment).toBe('function');
+    expect(RideWebhooksModule).toBeDefined();
   });
 
   it('wires admin ledger adjustment controller with rides.compliance.manage + rides flag (Phase 3.6)', () => {

@@ -503,4 +503,46 @@ export class RidePaymentIntentService {
     );
     return this.findByIntentId(existing.intentId);
   }
+
+  /**
+   * Mirror a verified gateway refund webhook onto the intent (Phase 4.3).
+   * Never downgrades a paid intent's `status`; only records refund metadata.
+   */
+  async markIntentRefunded(
+    intentOrId: any,
+    input: {
+      refundId: string;
+      refundedPaise: number;
+      status?: string;
+      now?: Date;
+    },
+  ): Promise<any | null> {
+    const existing =
+      typeof intentOrId === 'string'
+        ? await this.findByIntentId(intentOrId)
+        : intentOrId && typeof intentOrId === 'object'
+          ? await this.findByIntentId(intentOrId.intentId)
+          : null;
+    if (!existing) return null;
+    const refunded = Math.max(0, Math.trunc(Number(input?.refundedPaise) || 0));
+    const refundStatus =
+      refunded >= Number(existing.amountPaise || 0) && refunded > 0
+        ? 'refunded'
+        : refunded > 0
+          ? 'partially_refunded'
+          : String(input?.status || 'processed');
+    await updateOneModel(
+      this.intents,
+      { intentId: existing.intentId },
+      {
+        $set: {
+          refundId: String(input?.refundId || '').trim(),
+          refundedPaise: refunded,
+          refundStatus,
+          refundedAt: normalizeNow(input?.now),
+        },
+      },
+    );
+    return this.findByIntentId(existing.intentId);
+  }
 }

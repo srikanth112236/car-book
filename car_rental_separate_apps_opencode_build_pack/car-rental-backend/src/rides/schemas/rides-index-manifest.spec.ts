@@ -21,6 +21,7 @@ const EXPECTED_COLLECTIONS = [
   'ride_assignments',
   'ride_financials',
   'ride_payment_intents',
+  'ride_webhook_events',
   'mobility_ledger_entries',
   'ride_daily_counters',
   'rider_compliance_states',

@@ -133,6 +133,45 @@ export interface ConfirmRideOnlinePaymentResult extends Record<string, any> {
   ledger: any | null;
 }
 
+/** Verified gateway failure webhook (Phase 4.3): records an attempt only. */
+export interface RecordRidePaymentFailureInput {
+  companyId: string;
+  rideId: string;
+  providerOrderId?: string;
+  providerPaymentId?: string;
+  paymentId?: string;
+  amountPaise?: number;
+  reason?: string;
+  actorId?: string;
+  now?: Date;
+  env?: NodeJS.ProcessEnv;
+}
+
+export interface RecordRidePaymentFailureResult {
+  status: 'recorded' | 'ignored';
+  reason?: string;
+  ride?: any;
+}
+
+/** Verified gateway refund webhook (Phase 4.3): reconciles provider refund state. */
+export interface RecordRidePaymentRefundInput {
+  companyId: string;
+  rideId: string;
+  refundId: string;
+  amountPaise?: number;
+  providerPaymentId?: string;
+  providerStatus?: string;
+  actorId?: string;
+  now?: Date;
+  env?: NodeJS.ProcessEnv;
+}
+
+export interface RecordRidePaymentRefundResult {
+  status: 'recorded' | 'deferred' | 'ignored';
+  reason?: string;
+  ride?: any;
+}
+
 interface CompleteWithPaymentInput {
   companyId: string;
   rideId: string;
@@ -2379,6 +2418,197 @@ export class RidePaymentService {
       message: 'Could not confirm the online payment due to concurrent ride changes; retry',
       rideId,
     });
+  }
+
+  /**
+   * Record a verified gateway failure webhook (Phase 4.3).
+   *
+   * Never moves money or downgrades a captured payment: it appends a bounded
+   * failure snapshot to `ride.payment.lastFailure` and marks the matching
+   * intent failed. A stale failure arriving after capture is ignored so
+   * out-of-order delivery can never un-pay a ride.
+   */
+  async recordPaymentFailure(
+    input: RecordRidePaymentFailureInput,
+  ): Promise<RecordRidePaymentFailureResult> {
+    if (!input || typeof input !== 'object') {
+      throw new BadRequestException('payment failure input is required');
+    }
+    const companyId = clean(input.companyId, 'companyId');
+    const rideId = clean(input.rideId, 'rideId');
+    const now = normalizeNow(input.now);
+    const ride = await findOneLean(this.rides, { companyId, rideId });
+    if (!ride) {
+      throw new NotFoundException({ code: 'RIDE_NOT_FOUND', message: 'Ride not found', rideId });
+    }
+    const storedPayment: Record<string, any> =
+      ride.payment && typeof ride.payment === 'object' ? ride.payment : {};
+    const mode = resolvePaymentMode(ride);
+    if (mode && !isOnlinePaymentMode(mode)) {
+      return { status: 'ignored', reason: 'NON_ONLINE_PAYMENT_MODE', ride };
+    }
+    if (resolvePaymentStatus(ride) === 'paid') {
+      return { status: 'ignored', reason: 'PAYMENT_ALREADY_PAID', ride };
+    }
+    const attempts = Number(storedPayment.failedAttempts ?? 0) + 1;
+    const lastFailure = {
+      providerOrderId: input.providerOrderId ?? null,
+      providerPaymentId: input.providerPaymentId ?? null,
+      paymentId: input.paymentId ?? null,
+      amountPaise:
+        Number.isSafeInteger(Number(input.amountPaise)) && Number(input.amountPaise) >= 0
+          ? Number(input.amountPaise)
+          : null,
+      reason: String(input.reason ?? 'PAYMENT_FAILED').trim().slice(0, 300) || 'PAYMENT_FAILED',
+      failedAt: now.toISOString(),
+      source: 'webhook',
+    };
+    const version = Number.isFinite(Number(ride.version)) ? Number(ride.version) : 0;
+    const updated = await findOneAndUpdateLean(
+      this.rides,
+      { companyId, rideId, paymentStatus: { $ne: 'paid' } },
+      {
+        $set: {
+          payment: { ...storedPayment, lastFailure, failedAttempts: attempts },
+          version: version + 1,
+        },
+      },
+      { new: true },
+    );
+    if (!updated) {
+      return { status: 'ignored', reason: 'PAYMENT_ALREADY_PAID', ride };
+    }
+    await this.markIntentFailure(input, lastFailure.reason, now);
+    await this.writeAudit({
+      companyId,
+      actorId: input.actorId ?? 'payment_webhook',
+      action: 'rides.payment.failed_recorded',
+      entity: 'rides.payment',
+      entityId: rideId,
+      after: { rideId, ...lastFailure, failedAttempts: attempts },
+    });
+    return { status: 'recorded', ride: updated };
+  }
+
+  private async markIntentFailure(
+    input: RecordRidePaymentFailureInput,
+    reason: string,
+    now: Date,
+  ): Promise<void> {
+    if (!this.intents || !input.providerOrderId) return;
+    try {
+      const intent = await this.intents.findByProviderOrderId(input.providerOrderId);
+      if (intent?.intentId) await this.intents.markIntentFailed(intent.intentId, reason, now);
+    } catch {
+      /* intent status mirror is best-effort; ride payment state is authoritative */
+    }
+  }
+
+  /**
+   * Reconcile a verified gateway refund webhook (Phase 4.3).
+   *
+   * Provider refunds are only ever *recorded* here: the immutable financial row
+   * and append-only ledger are corrected by the Phase 3.5 refund flow, so a
+   * webhook replay can never double-post a reversal. Refunds that arrive before
+   * the capture are deferred (out-of-order safe).
+   */
+  async recordPaymentRefund(
+    input: RecordRidePaymentRefundInput,
+  ): Promise<RecordRidePaymentRefundResult> {
+    if (!input || typeof input !== 'object') {
+      throw new BadRequestException('payment refund input is required');
+    }
+    const companyId = clean(input.companyId, 'companyId');
+    const rideId = clean(input.rideId, 'rideId');
+    const refundId = clean(input.refundId, 'refundId');
+    const now = normalizeNow(input.now);
+    const ride = await findOneLean(this.rides, { companyId, rideId });
+    if (!ride) {
+      throw new NotFoundException({ code: 'RIDE_NOT_FOUND', message: 'Ride not found', rideId });
+    }
+    const storedPayment: Record<string, any> =
+      ride.payment && typeof ride.payment === 'object' ? ride.payment : {};
+    const mode = resolvePaymentMode(ride);
+    if (mode && !isOnlinePaymentMode(mode)) {
+      return { status: 'ignored', reason: 'NON_ONLINE_PAYMENT_MODE', ride };
+    }
+    const paidPaise = Math.max(
+      0,
+      Number(ride.amountPaidPaise ?? storedPayment.amountPaidPaise ?? 0) || 0,
+    );
+    if (resolvePaymentStatus(ride) !== 'paid' && paidPaise <= 0) {
+      return { status: 'deferred', reason: 'PAYMENT_NOT_CAPTURED', ride };
+    }
+    const existingRefund: Record<string, any> =
+      storedPayment.refund && typeof storedPayment.refund === 'object' ? storedPayment.refund : {};
+    if (String(existingRefund.refundId ?? '') === refundId) {
+      return { status: 'recorded', ride };
+    }
+    const requested = Number(input.amountPaise);
+    const refundPaise =
+      Number.isSafeInteger(requested) && requested > 0
+        ? Math.min(requested, paidPaise || requested)
+        : paidPaise;
+    const previousRefunded = Math.max(
+      0,
+      Number(storedPayment.refundedPaise ?? existingRefund.amountPaise ?? 0) || 0,
+    );
+    const totalRefunded = Math.min(paidPaise || previousRefunded + refundPaise, previousRefunded + refundPaise);
+    const refund = {
+      refundId,
+      amountPaise: refundPaise,
+      refundedPaise: totalRefunded,
+      status: String(input.providerStatus ?? 'processed').trim().toLowerCase() || 'processed',
+      providerPaymentId: input.providerPaymentId ?? null,
+      recordedAt: now.toISOString(),
+      confirmedByWebhook: true,
+    };
+    const version = Number.isFinite(Number(ride.version)) ? Number(ride.version) : 0;
+    const updated = await findOneAndUpdateLean(
+      this.rides,
+      { companyId, rideId },
+      {
+        $set: {
+          payment: {
+            ...storedPayment,
+            refund,
+            refundedPaise: totalRefunded,
+            refundStatus: paidPaise > 0 && totalRefunded >= paidPaise ? 'refunded' : 'partially_refunded',
+          },
+          version: version + 1,
+        },
+      },
+      { new: true },
+    );
+    if (this.intents) {
+      try {
+        const providerOrderId = String(
+          storedPayment.order?.providerOrderId ?? storedPayment.providerOrderId ?? '',
+        ).trim();
+        const intent = providerOrderId
+          ? await this.intents.findByProviderOrderId(providerOrderId)
+          : null;
+        if (intent?.intentId) {
+          await this.intents.markIntentRefunded(intent.intentId, {
+            refundId,
+            refundedPaise: totalRefunded,
+            status: refund.status,
+            now,
+          });
+        }
+      } catch {
+        /* intent status mirror is best-effort */
+      }
+    }
+    await this.writeAudit({
+      companyId,
+      actorId: input.actorId ?? 'payment_webhook',
+      action: 'rides.payment.refund_recorded',
+      entity: 'rides.payment',
+      entityId: rideId,
+      after: { rideId, ...refund, refundStatus: totalRefunded >= paidPaise ? 'refunded' : 'partially_refunded' },
+    });
+    return { status: 'recorded', ride: updated ?? ride };
   }
 
   private assertConfirmedPayment(
