@@ -1,0 +1,311 @@
+import { BadRequestException } from '@nestjs/common';
+import {
+  geoJsonContainsPoint,
+  normalizeZonePincodes,
+  normalizeZonePolygon,
+  zonesOverlap,
+  type GeoBbox,
+} from '../../delivery/admin/zone-geometry';
+import { RIDE_PAYMENT_MODES, RIDE_VEHICLE_CLASSES } from '../contracts/ride-domain';
+
+/**
+ * Pure Local Rides zone rules - Phase 1.1.
+ *
+ * All admin zone input is normalized/validated here so service + tests share
+ * one contract. Geometry/pincode primitives are reused from the existing
+ * delivery zone-geometry module (single source of validation).
+ */
+export const RIDE_ZONE_TIERS = ['tier_1', 'tier_2', 'tier_3'] as const;
+export type RideZoneTier = (typeof RIDE_ZONE_TIERS)[number];
+
+export const RIDE_ZONE_DEFAULT_MAX_ROAD_KM = 60;
+export const RIDE_ZONE_MAX_ROAD_KM_LIMIT = 200;
+export const RIDE_ZONE_DEFAULT_COMMISSION_RULE_REF = 'marginal_15_12_10_v1';
+export const RIDE_ZONE_DEFAULT_TIMEZONE = 'Asia/Kolkata';
+
+const HHMM_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+const PERMIT_KEY_RE = /^[a-zA-Z][a-zA-Z0-9_.-]{0,39}$/;
+
+export interface RideZoneScheduleWindow {
+  allDay: boolean;
+  start: string;
+  end: string;
+  timezone: string;
+}
+
+export interface RideZoneCancellationPolicy {
+  freeWindowMinutes: number;
+  freeIfDriverNotMovedMinutes: number;
+  customerFeePaise: number;
+  driverPenaltyPaise: number;
+  noShowFeePaise: number;
+}
+
+export interface RideZoneSupplyThresholds {
+  minOnlineRiders: number;
+  minVerifiedVehicles: number;
+  minRidersPerPincode: number;
+}
+
+export const RIDE_ZONE_DEFAULT_SCHEDULE: RideZoneScheduleWindow = {
+  allDay: true,
+  start: '00:00',
+  end: '23:59',
+  timezone: RIDE_ZONE_DEFAULT_TIMEZONE,
+};
+
+export const RIDE_ZONE_DEFAULT_CANCELLATION_POLICY: RideZoneCancellationPolicy = {
+  freeWindowMinutes: 3,
+  freeIfDriverNotMovedMinutes: 3,
+  customerFeePaise: 0,
+  driverPenaltyPaise: 0,
+  noShowFeePaise: 0,
+};
+
+export const RIDE_ZONE_DEFAULT_SUPPLY_THRESHOLDS: RideZoneSupplyThresholds = {
+  minOnlineRiders: 0,
+  minVerifiedVehicles: 0,
+  minRidersPerPincode: 0,
+};
+
+const SCHEDULE_KEYS = new Set(['allDay', 'start', 'end', 'timezone']);
+const CANCELLATION_KEYS = new Set([
+  'freeWindowMinutes',
+  'freeIfDriverNotMovedMinutes',
+  'customerFeePaise',
+  'driverPenaltyPaise',
+  'noShowFeePaise',
+]);
+const SUPPLY_KEYS = new Set(['minOnlineRiders', 'minVerifiedVehicles', 'minRidersPerPincode']);
+
+function isPlainObject(value: unknown): value is Record<string, any> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function rejectUnknownKeys(input: Record<string, any>, allowed: Set<string>, label: string): void {
+  for (const key of Object.keys(input)) {
+    if (!allowed.has(key)) throw new BadRequestException(`${label} has unknown field '${key}'`);
+  }
+}
+
+function boundedNumber(value: unknown, label: string, min: number, max: number, integer = false): number {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < min || num > max || (integer && !Number.isInteger(num))) {
+    throw new BadRequestException(`${label} must be ${integer ? 'an integer ' : ''}between ${min} and ${max}`);
+  }
+  return num;
+}
+
+function normalizeHHmm(value: unknown, label: string): string {
+  const text = String(value ?? '').trim();
+  if (!HHMM_RE.test(text)) throw new BadRequestException(`${label} must be HH:mm (24-hour)`);
+  return text;
+}
+
+export function normalizeRideZoneTier(value: unknown): RideZoneTier {
+  const tier = String(value ?? '').trim().toLowerCase();
+  if (!(RIDE_ZONE_TIERS as readonly string[]).includes(tier)) {
+    throw new BadRequestException(`tier must be one of ${RIDE_ZONE_TIERS.join(', ')}`);
+  }
+  return tier as RideZoneTier;
+}
+
+export function normalizeRideZonePincodes(values: unknown): string[] {
+  return normalizeZonePincodes(values);
+}
+
+export function normalizeRideZonePolygon(input: unknown): { polygonGeoJson: Record<string, unknown>; bbox: GeoBbox } | null {
+  return normalizeZonePolygon(input);
+}
+
+export function normalizeRideZoneClasses(input: unknown, fallback: string[] = ['BIKE', 'AUTO']): string[] {
+  if (input === undefined) return [...fallback];
+  if (!Array.isArray(input)) throw new BadRequestException('enabledVehicleClasses must be an array');
+  const out = new Set<string>();
+  for (const raw of input) {
+    const value = String(raw ?? '').trim().toUpperCase();
+    if (!(RIDE_VEHICLE_CLASSES as readonly string[]).includes(value)) {
+      throw new BadRequestException(`Unknown vehicle class '${raw}' (allowed: ${RIDE_VEHICLE_CLASSES.join(', ')})`);
+    }
+    out.add(value);
+  }
+  if (out.size === 0) throw new BadRequestException('enabledVehicleClasses must contain at least one vehicle class');
+  return [...out];
+}
+
+export function normalizeRideZonePaymentMethods(input: unknown, fallback: string[] = ['online']): string[] {
+  if (input === undefined) return [...fallback];
+  if (!Array.isArray(input)) throw new BadRequestException('paymentMethods must be an array');
+  const out = new Set<string>();
+  for (const raw of input) {
+    const value = String(raw ?? '').trim().toLowerCase();
+    if (!(RIDE_PAYMENT_MODES as readonly string[]).includes(value)) {
+      throw new BadRequestException(`Unknown payment method '${raw}' (allowed: ${RIDE_PAYMENT_MODES.join(', ')})`);
+    }
+    out.add(value);
+  }
+  if (out.size === 0) throw new BadRequestException('paymentMethods must contain at least one payment mode');
+  return [...out];
+}
+
+export function normalizeRideZoneMaxRoadKm(value: unknown): number {
+  if (value === undefined || value === null || value === '') return RIDE_ZONE_DEFAULT_MAX_ROAD_KM;
+  return boundedNumber(value, 'maxRoadKm', 1, RIDE_ZONE_MAX_ROAD_KM_LIMIT, false);
+}
+
+export function normalizeRideZoneCommissionRuleRef(value: unknown): string {
+  if (value === undefined || value === null || String(value).trim() === '') {
+    return RIDE_ZONE_DEFAULT_COMMISSION_RULE_REF;
+  }
+  const ref = String(value).trim();
+  if (ref.length > 120) throw new BadRequestException('commissionRuleRef must be 120 characters or fewer');
+  return ref;
+}
+
+export function normalizeRideZoneSchedule(input: unknown, label: string): RideZoneScheduleWindow {
+  if (input === undefined || input === null) return { ...RIDE_ZONE_DEFAULT_SCHEDULE };
+  if (!isPlainObject(input)) throw new BadRequestException(`${label} must be an object`);
+  rejectUnknownKeys(input, SCHEDULE_KEYS, label);
+  const allDay = input.allDay === true;
+  const timezoneRaw = input.timezone === undefined ? RIDE_ZONE_DEFAULT_TIMEZONE : String(input.timezone).trim();
+  if (!timezoneRaw || timezoneRaw.length > 60) throw new BadRequestException(`${label}.timezone must be 1-60 characters`);
+  if (allDay) {
+    return {
+      allDay: true,
+      start: input.start === undefined ? RIDE_ZONE_DEFAULT_SCHEDULE.start : normalizeHHmm(input.start, `${label}.start`),
+      end: input.end === undefined ? RIDE_ZONE_DEFAULT_SCHEDULE.end : normalizeHHmm(input.end, `${label}.end`),
+      timezone: timezoneRaw,
+    };
+  }
+  if (input.start === undefined || input.end === undefined) {
+    throw new BadRequestException(`${label}.start and ${label}.end are required unless allDay=true`);
+  }
+  const start = normalizeHHmm(input.start, `${label}.start`);
+  const end = normalizeHHmm(input.end, `${label}.end`);
+  if (start === end) throw new BadRequestException(`${label}.start and ${label}.end must differ`);
+  return { allDay: false, start, end, timezone: timezoneRaw };
+}
+
+export function normalizeRideZonePermitFlags(input: unknown): Record<string, boolean> {
+  if (input === undefined || input === null) return {};
+  if (!isPlainObject(input)) throw new BadRequestException('permitFlags must be an object of boolean flags');
+  const entries = Object.entries(input);
+  if (entries.length > 30) throw new BadRequestException('permitFlags cannot exceed 30 entries');
+  const out: Record<string, boolean> = {};
+  for (const [key, value] of entries) {
+    if (!PERMIT_KEY_RE.test(key)) throw new BadRequestException(`permitFlags key '${key}' is invalid`);
+    if (typeof value !== 'boolean') throw new BadRequestException(`permitFlags.${key} must be a boolean`);
+    out[key] = value;
+  }
+  return out;
+}
+
+export function normalizeRideZoneCancellationPolicy(input: unknown): RideZoneCancellationPolicy {
+  if (input === undefined || input === null) return { ...RIDE_ZONE_DEFAULT_CANCELLATION_POLICY };
+  if (!isPlainObject(input)) throw new BadRequestException('cancellationPolicy must be an object');
+  rejectUnknownKeys(input, CANCELLATION_KEYS, 'cancellationPolicy');
+  const out: RideZoneCancellationPolicy = { ...RIDE_ZONE_DEFAULT_CANCELLATION_POLICY };
+  if (input.freeWindowMinutes !== undefined) {
+    out.freeWindowMinutes = boundedNumber(input.freeWindowMinutes, 'cancellationPolicy.freeWindowMinutes', 0, 240, true);
+  }
+  if (input.freeIfDriverNotMovedMinutes !== undefined) {
+    out.freeIfDriverNotMovedMinutes = boundedNumber(
+      input.freeIfDriverNotMovedMinutes,
+      'cancellationPolicy.freeIfDriverNotMovedMinutes',
+      0,
+      240,
+      true,
+    );
+  }
+  const moneyFields: Array<[keyof RideZoneCancellationPolicy, string]> = [
+    ['customerFeePaise', 'cancellationPolicy.customerFeePaise'],
+    ['driverPenaltyPaise', 'cancellationPolicy.driverPenaltyPaise'],
+    ['noShowFeePaise', 'cancellationPolicy.noShowFeePaise'],
+  ];
+  for (const [field, label] of moneyFields) {
+    if (input[field] !== undefined) {
+      out[field] = boundedNumber(input[field], label, 0, 10_000_000, true);
+    }
+  }
+  return out;
+}
+
+export function normalizeRideZoneSupplyThresholds(input: unknown): RideZoneSupplyThresholds {
+  if (input === undefined || input === null) return { ...RIDE_ZONE_DEFAULT_SUPPLY_THRESHOLDS };
+  if (!isPlainObject(input)) throw new BadRequestException('minimumSupply must be an object');
+  rejectUnknownKeys(input, SUPPLY_KEYS, 'minimumSupply');
+  const out: RideZoneSupplyThresholds = { ...RIDE_ZONE_DEFAULT_SUPPLY_THRESHOLDS };
+  for (const key of SUPPLY_KEYS) {
+    const field = key as keyof RideZoneSupplyThresholds;
+    if (input[field] !== undefined) {
+      out[field] = boundedNumber(input[field], `minimumSupply.${field}`, 0, 1_000_000, true);
+    }
+  }
+  return out;
+}
+
+export interface RideZoneLocation {
+  pincode?: string;
+  lat?: number;
+  lng?: number;
+}
+
+/**
+ * Coverage check used by serviceability: a pincode must be listed in the zone;
+ * if coordinates are supplied and the zone has a polygon, the point must also
+ * fall inside the polygon. Coordinates without a polygon (and without a pincode)
+ * cannot be verified and are treated as not covered (no fabricated coverage).
+ */
+export function zoneCoversLocation(zone: any, location: RideZoneLocation): boolean {
+  const hasPincode = location.pincode !== undefined && location.pincode !== null && String(location.pincode).trim() !== '';
+  const hasCoords = typeof location.lat === 'number' && typeof location.lng === 'number';
+  if (!hasPincode && !hasCoords) return false;
+  if (hasPincode) {
+    const pincode = String(location.pincode).trim();
+    if (!Array.isArray(zone?.pincodes) || !zone.pincodes.includes(pincode)) return false;
+  }
+  if (hasCoords) {
+    if (zone?.polygonGeoJson) {
+      if (!geoJsonContainsPoint(zone.polygonGeoJson, { lat: location.lat as number, lng: location.lng as number })) {
+        return false;
+      }
+    } else if (!hasPincode) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Find one active zone covering both pickup and drop (same zone). */
+export function findServiceableRideZone<T extends Record<string, any>>(
+  zones: T[],
+  pickup: RideZoneLocation,
+  drop: RideZoneLocation,
+): T | null {
+  const active = (zones ?? []).filter((zone) => zone && zone.active !== false);
+  active.sort((a, b) => String(a.zoneId ?? '').localeCompare(String(b.zoneId ?? '')));
+  for (const zone of active) {
+    if (zoneCoversLocation(zone, pickup) && zoneCoversLocation(zone, drop)) return zone;
+  }
+  return null;
+}
+
+export function rideZonesOverlap(
+  a: { zoneId?: string; pincodes: string[]; polygonGeoJson?: any; bbox?: any },
+  b: { zoneId?: string; pincodes: string[]; polygonGeoJson?: any; bbox?: any },
+): { overlap: boolean; reason?: string } {
+  return zonesOverlap(a as any, b as any);
+}
+
+/** Great-circle distance in km rounded to 2 decimals (explicitly approximate, never road distance). */
+export function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const earthKm = 6371;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const lat1 = toRad(a.lat);
+  const lat2 = toRad(b.lat);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  const km = 2 * earthKm * Math.asin(Math.min(1, Math.sqrt(h)));
+  return Math.round(km * 100) / 100;
+}

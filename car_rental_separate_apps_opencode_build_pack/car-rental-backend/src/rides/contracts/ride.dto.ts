@@ -52,6 +52,7 @@ export class RideServiceabilityRequestDto {
 export class RideServiceabilityResponseDto {
   @ApiProperty() @IsBoolean() serviceable: boolean;
   @ApiPropertyOptional() @IsOptional() @IsString() zoneId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() reasonCode?: string;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(0) distanceKm?: number;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(0) durationMin?: number;
   @ApiProperty({ enum: ['road', 'haversine_approx'] })

@@ -1,0 +1,42 @@
+import { RideIdempotencyRecordSchema } from '../idempotency/schemas/ride-idempotency-record.schema';
+import { buildRideCollectionSpecs } from '../schemas/rides-index-manifest';
+import { RideZoneSchema } from './schemas/ride-zone.schema';
+
+function actualIndexes(schema: any) {
+  return (schema.indexes() as Array<[Record<string, any>, Record<string, any>]>).map(([key, options]) => ({
+    name: options.name,
+    key,
+    unique: Boolean(options.unique),
+    partialFilterExpression: options.partialFilterExpression,
+    expireAfterSeconds: options.expireAfterSeconds,
+  }));
+}
+
+function assertSchemaMatchesManifest(schema: any, collectionName: string) {
+  const manifest = buildRideCollectionSpecs({}).find((spec) => spec.name === collectionName)!;
+  expect(schema.get('collection') ?? schema.options?.collection).toBe(collectionName);
+  const actual = actualIndexes(schema);
+  expect(actual).toHaveLength(manifest.indexes.length);
+  for (const expected of manifest.indexes) {
+    const found = actual.find((index) => index.name === expected.name);
+    expect({ collection: collectionName, index: expected.name, present: Boolean(found) }).toEqual({
+      collection: collectionName,
+      index: expected.name,
+      present: true,
+    });
+    expect(found!.key).toEqual(expected.key);
+    expect(found!.unique).toBe(Boolean(expected.unique));
+    expect(found!.partialFilterExpression).toEqual(expected.partialFilterExpression);
+    expect(found!.expireAfterSeconds).toBe(expected.expireAfterSeconds);
+  }
+}
+
+describe('rides mongoose schema index sync with manifest (Phase 1.1)', () => {
+  it('RideZone schema uses collection ridezones with manifest-matching indexes', () => {
+    assertSchemaMatchesManifest(RideZoneSchema, 'ridezones');
+  });
+
+  it('RideIdempotencyRecord schema uses collection ride_idempotency_keys with TTL + unique key', () => {
+    assertSchemaMatchesManifest(RideIdempotencyRecordSchema, 'ride_idempotency_keys');
+  });
+});

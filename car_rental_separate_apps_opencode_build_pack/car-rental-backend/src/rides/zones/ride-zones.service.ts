@@ -1,0 +1,328 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { AuditLogService } from '../../common/audit/audit-log.service';
+import type { AuthUser } from '../../common/decorators/current-user.decorator';
+import type { RideZoneUpsertDto } from '../contracts/admin-ride.dto';
+import type { RideServiceabilityRequestDto, RideServiceabilityResponseDto } from '../contracts/ride.dto';
+import { isValidObjectIdLike } from '../../delivery/admin/zone-geometry';
+import { RideZone, RideZoneDocument } from './schemas/ride-zone.schema';
+import {
+  findServiceableRideZone,
+  haversineKm,
+  normalizeRideZoneCancellationPolicy,
+  normalizeRideZoneClasses,
+  normalizeRideZoneCommissionRuleRef,
+  normalizeRideZoneMaxRoadKm,
+  normalizeRideZonePaymentMethods,
+  normalizeRideZonePermitFlags,
+  normalizeRideZonePincodes,
+  normalizeRideZonePolygon,
+  normalizeRideZoneSchedule,
+  normalizeRideZoneSupplyThresholds,
+  normalizeRideZoneTier,
+  rideZonesOverlap,
+} from './ride-zone.rules';
+
+const PIN_RE = /^[1-9][0-9]{5}$/;
+
+export interface RideZoneListQuery {
+  active?: string;
+  tier?: string;
+  city?: string;
+  pincode?: string;
+}
+
+/**
+ * Local Rides zone capability config service (Phase 1.1):
+ * tenant-scoped CRUD + audit + active overlap prevention + pincode/point
+ * serviceability lookup. No supply/availability is fabricated; serviceability
+ * returns configured zone coverage only.
+ */
+@Injectable()
+export class RideZonesService {
+  constructor(
+    @InjectModel(RideZone.name) private readonly zones: Model<RideZoneDocument>,
+    private readonly audit: AuditLogService,
+  ) {}
+
+  private companyId(user: AuthUser): string {
+    const id = String(user?.companyId || '').trim();
+    if (!id) throw new ForbiddenException('No company scope');
+    return id;
+  }
+
+  private newId(): string {
+    return `zone_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  private refQuery(id: string): Record<string, any> {
+    const ref = String(id || '').trim();
+    const or: Record<string, any>[] = [{ zoneId: ref }];
+    if (isValidObjectIdLike(ref)) or.push({ _id: ref });
+    return { $or: or };
+  }
+
+  private zoneDto(doc: any) {
+    const src = typeof doc?.toObject === 'function' ? doc.toObject() : doc;
+    return {
+      zoneId: src.zoneId,
+      name: src.name,
+      city: src.city,
+      tier: src.tier,
+      pincodes: [...(src.pincodes ?? [])],
+      ...(src.polygonGeoJson ? { polygonGeoJson: src.polygonGeoJson } : {}),
+      ...(src.bbox ? { bbox: src.bbox } : {}),
+      maxRoadKm: Number(src.maxRoadKm),
+      enabledVehicleClasses: [...(src.enabledVehicleClasses ?? [])],
+      paymentMethods: [...(src.paymentMethods ?? [])],
+      serviceHours: src.serviceHours ?? {},
+      supportCoverageWindow: src.supportCoverageWindow ?? {},
+      fallbackDistanceAllowed: Boolean(src.fallbackDistanceAllowed),
+      permitFlags: src.permitFlags ?? {},
+      cancellationPolicy: src.cancellationPolicy ?? {},
+      commissionRuleRef: src.commissionRuleRef,
+      minimumSupply: src.minimumSupply ?? {},
+      active: Boolean(src.active),
+      ...(src.createdAt ? { createdAt: new Date(src.createdAt).toISOString() } : {}),
+      ...(src.updatedAt ? { updatedAt: new Date(src.updatedAt).toISOString() } : {}),
+    };
+  }
+
+  private auditSummary(dto: any) {
+    return {
+      zoneId: dto.zoneId,
+      name: dto.name,
+      city: dto.city,
+      tier: dto.tier,
+      pincodes: dto.pincodes?.length ?? 0,
+      enabledVehicleClasses: dto.enabledVehicleClasses,
+      paymentMethods: dto.paymentMethods,
+      active: dto.active,
+    };
+  }
+
+  private async assertNoActiveZoneOverlap(
+    companyId: string,
+    candidate: { zoneId?: string; pincodes: string[]; polygonGeoJson?: any; bbox?: any },
+    exclude?: { _id?: any; zoneId?: string },
+  ): Promise<void> {
+    const rows: any[] = await this.zones
+      .find({ companyId, active: true })
+      .select('zoneId pincodes polygonGeoJson bbox')
+      .lean();
+    for (const row of rows ?? []) {
+      if (exclude && (String(row._id) === String(exclude._id) || String(row.zoneId) === String(exclude.zoneId))) continue;
+      const result = rideZonesOverlap(candidate, row);
+      if (result.overlap) throw new BadRequestException(`Zone overlap: ${result.reason}`);
+    }
+  }
+
+  async listZones(user: AuthUser, query: RideZoneListQuery = {}) {
+    const companyId = this.companyId(user);
+    const filter: Record<string, any> = { companyId };
+    if (query.active !== undefined && String(query.active).trim() !== '') {
+      const status = String(query.active).trim().toLowerCase();
+      if (['active', 'true', '1'].includes(status)) filter.active = true;
+      else if (['inactive', 'false', '0'].includes(status)) filter.active = false;
+      else throw new BadRequestException('active filter must be active|inactive|true|false|1|0');
+    }
+    if (query.tier !== undefined && String(query.tier).trim() !== '') {
+      filter.tier = normalizeRideZoneTier(query.tier);
+    }
+    if (query.city !== undefined && String(query.city).trim() !== '') {
+      const safe = String(query.city).trim().slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      filter.city = { $regex: `^${safe}$`, $options: 'i' };
+    }
+    if (query.pincode !== undefined && String(query.pincode).trim() !== '') {
+      const pin = String(query.pincode).trim();
+      if (!PIN_RE.test(pin)) throw new BadRequestException('pincode must be a 6-digit Indian PIN');
+      filter.pincodes = pin;
+    }
+    const rows: any[] = await this.zones.find(filter).sort({ createdAt: -1 }).limit(500).lean();
+    return (rows ?? []).map((row) => this.zoneDto(row));
+  }
+
+  async getZone(user: AuthUser, id: string) {
+    const companyId = this.companyId(user);
+    const doc: any = await this.zones.findOne({ companyId, ...this.refQuery(id) }).lean();
+    if (!doc) throw new NotFoundException('Ride zone not found');
+    return this.zoneDto(doc);
+  }
+
+  async createZone(user: AuthUser, dto: RideZoneUpsertDto) {
+    const companyId = this.companyId(user);
+    const name = String(dto.name ?? '').trim();
+    const city = String(dto.city ?? '').trim();
+    if (name.length < 2) throw new BadRequestException('name is required (min 2 characters)');
+    if (name.length > 120) throw new BadRequestException('name must be 120 characters or fewer');
+    if (city.length < 2) throw new BadRequestException('city is required (min 2 characters)');
+    if (city.length > 80) throw new BadRequestException('city must be 80 characters or fewer');
+    if (dto.tier === undefined || dto.tier === null) throw new BadRequestException('tier is required');
+    const tier = normalizeRideZoneTier(dto.tier);
+    if (dto.pincodes === undefined || dto.pincodes === null) {
+      throw new BadRequestException('pincodes must contain at least one valid 6-digit Indian PIN');
+    }
+    const pincodes = normalizeRideZonePincodes(dto.pincodes);
+    const polygon = normalizeRideZonePolygon(dto.polygonGeoJson);
+    const maxRoadKm = normalizeRideZoneMaxRoadKm(dto.maxRoadKm);
+    const enabledVehicleClasses = normalizeRideZoneClasses(dto.enabledVehicleClasses);
+    const paymentMethods = normalizeRideZonePaymentMethods(dto.paymentMethods);
+    const serviceHours = normalizeRideZoneSchedule(dto.serviceHours, 'serviceHours');
+    const supportCoverageWindow = normalizeRideZoneSchedule(dto.supportCoverageWindow, 'supportCoverageWindow');
+    const fallbackDistanceAllowed = dto.fallbackDistanceAllowed === true;
+    const permitFlags = normalizeRideZonePermitFlags(dto.permitFlags);
+    const cancellationPolicy = normalizeRideZoneCancellationPolicy(dto.cancellationPolicy);
+    const commissionRuleRef = normalizeRideZoneCommissionRuleRef(dto.commissionRuleRef);
+    const minimumSupply = normalizeRideZoneSupplyThresholds(dto.minimumSupply);
+    const active = dto.active !== false;
+    const candidate = { pincodes, polygonGeoJson: polygon?.polygonGeoJson, bbox: polygon?.bbox };
+    if (active) await this.assertNoActiveZoneOverlap(companyId, candidate);
+
+    const doc: any = await this.zones.create({
+      zoneId: this.newId(),
+      companyId,
+      name,
+      city,
+      tier,
+      pincodes,
+      ...(polygon ? { polygonGeoJson: polygon.polygonGeoJson, bbox: polygon.bbox } : {}),
+      maxRoadKm,
+      enabledVehicleClasses,
+      paymentMethods,
+      serviceHours,
+      supportCoverageWindow,
+      fallbackDistanceAllowed,
+      permitFlags,
+      cancellationPolicy,
+      commissionRuleRef,
+      minimumSupply,
+      active,
+      createdBy: user.sub,
+    });
+    const out = this.zoneDto(doc);
+    await this.audit.write({
+      companyId,
+      actorId: user.sub,
+      action: 'rides.zone.create',
+      entity: 'rides.zone',
+      entityId: out.zoneId,
+      after: this.auditSummary(out),
+    });
+    return out;
+  }
+
+  async updateZone(user: AuthUser, id: string, dto: RideZoneUpsertDto) {
+    const companyId = this.companyId(user);
+    const doc: any = await this.zones.findOne({ companyId, ...this.refQuery(id) });
+    if (!doc) throw new NotFoundException('Ride zone not found');
+    const before = this.zoneDto(doc);
+
+    if (dto.name !== undefined) {
+      const name = String(dto.name).trim();
+      if (name.length < 2 || name.length > 120) throw new BadRequestException('name must be 2-120 characters');
+      doc.name = name;
+    }
+    if (dto.city !== undefined) {
+      const city = String(dto.city).trim();
+      if (city.length < 2 || city.length > 80) throw new BadRequestException('city must be 2-80 characters');
+      doc.city = city;
+    }
+    if (dto.tier !== undefined) doc.tier = normalizeRideZoneTier(dto.tier);
+    if (dto.pincodes !== undefined) doc.pincodes = normalizeRideZonePincodes(dto.pincodes);
+    if (dto.polygonGeoJson !== undefined) {
+      const polygon = normalizeRideZonePolygon(dto.polygonGeoJson);
+      if (polygon) {
+        doc.polygonGeoJson = polygon.polygonGeoJson;
+        doc.bbox = polygon.bbox;
+      } else {
+        doc.polygonGeoJson = undefined;
+        doc.bbox = undefined;
+      }
+    }
+    if (dto.maxRoadKm !== undefined) doc.maxRoadKm = normalizeRideZoneMaxRoadKm(dto.maxRoadKm);
+    if (dto.enabledVehicleClasses !== undefined) {
+      doc.enabledVehicleClasses = normalizeRideZoneClasses(dto.enabledVehicleClasses);
+    }
+    if (dto.paymentMethods !== undefined) doc.paymentMethods = normalizeRideZonePaymentMethods(dto.paymentMethods);
+    if (dto.serviceHours !== undefined) doc.serviceHours = normalizeRideZoneSchedule(dto.serviceHours, 'serviceHours');
+    if (dto.supportCoverageWindow !== undefined) {
+      doc.supportCoverageWindow = normalizeRideZoneSchedule(dto.supportCoverageWindow, 'supportCoverageWindow');
+    }
+    if (dto.fallbackDistanceAllowed !== undefined) doc.fallbackDistanceAllowed = Boolean(dto.fallbackDistanceAllowed);
+    if (dto.permitFlags !== undefined) doc.permitFlags = normalizeRideZonePermitFlags(dto.permitFlags);
+    if (dto.cancellationPolicy !== undefined) {
+      doc.cancellationPolicy = normalizeRideZoneCancellationPolicy(dto.cancellationPolicy);
+    }
+    if (dto.commissionRuleRef !== undefined) {
+      doc.commissionRuleRef = normalizeRideZoneCommissionRuleRef(dto.commissionRuleRef);
+    }
+    if (dto.minimumSupply !== undefined) doc.minimumSupply = normalizeRideZoneSupplyThresholds(dto.minimumSupply);
+    if (dto.active !== undefined) doc.active = Boolean(dto.active);
+
+    if (doc.active) {
+      await this.assertNoActiveZoneOverlap(
+        companyId,
+        { zoneId: doc.zoneId, pincodes: doc.pincodes, polygonGeoJson: doc.polygonGeoJson, bbox: doc.bbox },
+        { _id: doc._id, zoneId: doc.zoneId },
+      );
+    }
+    doc.updatedBy = user.sub;
+    await doc.save();
+    const out = this.zoneDto(doc);
+    await this.audit.write({
+      companyId,
+      actorId: user.sub,
+      action: 'rides.zone.update',
+      entity: 'rides.zone',
+      entityId: out.zoneId,
+      before: this.auditSummary(before),
+      after: this.auditSummary(out),
+    });
+    return out;
+  }
+
+  /**
+   * Public pincode/polygon serviceability (Phase 1.1). Distance is Haversine
+   * (explicitly approximate, never claimed as road distance); road routing and
+   * ETA fail-closed provider calls land in Phase 1.5. No live driver/vehicle
+   * availability is returned or implied.
+   */
+  async checkServiceability(
+    dto: RideServiceabilityRequestDto,
+    options: { companyId?: string } = {},
+  ): Promise<RideServiceabilityResponseDto> {
+    const filter: Record<string, any> = { active: true };
+    if (options.companyId && String(options.companyId).trim()) filter.companyId = String(options.companyId).trim();
+    const zones: any[] = await this.zones.find(filter).lean();
+    const pickup = { pincode: dto.pickup?.pincode, lat: Number(dto.pickup?.lat), lng: Number(dto.pickup?.lng) };
+    const drop = { pincode: dto.drop?.pincode, lat: Number(dto.drop?.lat), lng: Number(dto.drop?.lng) };
+    const base = { distanceSource: 'haversine_approx' as const, approximate: true, currency: 'INR' };
+    const zone = findServiceableRideZone(zones ?? [], pickup, drop);
+    if (!zone) {
+      return {
+        serviceable: false,
+        reasonCode: 'RIDE_ZONE_NOT_SERVICEABLE',
+        ...base,
+        enabledVehicleClasses: [],
+      };
+    }
+    const enabledVehicleClasses = [...(zone.enabledVehicleClasses ?? [])];
+    if (dto.vehicleClass && !enabledVehicleClasses.includes(String(dto.vehicleClass))) {
+      return {
+        serviceable: false,
+        reasonCode: 'RIDE_VEHICLE_CLASS_NOT_ENABLED',
+        zoneId: zone.zoneId,
+        ...base,
+        enabledVehicleClasses,
+      };
+    }
+    return {
+      serviceable: true,
+      zoneId: zone.zoneId,
+      distanceKm: haversineKm(pickup, drop),
+      ...base,
+      enabledVehicleClasses,
+    };
+  }
+}

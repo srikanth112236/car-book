@@ -8104,6 +8104,9 @@
           "zoneId": {
             "type": "string"
           },
+          "reasonCode": {
+            "type": "string"
+          },
           "distanceKm": {
             "type": "number",
             "minimum": 0
@@ -9409,6 +9412,14 @@
             },
             "type": "array"
           },
+          "polygonGeoJson": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "bbox": {
+            "type": "object",
+            "additionalProperties": true
+          },
           "maxRoadKm": {
             "type": "number",
             "minimum": 1
@@ -9465,6 +9476,14 @@
           },
           "active": {
             "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [
@@ -9503,6 +9522,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "polygonGeoJson": {
+            "type": "object",
+            "additionalProperties": true
           },
           "maxRoadKm": {
             "type": "number",

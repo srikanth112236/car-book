@@ -8,3 +8,4 @@ export * from './admin-ride.dto';
 export * from './dto-registry';
 export * from './ride-route-manifest';
 export * from './ride-openapi';
+export * from './ride-contract-headers.interceptor';

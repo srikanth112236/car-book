@@ -43,6 +43,10 @@ export class RideZoneDto {
   @IsString() @IsIn([...CITY_TIERS]) tier: string;
   @ApiProperty({ type: [String] })
   @IsArray() @IsString({ each: true }) @Matches(RIDE_PINCODE_PATTERN, { each: true }) pincodes: string[];
+  @ApiPropertyOptional({ type: Object, description: 'Optional GeoJSON Polygon/MultiPolygon coverage boundary' })
+  @IsOptional() @IsObject() polygonGeoJson?: Record<string, any>;
+  @ApiPropertyOptional({ type: Object, description: 'Derived bbox of polygonGeoJson' })
+  @IsOptional() @IsObject() bbox?: Record<string, any>;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(1) maxRoadKm?: number;
   @ApiProperty({ enum: [...RIDE_VEHICLE_CLASSES], isArray: true })
   @IsArray() @IsIn([...RIDE_VEHICLE_CLASSES], { each: true }) enabledVehicleClasses: string[];
@@ -56,6 +60,8 @@ export class RideZoneDto {
   @ApiPropertyOptional() @IsOptional() @IsString() commissionRuleRef?: string;
   @ApiPropertyOptional() @IsOptional() @IsObject() minimumSupply?: Record<string, any>;
   @ApiProperty() @IsBoolean() active: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() createdAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() updatedAt?: string;
 }
 
 export class RideZoneUpsertDto {
@@ -65,6 +71,8 @@ export class RideZoneUpsertDto {
   @IsOptional() @IsString() @IsIn([...CITY_TIERS]) tier?: string;
   @ApiPropertyOptional({ type: [String] })
   @IsOptional() @IsArray() @IsString({ each: true }) @Matches(RIDE_PINCODE_PATTERN, { each: true }) pincodes?: string[];
+  @ApiPropertyOptional({ type: Object, description: 'Optional GeoJSON Polygon/MultiPolygon coverage boundary (null clears on update)' })
+  @IsOptional() @IsObject() polygonGeoJson?: Record<string, any>;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(1) maxRoadKm?: number;
   @ApiPropertyOptional({ enum: [...RIDE_VEHICLE_CLASSES], isArray: true })
   @IsOptional() @IsArray() @IsIn([...RIDE_VEHICLE_CLASSES], { each: true }) enabledVehicleClasses?: string[];

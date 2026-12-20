@@ -72,6 +72,7 @@ import { MarketplaceModule } from './marketplace/marketplace.module';
 import { DeliveryProvidersModule } from './delivery/providers/delivery-providers.module';
 import { DeliveryGeoModule } from './delivery/geo/delivery-geo.module';
 import { DeliveryAdminModule } from './delivery/admin/delivery-admin.module';
+import { RideZonesModule } from './rides/zones/ride-zones.module';
 import { DeliveryAddressModule } from './delivery/address/delivery-address.module';
 import { DeliveryServiceabilityModule } from './delivery/serviceability/delivery-serviceability.module';
 import { DeliveryQuoteModule } from './delivery/quotes/delivery-quote.module';
@@ -200,6 +201,7 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
     DeliveryProvidersModule,
     DeliveryGeoModule,
     DeliveryAdminModule,
+    RideZonesModule,
     DeliveryAddressModule,
     DeliveryServiceabilityModule,
     DeliveryQuoteModule,

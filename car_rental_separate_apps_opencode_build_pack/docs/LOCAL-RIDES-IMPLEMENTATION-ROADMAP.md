@@ -264,7 +264,9 @@ Rules for every phase:
 
 **P0.5 status (20 Dec 2026): COMPLETE -> Phase 0 fully complete.** Feature flag resolver + `RidesFeatureGuard` + `@RequireRideFlag` (`rides-feature-flags.ts`, default OFF, 503 `RIDES_DISABLED`), rider bearer auth reuse alias (`ride-rider-auth.ts` -> existing `RiderBearerGuard`), 6 `rides.*` admin permissions registered in `ALL_PERMISSIONS` and mapped to every admin route, default role seeds updated (Admin all; Dispatcher/Branch Manager/Fleet Manager `rides.ops.manage`; Accountant/Finance Manager `rides.settlements.manage`). Docs: `docs/rides/RBAC-AND-FLAGS.md`. Tests: rides + roles + feature-gate coverage = 10 suites / 72 tests green; tsc/eslint green.
 
-Still open from Phase 0: external finance/CA/legal/Route sign-offs (tracked in the compliance doc), collection/index manifest (moves to Phase 1 with schemas), and wiring proposed `rides.*` permissions into the global permission catalogue with the first admin controller (Phase 1).
+**P1.1 status (20 Dec 2026): COMPLETE.** `RideZone` schema (`ridezones`, manifest-synced indexes) + pure validation/coverage rules + tenant-scoped audited admin CRUD (`/api/v1/admin/rides/zones`, `rides.zones.manage` + `RIDES_ENABLED` + `Idempotency-Key`) + public pincode/polygon serviceability (`/api/v1/public/rides/serviceability`, labelled `haversine_approx`, no fabricated ETA/availability) + reusable rides idempotency (`ride_idempotency_keys`, replay/conflict/lease) + `RideZonesModule` in `app.module.ts`. Docs: `docs/rides/ZONES-AND-SERVICEABILITY.md`. Tests: rides 13 suites / 86 tests, tsc/eslint green. Next: P1.2 rate cards.
+
+Still open from Phase 0: external finance/CA/legal/Route sign-offs (tracked in the compliance doc). Collection/index manifest is locked (P0.4) and schemas added in Phases 1+ must match it.
 
 Chunks:
 
@@ -284,7 +286,7 @@ Checks / exit gate:
 
 Chunks:
 
-- P1.1 `RideZone` schema + admin CRUD + pincode serviceability: tier, pincodes/polygon, enabled vehicle classes, payment methods, maxRoadKm, cancellation policy, commission rule ref, service hours, permit flags, fallbackDistanceAllowed, support coverage window, supply readiness thresholds, feature flag.
+- P1.1 [COMPLETE 20 Dec 2026] `RideZone` schema + admin CRUD + pincode serviceability: tier, pincodes/polygon, enabled vehicle classes, payment methods, maxRoadKm, cancellation policy, commission rule ref, service hours, permit flags, fallbackDistanceAllowed, support coverage window, supply readiness thresholds, feature flag -> `src/rides/zones/**`, `src/rides/idempotency/**`, `docs/rides/ZONES-AND-SERVICEABILITY.md`.
 - P1.2 Rate cards per (zone/tier, class), versioned, admin CRUD with validation; seed templates for Tier 1/2/3 (bike/auto/hatchback/sedan/SUV).
 - P1.3 Pure fare engine + unit/property tests: all components, min fare, night multiplier, waiting, dead-mile pickup, tax, platform fee, pass waiver hook, rounding in paise, no negative results.
 - P1.4 Quote service: routing call with fail-closed/fallback policy, signed HMAC token, TTL, one-use persistence, immutable fare snapshot, quote read API, rate-card cache with version invalidation.
