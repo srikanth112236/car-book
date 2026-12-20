@@ -1,0 +1,477 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { AuditLogService } from '../../common/audit/audit-log.service';
+import { istDayKey } from '../contracts/ride-money.rules';
+import { RiderAvailability } from '../../delivery/riders/schemas/rider-availability.schema';
+import { RideAssignment, type RideAssignmentDocument } from '../dispatch/schemas/ride-assignment.schema';
+import { Ride, type RideDocument } from '../rides/schemas/ride.schema';
+import { buildRideTransitionSet, planRideTransition, type RideActorInput } from '../rides/ride-state';
+import {
+  createDoc,
+  findOneAndUpdateLean,
+  findOneLean,
+  normalizeNow,
+  runRideTransaction,
+  toPlain,
+  updateManyModel,
+  updateOneModel,
+} from '../rides/ride-store.utils';
+import { RideDailyCounter, type RideDailyCounterDocument } from './schemas/ride-daily-counter.schema';
+import { RideFinancial, type RideFinancialDocument } from './schemas/ride-financial.schema';
+import {
+  buildRideFinancialSnapshot,
+  isOnlineRidePaymentMode,
+  resolveRideFinancialCompletedAt,
+  resolveRideFinancialPaymentMode,
+} from './ride-financial.rules';
+
+/**
+ * Local Rides financial core (Phase 3.1).
+ *
+ * Creates the immutable per-ride `ride_financials` snapshot exactly once from
+ * the completed ride's fare snapshot and atomically assigns the per-driver
+ * per-IST-day commission slab position via `ride_daily_counters` (`$inc` +
+ * upsert with retry on concurrent first insert). The commission rate is
+ * locked on the financial row and never recalculated.
+ *
+ * `completeRideAndRecordFinancial` performs the locked
+ * `payment_pending -> completed` transition, frees the assignment/availability
+ * and records the financial row in one transaction (when MongoDB supports
+ * transactions; otherwise standalone compensation keeps logical atomicity).
+ */
+
+export const RIDE_FINANCIAL_DUPLICATE_RIDE = 'RIDE_FINANCIAL_DUPLICATE_RIDE';
+
+class DuplicateRideFinancialError extends Error {
+  readonly code = RIDE_FINANCIAL_DUPLICATE_RIDE;
+}
+
+export interface RecordRideCompletionInput {
+  ride: Record<string, any>;
+  completedAt?: Date | string | null;
+  now?: Date;
+  companyId?: string;
+  riderId?: string;
+  vehicleId?: string;
+  paymentMode?: string;
+  paymentStatus?: string;
+  env?: NodeJS.ProcessEnv;
+  session?: any;
+}
+
+export interface RecordRideCompletionResult {
+  financial: any;
+  replayed: boolean;
+  counter?: any;
+}
+
+export interface CompleteRideFinancialInput {
+  companyId: string;
+  rideId: string;
+  actor?: RideActorInput;
+  reasonCode?: string;
+  note?: string;
+  completedAt?: Date | string | null;
+  now?: Date;
+  env?: NodeJS.ProcessEnv;
+  session?: any;
+}
+
+export interface CompleteRideFinancialResult {
+  financial: any;
+  replayed: boolean;
+  ride: any;
+  transition?: any;
+}
+
+function clean(value: unknown, label: string): string {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text) throw new BadRequestException(`${label} is required`);
+  return text;
+}
+
+function isDuplicateKey(error: any): boolean {
+  return error?.code === 11000 || Boolean(error?.keyPattern);
+}
+
+@Injectable()
+export class RideFinancialService {
+  constructor(
+    @InjectModel(RideFinancial.name) private readonly financials: Model<RideFinancialDocument>,
+    @InjectModel(RideDailyCounter.name) private readonly counters: Model<RideDailyCounterDocument>,
+    @InjectModel(Ride.name) private readonly rides: Model<RideDocument>,
+    @Optional() @InjectModel(RideAssignment.name)
+    private readonly assignments?: Model<RideAssignmentDocument>,
+    @Optional() @InjectModel(RiderAvailability.name) private readonly availabilities?: Model<any>,
+    @Optional() private readonly audit?: AuditLogService,
+  ) {}
+
+  private async writeAudit(entry: any): Promise<void> {
+    if (!this.audit) return;
+    try {
+      await this.audit.write(entry);
+    } catch {
+      /* audit best-effort in unit harness */
+    }
+  }
+
+  /**
+   * Atomically increment the per-driver per-IST-day counter and return the new
+   * slab position (`completedRides`). Upsert retries absorb concurrent first
+   * insert races on the unique `(riderId, istDayKey)` index.
+   */
+  private async allocateDailyPosition(args: {
+    riderId: string;
+    companyId: string;
+    istDayKey: string;
+    rideId: string;
+    paymentMode: string;
+    completedAt: Date;
+    session?: any;
+  }): Promise<any> {
+    const online = isOnlineRidePaymentMode(args.paymentMode);
+    const update: Record<string, any> = {
+      $inc: {
+        completedRides: 1,
+        ...(online ? { onlineRides: 1 } : { cashRides: 1 }),
+      },
+      $set: {
+        companyId: args.companyId,
+        lastRideId: args.rideId,
+        lastCompletedAt: args.completedAt,
+      },
+      $setOnInsert: online ? { cashRides: 0 } : { onlineRides: 0 },
+    };
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      try {
+        const counter = await findOneAndUpdateLean(
+          this.counters,
+          { riderId: args.riderId, istDayKey: args.istDayKey },
+          update,
+          { upsert: true, new: true },
+          args.session,
+        );
+        if (counter) return counter;
+      } catch (error) {
+        if (!isDuplicateKey(error)) throw error;
+        continue;
+      }
+    }
+    throw new ConflictException({
+      code: 'RIDE_DAILY_COUNTER_CONTENTION',
+      message: 'Could not allocate the daily commission slab position; retry',
+      riderId: args.riderId,
+      istDayKey: args.istDayKey,
+    });
+  }
+
+  private async rollbackDailyPosition(args: {
+    riderId: string;
+    istDayKey: string;
+    paymentMode: string;
+    session?: any;
+  }): Promise<void> {
+    const online = isOnlineRidePaymentMode(args.paymentMode);
+    await updateOneModel(
+      this.counters,
+      { riderId: args.riderId, istDayKey: args.istDayKey },
+      {
+        $inc: {
+          completedRides: -1,
+          ...(online ? { onlineRides: -1 } : { cashRides: -1 }),
+        },
+      },
+      args.session,
+    );
+  }
+
+  /** Return the immutable financial record for a ride (tenant-scoped). */
+  async getFinancialByRideId(companyIdInput: string, rideIdInput: string): Promise<any> {
+    const companyId = clean(companyIdInput, 'companyId');
+    const rideId = clean(rideIdInput, 'rideId');
+    const record = await findOneLean(this.financials, { companyId, rideId });
+    if (!record) {
+      throw new NotFoundException({ code: 'RIDE_FINANCIAL_NOT_FOUND', message: 'Ride financial record not found', rideId });
+    }
+    return record;
+  }
+
+  async getDailyCounter(riderIdInput: string, dayKeyInput: string): Promise<any | null> {
+    const riderId = clean(riderIdInput, 'riderId');
+    const istDayKeyValue = clean(dayKeyInput, 'istDayKey');
+    return findOneLean(this.counters, { riderId, istDayKey: istDayKeyValue });
+  }
+
+  /**
+   * Record the immutable financial snapshot for a completed ride. Idempotent:
+   * replay/retry for an existing `rideId` returns the original record without
+   * incrementing the daily counter. Safe under concurrent completions for the
+   * same driver (atomic counter) and concurrent duplicates of the same ride
+   * (unique `rideId` + counter rollback / transaction abort).
+   */
+  async recordRideCompletion(input: RecordRideCompletionInput): Promise<RecordRideCompletionResult> {
+    if (!input || typeof input !== 'object' || !input.ride || typeof input.ride !== 'object') {
+      throw new BadRequestException('ride snapshot is required');
+    }
+    const ride = input.ride;
+    const rideId = clean(ride.rideId, 'rideId');
+    const companyId = clean(input.companyId ?? ride.companyId, 'companyId');
+    const riderId = clean(input.riderId ?? ride.assignment?.riderId ?? ride.riderId, 'riderId');
+    const completedAt = resolveRideFinancialCompletedAt(ride, input.completedAt, input.now);
+    const paymentMode = resolveRideFinancialPaymentMode(ride, input.paymentMode);
+    const dayKey = istDayKey(completedAt);
+
+    const existing = await findOneLean(this.financials, { rideId }, input.session);
+    if (existing) {
+      if (String(existing.companyId) !== companyId) {
+        throw new ConflictException({
+          code: RIDE_FINANCIAL_DUPLICATE_RIDE,
+          message: 'Financial record already exists for this ride under another tenant',
+          rideId,
+        });
+      }
+      return { financial: existing, replayed: true };
+    }
+
+    const run = async (session?: any): Promise<RecordRideCompletionResult> => {
+      let counter: any;
+      counter = await this.allocateDailyPosition({
+        riderId,
+        companyId,
+        istDayKey: dayKey,
+        rideId,
+        paymentMode,
+        completedAt,
+        session,
+      });
+      const rideNumberToday = Math.max(1, Math.trunc(Number(counter?.completedRides) || 0));
+      const snapshot = buildRideFinancialSnapshot({
+        ride,
+        rideNumberToday,
+        completedAt,
+        now: input.now,
+        companyId,
+        riderId,
+        vehicleId: input.vehicleId,
+        paymentMode,
+        paymentStatus: input.paymentStatus,
+      });
+      const { commissionResult: _commissionResult, ...doc } = snapshot;
+      try {
+        const created = await createDoc(this.financials, doc, session);
+        return { financial: created, replayed: false, counter };
+      } catch (error) {
+        if (isDuplicateKey(error)) {
+          if (session) throw new DuplicateRideFinancialError('duplicate ride financial');
+          await this.rollbackDailyPosition({ riderId, istDayKey: dayKey, paymentMode });
+          throw new DuplicateRideFinancialError('duplicate ride financial');
+        }
+        if (!session) {
+          await this.rollbackDailyPosition({ riderId, istDayKey: dayKey, paymentMode });
+        }
+        throw error;
+      }
+    };
+
+    try {
+      const outcome = input.session ? await run(input.session) : await runRideTransaction(this.financials, run);
+      if (!outcome.replayed) {
+        await this.writeAudit({
+          companyId,
+          actorId: riderId,
+          action: 'rides.financial.created',
+          entity: 'rides.financial',
+          entityId: rideId,
+          after: {
+            rideId,
+            riderId,
+            completedAt: completedAt.toISOString(),
+            istDayKey: dayKey,
+            rideNumberToday: outcome.financial.rideNumberToday,
+            slabNumber: outcome.financial.slabNumber,
+            rateBps: outcome.financial.rateBps,
+            commissionBasePaise: outcome.financial.commissionBasePaise,
+            commissionPaise: outcome.financial.commissionPaise,
+            riderFareNetPaise: outcome.financial.riderFareNetPaise,
+            totalChargePaise: outcome.financial.totalChargePaise,
+            paymentMode: outcome.financial.paymentMode,
+            paymentStatus: outcome.financial.paymentStatus,
+          },
+        });
+      }
+      return outcome;
+    } catch (error) {
+      if (error instanceof DuplicateRideFinancialError || isDuplicateKey(error)) {
+        const raced = await findOneLean(this.financials, { rideId });
+        if (raced) {
+          if (String(raced.companyId) !== companyId) {
+            throw new ConflictException({
+              code: RIDE_FINANCIAL_DUPLICATE_RIDE,
+              message: 'Financial record already exists for this ride under another tenant',
+              rideId,
+            });
+          }
+          return { financial: raced, replayed: true };
+        }
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Atomically complete a `payment_pending` ride (`-> completed`), free the
+   * active assignment/driver availability, and create the immutable financial
+   * record + daily slab counter once. Idempotent replay returns the existing
+   * financial record/ride without double-counting the counter.
+   */
+  async completeRideAndRecordFinancial(
+    input: CompleteRideFinancialInput,
+  ): Promise<CompleteRideFinancialResult> {
+    if (!input || typeof input !== 'object') throw new BadRequestException('input is required');
+    const companyId = clean(input.companyId, 'companyId');
+    const rideId = clean(input.rideId, 'rideId');
+    const now = normalizeNow(input.now);
+
+    const work = async (session?: any): Promise<CompleteRideFinancialResult> => {
+      const ride = await findOneLean(this.rides, { companyId, rideId }, session);
+      if (!ride) {
+        throw new NotFoundException({ code: 'RIDE_NOT_FOUND', message: 'Ride not found', rideId });
+      }
+      const existingFinancial = await findOneLean(this.financials, { rideId }, session);
+      if (String(ride.status) === 'completed') {
+        if (existingFinancial) {
+          return { financial: existingFinancial, replayed: true, ride };
+        }
+        const recorded = await this.recordRideCompletion({
+          ride,
+          completedAt: ride.completedAt ?? input.completedAt ?? now,
+          now,
+          env: input.env,
+          session,
+        });
+        return { financial: recorded.financial, replayed: false, ride };
+      }
+      if (String(ride.status) !== 'payment_pending') {
+        throw new ConflictException({
+          code: 'RIDE_INVALID_TRANSITION',
+          message: `Ride status '${String(ride.status)}' cannot be completed; expected 'payment_pending'`,
+          rideId,
+          status: String(ride.status),
+        });
+      }
+
+      const planned = planRideTransition({
+        ride,
+        to: 'completed',
+        actor: input.actor ?? { type: 'system', id: 'ride_completion' },
+        reasonCode: input.reasonCode ?? 'RIDE_COMPLETED',
+        note: input.note ?? 'Ride completed and financial snapshot recorded',
+        now,
+      });
+      const currentVersion = Number.isFinite(Number(ride.version)) ? Number(ride.version) : 0;
+      const modified = await updateOneModel(
+        this.rides,
+        { companyId, rideId, status: 'payment_pending', version: currentVersion },
+        { $set: buildRideTransitionSet(planned) },
+        session,
+      );
+      if (modified === 0) {
+        throw new ConflictException({
+          code: 'RIDE_INVALID_TRANSITION',
+          reasonCode: 'RIDE_CHANGED',
+          message: 'Ride changed before completion could be recorded',
+          rideId,
+        });
+      }
+      const assignmentId =
+        String(planned.ride.assignment?.assignmentId ?? ride.assignment?.assignmentId ?? '').trim() || undefined;
+      const riderId = String(planned.ride.assignment?.riderId ?? ride.assignment?.riderId ?? '').trim();
+      if (this.assignments) {
+        await updateManyModel(
+          this.assignments,
+          { companyId, rideId, isActive: true },
+          {
+            $set: { status: 'completed', isActive: false, endedAt: now },
+            $inc: { version: 1 },
+          },
+          session,
+        );
+      }
+      if (this.availabilities && riderId) {
+        await updateManyModel(
+          this.availabilities,
+          {
+            companyId,
+            riderId,
+            $or: [
+              { activeJobId: rideId },
+              ...(assignmentId ? [{ activeAssignmentId: assignmentId }] : []),
+            ],
+          },
+          {
+            $set: { status: 'ONLINE' },
+            $unset: { activeJobId: 1, activeAssignmentId: 1 },
+            $inc: { version: 1 },
+          },
+          session,
+        );
+      }
+      const completedRide = { ...planned.ride, assignment: planned.ride.assignment ?? {} };
+      const recorded = existingFinancial
+        ? { financial: existingFinancial, replayed: true, counter: undefined }
+        : await this.recordRideCompletion({
+            ride: completedRide,
+            completedAt: planned.ride.completedAt ?? now,
+            now,
+            env: input.env,
+            session,
+          });
+      return {
+        financial: recorded.financial,
+        replayed: recorded.replayed,
+        ride: completedRide,
+        transition: planned,
+        ...({ counter: recorded.counter } as any),
+      };
+    };
+
+    let result: CompleteRideFinancialResult;
+    try {
+      result = input.session ? await work(input.session) : await runRideTransaction(this.rides, work);
+    } catch (error) {
+      if (error instanceof DuplicateRideFinancialError || isDuplicateKey(error)) {
+        const ride = await findOneLean(this.rides, { companyId, rideId });
+        const financial = await findOneLean(this.financials, { companyId, rideId });
+        if (ride && financial && String(ride.status) === 'completed') {
+          return { financial, replayed: true, ride };
+        }
+      }
+      throw error;
+    }
+    if ((result as any).transition?.audit) {
+      await this.writeAudit((result as any).transition.audit);
+    }
+    if (String(result.ride?.status) === 'completed' && !result.replayed) {
+      await this.writeAudit({
+        companyId,
+        actorId: String(result.ride?.assignment?.riderId ?? 'system'),
+        action: 'rides.ride.complete',
+        entity: 'rides.ride',
+        entityId: rideId,
+        after: {
+          status: 'completed',
+          completedAt: result.ride.completedAt ? new Date(result.ride.completedAt).toISOString() : now.toISOString(),
+          financialRideId: rideId,
+        },
+      });
+    }
+    return result;
+  }
+}

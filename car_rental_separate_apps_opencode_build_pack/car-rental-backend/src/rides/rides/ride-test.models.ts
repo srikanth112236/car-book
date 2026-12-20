@@ -99,10 +99,15 @@ export function matchesFilter(doc: any, filter: Record<string, any> | undefined)
   return true;
 }
 
-export function applyUpdate(doc: any, update: Record<string, any>): void {
+export function applyUpdate(doc: any, update: Record<string, any>, options: { forInsert?: boolean } = {}): void {
   if (!update || typeof update !== 'object') return;
   for (const [op, payload] of Object.entries(update)) {
-    if (op === '$set' && payload && typeof payload === 'object') {
+    if (op === '$setOnInsert') {
+      if (!options.forInsert || !payload || typeof payload !== 'object') continue;
+      for (const [path, value] of Object.entries(payload as Record<string, any>)) {
+        setPath(doc, path, cloneValue(value));
+      }
+    } else if (op === '$set' && payload && typeof payload === 'object') {
       for (const [path, value] of Object.entries(payload as Record<string, any>)) {
         setPath(doc, path, cloneValue(value));
       }
@@ -251,10 +256,25 @@ export function createInMemoryModel(options: InMemoryModelOptions = {}): InMemor
     async findOneAndUpdate(
       filter: Record<string, any>,
       update: Record<string, any>,
-      opts?: { new?: boolean },
+      opts?: { new?: boolean; upsert?: boolean },
     ): Promise<any> {
       const row = rows.find((entry) => matchesFilter(entry, filter));
-      if (!row) return null;
+      if (!row) {
+        if (opts?.upsert !== true) return null;
+        const doc: Record<string, any> = {};
+        for (const [key, value] of Object.entries(filter ?? {})) {
+          if (key.startsWith('$')) continue;
+          if (value && typeof value === 'object' && !(value instanceof Date)) continue;
+          setPath(doc, key, cloneValue(value));
+        }
+        applyUpdate(doc, update, { forInsert: true });
+        if (doc._id === undefined) doc._id = `${options.name ?? 'doc'}_${++idSeq}`;
+        doc.createdAt = doc.createdAt ?? new Date();
+        doc.updatedAt = new Date();
+        assertUnique(doc);
+        rows.push(doc);
+        return cloneValue(opts?.new === false ? {} : doc);
+      }
       const before = cloneValue(row);
       applyUpdate(row, update);
       row.updatedAt = new Date();
