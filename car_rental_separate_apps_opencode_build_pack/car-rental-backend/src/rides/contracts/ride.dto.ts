@@ -1,0 +1,307 @@
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsDefined,
+  IsIn,
+  IsInt,
+  IsNumber,
+  IsObject,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  RideActionAckDto,
+  RideDriverSnapshotDto,
+  RideDynamicQrDto,
+  RideFareBreakdownDto,
+  RideGeoPointDto,
+  RIDE_OTP_PATTERN,
+} from './common.dto';
+import {
+  RIDE_PAYMENT_MODES,
+  RIDE_PAYMENT_STATUSES,
+  RIDE_STATUSES,
+  RIDE_VEHICLE_CLASSES,
+} from './ride-domain';
+
+// ---------------------------------------------------------------------------
+// Serviceability
+// ---------------------------------------------------------------------------
+
+export class RideServiceabilityRequestDto {
+  @ApiProperty({ type: RideGeoPointDto })
+  @IsDefined() @ValidateNested() @Type(() => RideGeoPointDto) pickup: RideGeoPointDto;
+
+  @ApiProperty({ type: RideGeoPointDto })
+  @IsDefined() @ValidateNested() @Type(() => RideGeoPointDto) drop: RideGeoPointDto;
+
+  @ApiPropertyOptional({ enum: [...RIDE_VEHICLE_CLASSES] })
+  @IsOptional() @IsString() @IsIn([...RIDE_VEHICLE_CLASSES]) vehicleClass?: string;
+}
+
+export class RideServiceabilityResponseDto {
+  @ApiProperty() @IsBoolean() serviceable: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsString() zoneId?: string;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(0) distanceKm?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(0) durationMin?: number;
+  @ApiProperty({ enum: ['road', 'haversine_approx'] })
+  @IsString() @IsIn(['road', 'haversine_approx']) distanceSource: string;
+  @ApiProperty() @IsBoolean() approximate: boolean;
+  @ApiPropertyOptional({ enum: ['INR'] }) @IsOptional() @IsString() @IsIn(['INR']) currency?: string;
+  @ApiProperty({ enum: [...RIDE_VEHICLE_CLASSES], isArray: true })
+  @IsArray() @IsIn([...RIDE_VEHICLE_CLASSES], { each: true }) enabledVehicleClasses: string[];
+  @ApiPropertyOptional({ type: [Object] })
+  @IsOptional() @IsArray() classes?: Record<string, any>[];
+}
+
+// ---------------------------------------------------------------------------
+// Quote
+// ---------------------------------------------------------------------------
+
+export class RideQuoteRequestDto {
+  @ApiProperty({ type: RideGeoPointDto })
+  @IsDefined() @ValidateNested() @Type(() => RideGeoPointDto) pickup: RideGeoPointDto;
+
+  @ApiProperty({ type: RideGeoPointDto })
+  @IsDefined() @ValidateNested() @Type(() => RideGeoPointDto) drop: RideGeoPointDto;
+
+  @ApiProperty({ enum: [...RIDE_VEHICLE_CLASSES] })
+  @IsString() @IsIn([...RIDE_VEHICLE_CLASSES]) vehicleClass: string;
+
+  @ApiPropertyOptional({ enum: [...RIDE_PAYMENT_MODES] })
+  @IsOptional() @IsString() @IsIn([...RIDE_PAYMENT_MODES]) paymentMode?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsDateString() pickupAt?: string;
+}
+
+export class RideQuoteResponseDto {
+  @ApiProperty() @IsString() quoteId: string;
+  @ApiProperty() @IsString() @Length(16, 4096) quoteToken: string;
+  @ApiProperty() @IsDateString() expiresAt: string;
+  @ApiProperty() @IsString() zoneId: string;
+  @ApiProperty({ enum: [...RIDE_VEHICLE_CLASSES] })
+  @IsString() @IsIn([...RIDE_VEHICLE_CLASSES]) vehicleClass: string;
+  @ApiProperty() @Type(() => Number) @IsNumber() @Min(0) distanceKm: number;
+  @ApiProperty() @Type(() => Number) @IsNumber() @Min(0) durationMin: number;
+  @ApiProperty() @IsBoolean() approximate: boolean;
+  @ApiProperty({ type: RideFareBreakdownDto })
+  @IsDefined() @ValidateNested() @Type(() => RideFareBreakdownDto) fare: RideFareBreakdownDto;
+  @ApiProperty() @IsString() rateCardId: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(1) rateCardVersion: number;
+  @ApiProperty() @IsBoolean() passApplied: boolean;
+  @ApiProperty({ enum: [...RIDE_PAYMENT_MODES], isArray: true })
+  @IsArray() @IsIn([...RIDE_PAYMENT_MODES], { each: true }) allowedPaymentModes: string[];
+  @ApiPropertyOptional() @IsOptional() @IsObject() cancellationPolicy?: Record<string, any>;
+  @ApiPropertyOptional() @IsOptional() @IsString() contractVersion?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Ride create / ride view
+// ---------------------------------------------------------------------------
+
+export class RideCreateRequestDto {
+  @ApiProperty({ minLength: 16, maxLength: 4096 })
+  @IsString() @Length(16, 4096) quoteToken: string;
+
+  @ApiPropertyOptional({ enum: [...RIDE_PAYMENT_MODES] })
+  @IsOptional() @IsString() @IsIn([...RIDE_PAYMENT_MODES]) paymentMode?: string;
+
+  @ApiPropertyOptional({ maxLength: 200 })
+  @IsOptional() @IsString() @MaxLength(200) pickupNote?: string;
+
+  @ApiPropertyOptional({ maxLength: 200 })
+  @IsOptional() @IsString() @MaxLength(200) dropNote?: string;
+}
+
+export class RideDto {
+  @ApiProperty() @IsString() rideId: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() companyId?: string;
+  @ApiProperty({ enum: [...RIDE_STATUSES] })
+  @IsString() @IsIn([...RIDE_STATUSES]) status: string;
+  @ApiProperty({ enum: [...RIDE_VEHICLE_CLASSES] })
+  @IsString() @IsIn([...RIDE_VEHICLE_CLASSES]) vehicleClass: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() zoneId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() quoteId?: string;
+  @ApiPropertyOptional({ type: RideGeoPointDto })
+  @IsOptional() @ValidateNested() @Type(() => RideGeoPointDto) pickup?: RideGeoPointDto;
+  @ApiPropertyOptional({ type: RideGeoPointDto })
+  @IsOptional() @ValidateNested() @Type(() => RideGeoPointDto) drop?: RideGeoPointDto;
+  @ApiProperty({ type: RideFareBreakdownDto })
+  @IsDefined() @ValidateNested() @Type(() => RideFareBreakdownDto) fare: RideFareBreakdownDto;
+  @ApiPropertyOptional({ enum: [...RIDE_PAYMENT_MODES] })
+  @IsOptional() @IsString() @IsIn([...RIDE_PAYMENT_MODES]) paymentMode?: string;
+  @ApiPropertyOptional({ enum: [...RIDE_PAYMENT_STATUSES] })
+  @IsOptional() @IsString() @IsIn([...RIDE_PAYMENT_STATUSES]) paymentStatus?: string;
+  @ApiPropertyOptional({ type: RideDriverSnapshotDto })
+  @IsOptional() @ValidateNested() @Type(() => RideDriverSnapshotDto) driver?: RideDriverSnapshotDto;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(0) distanceKm?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(0) durationMin?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(0) etaMin?: number;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() approximate?: boolean;
+  @ApiPropertyOptional({ description: 'Returned to customer only while pickup handover is pending' })
+  @IsOptional() @IsString() @Matches(RIDE_OTP_PATTERN) pickupOtp?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() createdAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() assignedAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() arrivedPickupAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() startedAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() arrivedDropAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() completedAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() cancelledAt?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Cancel / rate / dispute / share
+// ---------------------------------------------------------------------------
+
+export class RideCancelRequestDto {
+  @ApiProperty({ maxLength: 64 }) @IsString() @MaxLength(64) reasonCode: string;
+  @ApiPropertyOptional({ maxLength: 500 }) @IsOptional() @IsString() @MaxLength(500) note?: string;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(-90) @Max(90) lat?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(-180) @Max(180) lng?: number;
+}
+
+export class RideCancellationResultDto {
+  @ApiProperty({ type: RideDto })
+  @IsDefined() @ValidateNested() @Type(() => RideDto) ride: RideDto;
+  @ApiProperty({ enum: ['customer', 'driver', 'ops', 'system'] })
+  @IsString() @IsIn(['customer', 'driver', 'ops', 'system']) cancelledBy: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) feePaise: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) refundDuePaise: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) driverCompensationPaise?: number;
+  @ApiPropertyOptional() @IsOptional() @IsObject() policySnapshot?: Record<string, any>;
+}
+
+export class RideRateRequestDto {
+  @ApiProperty({ minimum: 1, maximum: 5 })
+  @Type(() => Number) @IsInt() @Min(1) @Max(5) rating: number;
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) tags?: string[];
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional() @IsString() @MaxLength(500) comment?: string;
+}
+
+export class RideDisputeRequestDto {
+  @ApiProperty({ maxLength: 64 }) @IsString() @MaxLength(64) reasonCode: string;
+  @ApiProperty({ maxLength: 1000 }) @IsString() @MaxLength(1000) description: string;
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) evidenceRefs?: string[];
+}
+
+export class RideDisputeResolveDto {
+  @ApiProperty({ enum: ['reject', 'refund', 'adjust', 'close'] })
+  @IsString() @IsIn(['reject', 'refund', 'adjust', 'close']) action: string;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) refundPaise?: number;
+  @ApiPropertyOptional({ description: 'Signed integer paise adjustment' })
+  @IsOptional() @Type(() => Number) @IsInt() adjustmentPaise?: number;
+  @ApiPropertyOptional({ maxLength: 500 }) @IsOptional() @IsString() @MaxLength(500) note?: string;
+}
+
+export class RideDisputeDto {
+  @ApiProperty() @IsString() disputeId: string;
+  @ApiProperty() @IsString() rideId: string;
+  @ApiProperty({ enum: ['open', 'under_review', 'resolved', 'rejected'] })
+  @IsString() @IsIn(['open', 'under_review', 'resolved', 'rejected']) status: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() reasonCode?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() resolution?: string;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) refundPaise?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() adjustmentPaise?: number;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() createdAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() resolvedAt?: string;
+}
+
+export class RideShareLinkDto {
+  @ApiProperty() @IsString() @MaxLength(1000) url: string;
+  @ApiProperty() @IsString() token: string;
+  @ApiProperty() @IsDateString() expiresAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// Payments
+// ---------------------------------------------------------------------------
+
+export class RidePaymentOrderRequestDto {
+  @ApiPropertyOptional({ enum: [...RIDE_PAYMENT_MODES], default: 'online' })
+  @IsOptional() @IsString() @IsIn([...RIDE_PAYMENT_MODES]) mode?: string;
+}
+
+export class RidePaymentOrderDto {
+  @ApiProperty() @IsString() paymentId: string;
+  @ApiProperty() @IsString() rideId: string;
+  @ApiProperty() @IsString() provider: string;
+  @ApiProperty() @IsString() providerOrderId: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) amountPaise: number;
+  @ApiProperty({ enum: ['INR'] }) @IsString() @IsIn(['INR']) currency: string;
+  @ApiProperty({ enum: [...RIDE_PAYMENT_STATUSES] })
+  @IsString() @IsIn([...RIDE_PAYMENT_STATUSES]) status: string;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() live?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() devMode?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(300) disclosure?: string;
+  @ApiPropertyOptional() @IsOptional() @IsObject() checkout?: Record<string, any>;
+}
+
+export class RidePaymentStatusDto {
+  @ApiProperty() @IsString() rideId: string;
+  @ApiPropertyOptional({ enum: [...RIDE_PAYMENT_MODES] })
+  @IsOptional() @IsString() @IsIn([...RIDE_PAYMENT_MODES]) mode?: string;
+  @ApiProperty({ enum: [...RIDE_PAYMENT_STATUSES] })
+  @IsString() @IsIn([...RIDE_PAYMENT_STATUSES]) status: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) amountDuePaise: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) amountPaidPaise: number;
+  @ApiPropertyOptional() @IsOptional() @IsString() paymentReference?: string;
+  @ApiPropertyOptional({ type: RideDynamicQrDto })
+  @IsOptional() @ValidateNested() @Type(() => RideDynamicQrDto) qr?: RideDynamicQrDto;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() paidAt?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Passenger pass
+// ---------------------------------------------------------------------------
+
+export class RidePassStatusDto {
+  @ApiProperty() @IsBoolean() active: boolean;
+  @ApiProperty({ enum: ['none', 'active', 'cancelled_at_period_end', 'expired'] })
+  @IsString() @IsIn(['none', 'active', 'cancelled_at_period_end', 'expired']) status: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) pricePaise: number;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() periodStart?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() periodEnd?: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) feeWaivedRidesUsed: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) feeWaivedRidesLimit: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) freeCancellationsUsed?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) freeCancellationsLimit?: number;
+  @ApiPropertyOptional() @IsOptional() @IsObject() entitlements?: Record<string, any>;
+}
+
+export class RidePassSubscribeRequestDto {
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() autoRenew?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(128) paymentOrderId?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Share-link tracking read model
+// ---------------------------------------------------------------------------
+
+export class RideTrackResponseDto {
+  @ApiProperty() @IsString() rideId: string;
+  @ApiProperty({ enum: [...RIDE_STATUSES] })
+  @IsString() @IsIn([...RIDE_STATUSES]) status: string;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(0) etaMin?: number;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() approximate?: boolean;
+  @ApiPropertyOptional({ type: RideDriverSnapshotDto })
+  @IsOptional() @ValidateNested() @Type(() => RideDriverSnapshotDto) driver?: RideDriverSnapshotDto;
+  @ApiPropertyOptional({ type: RideGeoPointDto })
+  @IsOptional() @ValidateNested() @Type(() => RideGeoPointDto) pickup?: RideGeoPointDto;
+  @ApiPropertyOptional({ type: RideGeoPointDto })
+  @IsOptional() @ValidateNested() @Type(() => RideGeoPointDto) drop?: RideGeoPointDto;
+  @ApiPropertyOptional({ type: [Object] })
+  @IsOptional() @IsArray() timeline?: Record<string, any>[];
+}

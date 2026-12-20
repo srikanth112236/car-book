@@ -1,0 +1,49 @@
+# Local Rides Error Code Catalogue (Phase 0.3)
+
+Source of truth: `car-rental-backend/src/rides/contracts/ride-domain.ts` (`RIDE_ERROR_CODES`). Error envelope is `RideApiError`: `{ statusCode, code, message, correlationId?, details? }`.
+
+All codes follow `^RIDES?_[A-Z0-9_]+$` and are verified by `ride-dto-validation.spec.ts` and `ride-contracts.spec.ts`; adding/removing a code without updating this catalogue fails the build.
+
+| Code | HTTP | Message | Typical trigger |
+|---|---|---|---|
+| `RIDES_DISABLED` | 503 | Local rides are disabled for this zone/tenant | `RIDES_ENABLED` off or zone disabled |
+| `RIDE_ZONE_NOT_SERVICEABLE` | 422 | Pickup or drop is outside active ride zones | Outside zone polygon/pincode |
+| `RIDE_VEHICLE_CLASS_NOT_ENABLED` | 422 | Vehicle class is not enabled in this zone | Zone capability config |
+| `RIDE_PAYMENT_MODE_NOT_ALLOWED` | 422 | Payment mode is not allowed in this zone | Zone paymentMethods / cash gate |
+| `RIDE_QUOTE_INVALID` | 400 | Quote token is invalid | Bad HMAC/tamper/malformed |
+| `RIDE_QUOTE_EXPIRED` | 409 | Quote token has expired; request a new quote | TTL (default 300s, max 600s) elapsed |
+| `RIDE_QUOTE_ALREADY_USED` | 409 | Quote token has already been used | Replay create with same token |
+| `RIDE_OFFER_EXPIRED` | 409 | Ride offer has expired | Offer TTL elapsed |
+| `RIDE_OFFER_ALREADY_TAKEN` | 409 | Ride offer was already accepted by another driver | Concurrent accept loser |
+| `RIDE_RIDER_ALREADY_ON_ACTIVE_RIDE` | 409 | Driver already has an active ride | One-active-ride invariant |
+| `RIDE_VEHICLE_ALREADY_ASSIGNED` | 409 | Vehicle already has an active ride | One-active-ride-per-vehicle invariant |
+| `RIDE_INVALID_TRANSITION` | 409 | Invalid ride state transition | State machine rejection |
+| `RIDE_NOT_FOUND` | 404 | Ride not found | Unknown or out-of-tenant ride |
+| `RIDE_FORBIDDEN` | 403 | Not allowed to access this ride | Wrong customer/rider/tenant |
+| `RIDE_RIDER_NOT_ELIGIBLE` | 422 | Driver is not eligible for this ride class/zone | Eligibility gate |
+| `RIDE_ONLINE_ONLY_POLICY` | 422 | Driver is on ONLINE_ONLY policy; cash mode is blocked | Rolling online share < 40% or override |
+| `RIDE_CASH_DUES_CAP_EXCEEDED` | 422 | Cash mode would exceed the driver dues hard cap | Projected dues > hard cap |
+| `RIDE_ROUTING_UNAVAILABLE` | 503 | Routing provider unavailable; fail closed in production | No routing provider/error |
+| `RIDE_PAYMENT_PROVIDER_UNAVAILABLE` | 503 | Payment provider unavailable; no payment state changed | Gateway down/timeout |
+| `RIDE_PAYMENT_AMOUNT_MISMATCH` | 422 | Payment amount does not match the locked ride charge | Webhook amount/currency/order mismatch |
+| `RIDE_PAYMENT_ALREADY_PAID` | 409 | Ride payment is already captured | Duplicate/conflicting capture |
+| `RIDE_SETTLEMENT_NOT_CONFIGURED` | 503 | Split settlement provider is not configured/approved | `route_split` mode without refs/keys |
+| `RIDE_PAYOUT_PROVIDER_UNAVAILABLE` | 503 | Payout provider unavailable; no payout state changed | Payout/Route linked-account failure |
+| `RIDE_REFUND_NOT_ALLOWED` | 422 | Refund is not allowed for this ride state/policy | Disallowed refund/dispute path |
+| `RIDE_PASS_NOT_ACTIVE` | 422 | WheelHouse Pass is not active | Entitlement check |
+| `RIDE_PASS_ALREADY_ACTIVE` | 409 | WheelHouse Pass is already active | Duplicate subscribe |
+| `RIDE_WAITING_NOT_VERIFIED` | 422 | Waiting charge requires verified geofence arrival | Waiting charge without arrival proof |
+| `RIDE_RATE_LIMITED` | 429 | Too many requests | Rate limiter |
+| `RIDE_PROVIDER_NOT_CONFIGURED` | 503 | Required provider is not configured | Missing provider credentials/config |
+
+## Status mapping
+
+| HTTP | Codes |
+|---|---|
+| 400 | `RIDE_QUOTE_INVALID` |
+| 403 | `RIDE_FORBIDDEN` |
+| 404 | `RIDE_NOT_FOUND` |
+| 409 | `RIDE_QUOTE_EXPIRED`, `RIDE_QUOTE_ALREADY_USED`, `RIDE_OFFER_EXPIRED`, `RIDE_OFFER_ALREADY_TAKEN`, `RIDE_RIDER_ALREADY_ON_ACTIVE_RIDE`, `RIDE_VEHICLE_ALREADY_ASSIGNED`, `RIDE_INVALID_TRANSITION`, `RIDE_PAYMENT_ALREADY_PAID`, `RIDE_PASS_ALREADY_ACTIVE` |
+| 422 | `RIDE_ZONE_NOT_SERVICEABLE`, `RIDE_VEHICLE_CLASS_NOT_ENABLED`, `RIDE_PAYMENT_MODE_NOT_ALLOWED`, `RIDE_RIDER_NOT_ELIGIBLE`, `RIDE_ONLINE_ONLY_POLICY`, `RIDE_CASH_DUES_CAP_EXCEEDED`, `RIDE_PAYMENT_AMOUNT_MISMATCH`, `RIDE_REFUND_NOT_ALLOWED`, `RIDE_PASS_NOT_ACTIVE`, `RIDE_WAITING_NOT_VERIFIED` |
+| 429 | `RIDE_RATE_LIMITED` |
+| 503 | `RIDES_DISABLED`, `RIDE_ROUTING_UNAVAILABLE`, `RIDE_PAYMENT_PROVIDER_UNAVAILABLE`, `RIDE_SETTLEMENT_NOT_CONFIGURED`, `RIDE_PAYOUT_PROVIDER_UNAVAILABLE`, `RIDE_PROVIDER_NOT_CONFIGURED` |

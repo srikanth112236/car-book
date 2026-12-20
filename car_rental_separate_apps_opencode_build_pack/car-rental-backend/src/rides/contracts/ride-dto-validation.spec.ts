@@ -1,0 +1,240 @@
+import 'reflect-metadata';
+import * as fs from 'fs';
+import * as path from 'path';
+import { plainToInstance } from 'class-transformer';
+import { validateSync, ValidationError } from 'class-validator';
+import {
+  PageQueryDto,
+  RideApiError,
+  RideCreateRequestDto,
+  RideGeoPointDto,
+  RideOfferDto,
+  RideOtpVerifyDto,
+  RidePaymentModeSelectDto,
+  RidePaymentStatusDto,
+  RideQuoteRequestDto,
+  RideRateCardUpsertDto,
+  RideServiceabilityRequestDto,
+  RideZoneDto,
+  RiderLedgerAdjustmentDto,
+} from './index';
+import { RIDE_DTO_REGISTRY, resolveRideDtoClass } from './dto-registry';
+import { RIDE_ROUTES } from './ride-route-manifest';
+import { buildRidesOpenApiDocument } from './ride-openapi';
+import { RIDE_ERROR_CODES } from './ride-domain';
+
+function flattenErrors(errors: ValidationError[], prefix = ''): string[] {
+  const out: string[] = [];
+  for (const err of errors) {
+    const key = prefix ? `${prefix}.${err.property}` : err.property;
+    out.push(key);
+    if (err.children?.length) out.push(...flattenErrors(err.children, key));
+  }
+  return out;
+}
+
+function propertyErrors(cls: new () => unknown, plain: Record<string, unknown>): string[] {
+  const instance = plainToInstance(cls as never, plain);
+  return flattenErrors(validateSync(instance as object, { whitelist: true, forbidNonWhitelisted: true }));
+}
+
+const validPoint = { lat: 17.4139, lng: 78.4391, pincode: '500081', addressLabel: 'Hitech City' };
+
+describe('local rides DTO catalogue (Phase 0.3)', () => {
+  it('resolves every manifest DTO name in the registry and the generated OpenAPI', () => {
+    const doc = buildRidesOpenApiDocument();
+    const missingRegistry: string[] = [];
+    const missingSchema: string[] = [];
+    for (const route of RIDE_ROUTES) {
+      for (const name of [route.requestDto, route.queryDto, route.responseDto]) {
+        if (!name) continue;
+        if (!resolveRideDtoClass(name)) missingRegistry.push(`${route.operationId}:${name}`);
+        const clean = name.endsWith('[]') ? name.slice(0, -2) : name;
+        if (!(doc.components.schemas as Record<string, unknown>)[clean]) {
+          missingSchema.push(`${route.operationId}:${clean}`);
+        }
+      }
+    }
+    expect(missingRegistry).toEqual([]);
+    expect(missingSchema).toEqual([]);
+    expect(Object.keys(RIDE_DTO_REGISTRY).length).toBeGreaterThanOrEqual(57);
+    expect(Object.keys(doc.components.schemas).length).toBeGreaterThanOrEqual(57);
+    expect(doc.components.schemas.RideApiError).toBeTruthy();
+  });
+
+  it('adds version/correlation headers to every success response and required idempotency params', () => {
+    const doc = buildRidesOpenApiDocument() as any;
+    for (const [routePath, methods] of Object.entries(doc.paths)) {
+      for (const [method, op] of Object.entries(methods as Record<string, any>)) {
+        const success = Object.keys(op.responses).find((code) => code.startsWith('2')) as string;
+        expect({ route: `${method} ${routePath}`, header: Boolean(op.responses[success].headers) }).toEqual({
+          route: `${method} ${routePath}`,
+          header: true,
+        });
+        expect(op.responses[success].headers['X-API-Version']).toBeTruthy();
+        expect(op.responses[success].headers['X-Correlation-Id']).toBeTruthy();
+      }
+    }
+    const create = doc.paths['/api/v1/portal/rides'].post;
+    expect(create.parameters.find((p: any) => p.name === 'Idempotency-Key' && p.in === 'header' && p.required)).toBeTruthy();
+    const serviceability = doc.paths['/api/v1/public/rides/serviceability'].post;
+    expect(serviceability.parameters?.find((p: any) => p.name === 'Idempotency-Key')).toBeUndefined();
+    const adminZones = doc.paths['/api/v1/admin/rides/zones'].get;
+    expect((adminZones.parameters ?? []).some((p: any) => p.name === 'Idempotency-Key')).toBe(false);
+    const list = doc.paths['/api/v1/portal/rides'].get;
+    expect(list.parameters.some((p: any) => p.name === 'limit' && p.in === 'query' && p.schema.maximum === 200)).toBe(true);
+  });
+
+  it('validates serviceability and quote requests', () => {
+    expect(propertyErrors(RideServiceabilityRequestDto, { pickup: validPoint, drop: validPoint })).toEqual([]);
+    expect(
+      propertyErrors(RideServiceabilityRequestDto, {
+        pickup: { ...validPoint, pincode: '012345' },
+        drop: validPoint,
+      }),
+    ).toContain('pickup.pincode');
+    expect(
+      propertyErrors(RideServiceabilityRequestDto, { pickup: { ...validPoint, lat: 91 }, drop: validPoint }),
+    ).toContain('pickup.lat');
+    expect(propertyErrors(RideServiceabilityRequestDto, { pickup: validPoint, drop: validPoint, unknown: 1 })).toContain(
+      'unknown',
+    );
+
+    expect(propertyErrors(RideQuoteRequestDto, { pickup: validPoint, drop: validPoint, vehicleClass: 'CAB_MINI' })).toEqual(
+      [],
+    );
+    expect(
+      propertyErrors(RideQuoteRequestDto, { pickup: validPoint, drop: validPoint, vehicleClass: 'TRUCK' }),
+    ).toContain('vehicleClass');
+    expect(
+      propertyErrors(RideQuoteRequestDto, {
+        pickup: validPoint,
+        drop: validPoint,
+        vehicleClass: 'BIKE',
+        paymentMode: 'wallet',
+      }),
+    ).toContain('paymentMode');
+    expect(propertyErrors(RideQuoteRequestDto, { pickup: validPoint, vehicleClass: 'AUTO' })).toContain('drop');
+  });
+
+  it('validates create, payment-mode, OTP and tracking inputs', () => {
+    expect(
+      propertyErrors(RideCreateRequestDto, {
+        quoteToken: 'q'.repeat(32),
+        paymentMode: 'online',
+        pickupNote: 'Gate 2',
+      }),
+    ).toEqual([]);
+    expect(propertyErrors(RideCreateRequestDto, { quoteToken: 'short' })).toContain('quoteToken');
+    expect(propertyErrors(RideCreateRequestDto, { quoteToken: 'q'.repeat(32), paymentMode: 'card' })).toContain(
+      'paymentMode',
+    );
+
+    expect(propertyErrors(RidePaymentModeSelectDto, { mode: 'company_qr' })).toEqual([]);
+    expect(propertyErrors(RidePaymentModeSelectDto, { mode: 'cash', confirmedCashReceived: true })).toEqual([]);
+    expect(propertyErrors(RidePaymentModeSelectDto, { mode: 'upi' })).toContain('mode');
+    expect(propertyErrors(RidePaymentModeSelectDto, { mode: 'cash', confirmedCashReceived: 'yes' })).toContain(
+      'confirmedCashReceived',
+    );
+
+    expect(propertyErrors(RideOtpVerifyDto, { otp: '123456', lat: 17.4, lng: 78.4 })).toEqual([]);
+    expect(propertyErrors(RideOtpVerifyDto, { otp: '1234' })).toEqual([]);
+    expect(propertyErrors(RideOtpVerifyDto, { otp: '12ab' })).toContain('otp');
+    expect(propertyErrors(RideOtpVerifyDto, { otp: '123' })).toContain('otp');
+    expect(propertyErrors(RideOtpVerifyDto, { otp: '1234567' })).toContain('otp');
+  });
+
+  it('enforces integer paise on money DTOs and required paise fields', () => {
+    expect(new RideGeoPointDto().lat).toBeUndefined();
+    expect(propertyErrors(RideRateCardUpsertDto, { baseFarePaise: 2500, perKmPaise: 1200 })).toEqual([]);
+    expect(propertyErrors(RideRateCardUpsertDto, { baseFarePaise: 0 })).toEqual([]);
+    expect(propertyErrors(RideRateCardUpsertDto, { baseFarePaise: 100.5 })).toContain('baseFarePaise');
+    expect(propertyErrors(RideRateCardUpsertDto, { baseFarePaise: -1 })).toContain('baseFarePaise');
+    expect(propertyErrors(RideRateCardUpsertDto, { perKmPaise: '1200' })).toEqual([]); // Type(() => Number) coercion
+    expect(propertyErrors(RideRateCardUpsertDto, { nightMultiplierBps: 9000 })).toContain('nightMultiplierBps'); // < 1.0x
+    expect(propertyErrors(RideRateCardUpsertDto, { taxPct: 101 })).toContain('taxPct');
+
+    expect(propertyErrors(RiderLedgerAdjustmentDto, { type: 'penalty', amountPaise: -500, reason: 'Late pickup' })).toEqual(
+      [],
+    );
+    expect(
+      propertyErrors(RiderLedgerAdjustmentDto, { type: 'penalty', amountPaise: -5.5, reason: 'Late pickup' }),
+    ).toContain('amountPaise');
+    expect(propertyErrors(RiderLedgerAdjustmentDto, { type: 'bonus', amountPaise: 100, reason: 'Good ride' })).toContain(
+      'type',
+    );
+
+    expect(
+      propertyErrors(RidePaymentStatusDto, {
+        rideId: 'ride_1',
+        status: 'pending',
+        amountDuePaise: 10300,
+        amountPaidPaise: 0,
+      }),
+    ).toEqual([]);
+    expect(
+      propertyErrors(RidePaymentStatusDto, {
+        rideId: 'ride_1',
+        status: 'pending',
+        amountDuePaise: -1,
+        amountPaidPaise: 0,
+      }),
+    ).toContain('amountDuePaise');
+
+    expect(
+      propertyErrors(RideOfferDto, {
+        offerId: 'off_1',
+        rideId: 'ride_1',
+        vehicleClass: 'BIKE',
+        expiresAt: new Date().toISOString(),
+        paymentMode: 'online',
+        netEarningsPaise: 8500,
+      }),
+    ).toEqual([]);
+  });
+
+  it('validates zone capability config, pagination and error envelope codes', () => {
+    expect(
+      propertyErrors(RideZoneDto, {
+        zoneId: 'zone_1',
+        name: 'Hyderabad Central',
+        city: 'Hyderabad',
+        tier: 'tier_1',
+        pincodes: ['500081'],
+        enabledVehicleClasses: ['BIKE', 'AUTO'],
+        paymentMethods: ['online'],
+        active: true,
+      }),
+    ).toEqual([]);
+    expect(
+      propertyErrors(RideZoneDto, {
+        zoneId: 'zone_1',
+        name: 'X',
+        city: 'Y',
+        tier: 'tier_9',
+        pincodes: ['012345'],
+        enabledVehicleClasses: ['TRUCK'],
+        paymentMethods: ['card'],
+        active: true,
+      }).sort(),
+    ).toEqual(['enabledVehicleClasses', 'paymentMethods', 'pincodes', 'tier'].sort());
+
+    expect(propertyErrors(PageQueryDto, { page: 1, limit: 200 })).toEqual([]);
+    expect(propertyErrors(PageQueryDto, { page: 0 })).toContain('page');
+    expect(propertyErrors(PageQueryDto, { limit: 201 })).toContain('limit');
+
+    expect(
+      propertyErrors(RideApiError, { statusCode: 409, code: 'RIDE_OFFER_ALREADY_TAKEN', message: 'taken' }),
+    ).toEqual([]);
+    expect(propertyErrors(RideApiError, { statusCode: 409, code: 'NOT_A_RIDE_CODE', message: 'x' })).toContain('code');
+
+    const catalogue = fs.readFileSync(path.resolve(process.cwd(), '..', 'docs', 'rides', 'ERROR-CATALOGUE.md'), 'utf8');
+    for (const [code, entry] of Object.entries(RIDE_ERROR_CODES)) {
+      expect({ code, present: catalogue.includes(`\`${code}\``) }).toEqual({ code, present: true });
+      expect({ code, status: catalogue.includes(`| \`${code}\` | ${entry.status} |`) }).toEqual({
+        code,
+        status: true,
+      });
+    }
+  });
+});

@@ -14,6 +14,8 @@ Source of truth in code:
 - Generated OpenAPI: `docs/rides/openapi-rides.json` (`npm run openapi:rides`)
 - RBAC matrix: `car-rental-backend/src/rides/security/ride-rbac.matrix.ts`
 - API contract doc: `docs/rides/API-CONTRACTS.md`
+- Shared DTO classes / registry: `docs/rides/API-CONTRACTS.md` section 4 + `src/rides/contracts/*.dto.ts`
+- Error code catalogue: `docs/rides/ERROR-CATALOGUE.md`
 - Payments / Route / compliance doc: `docs/rides/PAYMENTS-AND-ROUTE-COMPLIANCE.md`
 - ADR set (Phase 0.2): `docs/rides/adr/README.md` (ADR-0001 .. ADR-0007)
 

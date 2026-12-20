@@ -9,7 +9,9 @@ Sources of truth:
 - Headers / auth namespaces: `car-rental-backend/src/rides/contracts/ride-contract-headers.ts`
 - Domain enums / state machine / errors / flags: `car-rental-backend/src/rides/contracts/ride-domain.ts`
 - Money rules: `car-rental-backend/src/rides/contracts/ride-money.rules.ts`
-- OpenAPI builder + schemas: `car-rental-backend/src/rides/contracts/ride-openapi.ts`
+- Shared DTO classes (class-validator, Phase 0.3): `car-rental-backend/src/rides/contracts/{common,ride,rider-ride,admin-ride}.dto.ts` + `dto-registry.ts` + `index.ts`
+- Error code catalogue doc: `docs/rides/ERROR-CATALOGUE.md`
+- OpenAPI builder + schemas (derived from DTO metadata): `car-rental-backend/src/rides/contracts/ride-openapi.ts`
 - Generated OpenAPI: `docs/rides/openapi-rides.json`
 - RBAC matrix: `car-rental-backend/src/rides/security/ride-rbac.matrix.ts`
 
@@ -134,7 +136,20 @@ Note: `{id}` detail route is last in the manifest so literal admin prefixes reso
 
 ---
 
-## 4. Core DTO shapes (see generated OpenAPI for all 57 schemas)
+## 4. Shared DTO classes and error catalogue (Phase 0.3)
+
+All 57 schemas referenced by the 52-operation manifest are real class-validator DTO classes registered in `RIDE_DTO_REGISTRY`; the OpenAPI document is generated from class-validator metadata (not a hand-written schema map). Validation is covered by `ride-dto-validation.spec.ts`.
+
+- `common.dto.ts`: `PageQueryDto`, `RideGeoPointDto`, `RideFareBreakdownDto`, `RideDriverSnapshotDto`, `RideActionAckDto`, `RideApiError`, `RideDynamicQrDto`, realtime/tracking envelopes (`RideRealtimeEnvelopeDto`, `RideTrackResumeQueryDto`, `RideTrackPollResponseDto`).
+- `ride.dto.ts`: serviceability, quote, create, `RideDto`, cancel/rate/dispute/share-link, payment order/status, pass status/subscribe, track read model.
+- `rider-ride.dto.ts`: offer/decline/assignment, arrival, OTP verify, payment mode select, QR request, finance summary, ledger entry, compliance + update, ledger adjustment.
+- `admin-ride.dto.ts`: zone DTO/upsert, rate card DTO/query/upsert, live ops snapshot, settlement transfer/query/exception/reconcile, ride detail, reassign, webhook DTOs + ack.
+
+Validation rules exercised by tests: required nested objects (`IsDefined` + `ValidateNested`), enum membership from code constants, pincode `^[1-9][0-9]{5}$`, OTP `^[0-9]{4,6}$`, bounded page/limit, integer paise (`@IsInt`, non-negative for charges, signed for adjustments), unknown fields rejected with whitelist + forbidNonWhitelisted, webhook DTOs are open raw objects verified before parsing.
+
+Error codes: 29 locked codes in `RIDE_ERROR_CODES` (`ride-domain.ts`) documented in `docs/rides/ERROR-CATALOGUE.md`; `RideApiError.code` validates against the code list and the catalogue doc is checked against code/status drift by the DTO validation spec.
+
+## 4.1 Core DTO shapes (see generated OpenAPI for all 57 schemas)
 
 ### Quote
 

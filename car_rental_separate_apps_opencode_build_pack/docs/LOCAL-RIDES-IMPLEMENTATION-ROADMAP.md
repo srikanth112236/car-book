@@ -258,13 +258,15 @@ Rules for every phase:
 
 **P0.2 status (20 Dec 2026): COMPLETE.** Seven ADRs written under `docs/rides/adr/` (0001 scope, 0002 paise, 0003 commission base, 0004 state machine, 0005 payment/ledger/settlement flow, 0006 Razorpay Route dependency/compliance gates, 0007 feature flags/auth/rollout) with index README. `src/rides/contracts/ride-adr.spec.ts` fails if ADRs lose required sections or drift from locked code constants (statuses, ledger types, payment modes, settlement modes, flags, admin permissions).
 
+**P0.3 status (20 Dec 2026): COMPLETE.** API contract is defined in the route manifest + OpenAPI plus real class-validator DTO classes (`common.dto.ts`, `ride.dto.ts`, `rider-ride.dto.ts`, `admin-ride.dto.ts`, `dto-registry.ts`, `index.ts`), generated from class-validator metadata (52 ops / 46 paths / 57 schemas, version/correlation headers, expanded query params, required idempotency headers on mutations), error catalogue in `docs/rides/ERROR-CATALOGUE.md` (29 codes synced to `RIDE_ERROR_CODES`), and validation tests in `ride-dto-validation.spec.ts`. Remaining Phase 0 items: P0.4 collection/index manifest (moved to Phase 1 with schemas) and P0.5 flag/permission wiring (with Phase 1 controllers).
+
 Still open from Phase 0: external finance/CA/legal/Route sign-offs (tracked in the compliance doc), collection/index manifest (moves to Phase 1 with schemas), and wiring proposed `rides.*` permissions into the global permission catalogue with the first admin controller (Phase 1).
 
 Chunks:
 
 - P0.1 Clean working tree: review/commit existing uncommitted changes on a branch; capture baseline test results.
 - P0.2 [COMPLETE 20 Dec 2026] Write ADRs for: local ride scope, paise money convention, commission base definition, state machine, payment/settlement flow, Razorpay Route dependency, feature flags -> `docs/rides/adr/ADR-0001` .. `ADR-0007` + README; drift-checked by `src/rides/contracts/ride-adr.spec.ts`.
-- P0.3 Define API contract (OpenAPI) for serviceability, quote, create ride, cancel, accept/decline, arrival, OTP, start/end, payment mode select, pay online/QR, ledger summary, pass; shared DTO/error code catalogue.
+- P0.3 [COMPLETE 20 Dec 2026] Define API contract (OpenAPI): route manifest + generated OpenAPI + class-validator DTO classes/registry + error catalogue (`docs/rides/ERROR-CATALOGUE.md`) + validation spec.
 - P0.4 Create collection/index manifest entries for new collections (`rides`, `ridezones`, `ride_ratecards`, `ride_financials`, `mobility_ledger_entries`, `rider_compliance_states`, `customer_passes`, `settlement_transfers`) with index names; schema/index lint test.
 - P0.5 Feature flag + role/permission checks (who can call admin/ops endpoints, rider bearer auth reuse).
 
