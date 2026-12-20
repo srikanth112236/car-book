@@ -15,6 +15,7 @@ Source of truth in code:
 - RBAC matrix: `car-rental-backend/src/rides/security/ride-rbac.matrix.ts`
 - API contract doc: `docs/rides/API-CONTRACTS.md`
 - Payments / Route / compliance doc: `docs/rides/PAYMENTS-AND-ROUTE-COMPLIANCE.md`
+- ADR set (Phase 0.2): `docs/rides/adr/README.md` (ADR-0001 .. ADR-0007)
 
 ---
 
