@@ -254,7 +254,9 @@ Rules for every phase:
 - `car-rental-backend/src/rides/contracts/*`, `src/rides/security/ride-rbac.matrix.ts`, `docs/rides/openapi-rides.json`
 - Verification: `npx jest --runInBand "src/rides"` -> 2 suites / 33 tests; `npx tsc --noEmit`; `npx eslint "src/rides/**/*.ts" --quiet`.
 
-Still open from Phase 0: external finance/CA/legal/Route sign-offs (tracked in the compliance doc), collection/index manifest (moves to Phase 1 with schemas), and wiring proposed `rides.*` permissions into the global permission catalogue with the first admin controller (Phase 1). The existing dirty working tree still needs review/commit separately.
+**P0.1 status (20 Dec 2026): COMPLETE.** Branch `feat/local-rides` created; pre-existing marketplace/delivery work committed separately (`4315b64`), Phase 0 lock committed (`d1e48e9`), stray duplicate removed, `.impeccable/` review screenshots ignored. Baseline captured in `docs/rides/PHASE0.1-BASELINE.md`: backend 211 suites / 1,490 tests, frontend 50 files / 237 tests, backend build + TS + rides lint green. Playwright E2E / load tests not re-run in this pass.
+
+Still open from Phase 0: external finance/CA/legal/Route sign-offs (tracked in the compliance doc), collection/index manifest (moves to Phase 1 with schemas), and wiring proposed `rides.*` permissions into the global permission catalogue with the first admin controller (Phase 1).
 
 Chunks:
 
