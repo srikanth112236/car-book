@@ -261,6 +261,70 @@ export function buildDevRidePaymentOrder(input: {
   };
 }
 
+export interface RideLockedFareCharge {
+  amountPaise: number;
+  source: 'ride_fare_snapshot';
+}
+
+/**
+ * Resolve the locked customer charge directly from the immutable ride fare
+ * snapshot for prepaid orders created before a driver is assigned (no riderId
+ * yet for commission preview). Validates the fare breakdown when present so a
+ * tampered snapshot fails closed; client-supplied amounts are never inputs.
+ */
+export function resolveRideLockedFareChargePaise(ride: Record<string, any>): RideLockedFareCharge {
+  const snapshot =
+    ride?.fareSnapshot && typeof ride.fareSnapshot === 'object'
+      ? ride.fareSnapshot
+      : ride?.fare && typeof ride.fare === 'object'
+        ? ride.fare
+        : {};
+  const totalRaw = snapshot.totalChargePaise ?? ride?.amountDuePaise;
+  const amountPaise = Number(totalRaw);
+  if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
+    throw new BadRequestException({
+      code: 'RIDE_FINANCIAL_SNAPSHOT_INVALID',
+      message: 'Locked ride fare snapshot totalChargePaise must be a positive integer paise amount',
+    });
+  }
+  const hasBreakdown = [
+    'fareSubtotalPaise',
+    'platformFeePaise',
+    'platformFeeChargePaise',
+    'taxPaise',
+    'passThroughPaise',
+  ].some((field) => snapshot[field] !== undefined && snapshot[field] !== null);
+  if (hasBreakdown) {
+    const paise = (field: string): number => {
+      const value = snapshot[field];
+      if (value === undefined || value === null || value === '') return 0;
+      const num = Number(value);
+      if (!Number.isSafeInteger(num) || num < 0) {
+        throw new BadRequestException({
+          code: 'RIDE_FINANCIAL_SNAPSHOT_INVALID',
+          message: `fareSnapshot.${field} must be a non-negative integer paise amount`,
+        });
+      }
+      return num;
+    };
+    const fareSubtotal = paise('fareSubtotalPaise');
+    const platformFeeCharge =
+      snapshot.platformFeeChargePaise !== undefined && snapshot.platformFeeChargePaise !== null
+        ? paise('platformFeeChargePaise')
+        : ride?.platformFeeWaived === true
+          ? 0
+          : paise('platformFeePaise');
+    const computed = fareSubtotal + platformFeeCharge + paise('taxPaise') + paise('passThroughPaise');
+    if (computed !== amountPaise) {
+      throw new BadRequestException({
+        code: 'RIDE_FINANCIAL_SNAPSHOT_INVALID',
+        message: `fareSnapshot.totalChargePaise (${amountPaise}) does not match computed customer charge (${computed})`,
+      });
+    }
+  }
+  return { amountPaise, source: 'ride_fare_snapshot' };
+}
+
 export interface RideDynamicQrView {
   qrId: string;
   rideId: string;
@@ -388,3 +452,5 @@ export function evaluateRideCashPaymentEligibility(
   }
   return { ...base, allowed: true };
 }
+
+export * from './ride-payment-provider.rules';

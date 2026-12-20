@@ -1761,8 +1761,8 @@
           "rides-customer"
         ],
         "operationId": "ridesCustomerPaymentOrder",
-        "summary": "Create an online payment order for the locked ride charge",
-        "description": "Amount is always taken from the immutable ride fare snapshot; client-sent amounts are rejected.",
+        "summary": "Create an online payment order/intent for the locked ride charge (end-of-ride or prepaid)",
+        "description": "Amount is always taken server-side from the ride financial/fare snapshot and locked on the per-ride payment intent; client-sent amount fields are rejected. prepaid=true allows order creation before drop; provider comes from RIDES_GATEWAY_PROVIDER (dev non-prod only / razorpay; prod fail-closed).",
         "x-auth-namespace": "customerBearer",
         "x-idempotency": "required",
         "parameters": [
@@ -8530,6 +8530,18 @@
           "policySnapshot": {
             "type": "object",
             "additionalProperties": true
+          },
+          "chargeBreakdown": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "evidenceSnapshot": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "refund": {
+            "type": "object",
+            "additionalProperties": true
           }
         },
         "required": [
@@ -8698,6 +8710,9 @@
               "cash"
             ],
             "type": "string"
+          },
+          "prepaid": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -8706,6 +8721,9 @@
         "type": "object",
         "properties": {
           "paymentId": {
+            "type": "string"
+          },
+          "intentId": {
             "type": "string"
           },
           "rideId": {
@@ -8734,6 +8752,13 @@
               "failed",
               "refunded",
               "partially_refunded"
+            ],
+            "type": "string"
+          },
+          "paymentStage": {
+            "enum": [
+              "end_of_ride",
+              "prepaid"
             ],
             "type": "string"
           },
@@ -8796,6 +8821,16 @@
             "minimum": 0
           },
           "paymentReference": {
+            "type": "string"
+          },
+          "paymentStage": {
+            "enum": [
+              "end_of_ride",
+              "prepaid"
+            ],
+            "type": "string"
+          },
+          "intentId": {
             "type": "string"
           },
           "qr": {
@@ -9208,6 +9243,13 @@
             ],
             "type": "string"
           },
+          "paymentPolicyLabel": {
+            "enum": [
+              "FULL",
+              "ONLINE_ONLY"
+            ],
+            "type": "string"
+          },
           "duesCaps": {
             "type": "object",
             "additionalProperties": true
@@ -9307,6 +9349,20 @@
             ],
             "type": "string"
           },
+          "paymentPolicyLabel": {
+            "enum": [
+              "FULL",
+              "ONLINE_ONLY"
+            ],
+            "type": "string"
+          },
+          "rollingPaymentPolicy": {
+            "enum": [
+              "standard",
+              "online_only"
+            ],
+            "type": "string"
+          },
           "onlineSharePct": {
             "type": "number",
             "minimum": 0,
@@ -9343,6 +9399,16 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "cooldownUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cooldownActive": {
+            "type": "boolean"
+          },
+          "cooldownReason": {
+            "type": "string"
           }
         },
         "required": [
@@ -9364,6 +9430,13 @@
             "type": "boolean"
           },
           "clearOverrides": {
+            "type": "boolean"
+          },
+          "cooldownUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "clearCooldown": {
             "type": "boolean"
           },
           "reason": {

@@ -238,10 +238,18 @@ export class RideShareLinkDto {
 export class RidePaymentOrderRequestDto {
   @ApiPropertyOptional({ enum: [...RIDE_PAYMENT_MODES], default: 'online' })
   @IsOptional() @IsString() @IsIn([...RIDE_PAYMENT_MODES]) mode?: string;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Create a prepaid order before drop while the ride is active/searching; server locks amount from the ride snapshot.',
+  })
+  @IsOptional() @IsBoolean() prepaid?: boolean;
 }
 
 export class RidePaymentOrderDto {
   @ApiProperty() @IsString() paymentId: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() intentId?: string;
   @ApiProperty() @IsString() rideId: string;
   @ApiProperty() @IsString() provider: string;
   @ApiProperty() @IsString() providerOrderId: string;
@@ -249,6 +257,8 @@ export class RidePaymentOrderDto {
   @ApiProperty({ enum: ['INR'] }) @IsString() @IsIn(['INR']) currency: string;
   @ApiProperty({ enum: [...RIDE_PAYMENT_STATUSES] })
   @IsString() @IsIn([...RIDE_PAYMENT_STATUSES]) status: string;
+  @ApiPropertyOptional({ enum: ['end_of_ride', 'prepaid'] })
+  @IsOptional() @IsString() @IsIn(['end_of_ride', 'prepaid']) paymentStage?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() live?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() devMode?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(300) disclosure?: string;
@@ -264,6 +274,9 @@ export class RidePaymentStatusDto {
   @ApiProperty() @Type(() => Number) @IsInt() @Min(0) amountDuePaise: number;
   @ApiProperty() @Type(() => Number) @IsInt() @Min(0) amountPaidPaise: number;
   @ApiPropertyOptional() @IsOptional() @IsString() paymentReference?: string;
+  @ApiPropertyOptional({ enum: ['end_of_ride', 'prepaid'] })
+  @IsOptional() @IsString() @IsIn(['end_of_ride', 'prepaid']) paymentStage?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() intentId?: string;
   @ApiPropertyOptional({ type: RideDynamicQrDto })
   @IsOptional() @ValidateNested() @Type(() => RideDynamicQrDto) qr?: RideDynamicQrDto;
   @ApiPropertyOptional() @IsOptional() @IsDateString() paidAt?: string;

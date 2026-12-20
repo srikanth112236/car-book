@@ -11,6 +11,7 @@ import {
   RideOfferDto,
   RideOtpVerifyDto,
   RidePaymentModeSelectDto,
+  RidePaymentOrderRequestDto,
   RidePaymentStatusDto,
   RideQuoteRequestDto,
   RideRateCardUpsertDto,
@@ -136,6 +137,17 @@ describe('local rides DTO catalogue (Phase 0.3)', () => {
     expect(propertyErrors(RidePaymentModeSelectDto, { mode: 'cash', confirmedCashReceived: 'yes' })).toContain(
       'confirmedCashReceived',
     );
+
+    expect(propertyErrors(RidePaymentOrderRequestDto, { mode: 'online' })).toEqual([]);
+    expect(propertyErrors(RidePaymentOrderRequestDto, { mode: 'online', prepaid: true })).toEqual([]);
+    expect(propertyErrors(RidePaymentOrderRequestDto, { mode: 'online', prepaid: 'yes' })).toContain('prepaid');
+    // Client-sent amount fields are rejected by whitelist validation (server-derived only).
+    expect(
+      propertyErrors(RidePaymentOrderRequestDto, { mode: 'online', amountPaise: 7400 }),
+    ).toContain('amountPaise');
+    expect(
+      propertyErrors(RidePaymentOrderRequestDto, { mode: 'online', totalChargePaise: 1 }),
+    ).toContain('totalChargePaise');
 
     expect(propertyErrors(RideOtpVerifyDto, { otp: '123456', lat: 17.4, lng: 78.4 })).toEqual([]);
     expect(propertyErrors(RideOtpVerifyDto, { otp: '1234' })).toEqual([]);

@@ -71,7 +71,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | POST | `/api/v1/portal/rides/{id}/rate` | required | Rate completed ride |
 | POST | `/api/v1/portal/rides/{id}/dispute` | required | Open dispute |
 | POST | `/api/v1/portal/rides/{id}/share-link` | required | Expiring live share link |
-| POST | `/api/v1/portal/rides/{id}/payment/order` | required | Create online payment order for locked charge (amount always server-side) |
+| POST | `/api/v1/portal/rides/{id}/payment/order` | required | Create online payment order/intent for locked charge (end-of-ride or `prepaid:true`; amount always server-side, client amount fields rejected) |
 | GET | `/api/v1/portal/rides/{id}/payment` | none | Payment status / receipt reference |
 
 ### Customer WheelHouse Pass (3)
@@ -175,9 +175,10 @@ taxPaise, passThroughPaise, totalChargePaise, currency: "INR"
 ### Payment
 
 - `RidePaymentModeSelectDto`: `{ mode: online|company_qr|cash, confirmedCashReceived? }`
+- `RidePaymentOrderRequestDto`: `{ mode?: online|company_qr, prepaid?: boolean }` (`prepaid:true` allows active/searching ride prepaid order; client amount fields rejected)
 - `RideDynamicQrDto`: `qrId`, `rideId`, `provider`, `upiUri`, `qrPayload`, `amountPaise`, `currency`, `expiresAt`, `live`, `devMode`, `disclosure`
-- `RidePaymentOrderDto`: `paymentId`, `rideId`, `provider`, `providerOrderId`, `amountPaise`, `currency`, `status`, `live`, `devMode`, `disclosure`, `checkout`
-- `RidePaymentStatusDto`: `rideId`, `mode`, `status` (`pending|paid|failed|refunded|partially_refunded`), `amountDuePaise`, `amountPaidPaise`, `paymentReference`, `qr`, `paidAt`
+- `RidePaymentOrderDto`: `paymentId`, optional `intentId`, `rideId`, `provider`, `providerOrderId`, `amountPaise`, `currency`, `status`, optional `paymentStage` (`end_of_ride|prepaid`), `live`, `devMode`, `disclosure`, `checkout`
+- `RidePaymentStatusDto`: `rideId`, `mode`, `status` (`pending|paid|failed|refunded|partially_refunded`), `amountDuePaise`, `amountPaidPaise`, `paymentReference`, optional `paymentStage`, `intentId`, `qr`, `paidAt`
 
 ### Rider finance / compliance
 

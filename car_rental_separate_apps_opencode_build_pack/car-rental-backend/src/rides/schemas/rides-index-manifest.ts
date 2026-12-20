@@ -221,6 +221,25 @@ export function buildRideCollectionSpecs(env: NodeJS.ProcessEnv = process.env): 
       ],
     },
     {
+      name: 'ride_payment_intents',
+      domain: 'rides',
+      tenantScoped: true,
+      retention:
+        'Per-ride payment intent/order records retained 8 years for finance/tax/chargeback audit; no card or bank data is stored.',
+      indexes: [
+        { name: 'ux_ride_payment_intents_intent_id', key: { intentId: 1 }, unique: true, purpose: 'Payment intent lookup / idempotent creation' },
+        {
+          name: 'ux_ride_payment_intents_company_ride_mode',
+          key: { companyId: 1, rideId: 1, mode: 1 },
+          unique: true,
+          purpose: 'Exactly one payment intent per ride + payment mode',
+        },
+        { name: 'ix_ride_payment_intents_provider_order', key: { providerOrderId: 1 }, purpose: 'Webhook/provider order correlation' },
+        { name: 'ix_ride_payment_intents_company_ride', key: { companyId: 1, rideId: 1 }, purpose: 'All payment intents for a ride' },
+        { name: 'ix_ride_payment_intents_company_status', key: { companyId: 1, status: 1 }, purpose: 'Tenant payment intent status reconciliation/listing' },
+      ],
+    },
+    {
       name: 'mobility_ledger_entries',
       domain: 'rider',
       tenantScoped: true,

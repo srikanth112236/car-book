@@ -7,7 +7,7 @@ Source of truth: `car-rental-backend/src/rides/schemas/rides-index-manifest.ts`
 Runner: `car-rental-backend/scripts/rides-migrations.js` (`npm run rides:migrate:*`)
 Spec: `src/rides/schemas/rides-index-manifest.spec.ts`
 
-Current manifest: **14 collections / 59 indexes / 73 migration ops** (each collection + index has a matching rollback op).
+Current manifest: **15 collections / 64 indexes / 79 migration ops** (each collection + index has a matching rollback op). Phase 4.1 added `ride_payment_intents` (5 indexes).
 
 ---
 
@@ -22,6 +22,7 @@ Current manifest: **14 collections / 59 indexes / 73 migration ops** (each colle
 | `ride_offers` | rides | unique `offerId`; `(rideId, status)`; `(riderId, status)`; `(expiresAt)` |
 | `ride_assignments` | rides | unique `assignmentId`; **unique partial** `rideId` / `riderId` / `vehicleId` where `isActive: true`; `(rideId, createdAt)`; `(riderId, createdAt)` |
 | `ride_financials` | rides | unique `rideId`; `(companyId, completedAt)`; `(companyId, riderId, completedAt)`; `(companyId, paymentMode, paymentStatus)`; `(riderId, istDayKey)` |
+| `ride_payment_intents` | rides | unique `intentId`; unique `(companyId, rideId, mode)`; `(providerOrderId)`; `(companyId, rideId)`; `(companyId, status)` |
 | `mobility_ledger_entries` | rider | unique `entryId`; **unique idempotency** `(riderId, referenceType, referenceId, type)`; `(companyId, riderId, occurredAt)`; `(companyId, rideId)`; `(companyId, type, occurredAt)` |
 | `ride_daily_counters` | rider | unique `(riderId, istDayKey)`; `(companyId, istDayKey)` |
 | `rider_compliance_states` | rider | unique `(companyId, riderId)`; `(companyId, paymentPolicy)`; `(companyId, updatedAt)` |
@@ -54,7 +55,7 @@ Current manifest: **14 collections / 59 indexes / 73 migration ops** (each colle
 From `car-rental-backend`:
 
 ```powershell
-npm run rides:migrate:plan             # print collections/indexes/ops (14 / 59 / 73)
+npm run rides:migrate:plan             # print collections/indexes/ops (15 / 64 / 79)
 npm run rides:migrate:rollback-check   # every op has a matching rollback action
 npm run rides:migrate:dry-run          # needs MongoDB; no writes, reports conflicts
 npm run rides:migrate:up               # create collections/indexes + record in ridemigrations

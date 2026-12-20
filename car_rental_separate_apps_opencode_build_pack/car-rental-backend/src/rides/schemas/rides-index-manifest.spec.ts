@@ -20,6 +20,7 @@ const EXPECTED_COLLECTIONS = [
   'ride_offers',
   'ride_assignments',
   'ride_financials',
+  'ride_payment_intents',
   'mobility_ledger_entries',
   'ride_daily_counters',
   'rider_compliance_states',

@@ -8,6 +8,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { createHash } from 'crypto';
 import { Model } from 'mongoose';
 import { AuditLogService } from '../../common/audit/audit-log.service';
 import {
@@ -32,17 +33,52 @@ import {
 import { MobilityLedgerService } from './mobility-ledger.service';
 import { RideFinancialService } from './ride-financial.service';
 import { isOnlineOnlyPolicy } from '../compliance/rider-compliance.rules';
+import { RidePaymentIntentService, type RidePaymentIntentPhase } from './ride-payment-intent.service';
+import { RidesPaymentProviderService } from './ride-payment-provider.service';
+import { RidePaymentIntent } from './schemas/ride-payment-intent.schema';
 import {
   assertRideCashModeEnabled,
   assertRidePaymentModeAllowed,
   assertRidePaymentSettlementGate,
-  buildDevRidePaymentOrder,
   buildDevRideUpiQr,
   evaluateRideCashPaymentEligibility,
   normalizeRidePaymentMode,
+  resolveRideLockedFareChargePaise,
   type RideDynamicQrView,
-  type RidePaymentPendingOrder,
 } from './ride-payment.rules';
+
+const PREPAID_ELIGIBLE_RIDE_STATUSES = new Set([
+  'searching_driver',
+  'driver_assigned',
+  'en_route_pickup',
+  'arrived_pickup',
+  'in_progress',
+  'arrived_drop',
+  'payment_pending',
+]);
+
+const CLIENT_AMOUNT_FIELDS = [
+  'amountPaise',
+  'lockedAmountPaise',
+  'amount',
+  'totalChargePaise',
+  'chargePaise',
+  'farePaise',
+  'pricePaise',
+] as const;
+
+const CONTRACT_ORDER_STATUSES = new Set([
+  'pending',
+  'paid',
+  'failed',
+  'refunded',
+  'partially_refunded',
+]);
+
+function contractOrderStatus(value: unknown): string {
+  const raw = String(value ?? 'pending').trim().toLowerCase();
+  return CONTRACT_ORDER_STATUSES.has(raw) ? raw : 'failed';
+}
 
 /**
  * Local Rides end-ride payment mode selection + completion service (Phase 3.3).
@@ -101,6 +137,8 @@ interface CompleteWithPaymentInput {
   amountDuePaise: number;
   amountPaidPaise: number;
   paidAt: Date;
+  /** Completion timestamp when distinct from capture (prepaid); defaults to paidAt. */
+  completedAt?: Date;
   now: Date;
   env?: NodeJS.ProcessEnv;
   actor: { type: string; id?: string };
@@ -221,6 +259,10 @@ export function toRidePaymentStatusDto(ride: any, financial?: any): Record<strin
   }
   const paidAt = iso(payment.paidAt) ?? iso(ride?.paidAt) ?? iso(financial?.paidAt);
   if (paidAt) dto.paidAt = paidAt;
+  const stage = String(payment.phase ?? payment.paymentStage ?? '').trim();
+  if (stage === 'prepaid' || stage === 'end_of_ride') dto.paymentStage = stage;
+  else if (payment.prepaid === true) dto.paymentStage = 'prepaid';
+  if (payment.intentId) dto.intentId = String(payment.intentId);
   return dto;
 }
 
@@ -233,10 +275,13 @@ export function toRidePaymentOrderDto(order: any, rideIdFallback?: string): Reco
     providerOrderId: String(order?.providerOrderId ?? ''),
     amountPaise: Math.max(0, Math.trunc(Number(order?.amountPaise) || 0)),
     currency: 'INR',
-    status: String(order?.status ?? 'pending'),
+    status: contractOrderStatus(order?.status),
     live: order?.live === true,
     devMode: order?.devMode === true,
   };
+  if (order?.intentId) dto.intentId = String(order.intentId);
+  const stage = String(order?.paymentStage ?? order?.phase ?? '').trim();
+  if (stage === 'prepaid' || stage === 'end_of_ride') dto.paymentStage = stage;
   if (order?.disclosure) dto.disclosure = String(order.disclosure);
   if (order?.checkout && typeof order.checkout === 'object') dto.checkout = { ...order.checkout };
   return dto;
@@ -260,6 +305,9 @@ function toRidePaymentQrDto(qr: RideDynamicQrView): Record<string, any> {
 
 @Injectable()
 export class RidePaymentService {
+  private readonly gateway: RidesPaymentProviderService;
+  private readonly intents?: RidePaymentIntentService;
+
   constructor(
     @InjectModel(Ride.name) private readonly rides: Model<RideDocument>,
     @InjectModel(RideAssignment.name) private readonly assignments: Model<RideAssignmentDocument>,
@@ -267,7 +315,15 @@ export class RidePaymentService {
     private readonly financials: RideFinancialService,
     private readonly ledger: MobilityLedgerService,
     @Optional() private readonly audit?: AuditLogService,
-  ) {}
+    @Optional() @InjectModel(RidePaymentIntent.name) intentModel?: Model<any>,
+    @Optional() paymentIntentService?: RidePaymentIntentService,
+    @Optional() providerService?: RidesPaymentProviderService,
+  ) {
+    this.gateway = providerService ?? new RidesPaymentProviderService();
+    this.intents =
+      paymentIntentService ??
+      (intentModel ? new RidePaymentIntentService(intentModel, this.gateway) : undefined);
+  }
 
   private async writeAudit(entry: any): Promise<void> {
     if (!this.audit) return;
@@ -336,14 +392,16 @@ export class RidePaymentService {
       amountDuePaise: number;
       amountPaidPaise?: number;
       now: Date;
+      expectedStatus?: string;
     },
   ): Promise<any> {
     const companyId = String(ride.companyId);
     const rideId = String(ride.rideId);
     const version = Number.isFinite(Number(ride.version)) ? Number(ride.version) : 0;
+    const expectedStatus = String(input.expectedStatus ?? 'payment_pending');
     const updated = await findOneAndUpdateLean(
       this.rides,
-      { companyId, rideId, status: 'payment_pending', version },
+      { companyId, rideId, status: expectedStatus, version },
       {
         $set: {
           paymentMode: input.mode,
@@ -395,6 +453,300 @@ export class RidePaymentService {
     });
   }
 
+  private assertNoClientSuppliedAmount(dto: any): void {
+    if (!dto || typeof dto !== 'object') return;
+    for (const field of CLIENT_AMOUNT_FIELDS) {
+      if (Object.prototype.hasOwnProperty.call(dto, field) && dto[field] !== undefined) {
+        throw new BadRequestException({
+          code: 'RIDE_PAYMENT_AMOUNT_NOT_ACCEPTED',
+          reasonCode: 'CLIENT_AMOUNT_NOT_TRUSTED',
+          message: 'Payment amount is derived server-side from the locked ride snapshot and cannot be supplied by clients',
+          field,
+        });
+      }
+    }
+  }
+
+  private orderFromIntent(intent: any): Record<string, any> {
+    const stage = intent?.phase === 'prepaid' ? 'prepaid' : 'end_of_ride';
+    return {
+      paymentId: String(intent?.paymentId ?? ''),
+      ...(intent?.intentId ? { intentId: String(intent.intentId) } : {}),
+      rideId: String(intent?.rideId ?? ''),
+      mode: String(intent?.mode ?? ''),
+      paymentStage: stage,
+      phase: stage,
+      provider: String(intent?.provider ?? ''),
+      providerOrderId: String(intent?.providerOrderId ?? ''),
+      amountPaise: Math.max(0, Math.trunc(Number(intent?.amountPaise) || 0)),
+      currency: 'INR',
+      status: contractOrderStatus(intent?.status),
+      createdAt: iso(intent?.createdAt) ?? new Date().toISOString(),
+      live: intent?.live === true,
+      devMode: intent?.devMode === true,
+      ...(intent?.disclosure ? { disclosure: String(intent.disclosure) } : {}),
+      ...(intent?.checkout && typeof intent.checkout === 'object' && Object.keys(intent.checkout).length
+        ? { checkout: { ...intent.checkout } }
+        : {}),
+    };
+  }
+
+  private orderMatchesForReplay(
+    existingOrder: any,
+    mode: string,
+    amountPaise: number,
+    providerOrderId: string,
+  ): boolean {
+    return Boolean(
+      existingOrder &&
+        String(existingOrder.mode ?? mode) === mode &&
+        Number(existingOrder.amountPaise) === Number(amountPaise) &&
+        String(existingOrder.providerOrderId ?? '') === String(providerOrderId ?? ''),
+    );
+  }
+
+  /**
+   * Build (or replay) the per-ride payment order using the locked ride
+   * financial snapshot preview and the Phase 4.1 provider/intent services.
+   */
+  private async buildPaymentOrder(args: {
+    companyId: string;
+    rideId: string;
+    customerId?: string;
+    riderId?: string;
+    ride: any;
+    mode: string;
+    phase: RidePaymentIntentPhase;
+    now: Date;
+    env: NodeJS.ProcessEnv;
+  }): Promise<Record<string, any>> {
+    const { companyId, rideId, customerId, riderId, ride, mode, phase, now, env } = args;
+
+    if (this.intents) {
+      const existing = await this.intents.findByRideMode(companyId, rideId, mode);
+      if (existing) {
+        if (existing.status === 'paid') {
+          throw new ConflictException({
+            code: 'RIDE_PAYMENT_ALREADY_PAID',
+            message: 'Ride payment is already captured',
+            rideId,
+            mode,
+          });
+        }
+        const ready = await this.intents.createOrderIntent({
+          companyId,
+          rideId,
+          customerId,
+          riderId,
+          mode,
+          phase: existing.phase === 'prepaid' ? 'prepaid' : 'end_of_ride',
+          amountPaise: Number(existing.amountPaise),
+          env,
+          now,
+        });
+        return this.orderFromIntent(ready);
+      }
+    }
+
+    let amountPaise: number;
+    let lockedAmountSource = 'ride_financial_preview';
+    const hasRider = Boolean(
+      String(ride?.assignment?.riderId ?? ride?.riderId ?? '').trim(),
+    );
+    if (phase === 'prepaid' && !hasRider) {
+      const locked = resolveRideLockedFareChargePaise(ride);
+      amountPaise = locked.amountPaise;
+      lockedAmountSource = locked.source;
+    } else {
+      const preview = await this.financials.previewFinancialForRide(ride, {
+        completedAt: now,
+        now,
+        paymentMode: mode,
+        paymentStatus: 'pending',
+      });
+      amountPaise = Number(preview?.totalChargePaise);
+    }
+    if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
+      throw new BadRequestException('Locked ride charge must be a positive integer paise amount');
+    }
+
+    if (this.intents) {
+      const fareSnapshotHash = createHash('sha256')
+        .update(JSON.stringify(ride?.fareSnapshot ?? {}))
+        .digest('hex');
+      const intent = await this.intents.createOrderIntent({
+        companyId,
+        rideId,
+        customerId,
+        riderId,
+        mode,
+        phase,
+        amountPaise,
+        lockedAmountSource,
+        lockedFareSnapshotHash: fareSnapshotHash,
+        receipt: `ride_${rideId}`.slice(0, 40),
+        env,
+        now,
+      });
+      return this.orderFromIntent(intent);
+    }
+
+    // Fallback for direct service construction without the intent model:
+    // still routes through the shared PaymentProvider interface.
+    const existingOrder = ride?.payment?.order;
+    if (
+      resolvePaymentStatus(ride) === 'pending' &&
+      resolvePaymentMode(ride) === mode &&
+      existingOrder &&
+      Number(existingOrder.amountPaise) === amountPaise &&
+      existingOrder.providerOrderId &&
+      String(existingOrder.providerOrderId).startsWith('pending_') === false
+    ) {
+      return {
+        ...existingOrder,
+        rideId,
+        mode,
+        paymentStage: existingOrder.paymentStage ?? phase,
+        phase: existingOrder.phase ?? phase,
+      };
+    }
+    const idempotencyKey = RidePaymentIntentService.idempotencyKeyFor(companyId, rideId, mode, amountPaise);
+    const result = await this.gateway.createOrder({
+      companyId,
+      rideId,
+      mode,
+      amountPaise,
+      receipt: `ride_${rideId}`.slice(0, 40),
+      idempotencyKey,
+      env,
+      now,
+    });
+    const paymentId = RidePaymentIntentService.paymentIdFor(companyId, rideId, mode, amountPaise);
+    return {
+      ...result,
+      paymentId,
+      rideId,
+      mode,
+      paymentStage: phase,
+      phase,
+      status: 'pending',
+      createdAt: now.toISOString(),
+    };
+  }
+
+  private async findIntentForConfirmation(args: {
+    companyId: string;
+    rideId: string;
+    mode?: string;
+    providerOrderId?: string;
+    ride?: any;
+  }): Promise<any | null> {
+    if (!this.intents) return null;
+    const { companyId, rideId, providerOrderId, ride } = args;
+    if (providerOrderId) {
+      const byOrder = await this.intents.findByProviderOrderId(providerOrderId);
+      if (byOrder && String(byOrder.companyId) === companyId && String(byOrder.rideId) === rideId) {
+        return byOrder;
+      }
+    }
+    const rawMode =
+      args.mode ??
+      String(ride?.payment?.mode ?? ride?.paymentMode ?? '').trim().toLowerCase();
+    if (!rawMode) return null;
+    try {
+      normalizeRidePaymentMode(rawMode);
+    } catch {
+      return null;
+    }
+    return this.intents.findByRideMode(companyId, rideId, rawMode);
+  }
+
+  private async markIntentPaid(
+    intent: any,
+    input: {
+      providerPaymentId?: string;
+      paymentReference?: string;
+      providerOrderId?: string;
+      paymentId?: string;
+      paidAt?: Date;
+      now?: Date;
+    },
+  ): Promise<any | null> {
+    if (!intent || !this.intents) return null;
+    return this.intents.markIntentPaid(intent, {
+      providerPaymentId: input.providerPaymentId,
+      paymentReference: input.paymentReference,
+      providerOrderId: input.providerOrderId,
+      now: input.paidAt ?? input.now,
+    });
+  }
+
+  private async ensurePaidIntentForConfirmation(args: {
+    companyId: string;
+    rideId: string;
+    customerId?: string;
+    riderId?: string;
+    mode: string;
+    phase: RidePaymentIntentPhase;
+    amountPaise: number;
+    provider?: string;
+    providerOrderId?: string;
+    providerPaymentId?: string;
+    paymentReference?: string;
+    devMode?: boolean;
+    live?: boolean;
+    gatewayMode?: 'dev' | 'test' | 'live';
+    disclosure?: string;
+    intent?: any;
+    paidAt?: Date;
+    env?: NodeJS.ProcessEnv;
+  }): Promise<any | null> {
+    if (!this.intents) return null;
+    const existing =
+      args.intent ??
+      (await this.findIntentForConfirmation({
+        companyId: args.companyId,
+        rideId: args.rideId,
+        mode: args.mode,
+        providerOrderId: args.providerOrderId,
+      }));
+    if (existing) {
+      if (Number(existing.amountPaise) !== args.amountPaise) {
+        throw paymentAmountMismatch(
+          'LOCKED_AMOUNT_MISMATCH',
+          `Payment amount ${args.amountPaise} does not match the locked payment intent amount ${existing.amountPaise}`,
+          { rideId: args.rideId, expectedAmountPaise: Number(existing.amountPaise), receivedAmountPaise: args.amountPaise },
+        );
+      }
+      return this.markIntentPaid(existing, {
+        providerPaymentId: args.providerPaymentId,
+        paymentReference: args.paymentReference ?? args.providerPaymentId,
+        providerOrderId: args.providerOrderId,
+        paidAt: args.paidAt,
+        now: args.paidAt,
+      });
+    }
+    return this.intents.recordPaidIntent({
+      companyId: args.companyId,
+      rideId: args.rideId,
+      customerId: args.customerId,
+      riderId: args.riderId,
+      mode: args.mode,
+      phase: args.phase,
+      amountPaise: args.amountPaise,
+      provider: args.provider,
+      providerOrderId: args.providerOrderId,
+      providerPaymentId: args.providerPaymentId,
+      paymentReference: args.paymentReference ?? args.providerPaymentId,
+      devMode: args.devMode,
+      live: args.live,
+      gatewayMode: args.gatewayMode,
+      disclosure: args.disclosure,
+      env: args.env,
+      now: args.paidAt,
+    });
+  }
+
   private async completeWithPayment(input: CompleteWithPaymentInput): Promise<CompleteWithPaymentResult> {
     const patch = {
       paymentMode: input.mode,
@@ -411,7 +763,7 @@ export class RidePaymentService {
         actor: input.actor,
         reasonCode: input.reasonCode,
         note: input.note,
-        completedAt: input.paidAt,
+        completedAt: input.completedAt ?? input.paidAt,
         now: input.now,
         env: input.env,
         patch,
@@ -523,6 +875,62 @@ export class RidePaymentService {
         await this.ensureCompletionLedger(financial, { now, actorId: riderId });
         return toRidePaymentStatusDto(ride, financial);
       }
+
+      // Prepaid payment captured while the ride was active: after drop OTP
+      // moves the ride to payment_pending, complete it once using the already
+      // captured prepaid funds (no second order/charge).
+      if (status === 'payment_pending' && resolvePaymentStatus(ride) === 'paid') {
+        const paidMode = resolvePaymentMode(ride);
+        if (paidMode && isOnlinePaymentMode(paidMode)) {
+          if (paidMode !== mode) {
+            throw new ConflictException({
+              code: 'RIDE_PAYMENT_ALREADY_PAID',
+              message: `Ride payment is already completed with mode ${paidMode}`,
+              rideId,
+              mode: paidMode,
+              requestedMode: mode,
+            });
+          }
+          const existingPayment: Record<string, any> =
+            ride.payment && typeof ride.payment === 'object' ? ride.payment : {};
+          const amountDue = resolveAmountDuePaise(ride);
+          const amountPaid = resolveAmountPaidPaise(ride) || amountDue;
+          const paidAt = parseOptionalDate(existingPayment.paidAt) ?? now;
+          const payment: Record<string, any> = {
+            ...existingPayment,
+            mode: paidMode,
+            status: 'paid',
+            amountDuePaise: amountDue,
+            amountPaidPaise: amountPaid,
+            paidAt: paidAt.toISOString(),
+            prepaid: true,
+            phase: 'prepaid',
+          };
+          try {
+            const outcome = await this.completeWithPayment({
+              companyId,
+              rideId,
+              mode: paidMode,
+              payment,
+              amountDuePaise: amountDue,
+              amountPaidPaise: amountPaid,
+              paidAt,
+              completedAt: now,
+              now,
+              env,
+              actor: { type: 'rider', id: riderId },
+              actorId: riderId,
+              reasonCode: 'PREPAID_PAYMENT_APPLIED',
+              note: 'Ride completed using prepaid online payment',
+            });
+            return toRidePaymentStatusDto(outcome.ride, outcome.financial);
+          } catch (error) {
+            if (isRetryableRideConflict(error) && attempt < 2) continue;
+            throw error;
+          }
+        }
+      }
+
       if (status !== 'payment_pending') {
         throw new ConflictException({
           code: 'RIDE_INVALID_TRANSITION',
@@ -653,33 +1061,31 @@ export class RidePaymentService {
         }
       }
 
-      // online / company_qr -> pending state + dev pending order (prod fail-closed).
+      // online / company_qr -> pending state via shared PaymentProvider intent
+      // (provider/credential failures fail closed before any ride update).
       assertRidePaymentSettlementGate(mode, env);
-      const preview = await this.financials.previewFinancialForRide(ride, {
-        completedAt: now,
-        now,
-        paymentMode: mode,
-        paymentStatus: 'pending',
-      });
-      const totalChargePaise = preview.totalChargePaise;
-      const rawOrder: RidePaymentPendingOrder = buildDevRidePaymentOrder({
+      const existingPayment: Record<string, any> =
+        ride.payment && typeof ride.payment === 'object' ? ride.payment : {};
+      const phase: RidePaymentIntentPhase =
+        existingPayment.phase === 'prepaid' || existingPayment.prepaid === true
+          ? 'prepaid'
+          : 'end_of_ride';
+      const order = await this.buildPaymentOrder({
         companyId,
         rideId,
+        riderId,
+        ride,
         mode,
-        amountPaise: totalChargePaise,
+        phase,
         now,
         env,
       });
-      const order = { ...rawOrder, rideId, mode };
-      const existingPayment: Record<string, any> =
-        ride.payment && typeof ride.payment === 'object' ? ride.payment : {};
+      const totalChargePaise = Math.max(0, Math.trunc(Number(order.amountPaise) || 0));
       const existingOrder = existingPayment.order;
       if (
         String(ride.paymentStatus ?? '').toLowerCase() === 'pending' &&
         resolvePaymentMode(ride) === mode &&
-        existingOrder &&
-        Number(existingOrder.amountPaise) === totalChargePaise &&
-        String(existingOrder.providerOrderId) === order.providerOrderId
+        this.orderMatchesForReplay(existingOrder, mode, totalChargePaise, order.providerOrderId)
       ) {
         return toRidePaymentStatusDto(ride);
       }
@@ -701,6 +1107,9 @@ export class RidePaymentService {
         live: order.live,
         devMode: order.devMode,
         disclosure: order.disclosure,
+        ...(order.intentId ? { intentId: order.intentId } : {}),
+        phase: order.paymentStage ?? phase,
+        ...(order.paymentStage === 'prepaid' ? { prepaid: true } : {}),
       };
       if (existingPayment.mode !== mode) delete payment.qr;
       delete payment.paidAt;
@@ -730,8 +1139,10 @@ export class RidePaymentService {
             status: 'pending',
             amountDuePaise: totalChargePaise,
             paymentId: order.paymentId,
+            ...(order.intentId ? { intentId: order.intentId } : {}),
             providerOrderId: order.providerOrderId,
             provider: order.provider,
+            paymentStage: order.paymentStage ?? phase,
             devMode: order.devMode,
             live: order.live,
             disclosure: order.disclosure,
@@ -892,8 +1303,11 @@ export class RidePaymentService {
   }
 
   /**
-   * Customer-side online payment order for the locked ride charge. Amount is
-   * always derived from the ride snapshot; client-supplied amounts are not accepted.
+   * Customer-side online payment order/intent for the locked ride charge.
+   * Amount is always derived server-side from the ride financial/fare snapshot
+   * (`RidePaymentIntent` amount lock); client-supplied amounts are rejected.
+   * Supports end-of-ride (`payment_pending`) and prepaid (`prepaid: true`)
+   * order creation while the ride is active/searching.
    */
   async createPaymentOrder(
     customer: RideCustomerPrincipal,
@@ -903,6 +1317,7 @@ export class RidePaymentService {
   ): Promise<Record<string, any>> {
     const { companyId, customerId } = this.customerIdentity(customer);
     const rideId = clean(rideIdInput, 'rideId');
+    this.assertNoClientSuppliedAmount(dto);
     const mode = normalizeRidePaymentMode(dto?.mode ?? 'online');
     if (!isOnlinePaymentMode(mode)) {
       throw new UnprocessableEntityException({
@@ -912,6 +1327,11 @@ export class RidePaymentService {
         mode,
       });
     }
+    const requestedPhase: RidePaymentIntentPhase =
+      (dto as any)?.prepaid === true ||
+      String((dto as any)?.stage ?? (dto as any)?.phase ?? '').trim().toLowerCase() === 'prepaid'
+        ? 'prepaid'
+        : 'end_of_ride';
     const now = normalizeNow(options.now);
     const env = options.env ?? process.env;
 
@@ -926,7 +1346,17 @@ export class RidePaymentService {
           mode: resolvePaymentMode(ride) ?? null,
         });
       }
-      if (status !== 'payment_pending') {
+      if (requestedPhase === 'prepaid') {
+        if (!PREPAID_ELIGIBLE_RIDE_STATUSES.has(status)) {
+          throw new ConflictException({
+            code: 'RIDE_INVALID_TRANSITION',
+            reasonCode: 'PREPAID_NOT_ALLOWED',
+            message: `Ride status '${status}' cannot create a prepaid payment order`,
+            rideId,
+            status,
+          });
+        }
+      } else if (status !== 'payment_pending') {
         throw new ConflictException({
           code: 'RIDE_INVALID_TRANSITION',
           reasonCode: 'PAYMENT_NOT_PENDING',
@@ -938,29 +1368,27 @@ export class RidePaymentService {
 
       assertRidePaymentModeAllowed(ride, mode);
       assertRidePaymentSettlementGate(mode, env);
-      const preview = await this.financials.previewFinancialForRide(ride, {
-        completedAt: now,
-        now,
-        paymentMode: mode,
-        paymentStatus: 'pending',
-      });
-      const totalChargePaise = preview.totalChargePaise;
-      const rawOrder: RidePaymentPendingOrder = buildDevRidePaymentOrder({
+      const existingPayment: Record<string, any> =
+        ride.payment && typeof ride.payment === 'object' ? ride.payment : {};
+      const phase: RidePaymentIntentPhase =
+        existingPayment.phase === 'prepaid' || existingPayment.prepaid === true
+          ? 'prepaid'
+          : requestedPhase;
+      const order = await this.buildPaymentOrder({
         companyId,
         rideId,
+        customerId,
+        ride,
         mode,
-        amountPaise: totalChargePaise,
+        phase,
         now,
         env,
       });
-      const order = { ...rawOrder, rideId, mode };
-      const existingPayment: Record<string, any> =
-        ride.payment && typeof ride.payment === 'object' ? ride.payment : {};
+      const totalChargePaise = Math.max(0, Math.trunc(Number(order.amountPaise) || 0));
       if (
         resolvePaymentMode(ride) === mode &&
         existingPayment.order &&
-        Number(existingPayment.order.amountPaise) === totalChargePaise &&
-        String(existingPayment.order.providerOrderId) === order.providerOrderId
+        this.orderMatchesForReplay(existingPayment.order, mode, totalChargePaise, order.providerOrderId)
       ) {
         return toRidePaymentOrderDto(existingPayment.order, rideId);
       }
@@ -982,7 +1410,11 @@ export class RidePaymentService {
         live: order.live,
         devMode: order.devMode,
         disclosure: order.disclosure,
+        ...(order.intentId ? { intentId: order.intentId } : {}),
+        phase: order.paymentStage ?? phase,
       };
+      if (order.paymentStage === 'prepaid') payment.prepaid = true;
+      else delete payment.prepaid;
       if (existingPayment.mode !== mode) delete payment.qr;
       delete payment.paidAt;
       delete payment.paymentReference;
@@ -997,6 +1429,7 @@ export class RidePaymentService {
           amountDuePaise: totalChargePaise,
           amountPaidPaise: 0,
           now,
+          expectedStatus: status,
         });
         await this.writeAudit({
           companyId,
@@ -1011,8 +1444,11 @@ export class RidePaymentService {
             status: 'pending',
             amountPaise: totalChargePaise,
             paymentId: order.paymentId,
+            ...(order.intentId ? { intentId: order.intentId } : {}),
             providerOrderId: order.providerOrderId,
             provider: order.provider,
+            paymentStage: order.paymentStage ?? phase,
+            prepaid: order.paymentStage === 'prepaid',
             devMode: order.devMode,
             live: order.live,
             disclosure: order.disclosure,
@@ -1031,6 +1467,16 @@ export class RidePaymentService {
       rideId,
       mode,
     });
+  }
+
+  /** Explicit prepaid payment order/intent helper (Phase 4.1). */
+  createPrepaidPaymentOrder(
+    customer: RideCustomerPrincipal,
+    rideIdInput: string,
+    dto: RidePaymentOrderRequestDto | Record<string, any> = {},
+    options: RidePaymentOptions = {},
+  ): Promise<Record<string, any>> {
+    return this.createPaymentOrder(customer, rideIdInput, { ...(dto || {}), prepaid: true }, options);
   }
 
   /** Customer payment status / receipt reference / QR for one ride. */
@@ -1059,9 +1505,11 @@ export class RidePaymentService {
 
   /**
    * Idempotent online/company_qr payment confirmation (gateway webhook hook).
-   * Validates amount/currency/order against the locked ride charge, completes
-   * the ride once, posts ledger entries once, and replays safely if the ride is
-   * already completed or the confirmation arrives before mode selection.
+   * Validates amount/currency/order against the locked ride charge and payment
+   * intent, completes the ride once (or records a prepaid payment without
+   * completing an in-progress ride), posts ledger entries once, and replays
+   * safely if the ride is already completed/paid or confirmation arrives before
+   * mode selection.
    */
   async confirmOnlinePayment(
     input: ConfirmRideOnlinePaymentInput,
@@ -1094,6 +1542,22 @@ export class RidePaymentService {
         throw new NotFoundException({ code: 'RIDE_NOT_FOUND', message: 'Ride not found', rideId });
       }
       const status = String(ride.status ?? '');
+      const storedPayment: Record<string, any> =
+        ride.payment && typeof ride.payment === 'object' ? ride.payment : {};
+      const modeForIntent =
+        incomingMode ??
+        (isOnlinePaymentMode(storedPayment.mode)
+          ? normalizeRidePaymentMode(storedPayment.mode)
+          : isOnlinePaymentMode(ride.paymentMode)
+            ? normalizeRidePaymentMode(ride.paymentMode)
+            : undefined);
+      const intent = await this.findIntentForConfirmation({
+        companyId,
+        rideId,
+        mode: modeForIntent,
+        providerOrderId: input.providerOrderId,
+        ride,
+      });
 
       if (status === 'completed') {
         const settledMode = resolvePaymentMode(ride);
@@ -1118,7 +1582,31 @@ export class RidePaymentService {
         }
         const financial = await this.ensureFinancial(ride, { now, env });
         const expected = Number(financial?.totalChargePaise ?? resolveAmountDuePaise(ride, financial));
-        this.assertConfirmedPayment(input, expected, ride);
+        this.assertConfirmedPayment(input, expected, ride, intent);
+        await this.ensurePaidIntentForConfirmation({
+          companyId,
+          rideId,
+          customerId: ride.customerId,
+          riderId: ride.assignment?.riderId,
+          mode: settledMode,
+          phase:
+            intent?.phase === 'prepaid' || storedPayment.prepaid === true || storedPayment.phase === 'prepaid'
+              ? 'prepaid'
+              : 'end_of_ride',
+          amountPaise: expected,
+          provider: storedPayment.provider ?? intent?.provider ?? 'payment_provider',
+          providerOrderId:
+            input.providerOrderId ?? storedPayment.order?.providerOrderId ?? intent?.providerOrderId,
+          providerPaymentId: input.providerPaymentId,
+          paymentReference: input.providerPaymentId ?? storedPayment.paymentReference,
+          devMode: storedPayment.devMode ?? intent?.devMode,
+          live: storedPayment.live ?? intent?.live,
+          gatewayMode: intent?.gatewayMode,
+          disclosure: storedPayment.disclosure ?? intent?.disclosure,
+          intent,
+          paidAt,
+          env,
+        });
         const ledgerResult = await this.ensureCompletionLedger(financial, {
           now,
           actorId,
@@ -1134,14 +1622,203 @@ export class RidePaymentService {
         };
       }
 
+      const prepaidContext =
+        intent?.phase === 'prepaid' ||
+        storedPayment.prepaid === true ||
+        storedPayment.phase === 'prepaid';
+
+      // Prepaid payment: confirm capture while the ride is still active or
+      // searching, without transitioning/completing the ride yet.
       if (status !== 'payment_pending') {
-        throw new ConflictException({
-          code: 'RIDE_INVALID_TRANSITION',
-          reasonCode: 'PAYMENT_NOT_PENDING',
-          message: `Ride status '${status}' cannot confirm an online payment; expected 'payment_pending' or 'completed'`,
+        if (!prepaidContext || !PREPAID_ELIGIBLE_RIDE_STATUSES.has(status)) {
+          throw new ConflictException({
+            code: 'RIDE_INVALID_TRANSITION',
+            reasonCode: 'PAYMENT_NOT_PENDING',
+            message: `Ride status '${status}' cannot confirm an online payment; expected 'payment_pending' or 'completed'`,
+            rideId,
+            status,
+          });
+        }
+        const mode =
+          incomingMode ??
+          (intent && isOnlinePaymentMode(intent.mode)
+            ? normalizeRidePaymentMode(intent.mode)
+            : isOnlinePaymentMode(storedPayment.mode)
+              ? normalizeRidePaymentMode(storedPayment.mode)
+              : isOnlinePaymentMode(ride.paymentMode)
+                ? normalizeRidePaymentMode(ride.paymentMode)
+                : 'online');
+        if (!isOnlinePaymentMode(mode)) {
+          throw new UnprocessableEntityException({
+            code: 'RIDE_PAYMENT_MODE_NOT_ALLOWED',
+            reasonCode: 'ONLINE_MODE_REQUIRED',
+            message: 'Only online/company_qr payments can be confirmed via gateway',
+            mode,
+          });
+        }
+        if (intent && isOnlinePaymentMode(intent.mode) && String(intent.mode) !== mode) {
+          throw new UnprocessableEntityException({
+            code: 'RIDE_PAYMENT_MODE_NOT_ALLOWED',
+            reasonCode: 'PAYMENT_MODE_CONFLICT',
+            message: `Prepaid payment intent is for mode ${intent.mode}`,
+            rideId,
+            mode,
+            expectedMode: String(intent.mode),
+          });
+        }
+        assertRidePaymentModeAllowed(ride, mode);
+        const expected = Number(intent?.amountPaise ?? resolveAmountDuePaise(ride));
+        if (!Number.isSafeInteger(expected) || expected <= 0) {
+          throw paymentAmountMismatch('LOCKED_AMOUNT_INVALID', 'Locked prepaid amount is invalid', {
+            rideId,
+            expectedAmountPaise: expected,
+          });
+        }
+        this.assertConfirmedPayment(input, expected, ride, intent);
+
+        if (resolvePaymentStatus(ride) === 'paid') {
+          const settledMode = resolvePaymentMode(ride);
+          if (settledMode && settledMode !== mode) {
+            throw new ConflictException({
+              code: 'RIDE_PAYMENT_ALREADY_PAID',
+              reasonCode: 'PAYMENT_MODE_CONFLICT',
+              message: `Ride payment is already captured with mode ${settledMode}`,
+              rideId,
+              mode: settledMode,
+              requestedMode: mode,
+            });
+          }
+          await this.ensurePaidIntentForConfirmation({
+            companyId,
+            rideId,
+            customerId: ride.customerId,
+            riderId: ride.assignment?.riderId,
+            mode,
+            phase: 'prepaid',
+            amountPaise: expected,
+            provider: storedPayment.provider ?? intent?.provider ?? 'payment_provider',
+            providerOrderId:
+              input.providerOrderId ?? storedPayment.order?.providerOrderId ?? intent?.providerOrderId,
+            providerPaymentId: input.providerPaymentId,
+            paymentReference: input.providerPaymentId ?? storedPayment.paymentReference,
+            devMode: storedPayment.devMode ?? intent?.devMode,
+            live: storedPayment.live ?? intent?.live,
+            gatewayMode: intent?.gatewayMode,
+            disclosure: storedPayment.disclosure ?? intent?.disclosure,
+            intent,
+            paidAt: parseOptionalDate(storedPayment.paidAt) ?? paidAt,
+            env,
+          });
+          return {
+            ...toRidePaymentStatusDto(ride),
+            replayed: true,
+            completed: false,
+            financial: null,
+            ride,
+            ledger: null,
+          };
+        }
+
+        const paymentReference =
+          input.providerPaymentId ??
+          input.paymentId ??
+          storedPayment.paymentReference ??
+          storedPayment.paymentId ??
+          storedPayment.providerOrderId;
+        const payment: Record<string, any> = {
+          ...storedPayment,
+          mode,
+          status: 'paid',
+          amountDuePaise: expected,
+          amountPaidPaise: expected,
+          selectedAt: storedPayment.selectedAt ?? now.toISOString(),
+          paidAt: paidAt.toISOString(),
+          prepaid: true,
+          phase: 'prepaid',
+          ...(paymentReference ? { paymentReference: String(paymentReference) } : {}),
+          ...(input.providerPaymentId ? { providerPaymentId: String(input.providerPaymentId) } : {}),
+          ...(input.providerOrderId ? { providerOrderId: String(input.providerOrderId) } : {}),
+          ...(input.paymentId ? { paymentId: String(input.paymentId) } : {}),
+          ...(intent?.intentId ? { intentId: String(intent.intentId) } : {}),
+          confirmedByWebhook: true,
+        };
+        delete payment.confirmedCashReceived;
+        delete payment.cashCollectedPaise;
+
+        const version = Number.isFinite(Number(ride.version)) ? Number(ride.version) : 0;
+        const updated = await findOneAndUpdateLean(
+          this.rides,
+          { companyId, rideId, status, version },
+          {
+            $set: {
+              paymentMode: mode,
+              paymentStatus: 'paid',
+              payment,
+              amountDuePaise: expected,
+              amountPaidPaise: expected,
+              paidAt,
+              version: version + 1,
+            },
+          },
+          { new: true },
+        );
+        if (!updated) {
+          if (attempt < 2) continue;
+          throw new ConflictException({
+            code: 'RIDE_INVALID_TRANSITION',
+            reasonCode: 'RIDE_CHANGED',
+            message: 'Ride changed while recording the prepaid payment; refresh and retry',
+            rideId,
+          });
+        }
+        await this.ensurePaidIntentForConfirmation({
+          companyId,
           rideId,
-          status,
+          customerId: ride.customerId,
+          riderId: ride.assignment?.riderId,
+          mode,
+          phase: 'prepaid',
+          amountPaise: expected,
+          provider: storedPayment.provider ?? intent?.provider ?? 'payment_provider',
+          providerOrderId:
+            input.providerOrderId ?? storedPayment.order?.providerOrderId ?? intent?.providerOrderId,
+          providerPaymentId: input.providerPaymentId,
+          paymentReference,
+          devMode: storedPayment.devMode ?? intent?.devMode,
+          live: storedPayment.live ?? intent?.live,
+          gatewayMode: intent?.gatewayMode,
+          disclosure: storedPayment.disclosure ?? intent?.disclosure,
+          intent,
+          paidAt,
+          env,
         });
+        await this.writeAudit({
+          companyId,
+          actorId,
+          action: 'rides.payment.prepaid_confirmed',
+          entity: 'rides.payment',
+          entityId: rideId,
+          after: {
+            rideId,
+            mode,
+            status: 'paid',
+            prepaid: true,
+            amountDuePaise: expected,
+            amountPaidPaise: expected,
+            paymentReference: payment.paymentReference ?? null,
+            providerOrderId: payment.providerOrderId ?? input.providerOrderId ?? null,
+            intentId: intent?.intentId ?? payment.intentId ?? null,
+            paidAt: paidAt.toISOString(),
+          },
+        });
+        return {
+          ...toRidePaymentStatusDto(updated),
+          replayed: false,
+          completed: false,
+          financial: null,
+          ride: updated,
+          ledger: null,
+        };
       }
 
       const mode =
@@ -1166,11 +1843,20 @@ export class RidePaymentService {
         paymentMode: mode,
         paymentStatus: 'paid',
       });
-      const expected = preview.totalChargePaise;
-      this.assertConfirmedPayment(input, expected, ride);
+      const expected = intent ? Number(intent.amountPaise) : preview.totalChargePaise;
+      if (intent && Number(intent.amountPaise) !== preview.totalChargePaise) {
+        throw paymentAmountMismatch(
+          'LOCKED_AMOUNT_MISMATCH',
+          `Payment intent amount ${intent.amountPaise} does not match the locked ride charge ${preview.totalChargePaise}`,
+          {
+            rideId,
+            expectedAmountPaise: preview.totalChargePaise,
+            lockedIntentAmountPaise: Number(intent.amountPaise),
+          },
+        );
+      }
+      this.assertConfirmedPayment(input, expected, ride, intent);
 
-      const storedPayment: Record<string, any> =
-        ride.payment && typeof ride.payment === 'object' ? ride.payment : {};
       const paymentReference =
         input.providerPaymentId ??
         input.paymentId ??
@@ -1189,6 +1875,8 @@ export class RidePaymentService {
         ...(input.providerPaymentId ? { providerPaymentId: String(input.providerPaymentId) } : {}),
         ...(input.providerOrderId ? { providerOrderId: String(input.providerOrderId) } : {}),
         ...(input.paymentId ? { paymentId: String(input.paymentId) } : {}),
+        ...(intent?.intentId ? { intentId: String(intent.intentId) } : storedPayment.intentId ? { intentId: storedPayment.intentId } : {}),
+        ...(intent?.phase === 'prepaid' || prepaidContext ? { prepaid: true, phase: 'prepaid' } : {}),
         confirmedByWebhook: true,
       };
       delete payment.confirmedCashReceived;
@@ -1211,6 +1899,27 @@ export class RidePaymentService {
           note: 'Online payment confirmed; ride completed',
           session: input.session,
         });
+        await this.ensurePaidIntentForConfirmation({
+          companyId,
+          rideId,
+          customerId: ride.customerId,
+          riderId: ride.assignment?.riderId,
+          mode,
+          phase: intent?.phase === 'prepaid' || prepaidContext ? 'prepaid' : 'end_of_ride',
+          amountPaise: expected,
+          provider: storedPayment.provider ?? intent?.provider ?? 'payment_provider',
+          providerOrderId:
+            input.providerOrderId ?? storedPayment.order?.providerOrderId ?? intent?.providerOrderId,
+          providerPaymentId: input.providerPaymentId,
+          paymentReference,
+          devMode: storedPayment.devMode ?? intent?.devMode,
+          live: storedPayment.live ?? intent?.live,
+          gatewayMode: intent?.gatewayMode,
+          disclosure: storedPayment.disclosure ?? intent?.disclosure,
+          intent,
+          paidAt,
+          env,
+        });
         return {
           ...toRidePaymentStatusDto(outcome.ride, outcome.financial),
           replayed: outcome.replayed,
@@ -1232,7 +1941,12 @@ export class RidePaymentService {
     });
   }
 
-  private assertConfirmedPayment(input: ConfirmRideOnlinePaymentInput, expectedAmountPaise: number, ride: any): void {
+  private assertConfirmedPayment(
+    input: ConfirmRideOnlinePaymentInput,
+    expectedAmountPaise: number,
+    ride: any,
+    intent?: any | null,
+  ): void {
     const actualAmount = Number(input?.amountPaise);
     if (!Number.isSafeInteger(actualAmount) || actualAmount !== expectedAmountPaise) {
       throw paymentAmountMismatch(
@@ -1254,21 +1968,23 @@ export class RidePaymentService {
       });
     }
     const storedOrder = ride?.payment?.order;
+    const expectedProviderOrderId = storedOrder?.providerOrderId ?? intent?.providerOrderId;
     if (
       input?.providerOrderId &&
-      storedOrder?.providerOrderId &&
-      String(input.providerOrderId) !== String(storedOrder.providerOrderId)
+      expectedProviderOrderId &&
+      String(input.providerOrderId) !== String(expectedProviderOrderId)
     ) {
       throw paymentAmountMismatch('ORDER_MISMATCH', 'Payment order does not match the ride payment order', {
         rideId: String(ride?.rideId ?? input.rideId ?? ''),
-        expectedProviderOrderId: String(storedOrder.providerOrderId),
+        expectedProviderOrderId: String(expectedProviderOrderId),
         receivedProviderOrderId: String(input.providerOrderId),
       });
     }
-    if (input?.paymentId && ride?.payment?.paymentId && String(input.paymentId) !== String(ride.payment.paymentId)) {
+    const expectedPaymentId = ride?.payment?.paymentId ?? intent?.paymentId;
+    if (input?.paymentId && expectedPaymentId && String(input.paymentId) !== String(expectedPaymentId)) {
       throw paymentAmountMismatch('ORDER_MISMATCH', 'Payment id does not match the ride payment order', {
         rideId: String(ride?.rideId ?? input.rideId ?? ''),
-        expectedPaymentId: String(ride.payment.paymentId),
+        expectedPaymentId: String(expectedPaymentId),
         receivedPaymentId: String(input.paymentId),
       });
     }

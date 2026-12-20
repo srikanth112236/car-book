@@ -7,12 +7,15 @@ import { Ride, RideSchema } from '../rides/schemas/ride.schema';
 import { RideIdempotencyModule } from '../idempotency/ride-idempotency.module';
 import { RideDailyCounter, RideDailyCounterSchema } from './schemas/ride-daily-counter.schema';
 import { RideFinancial, RideFinancialSchema } from './schemas/ride-financial.schema';
+import { RidePaymentIntent, RidePaymentIntentSchema } from './schemas/ride-payment-intent.schema';
 import { MobilityLedgerEntry, MobilityLedgerEntrySchema } from './schemas/mobility-ledger-entry.schema';
 import { RiderComplianceState, RiderComplianceStateSchema } from '../compliance/schemas/rider-compliance-state.schema';
 import { RideComplianceModule } from '../compliance/ride-compliance.module';
 import { RideFinancialService } from './ride-financial.service';
 import { MobilityLedgerService } from './mobility-ledger.service';
 import { RidePaymentService } from './ride-payment.service';
+import { RidePaymentIntentService } from './ride-payment-intent.service';
+import { RidesPaymentProviderService } from './ride-payment-provider.service';
 import { RideRefundService } from './ride-refund.service';
 import { RideFinanceSummaryService } from './ride-finance-summary.service';
 import { RideLedgerReconciliationService } from './ride-ledger-reconciliation.service';
@@ -24,6 +27,7 @@ import { RideLedgerAdminController } from './ride-ledger-admin.controller';
     RideComplianceModule,
     MongooseModule.forFeature([
       { name: RideFinancial.name, schema: RideFinancialSchema },
+      { name: RidePaymentIntent.name, schema: RidePaymentIntentSchema },
       { name: RideDailyCounter.name, schema: RideDailyCounterSchema },
       { name: MobilityLedgerEntry.name, schema: MobilityLedgerEntrySchema },
       { name: RiderComplianceState.name, schema: RiderComplianceStateSchema },
@@ -35,6 +39,8 @@ import { RideLedgerAdminController } from './ride-ledger-admin.controller';
   ],
   controllers: [RideLedgerAdminController],
   providers: [
+    RidesPaymentProviderService,
+    RidePaymentIntentService,
     RideFinancialService,
     MobilityLedgerService,
     RidePaymentService,
@@ -43,6 +49,8 @@ import { RideLedgerAdminController } from './ride-ledger-admin.controller';
     RideLedgerReconciliationService,
   ],
   exports: [
+    RidesPaymentProviderService,
+    RidePaymentIntentService,
     RideFinancialService,
     MobilityLedgerService,
     RidePaymentService,

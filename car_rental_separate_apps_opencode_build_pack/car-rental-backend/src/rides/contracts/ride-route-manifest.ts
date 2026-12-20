@@ -129,10 +129,10 @@ export const RIDE_ROUTES: RideRouteContract[] = [
   },
   {
     method: 'POST', path: `${CUSTOMER}/{id}/payment/order`, tag: 'rides-customer', auth: 'customerBearer',
-    operationId: 'ridesCustomerPaymentOrder', summary: 'Create an online payment order for the locked ride charge',
+    operationId: 'ridesCustomerPaymentOrder', summary: 'Create an online payment order/intent for the locked ride charge (end-of-ride or prepaid)',
     requestDto: 'RidePaymentOrderRequestDto', responseDto: 'RidePaymentOrderDto',
     successStatus: 201, idempotency: 'required',
-    notes: 'Amount is always taken from the immutable ride fare snapshot; client-sent amounts are rejected.',
+    notes: 'Amount is always taken server-side from the ride financial/fare snapshot and locked on the per-ride payment intent; client-sent amount fields are rejected. prepaid=true allows order creation before drop; provider comes from RIDES_GATEWAY_PROVIDER (dev non-prod only / razorpay; prod fail-closed).',
   },
   {
     method: 'GET', path: `${CUSTOMER}/{id}/payment`, tag: 'rides-customer', auth: 'customerBearer',

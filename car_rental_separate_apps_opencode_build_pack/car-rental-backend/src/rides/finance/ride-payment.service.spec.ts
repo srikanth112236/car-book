@@ -71,6 +71,13 @@ function buildHarness() {
     name: 'ride_financials',
     unique: [{ fields: ['rideId'] }],
   });
+  const paymentIntents = createInMemoryModel({
+    name: 'ride_payment_intents',
+    unique: [
+      { name: 'ux_ride_payment_intents_intent_id', fields: ['intentId'] },
+      { name: 'ux_ride_payment_intents_company_ride_mode', fields: ['companyId', 'rideId', 'mode'] },
+    ],
+  });
   const counters = createInMemoryModel({
     name: 'ride_daily_counters',
     unique: [{ name: 'ux_ride_daily_counters_rider_day', fields: ['riderId', 'istDayKey'] }],
@@ -109,12 +116,14 @@ function buildHarness() {
     financialService,
     ledgerService,
     audit as any,
+    paymentIntents.model,
   );
   return {
     paymentService,
     financialService,
     ledgerService,
     financials,
+    paymentIntents,
     counters,
     rides,
     assignments,
