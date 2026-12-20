@@ -5,12 +5,14 @@ import {
   HttpCode,
   Param,
   Post,
+  Query,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Public } from '../../common/decorators/auth.decorators';
 import { RIDES_FEATURE_FLAGS } from '../contracts/ride-domain';
+import { PageQueryDto } from '../contracts/common.dto';
 import { RideCancelRequestDto } from '../contracts/ride.dto';
 import {
   RideArrivalDto,
@@ -21,6 +23,7 @@ import {
 } from '../contracts/rider-ride.dto';
 import { RideTripService } from '../trip/ride-trip.service';
 import { RidePaymentService } from '../finance/ride-payment.service';
+import { RideFinanceSummaryService } from '../finance/ride-finance-summary.service';
 import { RideContractHeadersInterceptor } from '../contracts/ride-contract-headers.interceptor';
 import { RideIdempotencyInterceptor } from '../idempotency/ride-idempotency.interceptor';
 import { RequireRideFlag, RidesFeatureGuard } from '../security/rides-feature-flags';
@@ -57,6 +60,7 @@ export class RideRiderController {
     private readonly cancelService: RideCancelService,
     private readonly tripService: RideTripService,
     private readonly paymentService: RidePaymentService,
+    private readonly financeSummaryService: RideFinanceSummaryService,
   ) {}
 
   @Get('offers')
@@ -94,6 +98,19 @@ export class RideRiderController {
   @Get('active')
   active(@CurrentRideRider() rider: RideRiderPrincipal) {
     return this.riderService.getActiveRide(rider);
+  }
+
+  @Get('finance/summary')
+  financeSummary(@CurrentRideRider() rider: RideRiderPrincipal) {
+    return this.financeSummaryService.getFinanceSummary(rider);
+  }
+
+  @Get('ledger')
+  ledger(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Query() query: PageQueryDto,
+  ) {
+    return this.financeSummaryService.listLedger(rider, query);
   }
 
   @Post(':id/arrived-pickup')

@@ -118,6 +118,8 @@ export class RiderFinanceSummaryDto {
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) rollingWindowRides?: number;
   @ApiProperty({ enum: ['standard', 'online_only'] })
   @IsString() @IsIn(['standard', 'online_only']) paymentPolicy: string;
+  @ApiPropertyOptional({ enum: ['FULL', 'ONLINE_ONLY'] })
+  @IsOptional() @IsString() @IsIn(['FULL', 'ONLINE_ONLY']) paymentPolicyLabel?: string;
   @ApiPropertyOptional() @IsOptional() @IsObject() duesCaps?: Record<string, any>;
   @ApiPropertyOptional() @IsOptional() @IsObject() instantPayout?: Record<string, any>;
   @ApiPropertyOptional({ type: [Object] })

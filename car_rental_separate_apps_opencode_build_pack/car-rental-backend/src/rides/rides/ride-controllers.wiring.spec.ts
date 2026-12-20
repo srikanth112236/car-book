@@ -11,6 +11,7 @@ import { RideComplianceAdminController } from '../compliance/ride-compliance.adm
 import { RideComplianceModule } from '../compliance/ride-compliance.module';
 import { RideDisputesAdminController } from '../disputes/ride-disputes.admin.controller';
 import { RideDisputesModule } from '../disputes/ride-disputes.module';
+import { RideLedgerAdminController } from '../finance/ride-ledger-admin.controller';
 import { RideCustomerBearerGuard } from '../security/ride-customer-auth';
 import { RideRiderBearerGuard } from '../security/ride-rider-auth';
 import { RideLifecycleTickerService } from '../dispatch/ride-lifecycle.ticker';
@@ -54,6 +55,8 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RideRiderController.prototype.dropVerify).toBe('function');
     expect(typeof RideRiderController.prototype.selectPaymentMode).toBe('function');
     expect(typeof RideRiderController.prototype.createPaymentQr).toBe('function');
+    expect(typeof RideRiderController.prototype.financeSummary).toBe('function');
+    expect(typeof RideRiderController.prototype.ledger).toBe('function');
   });
 
   it('wires public tracking controller + stream timing/cursor helpers', () => {
@@ -119,5 +122,14 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RideDisputesAdminController.prototype.list).toBe('function');
     expect(typeof RideDisputesAdminController.prototype.resolve).toBe('function');
     expect(RideDisputesModule).toBeDefined();
+  });
+
+  it('wires admin ledger adjustment controller with rides.compliance.manage + rides flag (Phase 3.6)', () => {
+    expect(Reflect.getMetadata(PATH_METADATA, RideLedgerAdminController)).toBe('admin/rides/riders');
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, RideLedgerAdminController)).toEqual(['rides.compliance.manage']);
+    expect(Reflect.getMetadata(RIDE_FEATURE_FLAG_KEY, RideLedgerAdminController)).toBe(
+      RIDES_FEATURE_FLAGS.ridesEnabled,
+    );
+    expect(typeof RideLedgerAdminController.prototype.adjust).toBe('function');
   });
 });

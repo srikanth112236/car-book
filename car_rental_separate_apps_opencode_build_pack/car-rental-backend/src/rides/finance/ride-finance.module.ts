@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { RiderAvailability, RiderAvailabilitySchema } from '../../delivery/riders/schemas/rider-availability.schema';
+import { Rider, RiderSchema } from '../../delivery/riders/schemas/rider.schema';
 import { RideAssignment, RideAssignmentSchema } from '../dispatch/schemas/ride-assignment.schema';
 import { Ride, RideSchema } from '../rides/schemas/ride.schema';
+import { RideIdempotencyModule } from '../idempotency/ride-idempotency.module';
 import { RideDailyCounter, RideDailyCounterSchema } from './schemas/ride-daily-counter.schema';
 import { RideFinancial, RideFinancialSchema } from './schemas/ride-financial.schema';
 import { MobilityLedgerEntry, MobilityLedgerEntrySchema } from './schemas/mobility-ledger-entry.schema';
@@ -12,9 +14,13 @@ import { RideFinancialService } from './ride-financial.service';
 import { MobilityLedgerService } from './mobility-ledger.service';
 import { RidePaymentService } from './ride-payment.service';
 import { RideRefundService } from './ride-refund.service';
+import { RideFinanceSummaryService } from './ride-finance-summary.service';
+import { RideLedgerReconciliationService } from './ride-ledger-reconciliation.service';
+import { RideLedgerAdminController } from './ride-ledger-admin.controller';
 
 @Module({
   imports: [
+    RideIdempotencyModule,
     RideComplianceModule,
     MongooseModule.forFeature([
       { name: RideFinancial.name, schema: RideFinancialSchema },
@@ -24,9 +30,26 @@ import { RideRefundService } from './ride-refund.service';
       { name: Ride.name, schema: RideSchema },
       { name: RideAssignment.name, schema: RideAssignmentSchema },
       { name: RiderAvailability.name, schema: RiderAvailabilitySchema },
+      { name: Rider.name, schema: RiderSchema },
     ]),
   ],
-  providers: [RideFinancialService, MobilityLedgerService, RidePaymentService, RideRefundService],
-  exports: [RideFinancialService, MobilityLedgerService, RidePaymentService, RideRefundService, MongooseModule],
+  controllers: [RideLedgerAdminController],
+  providers: [
+    RideFinancialService,
+    MobilityLedgerService,
+    RidePaymentService,
+    RideRefundService,
+    RideFinanceSummaryService,
+    RideLedgerReconciliationService,
+  ],
+  exports: [
+    RideFinancialService,
+    MobilityLedgerService,
+    RidePaymentService,
+    RideRefundService,
+    RideFinanceSummaryService,
+    RideLedgerReconciliationService,
+    MongooseModule,
+  ],
 })
 export class RideFinanceModule {}

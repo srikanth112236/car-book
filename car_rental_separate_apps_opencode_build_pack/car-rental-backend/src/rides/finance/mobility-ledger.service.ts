@@ -535,6 +535,37 @@ export class MobilityLedgerService {
     });
   }
 
+  /**
+   * Rider ledger page with signed running `balanceAfterPaise` (chronological
+   * accumulation, returned newest-first to match the rider app feed).
+   */
+  async listEntriesWithRunningBalance(
+    companyIdInput: string,
+    riderIdInput: string,
+    query: { page?: number; limit?: number; type?: string } = {},
+  ): Promise<any[]> {
+    const companyId = clean(companyIdInput, 'companyId');
+    const riderId = clean(riderIdInput, 'riderId');
+    const page = Math.max(1, Math.trunc(Number(query.page) || 1));
+    const limit = Math.min(200, Math.max(1, Math.trunc(Number(query.limit) || 50)));
+    const filter: Record<string, any> = { companyId, riderId };
+    if (query.type !== undefined && query.type !== null && String(query.type).trim() !== '') {
+      filter.type = String(query.type).trim();
+    }
+    const rows = await findManyLean(this.entries, filter, undefined, {
+      sort: { occurredAt: 1 },
+      limit: 100_000,
+    });
+    let running = 0;
+    const withBalance = rows.map((row: any) => {
+      running += Number(row.amountPaise) || 0;
+      return { ...row, balanceAfterPaise: running };
+    });
+    const newestFirst = withBalance.reverse();
+    const skip = (page - 1) * limit;
+    return newestFirst.slice(skip, skip + limit);
+  }
+
   async listRideEntries(companyIdInput: string, rideIdInput: string): Promise<any[]> {
     const companyId = clean(companyIdInput, 'companyId');
     const rideId = clean(rideIdInput, 'rideId');
