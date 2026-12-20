@@ -103,6 +103,32 @@ export async function deleteOneModel(
   return Number(result?.deletedCount ?? 0);
 }
 
+export async function updateManyModel(
+  model: any,
+  filter: Record<string, any>,
+  update: Record<string, any>,
+  session?: any,
+): Promise<number> {
+  if (!model) return 0;
+  try {
+    if (typeof model.updateMany === 'function') {
+      const result = session
+        ? await model.updateMany(filter, update, { session })
+        : await model.updateMany(filter, update);
+      return Number(result?.modifiedCount ?? result?.nModified ?? 0);
+    }
+    if (typeof model.updateOne === 'function') {
+      const result = session
+        ? await model.updateOne(filter, update, { session })
+        : await model.updateOne(filter, update);
+      return Number(result?.modifiedCount ?? result?.nModified ?? 0);
+    }
+  } catch {
+    return 0;
+  }
+  return 0;
+}
+
 export async function runRideTransaction<T>(
   model: any,
   fn: (session?: any) => Promise<T>,

@@ -525,6 +525,46 @@ export function planRideTransition(input: RideTransitionInput): RideTransitionRe
   };
 }
 
+export const RIDE_TIMESTAMP_FIELDS = [
+  'assignedAt',
+  'arrivedPickupAt',
+  'startedAt',
+  'arrivedDropAt',
+  'paymentPendingAt',
+  'completedAt',
+  'closedAt',
+  'cancelledAt',
+  'expiredAt',
+  'disputedAt',
+  'refundedAt',
+] as const;
+
+/**
+ * Build the `$set` payload for a planned ride transition (used by services
+ * persisting `planRideTransition` results with optimistic version filters).
+ */
+export function buildRideTransitionSet(
+  result: { ride: RideStateLike },
+  extra: Record<string, any> = {},
+): Record<string, any> {
+  const planned = result.ride;
+  const set: Record<string, any> = {
+    status: planned.status,
+    timeline: planned.timeline,
+    events: planned.events,
+    version: planned.version,
+    eventSequence: planned.eventSequence,
+    ...extra,
+  };
+  if (planned.assignment !== undefined) set.assignment = planned.assignment;
+  if (planned.dispatch !== undefined) set.dispatch = planned.dispatch;
+  if (planned.cancellation !== undefined) set.cancellation = planned.cancellation;
+  for (const field of RIDE_TIMESTAMP_FIELDS) {
+    if (planned[field] !== undefined) set[field] = planned[field];
+  }
+  return set;
+}
+
 export interface RideCreationInput {
   rideId: string;
   companyId: string;

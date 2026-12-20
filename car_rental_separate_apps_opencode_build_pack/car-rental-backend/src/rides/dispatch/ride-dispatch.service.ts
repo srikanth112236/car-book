@@ -13,10 +13,18 @@ import { RiderSubscription } from '../../delivery/riders/schemas/rider-subscript
 import { RiderComplianceState } from '../compliance/schemas/rider-compliance-state.schema';
 import { evaluateRideRiderEligibility, type RideEligibilityCandidate, type RideEligibilityResult } from './ride-eligibility';
 import type { RideVehicleClass } from '../contracts/ride-domain';
-import { planRideTransition } from '../rides/ride-state';
+import { buildRideTransitionSet, planRideTransition } from '../rides/ride-state';
+import {
+  evaluateRideDriverStall,
+  resolveRideRewaveOnExpiry,
+  resolveRideStallRematchPolicy,
+  type RideStallRematchPolicy,
+  type RideStallReason,
+} from './ride-lifecycle.rules';
 import {
   buildRideOfferSnapshot,
   computeRideOfferExpiresAt,
+  normalizeRideDispatchActor,
   resolveRideDispatchPolicy,
   resolveRideHeartbeatMaxAgeSeconds,
   rideEffectiveDispatchBatchSize,
@@ -36,6 +44,7 @@ import {
   findOneLean,
   normalizeNow,
   toPlain,
+  updateManyModel,
   updateOneModel,
 } from '../rides/ride-store.utils';
 
@@ -101,6 +110,127 @@ export interface RideDispatchResult {
   excluded: Array<{ riderId: string; reasonCodes: string[] }>;
   alreadyOfferedRiderIds: string[];
   policy: WaveDispatchPolicy;
+}
+
+export interface RideExpireOffersInput {
+  now?: Date;
+  env?: NodeJS.ProcessEnv;
+  companyId?: string;
+  rideId?: string;
+  /** Default true: re-wave affected searching rides within the same tick. */
+  triggerRewave?: boolean;
+}
+
+export interface RideExpiryRewaveSummary {
+  rideId: string;
+  companyId: string;
+  status: string;
+  wave: number | null;
+  dispatchedCount: number;
+  skipped: boolean;
+  skipReason?: string;
+  exhausted: boolean;
+}
+
+export interface RideExpireOffersResult {
+  now: string;
+  expiredCount: number;
+  expiredOfferIds: string[];
+  rideIds: string[];
+  rewaves: RideExpiryRewaveSummary[];
+}
+
+export interface RideStalledAssignment {
+  companyId: string;
+  rideId: string;
+  riderId: string;
+  assignmentId?: string;
+  elapsedSeconds: number;
+  reason: RideStallReason;
+  silentRematchCount: number;
+}
+
+export interface RideSilentRematchInput {
+  rideId: string;
+  companyId?: string;
+  now?: Date;
+  env?: NodeJS.ProcessEnv;
+  reasonCode?: string;
+  note?: string;
+  actor?: RideDispatchActor;
+  /** Skip re-evaluating stall evidence (used by tick after scanning). */
+  force?: boolean;
+}
+
+export interface RideSilentRematchResult {
+  rematched: boolean;
+  skipped: boolean;
+  skipReason?: string;
+  rideId: string;
+  companyId?: string;
+  previousRiderId?: string;
+  previousAssignmentId?: string;
+  ride?: any;
+  dispatchedOffers: any[];
+  dispatch?: RideDispatchResult | null;
+}
+
+export interface RideReopenForRematchInput {
+  rideId: string;
+  companyId: string;
+  now?: Date;
+  env?: NodeJS.ProcessEnv;
+  reasonCode?: string;
+  note?: string;
+  actor?: RideDispatchActor;
+  excludeRiderIds?: string[];
+}
+
+export interface RideReopenForRematchResult {
+  reopened: boolean;
+  skipped: boolean;
+  skipReason?: string;
+  rideId: string;
+  companyId: string;
+  ride?: any;
+  dispatchedOffers: any[];
+  dispatch?: RideDispatchResult | null;
+}
+
+export interface RideDispatchTickInput {
+  now?: Date;
+  env?: NodeJS.ProcessEnv;
+  companyId?: string;
+  limit?: number;
+  expireOffers?: boolean;
+  scanStalls?: boolean;
+}
+
+export interface RideDispatchTickResult {
+  now: string;
+  expiredOffersCount: number;
+  rewavedExpiredRideCount: number;
+  searchAdvances: Array<{
+    rideId: string;
+    companyId: string;
+    status: string;
+    wave: number | null;
+    skipped: boolean;
+    skipReason?: string;
+    dispatchedCount: number;
+    exhausted: boolean;
+  }>;
+  stalledRideIds: string[];
+  silentRematches: Array<{
+    rideId: string;
+    rematched: boolean;
+    skipped: boolean;
+    skipReason?: string;
+    dispatchedCount: number;
+    previousRiderId?: string;
+  }>;
+  policy: WaveDispatchPolicy;
+  stallPolicy: RideStallRematchPolicy;
 }
 
 interface ParsedDispatchState {
@@ -451,6 +581,582 @@ export class RideDispatchService {
     } catch {
       /* audit is best-effort in unit harnesses */
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Phase 2.4 - offer expiry timer, re-wave, silent re-match
+  // -------------------------------------------------------------------------
+
+  private async releaseRiderAvailability(
+    companyId: string,
+    riderId: string,
+    rideId: string,
+    assignmentId?: string,
+  ): Promise<void> {
+    if (!this.availabilities || !riderId) return;
+    await updateManyModel(
+      this.availabilities,
+      {
+        companyId,
+        riderId,
+        $or: [
+          { activeJobId: rideId },
+          ...(assignmentId ? [{ activeAssignmentId: assignmentId }] : []),
+        ],
+      },
+      {
+        $set: { status: 'ONLINE' },
+        $unset: { activeJobId: 1, activeAssignmentId: 1 },
+        $inc: { version: 1 },
+      },
+    );
+  }
+
+  private async cancelOpenOffers(
+    companyId: string,
+    rideId: string,
+    reason: string,
+    now: Date,
+  ): Promise<number> {
+    return updateManyModel(
+      this.offers,
+      { companyId, rideId, status: 'sent' },
+      {
+        $set: { status: 'cancelled', cancelledAt: now, cancelReason: reason },
+        $inc: { version: 1 },
+      },
+    );
+  }
+
+  /** Expire sent offers whose server-clock TTL lapsed; optionally re-wave rides. */
+  async expireDueOffers(input: RideExpireOffersInput = {}): Promise<RideExpireOffersResult> {
+    const now = normalizeNow(input.now);
+    const env = input.env ?? process.env;
+    const filter: Record<string, any> = {
+      status: 'sent',
+      expiresAt: { $lte: now },
+      ...(input.companyId ? { companyId: String(input.companyId).trim() } : {}),
+      ...(input.rideId ? { rideId: String(input.rideId).trim() } : {}),
+    };
+    const due = await findManyLean(this.offers, filter);
+    if (due.length === 0) {
+      return { now: now.toISOString(), expiredCount: 0, expiredOfferIds: [], rideIds: [], rewaves: [] };
+    }
+    const offerIds = due.map((offer) => String(offer.offerId)).filter(Boolean);
+    const expiredCount = await updateManyModel(
+      this.offers,
+      { ...filter, offerId: { $in: offerIds } },
+      { $set: { status: 'expired', expiredAt: now }, $inc: { version: 1 } },
+    );
+    for (const offer of due) {
+      await this.writeAudit({
+        companyId: offer.companyId,
+        action: 'rides.offer.expired',
+        entity: 'rides.offer',
+        entityId: offer.offerId,
+        before: { status: 'sent' },
+        after: { status: 'expired', rideId: offer.rideId, riderId: offer.riderId, expiredAt: now.toISOString() },
+      });
+    }
+    const ridePairs = new Map<string, { companyId: string; rideId: string }>();
+    for (const offer of due) {
+      const companyId = String(offer.companyId || '').trim();
+      const rideId = String(offer.rideId || '').trim();
+      if (companyId && rideId) ridePairs.set(`${companyId}:${rideId}`, { companyId, rideId });
+    }
+    const rewaves: RideExpiryRewaveSummary[] = [];
+    if (input.triggerRewave !== false && resolveRideRewaveOnExpiry(env)) {
+      for (const pair of ridePairs.values()) {
+        try {
+          const result = await this.advanceDispatch({
+            companyId: pair.companyId,
+            rideId: pair.rideId,
+            now,
+            env,
+            actor: { type: 'dispatch', role: 'system' },
+          });
+          rewaves.push({
+            rideId: pair.rideId,
+            companyId: pair.companyId,
+            status: result.status,
+            wave: result.wave,
+            dispatchedCount: result.dispatchedOffers.length,
+            skipped: result.skipped,
+            ...(result.skipReason ? { skipReason: result.skipReason } : {}),
+            exhausted: result.exhausted,
+          });
+        } catch {
+          /* expired evidence is already persisted; re-wave retries on the next tick */
+        }
+      }
+    }
+    return {
+      now: now.toISOString(),
+      expiredCount: expiredCount || due.length,
+      expiredOfferIds: offerIds,
+      rideIds: [...ridePairs.values()].map((pair) => pair.rideId),
+      rewaves,
+    };
+  }
+
+  private async stallEvidenceForRide(
+    ride: any,
+    now: Date,
+    policy: RideStallRematchPolicy,
+  ): Promise<ReturnType<typeof evaluateRideDriverStall>> {
+    const riderId = String(ride.assignment?.riderId || '').trim();
+    let driverLocation: any = null;
+    if (this.availabilities && riderId) {
+      const row = await findOneLean(this.availabilities, {
+        companyId: String(ride.companyId),
+        riderId,
+      });
+      if (row) {
+        const coords = coordinatesOf(row);
+        driverLocation = {
+          capturedAt: row.lastLocationAt ?? row.lastHeartbeatAt ?? null,
+          ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
+          stale: row.stale === true,
+          movingTowardPickup:
+            row.movingTowardPickup === true || ride.trip?.movingTowardPickup === true,
+        };
+      }
+    }
+    return evaluateRideDriverStall({
+      status: String(ride.status),
+      assignedAt: ride.assignedAt ?? ride.assignment?.acceptedAt ?? ride.assignment?.assignedAt,
+      driverLocation,
+      silentRematchCount: ride.dispatch?.silentRematchCount ?? 0,
+      now,
+      policy,
+    });
+  }
+
+  /** Scan active pre-pickup rides for stalled assigned drivers. */
+  async scanStalledAssignments(input: {
+    now?: Date;
+    env?: NodeJS.ProcessEnv;
+    companyId?: string;
+    limit?: number;
+  } = {}): Promise<RideStalledAssignment[]> {
+    const now = normalizeNow(input.now);
+    const env = input.env ?? process.env;
+    const policy = resolveRideStallRematchPolicy(env);
+    if (!policy.enabled) return [];
+    const rows = await findManyLean(
+      this.rides,
+      {
+        status: { $in: ['driver_assigned', 'en_route_pickup'] },
+        ...(input.companyId ? { companyId: String(input.companyId).trim() } : {}),
+      },
+      undefined,
+      { limit: Math.min(500, Math.max(1, Math.trunc(Number(input.limit) || 200))) },
+    );
+    const stalled: RideStalledAssignment[] = [];
+    for (const ride of rows) {
+      const riderId = String(ride.assignment?.riderId || '').trim();
+      if (!riderId) continue;
+      const evaluation = await this.stallEvidenceForRide(ride, now, policy);
+      if (!evaluation.stalled) continue;
+      stalled.push({
+        companyId: String(ride.companyId),
+        rideId: String(ride.rideId),
+        riderId,
+        ...(ride.assignment?.assignmentId ? { assignmentId: String(ride.assignment.assignmentId) } : {}),
+        elapsedSeconds: evaluation.elapsedSeconds,
+        reason: evaluation.reason,
+        silentRematchCount: evaluation.silentRematchCount,
+      });
+    }
+    return stalled;
+  }
+
+  /**
+   * Silent re-match: an accepted driver stalls before pickup. Ends the active
+   * assignment with lease revoke, keeps the locked fare immutable, excludes the
+   * stalled driver and restarts dispatch (configurable + attempt-capped).
+   */
+  async silentRematch(input: RideSilentRematchInput): Promise<RideSilentRematchResult> {
+    if (!input || typeof input !== 'object') throw new BadRequestException('silent rematch input is required');
+    const now = normalizeNow(input.now);
+    const env = input.env ?? process.env;
+    const rideId = String(input.rideId || '').trim();
+    if (!rideId) throw new BadRequestException('rideId is required');
+    const ride = await findOneLean(this.rides, {
+      rideId,
+      ...(input.companyId ? { companyId: String(input.companyId).trim() } : {}),
+    });
+    if (!ride) {
+      return { rematched: false, skipped: true, skipReason: 'RIDE_NOT_FOUND', rideId, dispatchedOffers: [] };
+    }
+    const companyId = String(ride.companyId);
+    if (!['driver_assigned', 'en_route_pickup'].includes(String(ride.status))) {
+      return {
+        rematched: false,
+        skipped: true,
+        skipReason: 'NOT_PRE_PICKUP',
+        rideId,
+        companyId,
+        dispatchedOffers: [],
+      };
+    }
+    const policy = resolveRideStallRematchPolicy(env);
+    if (!policy.enabled) {
+      return {
+        rematched: false,
+        skipped: true,
+        skipReason: 'STALL_REMATCH_DISABLED',
+        rideId,
+        companyId,
+        dispatchedOffers: [],
+      };
+    }
+    const currentRematches = Math.max(0, Math.trunc(Number(ride.dispatch?.silentRematchCount) || 0));
+    if (currentRematches >= policy.maxRematches) {
+      return {
+        rematched: false,
+        skipped: true,
+        skipReason: 'MAX_REMATCHES_REACHED',
+        rideId,
+        companyId,
+        dispatchedOffers: [],
+      };
+    }
+    if (input.force !== true) {
+      const evaluation = await this.stallEvidenceForRide(ride, now, policy);
+      if (!evaluation.stalled) {
+        return {
+          rematched: false,
+          skipped: true,
+          skipReason: evaluation.reason,
+          rideId,
+          companyId,
+          dispatchedOffers: [],
+        };
+      }
+    }
+
+    const activeAssignment = await findOneLean(this.assignments, { companyId, rideId, isActive: true });
+    const previousRiderId = String(
+      activeAssignment?.riderId ?? ride.assignment?.riderId ?? '',
+    ).trim();
+    const previousAssignmentId =
+      String(activeAssignment?.assignmentId ?? ride.assignment?.assignmentId ?? '').trim() || undefined;
+    const dispatchState = parseDispatchState(ride.dispatch, now);
+    const nextDispatch = {
+      ...ride.dispatch,
+      ...serializeDispatchState({
+        ...dispatchState,
+        startedAt: now,
+        lastTickAt: now,
+        wave: 1,
+        waveStartedAt: now,
+        offersIssued: 0,
+        redispatchCount: dispatchState.redispatchCount + 1,
+        excludedRiderIds: [
+          ...new Set([
+            ...dispatchState.excludedRiderIds,
+            ...(previousRiderId ? [previousRiderId] : []),
+          ]),
+        ],
+      }),
+      zoneSnapshot: ride.dispatch?.zoneSnapshot,
+      silentRematchCount: currentRematches + 1,
+      lastSilentRematchAt: now,
+      lastSilentRematchReason: input.reasonCode ?? 'DRIVER_STALLED',
+    };
+    const actor = normalizeRideDispatchActor(input.actor ?? { type: 'dispatch', role: 'system' });
+    const reasonCode = input.reasonCode ?? 'DRIVER_STALLED';
+    const note = input.note ?? 'Accepted driver stalled before pickup; silent re-match keeps locked fare';
+
+    const first = planRideTransition({
+      ride,
+      to: 'cancelled_by_driver',
+      actor,
+      reasonCode,
+      note,
+      now,
+    });
+    const second = planRideTransition({
+      ride: first.ride,
+      to: 'searching_driver',
+      actor,
+      reasonCode,
+      note,
+      patch: { dispatch: nextDispatch, assignment: {}, assignedAt: undefined, cancelledAt: undefined },
+      now,
+    });
+    const currentVersion = Number.isFinite(Number(ride.version)) ? Number(ride.version) : 0;
+    const modified = await updateOneModel(
+      this.rides,
+      { companyId, rideId, status: ride.status, version: currentVersion },
+      {
+        $set: buildRideTransitionSet(second, { dispatch: nextDispatch }),
+        $unset: { assignedAt: 1, cancelledAt: 1 },
+      },
+    );
+    if (modified === 0) {
+      return {
+        rematched: false,
+        skipped: true,
+        skipReason: 'RIDE_CHANGED',
+        rideId,
+        companyId,
+        dispatchedOffers: [],
+      };
+    }
+
+    const ended = await updateManyModel(
+      this.assignments,
+      { companyId, rideId, isActive: true },
+      {
+        $set: {
+          status: 'reassigned',
+          isActive: false,
+          endedAt: now,
+          leaseRevokedAt: now,
+          leaseRevokeReason: reasonCode,
+          reassignmentReason: reasonCode,
+        },
+        $inc: { version: 1 },
+      },
+    );
+    await this.cancelOpenOffers(companyId, rideId, reasonCode, now);
+    await this.releaseRiderAvailability(companyId, previousRiderId, rideId, previousAssignmentId);
+    await this.writeAudit(first.audit);
+    await this.writeAudit(second.audit);
+    await this.writeAudit({
+      companyId,
+      actorId: actor.id,
+      action: 'rides.ride.silent_rematch',
+      entity: 'rides.ride',
+      entityId: rideId,
+      before: {
+        status: ride.status,
+        riderId: previousRiderId || null,
+        assignmentId: previousAssignmentId ?? null,
+        version: currentVersion,
+      },
+      after: {
+        status: 'searching_driver',
+        version: second.ride.version,
+        previousRiderId: previousRiderId || null,
+        previousAssignmentId: previousAssignmentId ?? null,
+        assignmentReleased: ended > 0,
+        silentRematchCount: currentRematches + 1,
+        reasonCode,
+        fareLocked: true,
+        totalChargePaise: Number(ride.fareSnapshot?.totalChargePaise ?? 0),
+      },
+    });
+
+    let dispatchResult: RideDispatchResult | null = null;
+    try {
+      dispatchResult = await this.advanceDispatch({
+        companyId,
+        rideId,
+        now,
+        env,
+        actor,
+      });
+    } catch {
+      dispatchResult = null;
+    }
+    return {
+      rematched: true,
+      skipped: false,
+      rideId,
+      companyId,
+      ...(previousRiderId ? { previousRiderId } : {}),
+      ...(previousAssignmentId ? { previousAssignmentId } : {}),
+      ride: second.ride,
+      dispatchedOffers: dispatchResult?.dispatchedOffers ?? [],
+      dispatch: dispatchResult,
+    };
+  }
+
+  /**
+   * Reopen a cancelled/no-driver ride for a fresh wave search (driver cancel
+   * re-match). Keeps the locked fare; excludes previous drivers; resets waves.
+   */
+  async reopenForRematch(input: RideReopenForRematchInput): Promise<RideReopenForRematchResult> {
+    if (!input || typeof input !== 'object') throw new BadRequestException('reopen input is required');
+    const companyId = cleanId(String(input.companyId ?? ''), 'companyId');
+    const rideId = cleanId(String(input.rideId ?? ''), 'rideId');
+    const now = normalizeNow(input.now);
+    const env = input.env ?? process.env;
+    const ride = await findOneLean(this.rides, { companyId, rideId });
+    if (!ride) {
+      return { reopened: false, skipped: true, skipReason: 'RIDE_NOT_FOUND', rideId, companyId, dispatchedOffers: [] };
+    }
+    if (!['cancelled_by_driver', 'no_driver_found'].includes(String(ride.status))) {
+      return {
+        reopened: false,
+        skipped: true,
+        skipReason: 'RIDE_NOT_REOPENABLE',
+        rideId,
+        companyId,
+        dispatchedOffers: [],
+      };
+    }
+    const previousRiderId = String(ride.assignment?.riderId ?? '').trim();
+    const dispatchState = parseDispatchState(ride.dispatch, now);
+    const nextDispatch = {
+      ...ride.dispatch,
+      ...serializeDispatchState({
+        ...dispatchState,
+        startedAt: now,
+        lastTickAt: now,
+        wave: 1,
+        waveStartedAt: now,
+        offersIssued: 0,
+        redispatchCount: dispatchState.redispatchCount + 1,
+        excludedRiderIds: [
+          ...new Set([
+            ...dispatchState.excludedRiderIds,
+            ...(input.excludeRiderIds ?? []).map(String).filter(Boolean),
+            ...(previousRiderId ? [previousRiderId] : []),
+          ]),
+        ],
+      }),
+      zoneSnapshot: ride.dispatch?.zoneSnapshot,
+      lastRematchAt: now,
+      lastRematchReason: input.reasonCode ?? 'DRIVER_CANCELLED_REMATCH',
+    };
+    const actor = normalizeRideDispatchActor(input.actor ?? { type: 'dispatch', role: 'system' });
+    const reasonCode = input.reasonCode ?? 'DRIVER_CANCELLED_REMATCH';
+    const planned = planRideTransition({
+      ride,
+      to: 'searching_driver',
+      actor,
+      reasonCode,
+      note: input.note ?? 'Re-opening ride search after driver cancellation',
+      patch: { dispatch: nextDispatch, assignment: {}, assignedAt: undefined, cancelledAt: undefined },
+      now,
+    });
+    const currentVersion = Number.isFinite(Number(ride.version)) ? Number(ride.version) : 0;
+    const modified = await updateOneModel(
+      this.rides,
+      { companyId, rideId, status: ride.status, version: currentVersion },
+      {
+        $set: buildRideTransitionSet(planned, { dispatch: nextDispatch }),
+        $unset: { assignedAt: 1, cancelledAt: 1 },
+      },
+    );
+    if (modified === 0) {
+      return {
+        reopened: false,
+        skipped: true,
+        skipReason: 'RIDE_CHANGED',
+        rideId,
+        companyId,
+        dispatchedOffers: [],
+      };
+    }
+    await this.cancelOpenOffers(companyId, rideId, reasonCode, now);
+    if (previousRiderId) {
+      await this.releaseRiderAvailability(companyId, previousRiderId, rideId);
+    }
+    await this.writeAudit(planned.audit);
+    let dispatchResult: RideDispatchResult | null = null;
+    try {
+      dispatchResult = await this.advanceDispatch({ companyId, rideId, now, env, actor });
+    } catch {
+      dispatchResult = null;
+    }
+    return {
+      reopened: true,
+      skipped: false,
+      rideId,
+      companyId,
+      ride: planned.ride,
+      dispatchedOffers: dispatchResult?.dispatchedOffers ?? [],
+      dispatch: dispatchResult,
+    };
+  }
+
+  /**
+   * One lifecycle tick: expire lapsed offers + re-wave, advance searching
+   * rides through waves/exhaustion, and silently re-match stalled drivers.
+   */
+  async tick(input: RideDispatchTickInput = {}): Promise<RideDispatchTickResult> {
+    const now = normalizeNow(input.now);
+    const env = input.env ?? process.env;
+    const policy = resolveRideDispatchPolicy(env, {});
+    const stallPolicy = resolveRideStallRematchPolicy(env);
+    const companyFilter = input.companyId ? { companyId: String(input.companyId).trim() } : {};
+    const expiration =
+      input.expireOffers === false
+        ? { expiredCount: 0, rewaves: [], rideIds: [] as string[] }
+        : await this.expireDueOffers({ now, env, ...companyFilter });
+    const handledRideIds = new Set(
+      (expiration.rewaves ?? []).map((entry) => `${entry.companyId}:${entry.rideId}`),
+    );
+
+    const searchRows = await findManyLean(
+      this.rides,
+      { status: 'searching_driver', ...companyFilter },
+      undefined,
+      { limit: Math.min(500, Math.max(1, Math.trunc(Number(input.limit) || 100))) },
+    );
+    const searchAdvances: RideDispatchTickResult['searchAdvances'] = [];
+    for (const ride of searchRows) {
+      const key = `${ride.companyId}:${ride.rideId}`;
+      if (handledRideIds.has(key)) continue;
+      try {
+        const result = await this.advanceDispatch({
+          companyId: String(ride.companyId),
+          rideId: String(ride.rideId),
+          now,
+          env,
+        });
+        searchAdvances.push({
+          rideId: String(ride.rideId),
+          companyId: String(ride.companyId),
+          status: result.status,
+          wave: result.wave,
+          skipped: result.skipped,
+          ...(result.skipReason ? { skipReason: result.skipReason } : {}),
+          dispatchedCount: result.dispatchedOffers.length,
+          exhausted: result.exhausted,
+        });
+      } catch {
+        /* tick continues; next tick retries */
+      }
+    }
+
+    const stalled = input.scanStalls === false
+      ? []
+      : await this.scanStalledAssignments({ now, env, ...companyFilter });
+    const silentRematches: RideDispatchTickResult['silentRematches'] = [];
+    for (const entry of stalled) {
+      const result = await this.silentRematch({
+        rideId: entry.rideId,
+        companyId: entry.companyId,
+        now,
+        env,
+        force: true,
+      });
+      silentRematches.push({
+        rideId: entry.rideId,
+        rematched: result.rematched,
+        skipped: result.skipped,
+        ...(result.skipReason ? { skipReason: result.skipReason } : {}),
+        dispatchedCount: result.dispatchedOffers.length,
+        ...(result.previousRiderId ? { previousRiderId: result.previousRiderId } : {}),
+      });
+    }
+
+    return {
+      now: now.toISOString(),
+      expiredOffersCount: expiration.expiredCount,
+      rewavedExpiredRideCount: expiration.rewaves?.length ?? 0,
+      searchAdvances,
+      stalledRideIds: stalled.map((entry) => entry.rideId),
+      silentRematches,
+      policy,
+      stallPolicy,
+    };
   }
 
   /**

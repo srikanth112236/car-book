@@ -29,11 +29,16 @@ import {
   toPlain,
   updateOneModel,
 } from './ride-store.utils';
-import { toRideCancellationResultDto } from './ride-view';
+import { toRideCancellationResultDto, toRideDto } from './ride-view';
+import { RideDispatchService } from '../dispatch/ride-dispatch.service';
+import { resolveRideRematchOnDriverCancel } from '../dispatch/ride-lifecycle.rules';
 
 export interface RideCancelOptions {
   now?: Date;
+  env?: NodeJS.ProcessEnv;
   driverMovement?: RideDriverMovementEvidence | null;
+  /** Override driver-cancel re-match policy for this call. */
+  rematch?: boolean;
 }
 
 async function updateManySafe(model: any, filter: Record<string, any>, update: Record<string, any>): Promise<number> {
@@ -69,6 +74,7 @@ export class RideCancelService {
     @InjectModel(RideOffer.name) private readonly offers: Model<RideOfferDocument>,
     @Optional() @InjectModel(RiderAvailability.name) private readonly availabilities?: Model<any>,
     @Optional() private readonly audit?: AuditLogService,
+    @Optional() private readonly dispatch?: RideDispatchService,
   ) {}
 
   async cancelByCustomer(
@@ -113,15 +119,37 @@ export class RideCancelService {
     if (assignedRiderId !== riderId) {
       throw new ForbiddenException({ code: 'RIDE_FORBIDDEN', message: 'Ride is not assigned to this driver' });
     }
-    return this.cancelRide({
+    const now = normalizeNow(options.now);
+    const env = options.env ?? process.env;
+    const result = await this.cancelRide({
       ride,
       companyId,
       cancelledBy: 'driver',
       actorId: riderId,
       dto,
-      now: normalizeNow(options.now),
+      now,
       driverMovement: options.driverMovement,
     });
+    const shouldRematch = options.rematch === true || (options.rematch !== false && resolveRideRematchOnDriverCancel(env));
+    if (shouldRematch && this.dispatch) {
+      try {
+        const reopened = await this.dispatch.reopenForRematch({
+          companyId,
+          rideId: String(ride.rideId),
+          now,
+          env,
+          reasonCode: dto.reasonCode,
+          excludeRiderIds: [riderId],
+          actor: { type: 'driver', id: riderId },
+        });
+        if (reopened.reopened && reopened.ride) {
+          return { ...result, ride: toRideDto(reopened.ride) };
+        }
+      } catch {
+        /* keep the cancelled_by_driver outcome when re-match cannot start */
+      }
+    }
+    return result;
   }
 
   private async loadRide(companyId: string, rideId: string): Promise<any> {

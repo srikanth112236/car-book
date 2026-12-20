@@ -13,6 +13,7 @@ import { RideDispatchService } from '../dispatch/ride-dispatch.service';
 import { RideAcceptService } from '../dispatch/ride-accept.service';
 import { RideRiderService } from '../dispatch/ride-rider.service';
 import { RideRiderLockService } from '../dispatch/ride-lock.service';
+import { RideLifecycleTickerService } from '../dispatch/ride-lifecycle.ticker';
 import { RideOffer, RideOfferSchema } from '../dispatch/schemas/ride-offer.schema';
 import { RideAssignment, RideAssignmentSchema } from '../dispatch/schemas/ride-assignment.schema';
 import { Ride, RideSchema } from './schemas/ride.schema';
@@ -20,6 +21,8 @@ import { RideCreateService } from './ride-create.service';
 import { RideCancelService } from './ride-cancel.service';
 import { RideCustomerController } from './ride-customer.controller';
 import { RideRiderController } from './ride-rider.controller';
+import { RideAdminOpsController } from './ride-admin-ops.controller';
+import { RideOpsService } from './ride-ops.service';
 import { RideCustomerBearerGuard } from '../security/ride-customer-auth';
 import { RideRiderBearerGuard } from '../security/ride-rider-auth';
 
@@ -40,13 +43,15 @@ import { RideRiderBearerGuard } from '../security/ride-rider-auth';
       { name: RiderSubscription.name, schema: RiderSubscriptionSchema },
     ]),
   ],
-  controllers: [RideCustomerController, RideRiderController],
+  controllers: [RideCustomerController, RideRiderController, RideAdminOpsController],
   providers: [
     RideCreateService,
     RideCancelService,
     RideDispatchService,
     RideAcceptService,
     RideRiderService,
+    RideOpsService,
+    RideLifecycleTickerService,
     RideRiderLockService,
     RideCustomerBearerGuard,
     RideRiderBearerGuard,
@@ -58,6 +63,7 @@ import { RideRiderBearerGuard } from '../security/ride-rider-auth';
     RideDispatchService,
     RideAcceptService,
     RideRiderService,
+    RideOpsService,
     RideRiderLockService,
   ],
 })

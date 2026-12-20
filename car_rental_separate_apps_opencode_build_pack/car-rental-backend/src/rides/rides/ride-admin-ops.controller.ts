@@ -1,0 +1,46 @@
+import {
+  Body,
+  Controller,
+  HttpCode,
+  Param,
+  Post,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { RequirePermissions } from '../../common/decorators/auth.decorators';
+import { CurrentUser, type AuthUser } from '../../common/decorators/current-user.decorator';
+import { RIDES_FEATURE_FLAGS } from '../contracts/ride-domain';
+import { RideReassignDto } from '../contracts/admin-ride.dto';
+import { RideContractHeadersInterceptor } from '../contracts/ride-contract-headers.interceptor';
+import { RideIdempotencyInterceptor } from '../idempotency/ride-idempotency.interceptor';
+import { RequireRideFlag, RidesFeatureGuard } from '../security/rides-feature-flags';
+import { RideOpsService } from './ride-ops.service';
+
+/**
+ * Local Rides admin ops controller (Phase 2.4).
+ * POST /api/v1/admin/rides/:id/reassign - manual reassign with lease revoke,
+ * audit reason, optional direct target driver or queue re-wave.
+ * Staff JWT + rides.ops.manage + RIDES_ENABLED; Idempotency-Key required.
+ */
+@ApiTags('rides-admin')
+@ApiBearerAuth()
+@RequirePermissions('rides.ops.manage')
+@RequireRideFlag(RIDES_FEATURE_FLAGS.ridesEnabled)
+@UseGuards(RidesFeatureGuard)
+@UseInterceptors(RideContractHeadersInterceptor)
+@Controller('admin/rides')
+export class RideAdminOpsController {
+  constructor(private readonly ops: RideOpsService) {}
+
+  @Post(':id/reassign')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  reassign(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: RideReassignDto,
+  ) {
+    return this.ops.reassign(user, id, dto);
+  }
+}

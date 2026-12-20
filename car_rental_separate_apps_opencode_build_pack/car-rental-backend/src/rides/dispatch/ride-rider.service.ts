@@ -22,6 +22,8 @@ import {
 } from '../rides/ride-store.utils';
 import { toRideActionAck, toRideDto, toRideOfferDto } from '../rides/ride-view';
 import { RIDE_OFFER_STATUSES } from './ride-offer-state';
+import { RideDispatchService } from './ride-dispatch.service';
+import { resolveRideRewaveOnDecline } from './ride-lifecycle.rules';
 
 /** Local Rides rider offer/active-ride read & decline service (Phase 2.3). */
 @Injectable()
@@ -31,6 +33,7 @@ export class RideRiderService {
     @InjectModel(RideAssignment.name) private readonly assignments: Model<RideAssignmentDocument>,
     @InjectModel(Ride.name) private readonly rides: Model<RideDocument>,
     @Optional() private readonly audit?: AuditLogService,
+    @Optional() private readonly dispatch?: RideDispatchService,
   ) {}
 
   private identity(rider: RideRiderPrincipal): { companyId: string; riderId: string } {
@@ -63,7 +66,7 @@ export class RideRiderService {
     rider: RideRiderPrincipal,
     offerId: string,
     dto: RideOfferDeclineDto | Record<string, any>,
-    options: { now?: Date } = {},
+    options: { now?: Date; env?: NodeJS.ProcessEnv } = {},
   ): Promise<Record<string, any>> {
     const { companyId, riderId } = this.identity(rider);
     const id = String(offerId || '').trim();
@@ -153,6 +156,20 @@ export class RideRiderService {
         });
       } catch {
         /* audit best-effort in unit harness */
+      }
+    }
+    const env = options.env ?? process.env;
+    if (this.dispatch && resolveRideRewaveOnDecline(env)) {
+      try {
+        await this.dispatch.advanceDispatch({
+          companyId,
+          rideId: String(updated.rideId),
+          now,
+          env,
+          actor: { type: 'rider', id: riderId },
+        });
+      } catch {
+        /* decline is persisted; the expiry/re-wave ticker retries dispatch */
       }
     }
     return toRideActionAck({ rideId: updated.rideId, status: 'declined' });
