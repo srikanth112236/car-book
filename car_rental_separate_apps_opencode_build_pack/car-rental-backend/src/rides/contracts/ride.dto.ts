@@ -139,6 +139,15 @@ export class RideDto {
   @IsOptional() @ValidateNested() @Type(() => RideGeoPointDto) drop?: RideGeoPointDto;
   @ApiProperty({ type: RideFareBreakdownDto })
   @IsDefined() @ValidateNested() @Type(() => RideFareBreakdownDto) fare: RideFareBreakdownDto;
+  @ApiPropertyOptional({
+    description: 'Exact server-locked customer fare from the immutable ride fare snapshot (integer paise).',
+  })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) lockedFarePaise?: number;
+  @ApiPropertyOptional({
+    description: 'Customer warning against paying any driver personal QR/UPI; pay only the locked app amount.',
+    maxLength: 500,
+  })
+  @IsOptional() @IsString() @MaxLength(500) personalQrWarning?: string;
   @ApiPropertyOptional({ enum: [...RIDE_PAYMENT_MODES] })
   @IsOptional() @IsString() @IsIn([...RIDE_PAYMENT_MODES]) paymentMode?: string;
   @ApiPropertyOptional({ enum: [...RIDE_PAYMENT_STATUSES] })
@@ -288,6 +297,15 @@ export class RidePaymentStatusDto {
   @ApiPropertyOptional() @IsOptional() @IsDateString() paidAt?: string;
   @ApiPropertyOptional({ enum: ['active', 'expired', 'paid', 'replaced'] })
   @IsOptional() @IsString() @IsIn(['active', 'expired', 'paid', 'replaced']) qrStatus?: string;
+  @ApiPropertyOptional({
+    description: 'Exact server-locked customer fare from the immutable ride fare snapshot/financial row.',
+  })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) lockedFarePaise?: number;
+  @ApiPropertyOptional({
+    description: 'Customer warning against paying any driver personal QR/UPI; pay only the locked app amount.',
+    maxLength: 500,
+  })
+  @IsOptional() @IsString() @MaxLength(500) personalQrWarning?: string;
   @ApiPropertyOptional({ minimum: 500, maximum: 10000 })
   @IsOptional() @Type(() => Number) @IsInt() @Min(500) @Max(10000) pollIntervalMs?: number;
   @ApiPropertyOptional({

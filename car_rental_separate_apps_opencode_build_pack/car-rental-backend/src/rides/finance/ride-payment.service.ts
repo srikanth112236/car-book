@@ -15,7 +15,11 @@ import {
   RiderComplianceState,
   type RiderComplianceStateDocument,
 } from '../compliance/schemas/rider-compliance-state.schema';
-import type { RidePaymentModeSelectDto, RidePaymentQrRequestDto } from '../contracts/rider-ride.dto';
+import type {
+  RideCashCollectionConfirmDto,
+  RidePaymentModeSelectDto,
+  RidePaymentQrRequestDto,
+} from '../contracts/rider-ride.dto';
 import type { RidePaymentOrderRequestDto } from '../contracts/ride.dto';
 import {
   RideAssignment,
@@ -42,12 +46,15 @@ import { RidePaymentIntent } from './schemas/ride-payment-intent.schema';
 import {
   RIDE_PAYMENT_CHIME_EVENT_TYPE,
   RIDE_PAYMENT_CHIME_SOUND,
+  RIDE_PERSONAL_QR_WARNING,
   assertRideCashModeEnabled,
+  assertRideDropOtpVerified,
   assertRidePaymentModeAllowed,
   assertRidePaymentSettlementGate,
   evaluateRideCashPaymentEligibility,
   normalizeRidePaymentMode,
   resolveRideLockedFareChargePaise,
+  resolveRideLockedFareDisplayPaise,
   type RideDynamicQrView,
 } from './ride-payment.rules';
 
@@ -291,6 +298,7 @@ export function toRidePaymentStatusDto(
   const status = resolvePaymentStatus(ride);
   const amountDuePaise = resolveAmountDuePaise(ride, financial);
   const amountPaidPaise = resolveAmountPaidPaise(ride, financial);
+  const lockedFarePaise = resolveRideLockedFareDisplayPaise(ride, financial);
   const payment = ride?.payment && typeof ride.payment === 'object' ? ride.payment : {};
   const dto: Record<string, any> = {
     rideId: String(ride?.rideId ?? ''),
@@ -298,6 +306,8 @@ export function toRidePaymentStatusDto(
     status,
     amountDuePaise,
     amountPaidPaise,
+    ...(lockedFarePaise !== undefined ? { lockedFarePaise } : {}),
+    personalQrWarning: RIDE_PERSONAL_QR_WARNING,
   };
   const paymentReference = payment.paymentReference ?? ride?.paymentReference ?? financial?.paymentReference;
   if (paymentReference !== undefined && paymentReference !== null && String(paymentReference).trim()) {
@@ -989,6 +999,58 @@ export class RidePaymentService {
   }
 
   /**
+   * Shared cash collection gates (Phase 3.3/4.4): feature flag, settlement
+   * mode gate (prod fail-closed), locked financial preview and rider
+   * compliance eligibility (ONLINE_ONLY + projected dues hard cap).
+   */
+  private async evaluateCashCollection(
+    ride: any,
+    args: { companyId: string; riderId: string; now: Date; env: NodeJS.ProcessEnv },
+  ): Promise<{ preview: any; eligibility: any }> {
+    assertRideCashModeEnabled(args.env);
+    assertRidePaymentSettlementGate('cash', args.env);
+    const preview = await this.financials.previewFinancialForRide(ride, {
+      completedAt: args.now,
+      now: args.now,
+      paymentMode: 'cash',
+      paymentStatus: 'paid',
+    });
+    const compliance = await this.loadComplianceState(args.companyId, args.riderId);
+    const balance = await this.ledger.getBalance(args.companyId, args.riderId);
+    const eligibility = evaluateRideCashPaymentEligibility({
+      currentDuesPaise: Number(balance.duesPaise) || 0,
+      paymentPolicy: isOnlineOnlyPolicy(compliance) ? 'online_only' : 'standard',
+      onlineOnlyOverride: compliance.onlineOnlyOverride === true,
+      vehicleClass: ride.vehicleClass,
+      commissionPaise: preview.commissionPaise,
+      platformFeeChargePaise: preview.platformFeeChargePaise,
+      taxPaise: preview.taxPaise,
+      passThroughPaise: preview.passThroughPaise,
+    });
+    if (!eligibility.allowed) {
+      const code = eligibility.reasonCode ?? 'RIDE_CASH_DUES_CAP_EXCEEDED';
+      throw new UnprocessableEntityException({
+        code,
+        reasonCode: code,
+        message:
+          code === 'RIDE_ONLINE_ONLY_POLICY'
+            ? 'Driver is on ONLINE_ONLY policy; cash mode is blocked'
+            : 'Cash mode would exceed the driver dues hard cap',
+        mode: 'cash',
+        currentDuesPaise: eligibility.currentDuesPaise,
+        commissionPaise: eligibility.commissionPaise,
+        platformFeeChargePaise: eligibility.platformFeeChargePaise,
+        taxPaise: eligibility.taxPaise,
+        passThroughPaise: eligibility.passThroughPaise,
+        projectedDuesPaise: eligibility.projectedDuesPaise,
+        caps: eligibility.caps,
+        softWarning: eligibility.softWarning,
+      });
+    }
+    return { preview, eligibility };
+  }
+
+  /**
    * End-ride payment mode selection (rider bearer).
    * Returns the contract `RidePaymentStatusDto` shape.
    */
@@ -1108,46 +1170,14 @@ export class RidePaymentService {
       assertRidePaymentModeAllowed(ride, mode);
 
       if (mode === 'cash') {
-        assertRideCashModeEnabled(env);
-        assertRidePaymentSettlementGate('cash', env);
-        const preview = await this.financials.previewFinancialForRide(ride, {
-          completedAt: now,
+        // Phase 4.4: cash collection/completion requires drop OTP already verified.
+        assertRideDropOtpVerified(ride, { rideId });
+        const { preview, eligibility } = await this.evaluateCashCollection(ride, {
+          companyId,
+          riderId,
           now,
-          paymentMode: 'cash',
-          paymentStatus: 'paid',
+          env,
         });
-        const compliance = await this.loadComplianceState(companyId, riderId);
-        const balance = await this.ledger.getBalance(companyId, riderId);
-        const eligibility = evaluateRideCashPaymentEligibility({
-          currentDuesPaise: Number(balance.duesPaise) || 0,
-          paymentPolicy: isOnlineOnlyPolicy(compliance) ? 'online_only' : 'standard',
-          onlineOnlyOverride: compliance.onlineOnlyOverride === true,
-          vehicleClass: ride.vehicleClass,
-          commissionPaise: preview.commissionPaise,
-          platformFeeChargePaise: preview.platformFeeChargePaise,
-          taxPaise: preview.taxPaise,
-          passThroughPaise: preview.passThroughPaise,
-        });
-        if (!eligibility.allowed) {
-          const code = eligibility.reasonCode ?? 'RIDE_CASH_DUES_CAP_EXCEEDED';
-          throw new UnprocessableEntityException({
-            code,
-            reasonCode: code,
-            message:
-              code === 'RIDE_ONLINE_ONLY_POLICY'
-                ? 'Driver is on ONLINE_ONLY policy; cash mode is blocked'
-                : 'Cash mode would exceed the driver dues hard cap',
-            mode: 'cash',
-            currentDuesPaise: eligibility.currentDuesPaise,
-            commissionPaise: eligibility.commissionPaise,
-            platformFeeChargePaise: eligibility.platformFeeChargePaise,
-            taxPaise: eligibility.taxPaise,
-            passThroughPaise: eligibility.passThroughPaise,
-            projectedDuesPaise: eligibility.projectedDuesPaise,
-            caps: eligibility.caps,
-            softWarning: eligibility.softWarning,
-          });
-        }
 
         const confirmed = (dto as any)?.confirmedCashReceived !== false;
         const totalChargePaise = preview.totalChargePaise;
@@ -1324,6 +1354,170 @@ export class RidePaymentService {
       message: 'Could not update the payment mode due to concurrent ride changes; retry',
       rideId,
       mode,
+    });
+  }
+
+  /**
+   * Explicit cash collection confirmation (Phase 4.4):
+   * `POST /api/v1/rider/rides/:id/cash-collected`.
+   *
+   * - Requires the ride to be `payment_pending` with verified drop OTP
+   *   evidence (`dropOtpVerifiedAt` or arrival.drop.otpVerifiedAt) -> else
+   *   409 `RIDE_INVALID_TRANSITION` (`PAYMENT_NOT_PENDING` /
+   *   `DROP_OTP_NOT_VERIFIED`).
+   * - Enforces the zone mode allow-list, `RIDES_CASH_MODE_ENABLED`,
+   *   production settlement gate (fail-closed) and cash compliance
+   *   eligibility (ONLINE_ONLY + projected dues hard cap).
+   * - Amount is always derived server-side from the locked fare snapshot;
+   *   client amount fields are rejected (400 `RIDE_PAYMENT_AMOUNT_NOT_ACCEPTED`).
+   * - Completes the ride atomically with immutable financial + append-only
+   *   ledger postings (`ride_fare`, `commission`, `cash_collected`), so dues
+   *   (commission + platform fee + tax + pass-through) are recorded
+   *   immediately, and releases assignment/availability.
+   * - Idempotent replay of completed cash rides returns the paid state without
+   *   extra financial/counter/ledger/audit mutations; conflicting paid modes
+   *   return 409 `RIDE_PAYMENT_ALREADY_PAID`.
+   */
+  async confirmCashCollected(
+    rider: RideRiderPrincipal,
+    rideIdInput: string,
+    dto: RideCashCollectionConfirmDto | Record<string, any> = {},
+    options: RidePaymentOptions = {},
+  ): Promise<Record<string, any>> {
+    const { companyId, riderId } = this.riderIdentity(rider);
+    const rideId = clean(rideIdInput, 'rideId');
+    this.assertNoClientSuppliedAmount(dto);
+    const now = normalizeNow(options.now);
+    const env = options.env ?? process.env;
+    const note = String((dto as any)?.note ?? '').trim().slice(0, 300);
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const ride = await this.loadRideForRider(companyId, rideId, riderId);
+      const status = String(ride.status ?? '');
+
+      if (status === 'completed') {
+        const existingMode = resolvePaymentMode(ride);
+        if (existingMode === 'cash') {
+          const financial = await this.ensureFinancial(ride, { now, env });
+          await this.ensureCompletionLedger(financial, { now, actorId: riderId });
+          return toRidePaymentStatusDto(ride, financial, { now, env });
+        }
+        throw new ConflictException({
+          code: 'RIDE_PAYMENT_ALREADY_PAID',
+          message: `Ride payment is already completed${existingMode ? ` with mode ${existingMode}` : ''}`,
+          rideId,
+          mode: existingMode ?? null,
+          requestedMode: 'cash',
+        });
+      }
+
+      if (status !== 'payment_pending') {
+        throw new ConflictException({
+          code: 'RIDE_INVALID_TRANSITION',
+          reasonCode: 'PAYMENT_NOT_PENDING',
+          message: `Ride status '${status}' cannot confirm cash collection; expected 'payment_pending'`,
+          rideId,
+          status,
+        });
+      }
+
+      if (resolvePaymentStatus(ride) === 'paid') {
+        const paidMode = resolvePaymentMode(ride);
+        throw new ConflictException({
+          code: 'RIDE_PAYMENT_ALREADY_PAID',
+          message: `Ride payment is already captured${paidMode ? ` with mode ${paidMode}` : ''}`,
+          rideId,
+          mode: paidMode ?? null,
+          requestedMode: 'cash',
+        });
+      }
+
+      const dropOtpVerifiedAt = assertRideDropOtpVerified(ride, { rideId });
+      assertRidePaymentModeAllowed(ride, 'cash');
+      const { preview, eligibility } = await this.evaluateCashCollection(ride, {
+        companyId,
+        riderId,
+        now,
+        env,
+      });
+
+      const totalChargePaise = preview.totalChargePaise;
+      const existingPayment: Record<string, any> =
+        ride.payment && typeof ride.payment === 'object' ? ride.payment : {};
+      const payment: Record<string, any> = {
+        mode: 'cash',
+        status: 'paid',
+        amountDuePaise: totalChargePaise,
+        amountPaidPaise: totalChargePaise,
+        selectedAt:
+          existingPayment.mode === 'cash' && existingPayment.selectedAt
+            ? existingPayment.selectedAt
+            : now.toISOString(),
+        paidAt: now.toISOString(),
+        confirmedCashReceived: true,
+        cashCollectedPaise: totalChargePaise,
+        cashConfirmedAt: now.toISOString(),
+        cashConfirmedBy: riderId,
+        dropOtpVerifiedAt: dropOtpVerifiedAt.toISOString(),
+        ...(note ? { cashCollectionNote: note } : {}),
+      };
+
+      try {
+        const outcome = await this.completeWithPayment({
+          companyId,
+          rideId,
+          mode: 'cash',
+          payment,
+          amountDuePaise: totalChargePaise,
+          amountPaidPaise: totalChargePaise,
+          paidAt: now,
+          now,
+          env,
+          actor: { type: 'rider', id: riderId },
+          actorId: riderId,
+          reasonCode: 'CASH_COLLECTION_CONFIRMED',
+          note: 'Cash received confirmed by driver after drop OTP; dues recorded immediately',
+        });
+        if (!outcome.replayed) {
+          await this.writeAudit({
+            companyId,
+            actorId: riderId,
+            action: 'rides.payment.cash_collected',
+            entity: 'rides.payment',
+            entityId: rideId,
+            after: {
+              rideId,
+              riderId,
+              mode: 'cash',
+              status: 'paid',
+              lockedFarePaise: totalChargePaise,
+              amountDuePaise: totalChargePaise,
+              amountPaidPaise: totalChargePaise,
+              cashCollectedPaise: totalChargePaise,
+              confirmedCashReceived: true,
+              dropOtpVerifiedAt: dropOtpVerifiedAt.toISOString(),
+              projectedDuesPaise: eligibility.projectedDuesPaise,
+              duesPaise: outcome.ledger?.balance?.duesPaise ?? null,
+              ledgerEntryTypes: Array.isArray(outcome.ledger?.entries)
+                ? outcome.ledger.entries.map((entry: any) => entry.type)
+                : [],
+              personalQrWarning: RIDE_PERSONAL_QR_WARNING,
+              ...(note ? { note } : {}),
+            },
+          });
+        }
+        return toRidePaymentStatusDto(outcome.ride, outcome.financial, { now, env });
+      } catch (error) {
+        if (isRetryableRideConflict(error) && attempt < 2) continue;
+        throw error;
+      }
+    }
+    throw new ConflictException({
+      code: 'RIDE_INVALID_TRANSITION',
+      reasonCode: 'RIDE_CHANGED',
+      message: 'Could not confirm cash collection due to concurrent ride changes; retry',
+      rideId,
+      mode: 'cash',
     });
   }
 

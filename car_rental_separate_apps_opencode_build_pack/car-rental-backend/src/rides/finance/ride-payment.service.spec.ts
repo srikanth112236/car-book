@@ -26,6 +26,7 @@ function buildRide(rideId: string, overrides: Record<string, any> = {}) {
     paymentStatus: 'pending',
     amountDuePaise: 7400,
     amountPaidPaise: 0,
+    dropOtpVerifiedAt: NOW,
     payment: {},
     allowedPaymentModes: ['online', 'company_qr', 'cash'],
     dispatch: {
@@ -924,5 +925,370 @@ describe('RidePaymentService end-ride payment selection + completion idempotency
       .catch((error) => error);
     expect(orderPaidErr).toBeInstanceOf(ConflictException);
     expect(errorResponse(orderPaidErr)).toMatchObject({ code: 'RIDE_PAYMENT_ALREADY_PAID' });
+  });
+});
+
+describe('RidePaymentService cash collection flow (Phase 4.4)', () => {
+  it('confirms cash received after drop OTP, completes with the exact locked fare, records dues immediately and replays idempotently', async () => {
+    const h = buildHarness();
+    await seedRide(
+      h,
+      buildRide('rd_cash_flow', {
+        arrival: { drop: { otpVerifiedAt: NOW.toISOString() } },
+      }),
+    );
+
+    // Pending cash selection first (driver chose cash), then explicit confirmation.
+    const pending = await h.paymentService.selectPaymentMode(
+      RIDER,
+      'rd_cash_flow',
+      { mode: 'cash', confirmedCashReceived: false },
+      { now: NOW, env: CASH_ENV },
+    );
+    expect(pending).toMatchObject({ mode: 'cash', status: 'pending', amountDuePaise: 7400 });
+    const confirmedAt = new Date(NOW.getTime() + 30_000);
+
+    const result = await h.paymentService.confirmCashCollected(
+      RIDER,
+      'rd_cash_flow',
+      { note: 'Cash handed over at drop' },
+      { now: confirmedAt, env: CASH_ENV },
+    );
+    expect(result).toMatchObject({
+      rideId: 'rd_cash_flow',
+      mode: 'cash',
+      status: 'paid',
+      amountDuePaise: 7400,
+      amountPaidPaise: 7400,
+      lockedFarePaise: 7400,
+      paidAt: confirmedAt.toISOString(),
+      personalQrWarning: expect.stringContaining('personal QR'),
+    });
+    expect(result.qr).toBeUndefined();
+    expect(h.rides.rows[0]).toMatchObject({
+      status: 'completed',
+      paymentMode: 'cash',
+      paymentStatus: 'paid',
+      amountDuePaise: 7400,
+      amountPaidPaise: 7400,
+      completedAt: confirmedAt,
+    });
+    expect(h.rides.rows[0].payment).toMatchObject({
+      mode: 'cash',
+      status: 'paid',
+      selectedAt: NOW.toISOString(),
+      paidAt: confirmedAt.toISOString(),
+      confirmedCashReceived: true,
+      cashCollectedPaise: 7400,
+      cashConfirmedBy: 'rider_1',
+      dropOtpVerifiedAt: NOW.toISOString(),
+      cashCollectionNote: 'Cash handed over at drop',
+    });
+    expect(h.financials.rows).toHaveLength(1);
+    expect(h.financials.rows[0]).toMatchObject({
+      rideId: 'rd_cash_flow',
+      paymentMode: 'cash',
+      paymentStatus: 'paid',
+      totalChargePaise: 7400,
+      amountPaidPaise: 7400,
+      commissionPaise: 1065,
+      platformFeeChargePaise: 300,
+    });
+    expect(h.counters.rows[0]).toMatchObject({ completedRides: 1, onlineRides: 0, cashRides: 1 });
+    expect(h.assignments.rows[0]).toMatchObject({ status: 'completed', isActive: false, endedAt: confirmedAt });
+    expect(h.availabilities.rows[0]).toMatchObject({ status: 'ONLINE' });
+    expect(h.entries.rows.map((entry) => [entry.type, entry.amountPaise])).toEqual([
+      ['ride_fare', 7100],
+      ['commission', -1065],
+      ['cash_collected', -7400],
+    ]);
+    expect(await h.ledgerService.getBalance('comp_a', 'rider_1')).toMatchObject({
+      payablePaise: 0,
+      duesPaise: 1365,
+      signedBalancePaise: -1365,
+    });
+    expect((await h.ledgerService.reconcileRiderBalance('comp_a', 'rider_1')).matches).toBe(true);
+    expect(auditCalls(h, 'rides.payment.completed')).toHaveLength(1);
+    expect(auditCalls(h, 'rides.payment.cash_collected')).toHaveLength(1);
+    expect(auditCalls(h, 'rides.payment.cash_collected')[0][0]).toMatchObject({
+      action: 'rides.payment.cash_collected',
+      entity: 'rides.payment',
+      entityId: 'rd_cash_flow',
+      after: expect.objectContaining({
+        mode: 'cash',
+        status: 'paid',
+        lockedFarePaise: 7400,
+        cashCollectedPaise: 7400,
+        dropOtpVerifiedAt: NOW.toISOString(),
+        duesPaise: 1365,
+        ledgerEntryTypes: ['ride_fare', 'commission', 'cash_collected'],
+        personalQrWarning: expect.stringContaining('personal QR'),
+      }),
+    });
+
+    // Customer fare/payment display carries exact locked amount + personal QR warning.
+    const customerStatus = await h.paymentService.getCustomerPaymentStatus(
+      CUSTOMER,
+      'rd_cash_flow',
+      { now: confirmedAt, env: CASH_ENV },
+    );
+    expect(customerStatus).toMatchObject({
+      rideId: 'rd_cash_flow',
+      mode: 'cash',
+      status: 'paid',
+      amountDuePaise: 7400,
+      amountPaidPaise: 7400,
+      lockedFarePaise: 7400,
+      personalQrWarning: expect.stringContaining('personal QR'),
+    });
+
+    // Replay is idempotent across all payment/financial/ledger/audit state.
+    const versionAfterConfirm = h.rides.rows[0].version;
+    const replay = await h.paymentService.confirmCashCollected(
+      RIDER,
+      'rd_cash_flow',
+      {},
+      { now: new Date(confirmedAt.getTime() + 60_000), env: CASH_ENV },
+    );
+    expect(replay).toMatchObject({
+      mode: 'cash',
+      status: 'paid',
+      amountPaidPaise: 7400,
+      lockedFarePaise: 7400,
+      personalQrWarning: expect.stringContaining('personal QR'),
+    });
+    expect(h.rides.rows[0].version).toBe(versionAfterConfirm);
+    expect(h.financials.rows).toHaveLength(1);
+    expect(h.counters.rows[0].completedRides).toBe(1);
+    expect(h.entries.rows).toHaveLength(3);
+    expect(auditCalls(h, 'rides.payment.completed')).toHaveLength(1);
+    expect(auditCalls(h, 'rides.payment.cash_collected')).toHaveLength(1);
+    expect(await h.ledgerService.getBalance('comp_a', 'rider_1')).toMatchObject({ duesPaise: 1365 });
+
+    // arrival.drop.otpVerifiedAt evidence alone is also accepted (confirmedAt direct path).
+    const evidenceOnly = buildHarness();
+    await seedRide(
+      evidenceOnly,
+      buildRide('rd_cash_evidence', {
+        dropOtpVerifiedAt: undefined,
+        arrival: { drop: { otpVerifiedAt: NOW.toISOString() } },
+      }),
+    );
+    const evidenceResult = await evidenceOnly.paymentService.confirmCashCollected(
+      RIDER,
+      'rd_cash_evidence',
+      {},
+      { now: NOW, env: CASH_ENV },
+    );
+    expect(evidenceResult).toMatchObject({ mode: 'cash', status: 'paid', lockedFarePaise: 7400 });
+    expect(await evidenceOnly.ledgerService.getBalance('comp_a', 'rider_1')).toMatchObject({ duesPaise: 1365 });
+  });
+
+  it('blocks cash confirmation until drop OTP is verified, while payment is pending and when another mode already paid', async () => {
+    const noOtp = buildHarness();
+    await seedRide(noOtp, buildRide('rd_no_otp', { dropOtpVerifiedAt: undefined, arrival: {} }));
+    const otpErr = await noOtp.paymentService
+      .confirmCashCollected(RIDER, 'rd_no_otp', {}, { now: NOW, env: CASH_ENV })
+      .catch((error) => error);
+    expect(otpErr).toBeInstanceOf(ConflictException);
+    expect(errorResponse(otpErr)).toMatchObject({
+      code: 'RIDE_INVALID_TRANSITION',
+      reasonCode: 'DROP_OTP_NOT_VERIFIED',
+      rideId: 'rd_no_otp',
+    });
+    expect(noOtp.rides.rows[0]).toMatchObject({ status: 'payment_pending', version: 4 });
+    expect(noOtp.financials.rows).toHaveLength(0);
+    expect(noOtp.entries.rows).toHaveLength(0);
+
+    // Hardened selectPaymentMode cash path also requires drop OTP evidence.
+    const noOtpMode = await noOtp.paymentService
+      .selectPaymentMode(RIDER, 'rd_no_otp', { mode: 'cash' }, { now: NOW, env: CASH_ENV })
+      .catch((error) => error);
+    expect(noOtpMode).toBeInstanceOf(ConflictException);
+    expect(errorResponse(noOtpMode)).toMatchObject({
+      code: 'RIDE_INVALID_TRANSITION',
+      reasonCode: 'DROP_OTP_NOT_VERIFIED',
+    });
+
+    const wrongStatus = buildHarness();
+    await seedRide(wrongStatus, buildRide('rd_cash_progress', { status: 'in_progress' }));
+    const statusErr = await wrongStatus.paymentService
+      .confirmCashCollected(RIDER, 'rd_cash_progress', {}, { now: NOW, env: CASH_ENV })
+      .catch((error) => error);
+    expect(statusErr).toBeInstanceOf(ConflictException);
+    expect(errorResponse(statusErr)).toMatchObject({
+      code: 'RIDE_INVALID_TRANSITION',
+      reasonCode: 'PAYMENT_NOT_PENDING',
+    });
+
+    const paidOnline = buildHarness();
+    await seedRide(
+      paidOnline,
+      buildRide('rd_already_online', { status: 'completed', paymentMode: 'online', paymentStatus: 'paid' }),
+    );
+    const paidErr = await paidOnline.paymentService
+      .confirmCashCollected(RIDER, 'rd_already_online', {}, { now: NOW, env: CASH_ENV })
+      .catch((error) => error);
+    expect(paidErr).toBeInstanceOf(ConflictException);
+    expect(errorResponse(paidErr)).toMatchObject({
+      code: 'RIDE_PAYMENT_ALREADY_PAID',
+      mode: 'online',
+      requestedMode: 'cash',
+    });
+    expect(paidOnline.financials.rows).toHaveLength(0);
+    expect(paidOnline.entries.rows).toHaveLength(0);
+  });
+
+  it('enforces cash policy/cap/settlement gates, rejects client amounts and scopes cash confirmation to the assigned rider', async () => {
+    const flagOff = buildHarness();
+    await seedRide(flagOff, buildRide('rd_cash_off'));
+    const flagErr = await flagOff.paymentService
+      .confirmCashCollected(RIDER, 'rd_cash_off', {}, { now: NOW, env: {} })
+      .catch((error) => error);
+    expect(flagErr).toBeInstanceOf(UnprocessableEntityException);
+    expect(errorResponse(flagErr)).toMatchObject({
+      code: 'RIDE_PAYMENT_MODE_NOT_ALLOWED',
+      reasonCode: 'CASH_MODE_DISABLED',
+    });
+    expect(flagOff.rides.rows[0]).toMatchObject({ status: 'payment_pending', version: 4 });
+    expect(flagOff.entries.rows).toHaveLength(0);
+
+    const onlineOnly = buildHarness();
+    await onlineOnly.states.model.create({
+      companyId: 'comp_a',
+      riderId: 'rider_1',
+      paymentPolicy: 'online_only',
+      duesPaise: 0,
+      payablePaise: 0,
+      version: 1,
+    });
+    await seedRide(onlineOnly, buildRide('rd_cash_online_only'));
+    const policyErr = await onlineOnly.paymentService
+      .confirmCashCollected(RIDER, 'rd_cash_online_only', {}, { now: NOW, env: CASH_ENV })
+      .catch((error) => error);
+    expect(policyErr).toBeInstanceOf(UnprocessableEntityException);
+    expect(errorResponse(policyErr)).toMatchObject({
+      code: 'RIDE_ONLINE_ONLY_POLICY',
+      projectedDuesPaise: 1365,
+    });
+    expect(onlineOnly.financials.rows).toHaveLength(0);
+    expect(onlineOnly.entries.rows).toHaveLength(0);
+
+    const hardCap = buildHarness();
+    await hardCap.states.model.create({
+      companyId: 'comp_a',
+      riderId: 'rider_1',
+      paymentPolicy: 'standard',
+      duesPaise: 14000,
+      payablePaise: 0,
+      version: 1,
+    });
+    await seedRide(hardCap, buildRide('rd_cash_cap', { vehicleClass: 'BIKE' }));
+    const capErr = await hardCap.paymentService
+      .confirmCashCollected(RIDER, 'rd_cash_cap', {}, { now: NOW, env: CASH_ENV })
+      .catch((error) => error);
+    expect(capErr).toBeInstanceOf(UnprocessableEntityException);
+    expect(errorResponse(capErr)).toMatchObject({
+      code: 'RIDE_CASH_DUES_CAP_EXCEEDED',
+      projectedDuesPaise: 15365,
+    });
+    expect(hardCap.entries.rows).toHaveLength(0);
+
+    const restricted = buildHarness();
+    await seedRide(
+      restricted,
+      buildRide('rd_cash_restricted', {
+        allowedPaymentModes: ['online'],
+        dispatch: { zoneSnapshot: { paymentMethods: ['online'] } },
+      }),
+    );
+    const modeErr = await restricted.paymentService
+      .confirmCashCollected(RIDER, 'rd_cash_restricted', {}, { now: NOW, env: CASH_ENV })
+      .catch((error) => error);
+    expect(modeErr).toBeInstanceOf(UnprocessableEntityException);
+    expect(errorResponse(modeErr)).toMatchObject({ code: 'RIDE_PAYMENT_MODE_NOT_ALLOWED' });
+
+    // Production fails closed without settlement config; route_split + refs allows cash.
+    const prod = buildHarness();
+    await seedRide(prod, buildRide('rd_cash_prod_confirm'));
+    const prodFlagErr = await prod.paymentService
+      .confirmCashCollected(
+        RIDER,
+        'rd_cash_prod_confirm',
+        {},
+        { now: NOW, env: { NODE_ENV: 'production' } },
+      )
+      .catch((error) => error);
+    expect(errorResponse(prodFlagErr)).toMatchObject({
+      code: 'RIDE_PAYMENT_MODE_NOT_ALLOWED',
+      reasonCode: 'CASH_MODE_DISABLED',
+    });
+    const prodErr = await prod.paymentService
+      .confirmCashCollected(
+        RIDER,
+        'rd_cash_prod_confirm',
+        {},
+        { now: NOW, env: { NODE_ENV: 'production', RIDES_CASH_MODE_ENABLED: 'true' } },
+      )
+      .catch((error) => error);
+    expect(errorResponse(prodErr)).toMatchObject({ code: 'RIDE_SETTLEMENT_NOT_CONFIGURED' });
+    const routeProd = {
+      NODE_ENV: 'production',
+      RIDES_SETTLEMENT_MODE: 'route_split',
+      RIDES_SPLIT_SETTLEMENT_ENABLED: 'true',
+      RIDES_ROUTE_ELIGIBILITY_REF: 'route-ref',
+      RIDES_CASH_MODE_ENABLED: 'true',
+    };
+    const missingRefErr = await prod.paymentService
+      .confirmCashCollected(
+        RIDER,
+        'rd_cash_prod_confirm',
+        {},
+        { now: NOW, env: { ...routeProd, RIDES_ROUTE_ELIGIBILITY_REF: '' } },
+      )
+      .catch((error) => error);
+    expect(errorResponse(missingRefErr)).toMatchObject({
+      code: 'RIDE_SETTLEMENT_NOT_CONFIGURED',
+      reasonCode: 'CASH_MODE_GATE_BLOCKED',
+    });
+    expect(prod.rides.rows[0]).toMatchObject({ status: 'payment_pending', version: 4 });
+    const prodPaid = await prod.paymentService.confirmCashCollected(
+      RIDER,
+      'rd_cash_prod_confirm',
+      {},
+      { now: NOW, env: routeProd },
+    );
+    expect(prodPaid).toMatchObject({ mode: 'cash', status: 'paid', amountPaidPaise: 7400, lockedFarePaise: 7400 });
+    expect(await prod.ledgerService.getBalance('comp_a', 'rider_1')).toMatchObject({ duesPaise: 1365 });
+
+    // Client-supplied amounts are never trusted or accepted.
+    const clientAmount = buildHarness();
+    await seedRide(clientAmount, buildRide('rd_cash_client_amount'));
+    const amountErr = await clientAmount.paymentService
+      .confirmCashCollected(RIDER, 'rd_cash_client_amount', { amountPaise: 1 }, { now: NOW, env: CASH_ENV })
+      .catch((error) => error);
+    expect(amountErr).toBeInstanceOf(BadRequestException);
+    expect(errorResponse(amountErr)).toMatchObject({
+      code: 'RIDE_PAYMENT_AMOUNT_NOT_ACCEPTED',
+      reasonCode: 'CLIENT_AMOUNT_NOT_TRUSTED',
+      field: 'amountPaise',
+    });
+    expect(clientAmount.rides.rows[0]).toMatchObject({ status: 'payment_pending', version: 4 });
+    expect(clientAmount.financials.rows).toHaveLength(0);
+
+    // Ownership/tenant boundaries.
+    const scoped = buildHarness();
+    await seedRide(scoped, buildRide('rd_cash_owned'));
+    await expect(
+      scoped.paymentService.confirmCashCollected(
+        { companyId: 'comp_a', riderId: 'rider_other' } as any,
+        'rd_cash_owned',
+        {},
+        { now: NOW, env: CASH_ENV },
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      scoped.paymentService.confirmCashCollected(RIDER, 'rd_missing_cash', {}, { now: NOW, env: CASH_ENV }),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

@@ -38,7 +38,7 @@ const ADMIN = `${RIDES_API_PREFIX}/admin/rides`;
 const WEBHOOK = '/webhook/rides';
 
 /**
- * Canonical local rides API contract (Phase 0 lock, 52 operations).
+ * Canonical local rides API contract (Phase 0 lock, 53 operations).
  * Phase 1+ controllers must implement these paths/methods/auth/idempotency;
  * additive fields stay in v1, breaking changes require /v2.
  *
@@ -161,7 +161,7 @@ export const RIDE_ROUTES: RideRouteContract[] = [
   },
 
   // -------------------------------------------------------------------------
-  // Rider workspace ride mode (13) - riderBearer only
+  // Rider workspace ride mode (14) - riderBearer only
   // -------------------------------------------------------------------------
   {
     method: 'GET', path: `${RIDER}/offers`, tag: 'rides-rider', auth: 'riderBearer',
@@ -222,6 +222,13 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     requestDto: 'RidePaymentQrRequestDto', responseDto: 'RideDynamicQrDto',
     successStatus: 201, idempotency: 'required',
     notes: 'Provider via RIDES_UPI_QR_PROVIDER (dev non-prod no-op / http HTTPS live; prod fail-closed); TTL 60..3600s; regenerate/expire actions; never present a personal QR as company payment; paid confirmation appends rider voice-chime event and polling fallback returns qrStatus/pollIntervalMs.',
+  },
+  {
+    method: 'POST', path: `${RIDER}/{id}/cash-collected`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderConfirmCashCollected', summary: 'Driver confirms cash received after verified drop OTP and dues are recorded immediately',
+    requestDto: 'RideCashCollectionConfirmDto', responseDto: 'RidePaymentStatusDto',
+    successStatus: 200, idempotency: 'required',
+    notes: 'Requires payment_pending + verified drop OTP evidence (409 DROP_OTP_NOT_VERIFIED); enforces cash flag, production settlement gate, ONLINE_ONLY and dues caps; amount locked server-side from fare snapshot (client amount fields rejected); immediate immutable financial + ledger postings (dues = commission + fee + tax + pass-through); idempotent replay; customer fare display carries lockedFarePaise + personalQrWarning.',
   },
   {
     method: 'POST', path: `${RIDER}/{id}/cancel`, tag: 'rides-rider', auth: 'riderBearer',

@@ -16,6 +16,7 @@ Status: **Phase 3.3 complete** - end-ride payment mode selection API (`online` /
 - `buildDevRidePaymentOrder`: deterministic `rpay_<16hex>` / `dev_order_<20hex>` pending order, positive integer paise only, server-supplied amount.
 - `buildDevRideUpiQr`: deterministic `rqr_<16hex>` QR bound to `rideId` + locked amount + TTL (default 900s, clamp 60..3600s via `RIDE_PAYMENT_QR_TTL_SECONDS` / request override), UPI URI payload `am`/`tr=rideId`, expiresAt, dev/live labels.
 - `evaluateRideCashPaymentEligibility`: blocks `paymentPolicy=online_only` or `onlineOnlyOverride=true` (422 `RIDE_ONLINE_ONLY_POLICY`) and projected dues above vehicle-class hard cap (422 `RIDE_CASH_DUES_CAP_EXCEEDED`), warns at/above soft cap. Projected dues = current dues + commission + platform fee charge + tax + pass-through (zero-tax/toll case = commission + platform fee).
+- Phase 4.4 add-ons: `RIDE_PERSONAL_QR_WARNING` (customer warning against paying a driver personal QR; pay only the exact locked app amount), `resolveRideDropOtpVerifiedAt` / `assertRideDropOtpVerified` (drop OTP evidence from `dropOtpVerifiedAt` or `arrival.drop.otpVerifiedAt`; else 409 `RIDE_INVALID_TRANSITION` reason `DROP_OTP_NOT_VERIFIED`), and `resolveRideLockedFareDisplayPaise` (exact locked customer fare: immutable `fareSnapshot.totalChargePaise` -> financial `totalChargePaise` -> `amountDuePaise`).
 
 ## 2. Service (`src/rides/finance/ride-payment.service.ts`, `RideFinanceModule`)
 
@@ -29,10 +30,14 @@ Status: **Phase 3.3 complete** - end-ride payment mode selection API (`online` /
   - service-level idempotent replay for the same pending mode/order; switching between online/company_qr creates the new pending order and clears stale QR;
   - returns `RidePaymentStatusDto` (`status:'pending'`).
 - `cash`:
-  - flag + settlement gate + cash eligibility evaluated against materialized ledger dues + compliance policy/override;
+  - requires verified drop OTP evidence (409 `RIDE_INVALID_TRANSITION` reason `DROP_OTP_NOT_VERIFIED` when missing); flag + settlement gate + cash eligibility evaluated against materialized ledger dues + compliance policy/override;
   - `confirmedCashReceived:false` stores a pending cash state (no dues yet); omitted/true records cash collection;
   - allowed confirmed cash completes the ride atomically: locked `payment_pending -> completed` transition + immutable `ride_financials` row (+ slot counter) + append-only ledger completion postings (`ride_fare` +F, `commission` -C, `cash_collected` -T) inside one transaction/session when available. Rider dues = `C + P_charge + X + R` (zero tax/toll: `commission + platform fee`), payable = 0; assignment released and availability freed by `completeRideAndRecordFinancial`; returns `status:'paid'`, `amountPaidPaise = T`, `paidAt`.
   - replay after completion returns the existing paid state without double financial/counter/ledger/audit changes.
+
+### `confirmCashCollected(rider, rideId, dto?, options?)` (`POST /api/v1/rider/rides/{id}/cash-collected`, Phase 4.4)
+
+- Dedicated explicit driver action confirming cash received after drop OTP; see `docs/rides/CASH-COLLECTION.md` for full gate ordering, replay/idempotency, immediate dues ledger postings, audit `rides.payment.cash_collected` and customer display fields (`lockedFarePaise` + `personalQrWarning`).
 
 ### `createPaymentQr(rider, rideId, { ttlSeconds? })` (`POST /api/v1/rider/rides/{id}/payment-qr`)
 
@@ -46,7 +51,7 @@ Status: **Phase 3.3 complete** - end-ride payment mode selection API (`online` /
 
 ### `getCustomerPaymentStatus(customer, rideId)` (`GET /api/v1/portal/rides/{id}/payment`)
 
-- Customer-scoped `RidePaymentStatusDto`: rideId, mode, status (`pending|paid|failed|refunded|partially_refunded`), amountDuePaise, amountPaidPaise, paymentReference, qr (when stored), paidAt.
+- Customer-scoped `RidePaymentStatusDto`: rideId, mode, status (`pending|paid|failed|refunded|partially_refunded`), amountDuePaise, amountPaidPaise, `lockedFarePaise` (exact server-locked customer fare), `personalQrWarning` (Phase 4.4: pay only the exact locked fare in the app, never a driver personal QR), paymentReference, qr (when stored), paidAt.
 
 ### `confirmOnlinePayment(input)` (webhook hook for Phase 4.3)
 

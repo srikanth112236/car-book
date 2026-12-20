@@ -1,10 +1,17 @@
-import { BadRequestException, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ServiceUnavailableException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import {
   RIDE_DEV_GATEWAY_DISCLOSURE,
   RIDE_DEV_UPI_QR_DISCLOSURE,
   RIDE_PAYMENT_QR_DEFAULT_TTL_SECONDS,
+  RIDE_PERSONAL_QR_WARNING,
   assertOnlineRidePaymentMode,
   assertRideCashModeEnabled,
+  assertRideDropOtpVerified,
   assertRidePaymentModeAllowed,
   assertRidePaymentSettlementGate,
   assertUpiQrProviderAvailable,
@@ -14,6 +21,8 @@ import {
   evaluateRideCashPaymentEligibility,
   normalizeRidePaymentMode,
   resolveAllowedRidePaymentModes,
+  resolveRideDropOtpVerifiedAt,
+  resolveRideLockedFareDisplayPaise,
   resolveRidePaymentQrTtlSeconds,
   resolveRideSettlementMode,
 } from './ride-payment.rules';
@@ -307,5 +316,47 @@ describe('ride payment rules (Phase 3.3)', () => {
         RIDES_CASH_PILOT_APPROVAL_REF: 'pilot-ref-1',
       }),
     ).toBeUndefined();
+  });
+
+  it('requires verified drop OTP evidence for cash collection and resolves locked fare display + personal QR warning (Phase 4.4)', () => {
+    // Direct field or arrival.drop.otpVerifiedAt evidence is accepted.
+    expect(resolveRideDropOtpVerifiedAt({ dropOtpVerifiedAt: NOW })).toEqual(NOW);
+    expect(resolveRideDropOtpVerifiedAt({ arrival: { drop: { otpVerifiedAt: NOW.toISOString() } } })).toEqual(
+      NOW,
+    );
+    expect(resolveRideDropOtpVerifiedAt({ dropOtpVerifiedAt: 'not-a-date' })).toBeUndefined();
+    expect(resolveRideDropOtpVerifiedAt({})).toBeUndefined();
+    expect(assertRideDropOtpVerified({ dropOtpVerifiedAt: NOW })).toEqual(NOW);
+
+    const dropOtpErr = (() => {
+      try {
+        assertRideDropOtpVerified({ arrival: {} }, { rideId: 'ride_1' });
+      } catch (error) {
+        return error;
+      }
+    })();
+    expect(dropOtpErr).toBeInstanceOf(ConflictException);
+    expect(errorResponse(dropOtpErr)).toMatchObject({
+      code: 'RIDE_INVALID_TRANSITION',
+      reasonCode: 'DROP_OTP_NOT_VERIFIED',
+      rideId: 'ride_1',
+    });
+
+    // Locked fare prefers the immutable snapshot/financial total over mutable fields.
+    expect(
+      resolveRideLockedFareDisplayPaise(
+        { fareSnapshot: { totalChargePaise: 7400 }, amountDuePaise: 9999, payment: { amountDuePaise: 9999 } },
+        { totalChargePaise: 7400 },
+      ),
+    ).toBe(7400);
+    expect(resolveRideLockedFareDisplayPaise({ fareSnapshot: { totalChargePaise: 7550 }, amountDuePaise: 7400 })).toBe(
+      7550,
+    );
+    expect(resolveRideLockedFareDisplayPaise({ amountDuePaise: 7400 })).toBe(7400);
+    expect(resolveRideLockedFareDisplayPaise({ amountDuePaise: -5 })).toBeUndefined();
+    expect(resolveRideLockedFareDisplayPaise(null)).toBeUndefined();
+
+    expect(RIDE_PERSONAL_QR_WARNING).toContain('personal QR');
+    expect(RIDE_PERSONAL_QR_WARNING).toContain('exact locked fare');
   });
 });

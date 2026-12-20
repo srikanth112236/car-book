@@ -111,6 +111,15 @@ export class RidePaymentQrRequestDto {
   @IsOptional() @IsString() @IsIn(['create', 'regenerate', 'expire']) action?: string;
 }
 
+export class RideCashCollectionConfirmDto {
+  @ApiPropertyOptional({
+    description:
+      'Optional driver note about cash handover. The collected amount is always server-derived from the locked fare snapshot; client amount fields are rejected.',
+    maxLength: 300,
+  })
+  @IsOptional() @IsString() @MaxLength(300) note?: string;
+}
+
 // ---------------------------------------------------------------------------
 // Rider finance / compliance
 // ---------------------------------------------------------------------------

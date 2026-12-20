@@ -57,6 +57,8 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RideRiderController.prototype.dropVerify).toBe('function');
     expect(typeof RideRiderController.prototype.selectPaymentMode).toBe('function');
     expect(typeof RideRiderController.prototype.createPaymentQr).toBe('function');
+    expect(typeof RideRiderController.prototype.confirmCashCollected).toBe('function');
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, RideRiderController.prototype.confirmCashCollected)).toBe(200);
     expect(typeof RideRiderController.prototype.financeSummary).toBe('function');
     expect(typeof RideRiderController.prototype.ledger).toBe('function');
   });

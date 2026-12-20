@@ -15,7 +15,7 @@ Decisions locked on 20 Dec 2026 for the local on-demand passenger rides program 
 Related documents:
 
 - `../PHASE0-DECISIONS.md` - consolidated decision table D1-D20 and sign-off owners
-- `../API-CONTRACTS.md` + `../openapi-rides.json` - 52-operation API contract
+- `../API-CONTRACTS.md` + `../openapi-rides.json` - 53-operation API contract
 - `../PAYMENTS-AND-ROUTE-COMPLIANCE.md` - money flow, Route fee table, launch modes, finance/legal checklist
 - `../PHASE0.1-BASELINE.md` - working tree snapshot and baseline test results
 

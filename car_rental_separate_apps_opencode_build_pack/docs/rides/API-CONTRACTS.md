@@ -1,7 +1,7 @@
 # Local Rides API Contracts (Phase 0 lock)
 
 Date: 20 Dec 2026
-Status: **Phase 0 contract lock complete** - 52 operations / 46 paths / 57 schemas, route manifest + generated OpenAPI + tests green. No controllers implemented yet; Phase 1+ implements to this manifest.
+Status: **Phase 4.4 complete** - contract now 53 operations / 47 paths / 58 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
 
 Sources of truth:
 
@@ -48,7 +48,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 
 ---
 
-## 3. Route inventory (52 operations / 46 paths)
+## 3. Route inventory (53 operations / 47 paths)
 
 ### Public (5)
 
@@ -82,7 +82,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | POST | `/api/v1/portal/pass/subscribe` | required | Purchase/renew Rs 99 pass (`RIDES_PASS_ENABLED`) |
 | POST | `/api/v1/portal/pass/cancel` | required | Cancel auto-renew at period end |
 
-### Rider ride mode (13)
+### Rider ride mode (14)
 
 | Method | Path | Idempotency | Purpose |
 |---|---|---|---|
@@ -96,6 +96,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | POST | `/api/v1/rider/rides/{id}/drop-verify` | required | Drop OTP -> `payment_pending` |
 | POST | `/api/v1/rider/rides/{id}/payment-mode` | required | Select `online` / `company_qr` / `cash`; enforces ONLINE_ONLY and dues caps |
 | POST | `/api/v1/rider/rides/{id}/payment-qr` | required | Create/regenerate/expire company dynamic UPI QR bound to rideId + locked amount (TTL 60..3600s; provider dev no-op/HTTP HTTPS; prod fail-closed; paid appends voice-chime event) |
+| POST | `/api/v1/rider/rides/{id}/cash-collected` | required | Driver confirms cash received after verified drop OTP; exact server-locked amount; dues recorded immediately |
 | POST | `/api/v1/rider/rides/{id}/cancel` | required | Driver cancel with reason/policy snapshot |
 | GET | `/api/v1/rider/rides/finance/summary` | none | Balance, dues, today earnings, slab progress, online ratio, policy, caps |
 | GET | `/api/v1/rider/rides/ledger` | none | Append-only ledger entries (signed paise) |
@@ -138,18 +139,18 @@ Note: `{id}` detail route is last in the manifest so literal admin prefixes reso
 
 ## 4. Shared DTO classes and error catalogue (Phase 0.3)
 
-All 57 schemas referenced by the 52-operation manifest are real class-validator DTO classes registered in `RIDE_DTO_REGISTRY`; the OpenAPI document is generated from class-validator metadata (not a hand-written schema map). Validation is covered by `ride-dto-validation.spec.ts`.
+All 58 schemas referenced by the 53-operation manifest are real class-validator DTO classes registered in `RIDE_DTO_REGISTRY`; the OpenAPI document is generated from class-validator metadata (not a hand-written schema map). Validation is covered by `ride-dto-validation.spec.ts`.
 
 - `common.dto.ts`: `PageQueryDto`, `RideGeoPointDto`, `RideFareBreakdownDto`, `RideDriverSnapshotDto`, `RideActionAckDto`, `RideApiError`, `RideDynamicQrDto`, realtime/tracking envelopes (`RideRealtimeEnvelopeDto`, `RideTrackResumeQueryDto`, `RideTrackPollResponseDto`).
 - `ride.dto.ts`: serviceability, quote, create, `RideDto`, cancel/rate/dispute/share-link, payment order/status, pass status/subscribe, track read model.
-- `rider-ride.dto.ts`: offer/decline/assignment, arrival, OTP verify, payment mode select, QR request, finance summary, ledger entry, compliance + update, ledger adjustment.
+- `rider-ride.dto.ts`: offer/decline/assignment, arrival, OTP verify, payment mode select, QR request, `RideCashCollectionConfirmDto` (optional note only; client amounts rejected), finance summary, ledger entry, compliance + update, ledger adjustment.
 - `admin-ride.dto.ts`: zone DTO/upsert, rate card DTO/query/upsert, live ops snapshot, settlement transfer/query/exception/reconcile, ride detail, reassign, webhook DTOs + ack.
 
 Validation rules exercised by tests: required nested objects (`IsDefined` + `ValidateNested`), enum membership from code constants, pincode `^[1-9][0-9]{5}$`, OTP `^[0-9]{4,6}$`, bounded page/limit, integer paise (`@IsInt`, non-negative for charges, signed for adjustments), unknown fields rejected with whitelist + forbidNonWhitelisted, webhook DTOs are open raw objects verified before parsing.
 
 Error codes: 30 locked codes in `RIDE_ERROR_CODES` (`ride-domain.ts`) documented in `docs/rides/ERROR-CATALOGUE.md`; `RideApiError.code` validates against the code list and the catalogue doc is checked against code/status drift by the DTO validation spec.
 
-## 4.1 Core DTO shapes (see generated OpenAPI for all 57 schemas)
+## 4.1 Core DTO shapes (see generated OpenAPI for all 58 schemas)
 
 ### Quote
 
@@ -168,18 +169,19 @@ taxPaise, passThroughPaise, totalChargePaise, currency: "INR"
 
 ### Ride
 
-`RideDto`: `rideId`, `companyId`, `status` (enum of 16), `vehicleClass` (`BIKE|AUTO|CAB_MINI|CAB_PRIME|CAB_SUV`), `zoneId`, `quoteId`, `pickup`, `drop`, `fare` (`RideFareBreakdownDto`), `paymentMode`, `paymentStatus`, `driver` snapshot, `distanceKm`, `durationMin`, `etaMin`, `approximate`, timestamps, `pickupOtp` (customer handover only while pending).
+`RideDto`: `rideId`, `companyId`, `status` (enum of 16), `vehicleClass` (`BIKE|AUTO|CAB_MINI|CAB_PRIME|CAB_SUV`), `zoneId`, `quoteId`, `pickup`, `drop`, `fare` (`RideFareBreakdownDto`), optional `lockedFarePaise` + `personalQrWarning` (exact locked customer fare + warning against paying driver personal QR), `paymentMode`, `paymentStatus`, `driver` snapshot, `distanceKm`, `durationMin`, `etaMin`, `approximate`, timestamps, `pickupOtp` (customer handover only while pending).
 
 `RideOfferDto` (driver upfront card): `offerId`, `rideId`, `vehicleClass`, `expiresAt`, `pickupAreaLabel`, `dropAreaLabel`, `pickupDistanceKm`, `roadKm`, `estimatedDurationMin`, `paymentMode`, `fareSubtotalPaise`, `pickupCompensationPaise`, `netEarningsPaise`, `slabPreview`, `approximate`.
 
 ### Payment
 
-- `RidePaymentModeSelectDto`: `{ mode: online|company_qr|cash, confirmedCashReceived? }`
+- `RidePaymentModeSelectDto`: `{ mode: online|company_qr|cash, confirmedCashReceived? }` (cash requires verified drop OTP)
+- `RideCashCollectionConfirmDto`: `{ note?: string (max 300) }` - driver confirms cash received after drop OTP; amount always server-derived, client amount fields rejected
 - `RidePaymentQrRequestDto`: `{ ttlSeconds?: 60..3600, regenerate?: boolean, expire?: boolean, action?: create|regenerate|expire }`
 - `RidePaymentOrderRequestDto`: `{ mode?: online|company_qr, prepaid?: boolean }` (`prepaid:true` allows active/searching ride prepaid order; client amount fields rejected)
 - `RideDynamicQrDto`: `qrId`, `rideId`, `provider`, `upiUri`, `qrPayload`, `amountPaise`, `currency`, `expiresAt`, optional `status` (`active|expired|paid|replaced`), `createdAt`, `expiredAt`, `paidAt`, `live`, `devMode`, `disclosure`
 - `RidePaymentOrderDto`: `paymentId`, optional `intentId`, `rideId`, `provider`, `providerOrderId`, `amountPaise`, `currency`, `status`, optional `paymentStage` (`end_of_ride|prepaid`), `live`, `devMode`, `disclosure`, `checkout`
-- `RidePaymentStatusDto`: `rideId`, `mode`, `status` (`pending|paid|failed|refunded|partially_refunded`), `amountDuePaise`, `amountPaidPaise`, `paymentReference`, optional `paymentStage`, `intentId`, `qr`, optional `qrStatus` (`active|expired|paid|replaced`), `pollIntervalMs`/`pollAfterMs` (500..10000), `paidAt`
+- `RidePaymentStatusDto`: `rideId`, `mode`, `status` (`pending|paid|failed|refunded|partially_refunded`), `amountDuePaise`, `amountPaidPaise`, optional `lockedFarePaise` + `personalQrWarning` (exact locked fare + warning against personal QR), `paymentReference`, optional `paymentStage`, `intentId`, `qr`, optional `qrStatus` (`active|expired|paid|replaced`), `pollIntervalMs`/`pollAfterMs` (500..10000), `paidAt`
 
 ### Rider finance / compliance
 
@@ -222,7 +224,7 @@ npx tsc --noEmit
 npx eslint "src/rides/**/*.ts" --quiet
 ```
 
-Expected: `Wrote 52 rides contract routes (46 paths, 57 schemas)`, tests pass, zero TS/ESLint errors.
+Expected: `Wrote 53 rides contract routes (47 paths, 58 schemas)`, tests pass, zero TS/ESLint errors.
 
 ## 7. Change process
 

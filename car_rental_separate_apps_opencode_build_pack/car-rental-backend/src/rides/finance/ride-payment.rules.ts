@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -35,6 +36,8 @@ export const RIDE_DEV_UPI_QR_DISCLOSURE =
   'Dev UPI QR adapter (rides): no real payment was collected and no live UPI provider is connected.';
 export const RIDE_DEV_GATEWAY_DISCLOSURE =
   'Dev payment gateway adapter (rides): pending test order; no real payment is collected and no live gateway is connected.';
+export const RIDE_PERSONAL_QR_WARNING =
+  'Pay only the exact locked fare shown in the WheelHouse app. Never scan or pay a driver personal QR code or personal UPI ID; use only in-app online payment or the company QR shown in the app.';
 
 function clampInt(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
@@ -323,6 +326,65 @@ export function resolveRideLockedFareChargePaise(ride: Record<string, any>): Rid
     }
   }
   return { amountPaise, source: 'ride_fare_snapshot' };
+}
+
+/**
+ * Resolve the verified drop OTP timestamp from persisted ride evidence.
+ * `verifyDropOtp` writes both `ride.dropOtpVerifiedAt` and
+ * `ride.arrival.drop.otpVerifiedAt`; either valid timestamp is accepted and
+ * any missing/unparseable value fails closed.
+ */
+export function resolveRideDropOtpVerifiedAt(
+  ride: Record<string, any> | null | undefined,
+): Date | undefined {
+  const candidates = [ride?.dropOtpVerifiedAt, ride?.arrival?.drop?.otpVerifiedAt];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const date = candidate instanceof Date ? candidate : new Date(String(candidate));
+    if (Number.isFinite(date.getTime())) return date;
+  }
+  return undefined;
+}
+
+/** Cash collection/completion requires drop OTP already verified (Phase 4.4). */
+export function assertRideDropOtpVerified(
+  ride: Record<string, any> | null | undefined,
+  context: Record<string, any> = {},
+): Date {
+  const verifiedAt = resolveRideDropOtpVerifiedAt(ride);
+  if (!verifiedAt) {
+    throw new ConflictException({
+      code: 'RIDE_INVALID_TRANSITION',
+      reasonCode: 'DROP_OTP_NOT_VERIFIED',
+      message: 'Drop OTP must be verified before cash collection can be confirmed',
+      ...context,
+    });
+  }
+  return verifiedAt;
+}
+
+/**
+ * Resolve the exact locked customer fare for fare/payment display. Always
+ * prefers the immutable snapshot/financial total over mutable ride fields;
+ * returns undefined only when no valid non-negative integer paise amount exists.
+ */
+export function resolveRideLockedFareDisplayPaise(
+  ride: Record<string, any> | null | undefined,
+  financial?: Record<string, any> | null,
+): number | undefined {
+  const candidates = [
+    ride?.fareSnapshot?.totalChargePaise,
+    ride?.fare?.totalChargePaise,
+    financial?.totalChargePaise,
+    ride?.amountDuePaise,
+    ride?.payment?.amountDuePaise,
+  ];
+  for (const candidate of candidates) {
+    if (candidate === undefined || candidate === null || candidate === '') continue;
+    const amount = Number(candidate);
+    if (Number.isSafeInteger(amount) && amount >= 0) return amount;
+  }
+  return undefined;
 }
 
 export const RIDE_PAYMENT_CHIME_EVENT_TYPE = 'ride.payment_paid';

@@ -34,9 +34,9 @@ import {
 } from '../security/ride-rbac.matrix';
 
 describe('rides API contract manifest (Phase 0 lock)', () => {
-  it('locks 52 unique operations with unique method+path pairs', () => {
-    expect(RIDE_ROUTE_COUNT).toBe(52);
-    expect(RIDE_ROUTES).toHaveLength(52);
+  it('locks 53 unique operations with unique method+path pairs', () => {
+    expect(RIDE_ROUTE_COUNT).toBe(53);
+    expect(RIDE_ROUTES).toHaveLength(53);
     const ids = RIDE_ROUTES.map((r) => r.operationId);
     expect(new Set(ids).size).toBe(ids.length);
     const pairs = RIDE_ROUTES.map((r) => `${r.method} ${r.path}`);
@@ -81,6 +81,7 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['POST', '/api/v1/rider/rides/{id}/drop-verify'],
       ['POST', '/api/v1/rider/rides/{id}/payment-mode'],
       ['POST', '/api/v1/rider/rides/{id}/payment-qr'],
+      ['POST', '/api/v1/rider/rides/{id}/cash-collected'],
       ['GET', '/api/v1/rider/rides/finance/summary'],
       ['GET', '/api/v1/rider/rides/ledger'],
       ['GET', '/api/v1/admin/rides/zones'],
@@ -124,6 +125,7 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['POST', '/api/v1/rider/rides/{id}/drop-verify'],
       ['POST', '/api/v1/rider/rides/{id}/payment-mode'],
       ['POST', '/api/v1/rider/rides/{id}/payment-qr'],
+      ['POST', '/api/v1/rider/rides/{id}/cash-collected'],
       ['POST', '/api/v1/rider/rides/{id}/cancel'],
       ['POST', '/api/v1/admin/rides/zones'],
       ['PATCH', '/api/v1/admin/rides/zones/{id}'],

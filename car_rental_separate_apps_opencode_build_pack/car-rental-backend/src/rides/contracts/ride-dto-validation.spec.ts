@@ -6,6 +6,7 @@ import { validateSync, ValidationError } from 'class-validator';
 import {
   PageQueryDto,
   RideApiError,
+  RideCashCollectionConfirmDto,
   RideCreateRequestDto,
   RideDynamicQrDto,
   RideGeoPointDto,
@@ -158,6 +159,33 @@ describe('local rides DTO catalogue (Phase 0.3)', () => {
     expect(propertyErrors(RidePaymentQrRequestDto, { action: 'refresh' })).toContain('action');
     expect(propertyErrors(RidePaymentQrRequestDto, { ttlSeconds: 5 })).toContain('ttlSeconds');
     expect(propertyErrors(RidePaymentQrRequestDto, { amountPaise: 7400 })).toContain('amountPaise');
+
+    // Phase 4.4 cash collection confirmation: optional note only; client amounts rejected.
+    expect(propertyErrors(RideCashCollectionConfirmDto, {})).toEqual([]);
+    expect(propertyErrors(RideCashCollectionConfirmDto, { note: 'Cash handed over at drop' })).toEqual([]);
+    expect(propertyErrors(RideCashCollectionConfirmDto, { note: 'x'.repeat(301) })).toContain('note');
+    expect(propertyErrors(RideCashCollectionConfirmDto, { amountPaise: 7400 })).toContain('amountPaise');
+    expect(propertyErrors(RideCashCollectionConfirmDto, { cashCollectedPaise: 7400 })).toContain('cashCollectedPaise');
+
+    expect(
+      propertyErrors(RidePaymentStatusDto, {
+        rideId: 'ride_1',
+        status: 'paid',
+        amountDuePaise: 10300,
+        amountPaidPaise: 10300,
+        lockedFarePaise: 10300,
+        personalQrWarning: 'Pay only the exact locked fare shown in the app.',
+      }),
+    ).toEqual([]);
+    expect(
+      propertyErrors(RidePaymentStatusDto, {
+        rideId: 'ride_1',
+        status: 'pending',
+        amountDuePaise: 10300,
+        amountPaidPaise: 0,
+        lockedFarePaise: -1,
+      }),
+    ).toContain('lockedFarePaise');
 
     const validQr = {
       qrId: 'rqr_1234567890abcdef',

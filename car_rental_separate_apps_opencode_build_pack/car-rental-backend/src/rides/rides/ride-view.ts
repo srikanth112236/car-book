@@ -4,6 +4,11 @@
  * shapes (all money integer paise, ISO timestamps, no internal secrets).
  */
 
+import {
+  RIDE_PERSONAL_QR_WARNING,
+  resolveRideLockedFareDisplayPaise,
+} from '../finance/ride-payment.rules';
+
 const FARE_MONEY_FIELDS = [
   'baseFarePaise',
   'distanceFarePaise',
@@ -84,6 +89,13 @@ export function toRideDto(rawRide: any): Record<string, any> {
     ...(pickup ? { pickup } : {}),
     ...(drop ? { drop } : {}),
     fare: normalizeFare(ride.fareSnapshot),
+    ...(() => {
+      const lockedFarePaise = resolveRideLockedFareDisplayPaise(ride);
+      return {
+        ...(lockedFarePaise !== undefined ? { lockedFarePaise } : {}),
+        personalQrWarning: RIDE_PERSONAL_QR_WARNING,
+      };
+    })(),
     ...(ride.paymentMode ? { paymentMode: String(ride.paymentMode) } : {}),
     ...(ride.paymentStatus ? { paymentStatus: String(ride.paymentStatus) } : {}),
     ...(ride.payment?.phase || ride.payment?.paymentStage

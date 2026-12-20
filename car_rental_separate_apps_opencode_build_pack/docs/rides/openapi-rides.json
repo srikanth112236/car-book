@@ -3942,6 +3942,162 @@
         }
       }
     },
+    "/api/v1/rider/rides/{id}/cash-collected": {
+      "post": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderConfirmCashCollected",
+        "summary": "Driver confirms cash received after verified drop OTP and dues are recorded immediately",
+        "description": "Requires payment_pending + verified drop OTP evidence (409 DROP_OTP_NOT_VERIFIED); enforces cash flag, production settlement gate, ONLINE_ONLY and dues caps; amount locked server-side from fare snapshot (client amount fields rejected); immediate immutable financial + ledger postings (dues = commission + fee + tax + pass-through); idempotent replay; customer fare display carries lockedFarePaise + personalQrWarning.",
+        "x-auth-namespace": "riderBearer",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RidePaymentStatusDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideCashCollectionConfirmDto"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/rider/rides/{id}/cancel": {
       "post": {
         "tags": [
@@ -8419,6 +8575,14 @@
           "fare": {
             "$ref": "#/components/schemas/RideFareBreakdownDto"
           },
+          "lockedFarePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "personalQrWarning": {
+            "type": "string",
+            "maxLength": 500
+          },
           "paymentMode": {
             "enum": [
               "online",
@@ -8891,6 +9055,14 @@
             ],
             "type": "string"
           },
+          "lockedFarePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "personalQrWarning": {
+            "type": "string",
+            "maxLength": 500
+          },
           "pollIntervalMs": {
             "type": "integer",
             "minimum": 500,
@@ -9257,6 +9429,16 @@
               "expire"
             ],
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideCashCollectionConfirmDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "maxLength": 300
           }
         },
         "additionalProperties": false

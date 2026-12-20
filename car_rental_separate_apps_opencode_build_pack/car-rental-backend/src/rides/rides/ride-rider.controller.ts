@@ -16,6 +16,7 @@ import { PageQueryDto } from '../contracts/common.dto';
 import { RideCancelRequestDto } from '../contracts/ride.dto';
 import {
   RideArrivalDto,
+  RideCashCollectionConfirmDto,
   RideOfferDeclineDto,
   RideOtpVerifyDto,
   RidePaymentModeSelectDto,
@@ -177,6 +178,17 @@ export class RideRiderController {
     @Body() dto: RidePaymentQrRequestDto,
   ) {
     return this.paymentService.createPaymentQr(rider, id, dto);
+  }
+
+  @Post(':id/cash-collected')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  confirmCashCollected(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Param('id') id: string,
+    @Body() dto: RideCashCollectionConfirmDto,
+  ) {
+    return this.paymentService.confirmCashCollected(rider, id, dto ?? {});
   }
 
   @Post(':id/cancel')
