@@ -222,81 +222,49 @@ describe('RideZonesService (Phase 1.1)', () => {
     await expect(overlapHarness.service.updateZone(user(), 'zone_a', { active: true })).rejects.toThrow(/Zone overlap/);
   });
 
-  it('checks pincode/polygon serviceability with labelled approximate distance and no fabricated availability', async () => {
-    const { service } = buildHarness([existingZone]);
-    const res = await service.checkServiceability(
-      {
-        pickup: { lat: 17.44, lng: 78.44, pincode: '500081' },
-        drop: { lat: 17.45, lng: 78.46, pincode: '500032' },
-      },
+  it('resolves zones for trips with explicit reason codes and maps pincode -> zone', async () => {
+    const zoneB = { ...existingZone, _id: 'zone_id_b', zoneId: 'zone_b', pincodes: ['500001'], polygonGeoJson: undefined, bbox: undefined };
+    const { service } = buildHarness([existingZone, zoneB]);
+
+    const ok = await service.resolveZoneForTrip(
+      { lat: 17.44, lng: 78.44, pincode: '500081' },
+      { lat: 17.45, lng: 78.46, pincode: '500032' },
       { companyId: 'comp_a' },
     );
-    expect(res).toMatchObject({
-      serviceable: true,
-      zoneId: 'zone_a',
-      distanceSource: 'haversine_approx',
-      approximate: true,
-      currency: 'INR',
-      enabledVehicleClasses: ['BIKE', 'AUTO', 'CAB_MINI'],
-    });
-    expect(res.distanceKm).toBeGreaterThan(0);
-    expect(res).not.toHaveProperty('classes');
-    expect(res).not.toHaveProperty('durationMin');
+    expect(ok.ok).toBe(true);
+    expect(ok.ok && ok.zone.zoneId).toBe('zone_a');
+    expect((await service.findZoneForTrip({ lat: 17.44, lng: 78.44, pincode: '500081' }, { lat: 17.45, lng: 78.46, pincode: '500032' }))?.zoneId).toBe('zone_a');
 
-    const wrongClass = await service.checkServiceability(
-      {
-        pickup: { lat: 17.44, lng: 78.44, pincode: '500081' },
-        drop: { lat: 17.45, lng: 78.46, pincode: '500032' },
-        vehicleClass: 'CAB_SUV',
-      },
-      {},
+    const pickupOutside = await service.resolveZoneForTrip(
+      { lat: 17.44, lng: 78.44, pincode: '560001' },
+      { lat: 17.45, lng: 78.46, pincode: '500032' },
     );
-    expect(wrongClass).toMatchObject({
-      serviceable: false,
-      reasonCode: 'RIDE_VEHICLE_CLASS_NOT_ENABLED',
-      zoneId: 'zone_a',
-    });
+    expect(pickupOutside).toMatchObject({ ok: false, reasonCode: 'PICKUP_OUTSIDE_ZONE' });
 
-    const outside = await service.checkServiceability(
-      {
-        pickup: { lat: 17.44, lng: 78.44, pincode: '560001' },
-        drop: { lat: 17.45, lng: 78.46, pincode: '500032' },
-      },
-      {},
+    const different = await service.resolveZoneForTrip(
+      { lat: 17.44, lng: 78.44, pincode: '500081' },
+      { lat: 17.45, lng: 78.46, pincode: '500001' },
     );
-    expect(outside).toMatchObject({
-      serviceable: false,
-      reasonCode: 'RIDE_ZONE_NOT_SERVICEABLE',
-      enabledVehicleClasses: [],
-      approximate: true,
-    });
+    expect(different).toMatchObject({ ok: false, reasonCode: 'DIFFERENT_ZONES' });
+    expect(!different.ok && different.pickupZone?.zoneId).toBe('zone_a');
+    expect(!different.ok && different.dropZone?.zoneId).toBe('zone_b');
 
-    // Cross-zone pickup/drop does not resolve to one zone.
-    const cross = await service.checkServiceability(
-      {
-        pickup: { lat: 17.44, lng: 78.44, pincode: '500081' },
-        drop: { lat: 17.44, lng: 78.44, pincode: '500999' },
-      },
-      {},
+    const dropOutside = await service.resolveZoneForTrip(
+      { lat: 17.44, lng: 78.44, pincode: '500081' },
+      { lat: 17.45, lng: 78.46, pincode: '560001' },
     );
-    expect(cross.serviceable).toBe(false);
-  });
+    expect(dropOutside).toMatchObject({ ok: false, reasonCode: 'DROP_OUTSIDE_ZONE' });
 
-  it('rejects unknown zone fields on serviceability bodies through DTO validation elsewhere; service handles pincode-less polygon points', async () => {
-    const { service } = buildHarness([existingZone]);
-    const res = await service.checkServiceability(
-      {
-        pickup: { lat: 17.44, lng: 78.44 },
-        drop: { lat: 17.45, lng: 78.46 },
-      },
-      {},
-    );
-    expect(res.serviceable).toBe(true);
-    const pincodeOnly = buildHarness([{ ...existingZone, polygonGeoJson: undefined, bbox: undefined }]).service;
-    const noPolygonCoordsOnly = await pincodeOnly.checkServiceability(
-      { pickup: { lat: 17.44, lng: 78.44 }, drop: { lat: 17.45, lng: 78.46 } },
-      {},
-    );
-    expect(noPolygonCoordsOnly.serviceable).toBe(false);
+    // Coordinates-only without polygon cannot be verified -> pickup outside.
+    const noPolygon = buildHarness([{ ...existingZone, polygonGeoJson: undefined, bbox: undefined }]).service;
+    expect(
+      await noPolygon.resolveZoneForTrip({ lat: 17.44, lng: 78.44 }, { lat: 17.45, lng: 78.46 }),
+    ).toMatchObject({ ok: false, reasonCode: 'PICKUP_OUTSIDE_ZONE' });
+
+    const byPincode = await service.resolveZoneByPincode('500081', { companyId: 'comp_a' });
+    expect(byPincode?.zoneId).toBe('zone_a');
+    expect(await service.resolveZoneByPincode('560001', { companyId: 'comp_a' })).toBeNull();
+    expect(await service.resolveZoneByPincode('500081', { companyId: 'comp_b' })).toBeNull();
+    await expect(service.resolveZoneByPincode('012345')).rejects.toThrow(BadRequestException);
   });
 });

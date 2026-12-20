@@ -102,7 +102,11 @@ function buildHarness(options: { cards?: any[]; zone?: any | null; route?: any }
   };
   const zone = options.zone === undefined ? ZONE : options.zone;
   const zonesStub: any = {
-    findZoneForTrip: jest.fn(async () => zone),
+    resolveZoneForTrip: jest.fn(async () =>
+      zone
+        ? { ok: true, zone, pickupZone: zone, dropZone: zone }
+        : { ok: false, reasonCode: 'PICKUP_OUTSIDE_ZONE' },
+    ),
   };
   const route = options.route ?? ROUTE;
   const distanceStub: any = {
@@ -124,7 +128,7 @@ describe('RideQuotesService (Phase 1.4)', () => {
     const { service, quotes, zonesStub, distanceStub, cardsModel } = buildHarness();
     const res = await service.createQuote(REQUEST, { companyId: 'comp_a', now: NOW, env: {} });
 
-    expect(zonesStub.findZoneForTrip).toHaveBeenCalledWith(
+    expect(zonesStub.resolveZoneForTrip).toHaveBeenCalledWith(
       { lat: 17.44, lng: 78.44, pincode: '500081', addressLabel: 'Gate 2' },
       { lat: 17.45, lng: 78.46, pincode: '500032' },
       { companyId: 'comp_a' },
@@ -198,7 +202,9 @@ describe('RideQuotesService (Phase 1.4)', () => {
   it('enforces zone, vehicle-class and payment-mode policy', async () => {
     await expect(
       buildHarness({ zone: null }).service.createQuote(REQUEST, { now: NOW, env: {} }),
-    ).rejects.toMatchObject({ response: expect.objectContaining({ code: 'RIDE_ZONE_NOT_SERVICEABLE' }) });
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'RIDE_ZONE_NOT_SERVICEABLE', reasonCode: 'PICKUP_OUTSIDE_ZONE' }),
+    });
 
     await expect(
       buildHarness().service.createQuote({ ...REQUEST, vehicleClass: 'CAB_SUV' }, { now: NOW, env: {} }),

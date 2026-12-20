@@ -55,8 +55,8 @@ export class RideServiceabilityResponseDto {
   @ApiPropertyOptional() @IsOptional() @IsString() reasonCode?: string;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(0) distanceKm?: number;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(0) durationMin?: number;
-  @ApiProperty({ enum: ['road', 'haversine_approx'] })
-  @IsString() @IsIn(['road', 'haversine_approx']) distanceSource: string;
+  @ApiProperty({ enum: ['road', 'haversine_approx', 'routing-unavailable', 'not-evaluated'] })
+  @IsString() @IsIn(['road', 'haversine_approx', 'routing-unavailable', 'not-evaluated']) distanceSource: string;
   @ApiProperty() @IsBoolean() approximate: boolean;
   @ApiPropertyOptional({ enum: ['INR'] }) @IsOptional() @IsString() @IsIn(['INR']) currency?: string;
   @ApiProperty({ enum: [...RIDE_VEHICLE_CLASSES], isArray: true })

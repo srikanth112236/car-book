@@ -8140,7 +8140,9 @@
           "distanceSource": {
             "enum": [
               "road",
-              "haversine_approx"
+              "haversine_approx",
+              "routing-unavailable",
+              "not-evaluated"
             ],
             "type": "string"
           },

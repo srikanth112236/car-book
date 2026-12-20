@@ -4,12 +4,9 @@ import { Model } from 'mongoose';
 import { AuditLogService } from '../../common/audit/audit-log.service';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import type { RideZoneUpsertDto } from '../contracts/admin-ride.dto';
-import type { RideServiceabilityRequestDto, RideServiceabilityResponseDto } from '../contracts/ride.dto';
 import { isValidObjectIdLike } from '../../delivery/admin/zone-geometry';
 import { RideZone, RideZoneDocument } from './schemas/ride-zone.schema';
 import {
-  findServiceableRideZone,
-  haversineKm,
   normalizeRideZoneCancellationPolicy,
   normalizeRideZoneClasses,
   normalizeRideZoneCommissionRuleRef,
@@ -21,7 +18,9 @@ import {
   normalizeRideZoneSchedule,
   normalizeRideZoneSupplyThresholds,
   normalizeRideZoneTier,
+  resolveRideZoneForLocations,
   rideZonesOverlap,
+  type RideZoneResolution,
 } from './ride-zone.rules';
 
 const PIN_RE = /^[1-9][0-9]{5}$/;
@@ -283,59 +282,41 @@ export class RideZonesService {
   }
 
   /**
-   * Resolve the active zone that covers both pickup and drop (same zone) for
-   * quote/serviceability consumers. Returns the raw lean zone document
-   * (including companyId/tier/capabilities) or null.
+   * Resolve active zone coverage for a trip (pickup + drop) with explicit
+   * failure reason codes (PICKUP_OUTSIDE_ZONE / DROP_OUTSIDE_ZONE /
+   * DIFFERENT_ZONES). Used by serviceability + quote services.
    */
+  async resolveZoneForTrip(
+    pickup: { pincode?: string; lat: number; lng: number },
+    drop: { pincode?: string; lat: number; lng: number },
+    options: { companyId?: string } = {},
+  ): Promise<RideZoneResolution<any>> {
+    const filter: Record<string, any> = { active: true };
+    if (options.companyId && String(options.companyId).trim()) filter.companyId = String(options.companyId).trim();
+    const zones: any[] = await this.zones.find(filter).lean();
+    return resolveRideZoneForLocations(zones ?? [], pickup, drop);
+  }
+
+  /** Resolve the active zone covering both pickup and drop (same zone), or null. */
   async findZoneForTrip(
     pickup: { pincode?: string; lat: number; lng: number },
     drop: { pincode?: string; lat: number; lng: number },
     options: { companyId?: string } = {},
   ): Promise<any | null> {
-    const filter: Record<string, any> = { active: true };
-    if (options.companyId && String(options.companyId).trim()) filter.companyId = String(options.companyId).trim();
-    const zones: any[] = await this.zones.find(filter).lean();
-    return findServiceableRideZone(zones ?? [], pickup, drop);
+    const resolved = await this.resolveZoneForTrip(pickup, drop, options);
+    return resolved.ok ? resolved.zone : null;
   }
 
-  /**
-   * Public pincode/polygon serviceability (Phase 1.1). Distance is Haversine
-   * (explicitly approximate, never claimed as road distance); road routing and
-   * ETA fail-closed provider calls land in Phase 1.5. No live driver/vehicle
-   * availability is returned or implied.
-   */
-  async checkServiceability(
-    dto: RideServiceabilityRequestDto,
+  /** Pincode -> active zone resolver (for admin/prechecks; polygon rules apply via zoneCoversLocation). */
+  async resolveZoneByPincode(
+    pincode: string,
     options: { companyId?: string } = {},
-  ): Promise<RideServiceabilityResponseDto> {
-    const pickup = { pincode: dto.pickup?.pincode, lat: Number(dto.pickup?.lat), lng: Number(dto.pickup?.lng) };
-    const drop = { pincode: dto.drop?.pincode, lat: Number(dto.drop?.lat), lng: Number(dto.drop?.lng) };
-    const base = { distanceSource: 'haversine_approx' as const, approximate: true, currency: 'INR' };
-    const zone = await this.findZoneForTrip(pickup, drop, options);
-    if (!zone) {
-      return {
-        serviceable: false,
-        reasonCode: 'RIDE_ZONE_NOT_SERVICEABLE',
-        ...base,
-        enabledVehicleClasses: [],
-      };
-    }
-    const enabledVehicleClasses = [...(zone.enabledVehicleClasses ?? [])];
-    if (dto.vehicleClass && !enabledVehicleClasses.includes(String(dto.vehicleClass))) {
-      return {
-        serviceable: false,
-        reasonCode: 'RIDE_VEHICLE_CLASS_NOT_ENABLED',
-        zoneId: zone.zoneId,
-        ...base,
-        enabledVehicleClasses,
-      };
-    }
-    return {
-      serviceable: true,
-      zoneId: zone.zoneId,
-      distanceKm: haversineKm(pickup, drop),
-      ...base,
-      enabledVehicleClasses,
-    };
+  ): Promise<any | null> {
+    const pin = String(pincode ?? '').trim();
+    if (!PIN_RE.test(pin)) throw new BadRequestException('pincode must be a valid 6-digit Indian PIN');
+    const filter: Record<string, any> = { active: true, pincodes: pin };
+    if (options.companyId && String(options.companyId).trim()) filter.companyId = String(options.companyId).trim();
+    const rows: any[] = await this.zones.find(filter).sort({ zoneId: 1 }).limit(1).lean();
+    return rows?.[0] ?? null;
   }
 }

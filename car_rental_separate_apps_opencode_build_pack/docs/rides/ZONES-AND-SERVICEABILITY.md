@@ -55,25 +55,11 @@ Active zones for the same company cannot share a pincode or overlap polygons (`z
 
 All responses pass through `RideContractHeadersInterceptor` (`X-API-Version: 1`; `X-Correlation-Id` from global `CorrelationInterceptor`). Cross-tenant `get/update` returns 404; missing `companyId` gives 403. Platform-admin chat not changed.
 
-## 4. Public pincode serviceability (implemented, Phase 1.1 scope)
+## 4. Public pincode/routing serviceability
 
-`POST /api/v1/public/rides/serviceability` (`@Public`, throttled 60/min, `RIDES_ENABLED` flag guard, optional `?companyId=`).
+**Updated in Phase 1.5** (see `docs/rides/ROUTING-AND-SERVICEABILITY.md`): `POST /api/v1/public/rides/serviceability` now uses `RideServiceabilityService` with routing-provider road distance/ETA (`DeliveryDistanceService`), explicit reason codes (`PICKUP_OUTSIDE_ZONE`, `DROP_OUTSIDE_ZONE`, `DIFFERENT_ZONES`, `VEHICLE_CLASS_NOT_ENABLED`, `ROUTING_UNAVAILABLE`, `MAX_ROAD_KM_EXCEEDED`), `maxRoadKm` enforcement, and road vs approximate labelling (`distanceSource: road | haversine_approx | routing-unavailable | not-evaluated`). The Phase 1.1 Haversine-only behaviour described below is superseded.
 
-Rules:
-
-1. Query active zones (optionally filtered by `companyId`).
-2. A zone covers a location when:
-   - `pincode` supplied -> pincode must be in `zone.pincodes`; and
-   - coordinates supplied and zone has `polygonGeoJson` -> point must be inside polygon; and
-   - coordinates only without polygon and without pincode -> **not covered** (cannot verify; no fabricated coverage).
-3. Pickup and drop must both be covered by the **same** active zone (cross-zone pair returns not serviceable).
-4. Response:
-   - serviceable true: `{ serviceable: true, zoneId, distanceKm, distanceSource: 'haversine_approx', approximate: true, currency: 'INR', enabledVehicleClasses }`.
-   - drop is correctly labelled straight-line Haversine, never road distance; `durationMin`/ETA and live availability (`classes`) are intentionally omitted (not fabricated).
-   - not serviceable: `{ serviceable: false, reasonCode: 'RIDE_ZONE_NOT_SERVICEABLE', distanceSource: 'haversine_approx', approximate: true, currency: 'INR', enabledVehicleClasses: [] }`.
-   - requested `vehicleClass` not configured: `{ serviceable: false, reasonCode: 'RIDE_VEHICLE_CLASS_NOT_ENABLED', zoneId, ... }`.
-
-Phase 1.5 replaces Haversine with routing provider road distance/ETA (fail-closed in production when routing unavailable; approximate fallback only when zone allows) and enforces `maxRoadKm`.
+Phase 1.1 initial scope (superseded for distance): active zones + pincode/polygon coverage; pickup and drop must be covered by the same active zone; no fabricated ETA or live availability.
 
 ## 5. Rides idempotency (shared infrastructure landed with P1.1)
 

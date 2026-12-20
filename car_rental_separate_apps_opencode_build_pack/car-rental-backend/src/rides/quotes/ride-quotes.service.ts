@@ -17,6 +17,7 @@ import { normalizeRateCardVehicleClass } from '../ratecards/ride-ratecard.rules'
 import { pickActiveRateCard } from '../ratecards/ride-ratecard.rules';
 import { RideRateCard, RideRateCardDocument } from '../ratecards/schemas/ride-rate-card.schema';
 import { RideZonesService } from '../zones/ride-zones.service';
+import { isRideZoneResolutionFailure } from '../zones/ride-zone.rules';
 import { DeliveryDistanceService } from '../../delivery/address/delivery-distance.service';
 import { RideQuote, RideQuoteDocument } from './schemas/ride-quote.schema';
 import {
@@ -193,19 +194,23 @@ export class RideQuotesService {
     const pickup: RideQuotePoint = normalizeRideQuotePoint((input as any).pickup, 'pickup');
     const drop: RideQuotePoint = normalizeRideQuotePoint((input as any).drop, 'drop');
 
-    const zone = await this.zones.findZoneForTrip(pickup, drop, { companyId: options.companyId });
-    if (!zone) {
+    const resolvedZone = await this.zones.resolveZoneForTrip(pickup, drop, { companyId: options.companyId });
+    if (isRideZoneResolutionFailure(resolvedZone)) {
       throw new UnprocessableEntityException({
         code: 'RIDE_ZONE_NOT_SERVICEABLE',
+        reasonCode: resolvedZone.reasonCode,
         message: 'Pickup or drop is outside active ride zones',
+        ...(resolvedZone.pickupZone?.zoneId ? { zoneId: String(resolvedZone.pickupZone.zoneId) } : {}),
       });
     }
+    const zone = resolvedZone.zone;
     const companyId = String(zone.companyId);
     const zoneId = String(zone.zoneId);
     const enabledVehicleClasses = (zone.enabledVehicleClasses ?? []).map(String);
     if (!enabledVehicleClasses.includes(vehicleClass)) {
       throw new UnprocessableEntityException({
         code: 'RIDE_VEHICLE_CLASS_NOT_ENABLED',
+        reasonCode: 'VEHICLE_CLASS_NOT_ENABLED',
         message: `Vehicle class ${vehicleClass} is not enabled in zone ${zoneId}`,
         enabledVehicleClasses,
       });
@@ -214,6 +219,7 @@ export class RideQuotesService {
     if (paymentMode && !allowedPaymentModes.includes(paymentMode)) {
       throw new UnprocessableEntityException({
         code: 'RIDE_PAYMENT_MODE_NOT_ALLOWED',
+        reasonCode: 'PAYMENT_MODE_NOT_ALLOWED',
         message: `Payment mode ${paymentMode} is not allowed in zone ${zoneId}`,
         allowedPaymentModes,
       });

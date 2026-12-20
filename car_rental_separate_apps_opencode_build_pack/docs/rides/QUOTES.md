@@ -20,7 +20,7 @@ Requests use `RideQuoteRequestDto` (`pickup`, `drop`, `vehicleClass`, optional `
 ## 2. Resolution flow (fail closed)
 
 1. Validate points (lat/lng ranges, optional pincode `^[1-9][0-9]{5}$`, addressLabel <=200), vehicle class, optional payment mode.
-2. `RideZonesService.findZoneForTrip` -> one active zone covering pickup AND drop (pincode/polygon rules from Phase 1.1). Missing -> **422 `RIDE_ZONE_NOT_SERVICEABLE`**.
+2. `RideZonesService.resolveZoneForTrip` -> one active zone covering pickup AND drop (pincode/polygon rules). Missing -> **422 `RIDE_ZONE_NOT_SERVICEABLE`** with `reasonCode` (`PICKUP_OUTSIDE_ZONE` / `DROP_OUTSIDE_ZONE` / `DIFFERENT_ZONES`).
 3. Vehicle class must be in `zone.enabledVehicleClasses` -> else **422 `RIDE_VEHICLE_CLASS_NOT_ENABLED`**; payment mode (if provided) must be in `zone.paymentMethods` -> else **422 `RIDE_PAYMENT_MODE_NOT_ALLOWED`**.
 4. Routing via reused `DeliveryDistanceService.route(origin, destination, { allowApproximate: zone.fallbackDistanceAllowed === true })`:
    - dev/non-prod deterministic provider is labelled approximate;

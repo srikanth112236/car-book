@@ -276,18 +276,94 @@ export function zoneCoversLocation(zone: any, location: RideZoneLocation): boole
   return true;
 }
 
+export const RIDE_ZONE_RESOLUTION_REASONS = {
+  pickupOutsideZone: 'PICKUP_OUTSIDE_ZONE',
+  dropOutsideZone: 'DROP_OUTSIDE_ZONE',
+  differentZones: 'DIFFERENT_ZONES',
+} as const;
+export type RideZoneResolutionReason =
+  (typeof RIDE_ZONE_RESOLUTION_REASONS)[keyof typeof RIDE_ZONE_RESOLUTION_REASONS];
+
+export const RIDE_SERVICEABILITY_REASONS = {
+  ...RIDE_ZONE_RESOLUTION_REASONS,
+  vehicleClassNotEnabled: 'VEHICLE_CLASS_NOT_ENABLED',
+  routingUnavailable: 'ROUTING_UNAVAILABLE',
+  maxRoadKmExceeded: 'MAX_ROAD_KM_EXCEEDED',
+} as const;
+
+export interface RideZoneResolutionSuccess<T> {
+  ok: true;
+  zone: T;
+  pickupZone: T;
+  dropZone: T;
+}
+
+export interface RideZoneResolutionFailure<T> {
+  ok: false;
+  reasonCode: RideZoneResolutionReason;
+  pickupZone?: T;
+  dropZone?: T;
+}
+
+export type RideZoneResolution<T> = RideZoneResolutionSuccess<T> | RideZoneResolutionFailure<T>;
+
+export function isRideZoneResolutionFailure<T>(
+  resolution: RideZoneResolution<T>,
+): resolution is RideZoneResolutionFailure<T> {
+  return resolution.ok === false;
+}
+
+/**
+ * Resolve one active zone covering BOTH pickup and drop (local rides are
+ * zone-local). Fails clearly with PICKUP_OUTSIDE_ZONE / DROP_OUTSIDE_ZONE /
+ * DIFFERENT_ZONES (pickup and drop are each in active zones of the same
+ * company but not the same zone).
+ */
+export function resolveRideZoneForLocations<T extends Record<string, any>>(
+  zones: T[],
+  pickup: RideZoneLocation,
+  drop: RideZoneLocation,
+): RideZoneResolution<T> {
+  const active = (zones ?? [])
+    .filter((zone) => zone && zone.active !== false)
+    .sort(
+      (a, b) =>
+        String(a.zoneId ?? '').localeCompare(String(b.zoneId ?? '')) ||
+        String(a.companyId ?? '').localeCompare(String(b.companyId ?? '')),
+    );
+  const pickupMatches = active.filter((zone) => zoneCoversLocation(zone, pickup));
+  if (pickupMatches.length === 0) {
+    return { ok: false, reasonCode: RIDE_ZONE_RESOLUTION_REASONS.pickupOutsideZone };
+  }
+  for (const pickupZone of pickupMatches) {
+    if (zoneCoversLocation(pickupZone, drop)) {
+      return { ok: true, zone: pickupZone, pickupZone, dropZone: pickupZone };
+    }
+  }
+  const pickupZone = pickupMatches[0];
+  const dropZoneOther = active.find(
+    (zone) =>
+      String(zone.companyId ?? '') === String(pickupZone.companyId ?? '') && zoneCoversLocation(zone, drop),
+  );
+  if (dropZoneOther) {
+    return {
+      ok: false,
+      reasonCode: RIDE_ZONE_RESOLUTION_REASONS.differentZones,
+      pickupZone,
+      dropZone: dropZoneOther,
+    };
+  }
+  return { ok: false, reasonCode: RIDE_ZONE_RESOLUTION_REASONS.dropOutsideZone, pickupZone };
+}
+
 /** Find one active zone covering both pickup and drop (same zone). */
 export function findServiceableRideZone<T extends Record<string, any>>(
   zones: T[],
   pickup: RideZoneLocation,
   drop: RideZoneLocation,
 ): T | null {
-  const active = (zones ?? []).filter((zone) => zone && zone.active !== false);
-  active.sort((a, b) => String(a.zoneId ?? '').localeCompare(String(b.zoneId ?? '')));
-  for (const zone of active) {
-    if (zoneCoversLocation(zone, pickup) && zoneCoversLocation(zone, drop)) return zone;
-  }
-  return null;
+  const resolved = resolveRideZoneForLocations(zones, pickup, drop);
+  return resolved.ok ? resolved.zone : null;
 }
 
 export function rideZonesOverlap(

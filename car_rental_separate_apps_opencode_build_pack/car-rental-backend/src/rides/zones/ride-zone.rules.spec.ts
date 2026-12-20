@@ -7,6 +7,7 @@ import {
   RIDE_ZONE_DEFAULT_SUPPLY_THRESHOLDS,
   findServiceableRideZone,
   haversineKm,
+  resolveRideZoneForLocations,
   normalizeRideZoneCancellationPolicy,
   normalizeRideZoneClasses,
   normalizeRideZoneCommissionRuleRef,
@@ -156,6 +157,25 @@ describe('local rides zone rules (Phase 1.1)', () => {
     expect(findServiceableRideZone([zoneB, zoneA, inactive], pickup, drop)).toBe(zoneA);
     expect(findServiceableRideZone([zoneA, zoneB], pickup, { pincode: '500001' })).toBeNull();
     expect(findServiceableRideZone([inactive], pickup, drop)).toBeNull();
+
+    // Explicit resolution reason codes for the route/zone resolver (Phase 1.5).
+    expect(resolveRideZoneForLocations([zoneA, zoneB], pickup, drop)).toMatchObject({ ok: true });
+    expect(resolveRideZoneForLocations([zoneA, zoneB], { pincode: '560001' }, drop)).toMatchObject({
+      ok: false,
+      reasonCode: 'PICKUP_OUTSIDE_ZONE',
+    });
+    expect(resolveRideZoneForLocations([zoneA, zoneB], pickup, { pincode: '500001' })).toMatchObject({
+      ok: false,
+      reasonCode: 'DIFFERENT_ZONES',
+    });
+    expect(resolveRideZoneForLocations([zoneA, zoneB], pickup, { pincode: '560001' })).toMatchObject({
+      ok: false,
+      reasonCode: 'DROP_OUTSIDE_ZONE',
+    });
+    expect(resolveRideZoneForLocations([], pickup, drop)).toMatchObject({
+      ok: false,
+      reasonCode: 'PICKUP_OUTSIDE_ZONE',
+    });
   });
 
   it('detects active zone overlap on pincodes and computes symmetric haversine distance', () => {
