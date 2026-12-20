@@ -5,7 +5,7 @@ Status: **Phase 0.5 complete** - rides feature flag resolver/guard, rider bearer
 
 Sources of truth:
 
-- Flags + guard: `car-rental-backend/src/rides/security/rides-feature-flags.ts` (`rides-feature-flags.spec.ts`)
+- Flags + guard: `car-rental-backend/src/rides/security/rides-feature-flags.ts` (`ride-feature-flags.spec.ts`)
 - Rider auth reuse: `car-rental-backend/src/rides/security/ride-rider-auth.ts`
 - RBAC matrix + permissions: `car-rental-backend/src/rides/security/ride-rbac.matrix.ts`, `src/rides/contracts/ride-domain.ts` (`RIDE_ADMIN_PERMISSIONS`)
 - Global permission catalogue: `car-rental-backend/src/roles/dto/role.dto.ts` (`ALL_PERMISSIONS`)
@@ -102,7 +102,7 @@ Notes:
 ## 4. Verification (Phase 0.5)
 
 - `npx jest --runInBand "src/rides" "src/roles" "feature-gate-coverage"` -> **10 suites / 72 tests passed**:
-  - `rides-feature-flags.spec.ts`: strict parsing, default-off, per-flag independence, guard allow/deny 503 `RIDES_DISABLED`, method override, env read at call time, unknown-flag denial, rider guard alias identity.
+  - `ride-feature-flags.spec.ts`: strict parsing, default-off, per-flag independence, guard allow/deny 503 `RIDES_DISABLED`, method override, env read at call time, unknown-flag denial, rider guard alias identity.
   - `ride-permissions.spec.ts`: all 6 permissions in `ALL_PERMISSIONS` once, every admin route mapped/used, role default grants, restricted roles have no rides admin permission, 12 canonical roles intact with unique permission lists.
   - existing `system-role-sync.spec.ts`, `roles.service.spec.ts`, `feature-gate-coverage.spec.ts` stay green.
 - `npx tsc --noEmit` -> exit 0; `npx eslint "src/rides/**/*.ts" "src/roles/**/*.ts" --quiet` -> exit 0.
