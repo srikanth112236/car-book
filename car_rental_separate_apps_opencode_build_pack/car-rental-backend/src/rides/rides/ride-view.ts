@@ -86,6 +86,24 @@ export function toRideDto(rawRide: any): Record<string, any> {
     fare: normalizeFare(ride.fareSnapshot),
     ...(ride.paymentMode ? { paymentMode: String(ride.paymentMode) } : {}),
     ...(ride.paymentStatus ? { paymentStatus: String(ride.paymentStatus) } : {}),
+    ...(ride.payment?.phase || ride.payment?.paymentStage
+      ? { paymentStage: String(ride.payment.phase ?? ride.payment.paymentStage) }
+      : ride.payment?.prepaid === true
+        ? { paymentStage: 'prepaid' }
+        : {}),
+    ...(ride.payment?.qr && typeof ride.payment.qr === 'object'
+      ? (() => {
+          const qr = { ...ride.payment.qr };
+          const qrStatus =
+            String(ride.paymentStatus || '').toLowerCase() === 'paid'
+              ? 'paid'
+              : qr.status || 'active';
+          return {
+            ...(qrStatus ? { qrStatus } : {}),
+            qr: { ...qr, ...(qrStatus ? { status: qrStatus } : {}) },
+          };
+        })()
+      : {}),
     ...(driver ? { driver } : {}),
     ...(Number.isFinite(Number(ride.distanceKm)) ? { distanceKm: Number(ride.distanceKm) } : {}),
     ...(Number.isFinite(Number(ride.durationMin)) ? { durationMin: Number(ride.durationMin) } : {}),

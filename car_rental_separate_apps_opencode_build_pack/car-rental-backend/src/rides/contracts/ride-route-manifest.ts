@@ -218,10 +218,10 @@ export const RIDE_ROUTES: RideRouteContract[] = [
   },
   {
     method: 'POST', path: `${RIDER}/{id}/payment-qr`, tag: 'rides-rider', auth: 'riderBearer',
-    operationId: 'ridesRiderCreatePaymentQr', summary: 'Create/refresh the company dynamic UPI QR bound to rideId and locked amount',
+    operationId: 'ridesRiderCreatePaymentQr', summary: 'Create/regenerate/expire the company dynamic UPI QR bound to rideId and locked amount',
     requestDto: 'RidePaymentQrRequestDto', responseDto: 'RideDynamicQrDto',
     successStatus: 201, idempotency: 'required',
-    notes: 'Never present a personal QR as company payment; webhook confirmation triggers the rider paid chime.',
+    notes: 'Provider via RIDES_UPI_QR_PROVIDER (dev non-prod no-op / http HTTPS live; prod fail-closed); TTL 60..3600s; regenerate/expire actions; never present a personal QR as company payment; paid confirmation appends rider voice-chime event and polling fallback returns qrStatus/pollIntervalMs.',
   },
   {
     method: 'POST', path: `${RIDER}/{id}/cancel`, tag: 'rides-rider', auth: 'riderBearer',

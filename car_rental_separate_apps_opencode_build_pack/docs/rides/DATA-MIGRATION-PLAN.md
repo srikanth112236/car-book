@@ -7,7 +7,7 @@ Source of truth: `car-rental-backend/src/rides/schemas/rides-index-manifest.ts`
 Runner: `car-rental-backend/scripts/rides-migrations.js` (`npm run rides:migrate:*`)
 Spec: `src/rides/schemas/rides-index-manifest.spec.ts`
 
-Current manifest: **15 collections / 64 indexes / 79 migration ops** (each collection + index has a matching rollback op). Phase 4.1 added `ride_payment_intents` (5 indexes).
+Current manifest: **15 collections / 64 indexes / 79 migration ops** (each collection + index has a matching rollback op). Phase 4.1 added `ride_payment_intents` (5 indexes); Phase 4.2 adds no collection/index (QR state is stored on the existing ride payment snapshot).
 
 ---
 

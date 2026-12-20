@@ -16,6 +16,7 @@ import { MobilityLedgerService } from './mobility-ledger.service';
 import { RidePaymentService } from './ride-payment.service';
 import { RidePaymentIntentService } from './ride-payment-intent.service';
 import { RidesPaymentProviderService } from './ride-payment-provider.service';
+import { RidesUpiQrProviderService } from './ride-upi-qr.provider';
 import { RideRefundService } from './ride-refund.service';
 import { RideFinanceSummaryService } from './ride-finance-summary.service';
 import { RideLedgerReconciliationService } from './ride-ledger-reconciliation.service';
@@ -40,6 +41,7 @@ import { RideLedgerAdminController } from './ride-ledger-admin.controller';
   controllers: [RideLedgerAdminController],
   providers: [
     RidesPaymentProviderService,
+    RidesUpiQrProviderService,
     RidePaymentIntentService,
     RideFinancialService,
     MobilityLedgerService,
@@ -50,6 +52,7 @@ import { RideLedgerAdminController } from './ride-ledger-admin.controller';
   ],
   exports: [
     RidesPaymentProviderService,
+    RidesUpiQrProviderService,
     RidePaymentIntentService,
     RideFinancialService,
     MobilityLedgerService,

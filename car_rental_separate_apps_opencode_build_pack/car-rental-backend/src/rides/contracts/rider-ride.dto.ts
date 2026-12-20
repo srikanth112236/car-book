@@ -97,6 +97,18 @@ export class RidePaymentModeSelectDto {
 export class RidePaymentQrRequestDto {
   @ApiPropertyOptional({ minimum: 60, maximum: 3600 })
   @IsOptional() @Type(() => Number) @IsInt() @Min(60) @Max(3600) ttlSeconds?: number;
+
+  @ApiPropertyOptional({
+    default: false,
+    description: 'Force replacement of the active QR (old QR is expired provider-side).',
+  })
+  @IsOptional() @IsBoolean() regenerate?: boolean;
+
+  @ApiPropertyOptional({ default: false, description: 'Expire the current QR instead of creating one.' })
+  @IsOptional() @IsBoolean() expire?: boolean;
+
+  @ApiPropertyOptional({ enum: ['create', 'regenerate', 'expire'], default: 'create' })
+  @IsOptional() @IsString() @IsIn(['create', 'regenerate', 'expire']) action?: string;
 }
 
 // ---------------------------------------------------------------------------

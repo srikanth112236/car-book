@@ -112,6 +112,11 @@ export class RideDynamicQrDto {
   @ApiProperty() @Type(() => Number) @IsInt() @Min(0) amountPaise: number;
   @ApiProperty({ enum: ['INR'] }) @IsString() @IsIn(['INR']) currency: string;
   @ApiProperty() @IsDateString() expiresAt: string;
+  @ApiPropertyOptional({ enum: ['active', 'expired', 'paid', 'replaced'] })
+  @IsOptional() @IsString() @IsIn(['active', 'expired', 'paid', 'replaced']) status?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() createdAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() expiredAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() paidAt?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() live?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() devMode?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(300) disclosure?: string;

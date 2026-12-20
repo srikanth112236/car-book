@@ -29,18 +29,22 @@ import {
   findOneLean,
   normalizeNow,
   runRideTransaction,
+  updateOneModel,
 } from '../rides/ride-store.utils';
 import { MobilityLedgerService } from './mobility-ledger.service';
 import { RideFinancialService } from './ride-financial.service';
 import { isOnlineOnlyPolicy } from '../compliance/rider-compliance.rules';
 import { RidePaymentIntentService, type RidePaymentIntentPhase } from './ride-payment-intent.service';
 import { RidesPaymentProviderService } from './ride-payment-provider.service';
+import { RidesUpiQrProviderService } from './ride-upi-qr.provider';
+import { isRidePaymentQrExpired, resolveRidePaymentPollIntervalMs } from './ride-upi-qr.rules';
 import { RidePaymentIntent } from './schemas/ride-payment-intent.schema';
 import {
+  RIDE_PAYMENT_CHIME_EVENT_TYPE,
+  RIDE_PAYMENT_CHIME_SOUND,
   assertRideCashModeEnabled,
   assertRidePaymentModeAllowed,
   assertRidePaymentSettlementGate,
-  buildDevRideUpiQr,
   evaluateRideCashPaymentEligibility,
   normalizeRidePaymentMode,
   resolveRideLockedFareChargePaise,
@@ -237,7 +241,13 @@ function resolveAmountPaidPaise(ride: any, financial?: any): number {
 }
 
 /** Map ride/payment state to the locked `RidePaymentStatusDto` shape. */
-export function toRidePaymentStatusDto(ride: any, financial?: any): Record<string, any> {
+export function toRidePaymentStatusDto(
+  ride: any,
+  financial?: any,
+  options: { now?: Date; env?: NodeJS.ProcessEnv } = {},
+): Record<string, any> {
+  const now = options.now instanceof Date && Number.isFinite(options.now.getTime()) ? options.now : new Date();
+  const env = options.env ?? process.env;
   const mode = resolvePaymentMode(ride);
   const status = resolvePaymentStatus(ride);
   const amountDuePaise = resolveAmountDuePaise(ride, financial);
@@ -255,7 +265,16 @@ export function toRidePaymentStatusDto(ride: any, financial?: any): Record<strin
     dto.paymentReference = String(paymentReference);
   }
   if (payment.qr && typeof payment.qr === 'object') {
-    dto.qr = { ...payment.qr };
+    const qr = { ...payment.qr };
+    if (status === 'paid' && qr.status !== 'paid') {
+      qr.status = 'paid';
+      if (!qr.paidAt) qr.paidAt = iso(payment.paidAt) ?? iso(ride?.paidAt) ?? iso(financial?.paidAt);
+    } else if (!qr.status || qr.status === 'active') {
+      if (isRidePaymentQrExpired(qr.expiresAt, now)) qr.status = 'expired';
+      else if (!qr.status) qr.status = 'active';
+    }
+    dto.qr = qr;
+    if (qr.status) dto.qrStatus = String(qr.status);
   }
   const paidAt = iso(payment.paidAt) ?? iso(ride?.paidAt) ?? iso(financial?.paidAt);
   if (paidAt) dto.paidAt = paidAt;
@@ -263,6 +282,11 @@ export function toRidePaymentStatusDto(ride: any, financial?: any): Record<strin
   if (stage === 'prepaid' || stage === 'end_of_ride') dto.paymentStage = stage;
   else if (payment.prepaid === true) dto.paymentStage = 'prepaid';
   if (payment.intentId) dto.intentId = String(payment.intentId);
+  if (status === 'pending' || payment.qr) {
+    const pollIntervalMs = resolveRidePaymentPollIntervalMs(env);
+    dto.pollIntervalMs = pollIntervalMs;
+    dto.pollAfterMs = pollIntervalMs;
+  }
   return dto;
 }
 
@@ -297,6 +321,10 @@ function toRidePaymentQrDto(qr: RideDynamicQrView): Record<string, any> {
     amountPaise: qr.amountPaise,
     currency: qr.currency,
     expiresAt: qr.expiresAt,
+    status: qr.status ?? 'active',
+    ...(qr.createdAt ? { createdAt: qr.createdAt } : {}),
+    ...(qr.expiredAt ? { expiredAt: qr.expiredAt } : {}),
+    ...(qr.paidAt ? { paidAt: qr.paidAt } : {}),
     live: qr.live === true,
     devMode: qr.devMode === true,
     ...(qr.disclosure ? { disclosure: qr.disclosure } : {}),
@@ -307,6 +335,7 @@ function toRidePaymentQrDto(qr: RideDynamicQrView): Record<string, any> {
 export class RidePaymentService {
   private readonly gateway: RidesPaymentProviderService;
   private readonly intents?: RidePaymentIntentService;
+  private readonly qrProvider: RidesUpiQrProviderService;
 
   constructor(
     @InjectModel(Ride.name) private readonly rides: Model<RideDocument>,
@@ -318,8 +347,10 @@ export class RidePaymentService {
     @Optional() @InjectModel(RidePaymentIntent.name) intentModel?: Model<any>,
     @Optional() paymentIntentService?: RidePaymentIntentService,
     @Optional() providerService?: RidesPaymentProviderService,
+    @Optional() qrProviderService?: RidesUpiQrProviderService,
   ) {
     this.gateway = providerService ?? new RidesPaymentProviderService();
+    this.qrProvider = qrProviderService ?? new RidesUpiQrProviderService();
     this.intents =
       paymentIntentService ??
       (intentModel ? new RidePaymentIntentService(intentModel, this.gateway) : undefined);
@@ -747,6 +778,84 @@ export class RidePaymentService {
     });
   }
 
+  private paidQrSnapshot(storedPayment: any, paidAt: Date): Record<string, any> | undefined {
+    if (!storedPayment?.qr || typeof storedPayment.qr !== 'object') return undefined;
+    return {
+      ...storedPayment.qr,
+      status: 'paid',
+      paidAt: paidAt.toISOString(),
+      ...(storedPayment.qr.expiredAt ? { expiredAt: storedPayment.qr.expiredAt } : {}),
+    };
+  }
+
+  /**
+   * Append the rider-device voice chime event once when a company QR payment
+   * is captured. Uses optimistic versioning so duplicate/concurrent
+   * confirmations cannot emit duplicate chime events.
+   */
+  private async ensureRidePaymentChimeEvent(input: {
+    companyId: string;
+    rideId: string;
+    mode: string;
+    amountPaise: number;
+    paymentReference?: string;
+    qrId?: string;
+    paidAt: Date;
+    now: Date;
+  }): Promise<void> {
+    if (String(input.mode || '').trim().toLowerCase() !== 'company_qr') return;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const ride = await findOneLean(this.rides, {
+        companyId: input.companyId,
+        rideId: input.rideId,
+      });
+      if (!ride) return;
+      const events: any[] = Array.isArray(ride.events) ? [...ride.events] : [];
+      const already = events.some(
+        (event) =>
+          event?.type === RIDE_PAYMENT_CHIME_EVENT_TYPE &&
+          ((input.qrId && String(event?.data?.qrId ?? '') === String(input.qrId)) ||
+            (input.paymentReference &&
+              String(event?.data?.paymentReference ?? '') === String(input.paymentReference)) ||
+            String(event?.data?.mode ?? '') === 'company_qr'),
+      );
+      if (already) return;
+      const maxSeq = events.reduce((max, event) => Math.max(max, Number(event?.seq) || 0), 0);
+      const seq = Math.max(Number(ride.eventSequence) || 0, maxSeq) + 1;
+      const event = {
+        seq,
+        rideId: input.rideId,
+        type: RIDE_PAYMENT_CHIME_EVENT_TYPE,
+        data: {
+          mode: 'company_qr',
+          ...(input.qrId ? { qrId: String(input.qrId) } : {}),
+          amountPaise: Math.max(0, Math.trunc(Number(input.amountPaise) || 0)),
+          ...(input.paymentReference
+            ? { paymentReference: String(input.paymentReference) }
+            : {}),
+          paidAt: input.paidAt.toISOString(),
+          paymentStatus: 'paid',
+          chime: true,
+          voiceChime: true,
+          chimeType: 'payment_received',
+          sound: RIDE_PAYMENT_CHIME_SOUND,
+          event: 'rider.payment_chime',
+          deviceEvent: 'voice_chime',
+        },
+        sentAt: input.now.toISOString(),
+      };
+      const expectedSequence = Number(ride.eventSequence) || 0;
+      const modified = await updateOneModel(
+        this.rides,
+        { companyId: input.companyId, rideId: input.rideId, eventSequence: expectedSequence },
+        {
+          $set: { events: [...events, event], eventSequence: seq },
+        },
+      );
+      if (modified > 0) return;
+    }
+  }
+
   private async completeWithPayment(input: CompleteWithPaymentInput): Promise<CompleteWithPaymentResult> {
     const patch = {
       paymentMode: input.mode,
@@ -896,6 +1005,7 @@ export class RidePaymentService {
           const amountDue = resolveAmountDuePaise(ride);
           const amountPaid = resolveAmountPaidPaise(ride) || amountDue;
           const paidAt = parseOptionalDate(existingPayment.paidAt) ?? now;
+          const paidQr = this.paidQrSnapshot(existingPayment, paidAt);
           const payment: Record<string, any> = {
             ...existingPayment,
             mode: paidMode,
@@ -905,6 +1015,7 @@ export class RidePaymentService {
             paidAt: paidAt.toISOString(),
             prepaid: true,
             phase: 'prepaid',
+            ...(paidQr ? { qr: paidQr } : {}),
           };
           try {
             const outcome = await this.completeWithPayment({
@@ -923,7 +1034,21 @@ export class RidePaymentService {
               reasonCode: 'PREPAID_PAYMENT_APPLIED',
               note: 'Ride completed using prepaid online payment',
             });
-            return toRidePaymentStatusDto(outcome.ride, outcome.financial);
+            let finalRide = outcome.ride;
+            if (paidMode === 'company_qr') {
+              await this.ensureRidePaymentChimeEvent({
+                companyId,
+                rideId,
+                mode: paidMode,
+                amountPaise: amountPaid,
+                paymentReference: existingPayment.paymentReference,
+                qrId: existingPayment.qr?.qrId,
+                paidAt,
+                now,
+              });
+              finalRide = (await findOneLean(this.rides, { companyId, rideId })) ?? outcome.ride;
+            }
+            return toRidePaymentStatusDto(finalRide, outcome.financial, { now, env });
           } catch (error) {
             if (isRetryableRideConflict(error) && attempt < 2) continue;
             throw error;
@@ -1164,7 +1289,10 @@ export class RidePaymentService {
   }
 
   /**
-   * Create/refresh the company dynamic UPI QR for a pending company_qr ride.
+   * Create/regenerate/expire the company dynamic UPI QR for a pending
+   * company_qr ride (Phase 4.2). QR payloads are bound to rideId + locked
+   * amount + TTL; old QR is expired provider-side before regenerate; expired
+   * QRs are replaced automatically; replay within TTL returns the stored QR.
    */
   async createPaymentQr(
     rider: RideRiderPrincipal,
@@ -1174,8 +1302,16 @@ export class RidePaymentService {
   ): Promise<Record<string, any>> {
     const { companyId, riderId } = this.riderIdentity(rider);
     const rideId = clean(rideIdInput, 'rideId');
+    this.assertNoClientSuppliedAmount(dto);
     const now = normalizeNow(options.now);
     const env = options.env ?? process.env;
+    const actionRaw = String((dto as any)?.action ?? '').trim().toLowerCase();
+    const action: 'create' | 'regenerate' | 'expire' =
+      actionRaw === 'expire' || (dto as any)?.expire === true
+        ? 'expire'
+        : actionRaw === 'regenerate' || (dto as any)?.regenerate === true
+          ? 'regenerate'
+          : 'create';
 
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const ride = await this.loadRideForRider(companyId, rideId, riderId);
@@ -1216,23 +1352,216 @@ export class RidePaymentService {
 
       assertRidePaymentModeAllowed(ride, 'company_qr');
       assertRidePaymentSettlementGate('company_qr', env);
-      const preview = await this.financials.previewFinancialForRide(ride, {
-        completedAt: now,
-        now,
-        paymentMode: 'company_qr',
-        paymentStatus: 'pending',
-      });
-      const totalChargePaise = preview.totalChargePaise;
-      const qr = buildDevRideUpiQr({
-        companyId,
-        rideId,
-        amountPaise: totalChargePaise,
-        ttlSeconds: (dto as any)?.ttlSeconds,
-        now,
-        env,
-      });
       const existingPayment: Record<string, any> =
         ride.payment && typeof ride.payment === 'object' ? ride.payment : {};
+      const existingQr: Record<string, any> | null =
+        existingPayment.qr && typeof existingPayment.qr === 'object' ? { ...existingPayment.qr } : null;
+
+      if (action === 'expire') {
+        if (!existingQr) {
+          throw new ConflictException({
+            code: 'RIDE_INVALID_TRANSITION',
+            reasonCode: 'PAYMENT_QR_NOT_FOUND',
+            message: 'No company payment QR exists for this ride',
+            rideId,
+          });
+        }
+        if (existingQr.status === 'paid') {
+          throw new ConflictException({
+            code: 'RIDE_PAYMENT_ALREADY_PAID',
+            message: 'Ride payment is already captured',
+            rideId,
+          });
+        }
+        if (existingQr.status === 'expired' && existingQr.expiredAt) {
+          return toRidePaymentQrDto(existingQr as RideDynamicQrView);
+        }
+        if (existingQr.status !== 'expired') {
+          await this.qrProvider.expireQr({
+            companyId,
+            rideId,
+            qrId: String(existingQr.qrId),
+            env,
+            now,
+          });
+        }
+        const expiredQr: Record<string, any> = {
+          ...existingQr,
+          status: 'expired',
+          expiredAt: existingQr.expiredAt ?? now.toISOString(),
+        };
+        const payment: Record<string, any> = {
+          ...existingPayment,
+          mode: 'company_qr',
+          status: 'pending',
+          amountDuePaise: Math.max(0, Number(existingPayment.amountDuePaise ?? ride.amountDuePaise ?? 0)),
+          amountPaidPaise: 0,
+          qr: expiredQr,
+          provider: existingPayment.provider ?? existingQr.provider,
+          live: existingPayment.live ?? existingQr.live,
+          devMode: existingPayment.devMode ?? existingQr.devMode,
+          disclosure: existingPayment.disclosure ?? existingQr.disclosure,
+        };
+        try {
+          await this.persistPendingPayment(ride, {
+            mode: 'company_qr',
+            payment,
+            amountDuePaise: payment.amountDuePaise,
+            amountPaidPaise: 0,
+            now,
+          });
+          await this.writeAudit({
+            companyId,
+            actorId: riderId,
+            action: 'rides.payment.qr_expired',
+            entity: 'rides.payment',
+            entityId: rideId,
+            after: {
+              rideId,
+              riderId,
+              mode: 'company_qr',
+              status: 'pending',
+              qrId: expiredQr.qrId,
+              qrStatus: 'expired',
+              expiredAt: expiredQr.expiredAt,
+              provider: expiredQr.provider,
+              devMode: expiredQr.devMode,
+              live: expiredQr.live,
+            },
+          });
+          return toRidePaymentQrDto(expiredQr as RideDynamicQrView);
+        } catch (error) {
+          if (isRetryableRideConflict(error) && attempt < 2) continue;
+          throw error;
+        }
+      }
+
+      let previousQr: Record<string, any> | null = null;
+      let oldExpiredProviderSide = false;
+      if (existingQr) {
+        const existingStatus = String(existingQr.status || 'active');
+        const timeExpired = isRidePaymentQrExpired(existingQr.expiresAt, now);
+        if (
+          action !== 'regenerate' &&
+          existingStatus === 'active' &&
+          !timeExpired &&
+          Number(existingQr.amountPaise) > 0
+        ) {
+          return toRidePaymentQrDto({ ...existingQr, status: 'active' } as RideDynamicQrView);
+        }
+        if (existingStatus === 'paid') {
+          throw new ConflictException({
+            code: 'RIDE_PAYMENT_ALREADY_PAID',
+            message: 'Ride payment is already captured',
+            rideId,
+          });
+        }
+        const wasActive = existingStatus === 'active' && !timeExpired;
+        if (wasActive) {
+          await this.qrProvider.expireQr({
+            companyId,
+            rideId,
+            qrId: String(existingQr.qrId),
+            env,
+            now,
+          });
+          oldExpiredProviderSide = true;
+        }
+        previousQr = {
+          ...existingQr,
+          status: 'expired',
+          expiredAt: existingQr.expiredAt ?? now.toISOString(),
+          ...(action === 'regenerate' ? { reason: 'regenerated' } : { reason: 'expired' }),
+        };
+      }
+
+      let totalChargePaise = 0;
+      if (this.intents) {
+        const intent = await this.intents.findByRideMode(companyId, rideId, 'company_qr');
+        if (intent) {
+          if (intent.status === 'paid') {
+            throw new ConflictException({
+              code: 'RIDE_PAYMENT_ALREADY_PAID',
+              message: 'Ride payment is already captured',
+              rideId,
+              mode: 'company_qr',
+            });
+          }
+          const locked = Number(intent.amountPaise);
+          if (Number.isSafeInteger(locked) && locked > 0) totalChargePaise = locked;
+        }
+      }
+      if (!totalChargePaise) {
+        const preview = await this.financials.previewFinancialForRide(ride, {
+          completedAt: now,
+          now,
+          paymentMode: 'company_qr',
+          paymentStatus: 'pending',
+        });
+        totalChargePaise = Number(preview?.totalChargePaise);
+      }
+      if (!Number.isSafeInteger(totalChargePaise) || totalChargePaise <= 0) {
+        throw new BadRequestException('Locked ride charge must be a positive integer paise amount');
+      }
+
+      let qrResult;
+      try {
+        qrResult = await this.qrProvider.createQr({
+          companyId,
+          rideId,
+          amountPaise: totalChargePaise,
+          currency: 'INR',
+          ttlSeconds: (dto as any)?.ttlSeconds,
+          now,
+          env,
+          idempotencyKey: `ride_qr:${companyId}:${rideId}:${totalChargePaise}:${previousQr?.qrId ?? 'first'}:${action}:${now.getTime()}`,
+        });
+      } catch (error) {
+        // If regeneration already expired the old QR provider-side, reflect
+        // that local state before surfacing the new-QR failure.
+        if (oldExpiredProviderSide && previousQr) {
+          try {
+            const current = await findOneLean(this.rides, { companyId, rideId });
+            if (current && String(current.payment?.qr?.qrId ?? '') === String(previousQr.qrId)) {
+              const version = Number.isFinite(Number(current.version)) ? Number(current.version) : 0;
+              await findOneAndUpdateLean(
+                this.rides,
+                { companyId, rideId, status: 'payment_pending', version },
+                {
+                  $set: {
+                    payment: { ...(current.payment || {}), qr: previousQr },
+                    version: version + 1,
+                  },
+                },
+                { new: true },
+              );
+            }
+          } catch {
+            /* best effort local expiry reflection */
+          }
+        }
+        throw error;
+      }
+
+      const qrView: RideDynamicQrView = {
+        qrId: qrResult.qrId,
+        rideId,
+        provider: qrResult.provider,
+        upiUri: qrResult.upiUri,
+        qrPayload: qrResult.qrPayload,
+        amountPaise: qrResult.amountPaise,
+        currency: 'INR',
+        expiresAt: qrResult.expiresAt,
+        status: 'active',
+        createdAt: qrResult.createdAt ?? now.toISOString(),
+        live: qrResult.live,
+        devMode: qrResult.devMode,
+        disclosure: qrResult.disclosure,
+      };
+      const priorHistory = Array.isArray(existingPayment.qrHistory) ? existingPayment.qrHistory : [];
+      const qrHistory = previousQr
+        ? [...priorHistory, { ...previousQr, replacedByQrId: qrView.qrId }].slice(-5)
+        : priorHistory;
       const payment: Record<string, any> = {
         ...existingPayment,
         mode: 'company_qr',
@@ -1243,11 +1572,12 @@ export class RidePaymentService {
           existingPayment.mode === 'company_qr' && existingPayment.selectedAt
             ? existingPayment.selectedAt
             : now.toISOString(),
-        qr: toRidePaymentQrDto(qr),
-        provider: qr.provider,
-        live: qr.live,
-        devMode: qr.devMode,
-        disclosure: qr.disclosure,
+        qr: toRidePaymentQrDto(qrView),
+        ...(qrHistory.length ? { qrHistory } : {}),
+        provider: qrView.provider,
+        live: qrView.live,
+        devMode: qrView.devMode,
+        disclosure: qrView.disclosure,
       };
       if (existingPayment.mode !== 'company_qr') {
         delete payment.order;
@@ -1268,10 +1598,11 @@ export class RidePaymentService {
           amountPaidPaise: 0,
           now,
         });
+        const regenerated = action === 'regenerate' || Boolean(previousQr);
         await this.writeAudit({
           companyId,
           actorId: riderId,
-          action: 'rides.payment.qr_created',
+          action: regenerated ? 'rides.payment.qr_regenerated' : 'rides.payment.qr_created',
           entity: 'rides.payment',
           entityId: rideId,
           after: {
@@ -1279,16 +1610,18 @@ export class RidePaymentService {
             riderId,
             mode: 'company_qr',
             status: 'pending',
-            qrId: qr.qrId,
-            amountPaise: qr.amountPaise,
-            expiresAt: qr.expiresAt,
-            provider: qr.provider,
-            devMode: qr.devMode,
-            live: qr.live,
-            disclosure: qr.disclosure,
+            qrId: qrView.qrId,
+            ...(previousQr?.qrId ? { previousQrId: previousQr.qrId } : {}),
+            amountPaise: qrView.amountPaise,
+            expiresAt: qrView.expiresAt,
+            provider: qrView.provider,
+            devMode: qrView.devMode,
+            live: qrView.live,
+            disclosure: qrView.disclosure,
+            regenerated,
           },
         });
-        return toRidePaymentQrDto(qr);
+        return toRidePaymentQrDto(qrView);
       } catch (error) {
         if (isRetryableRideConflict(error) && attempt < 2) continue;
         throw error;
@@ -1300,6 +1633,26 @@ export class RidePaymentService {
       message: 'Could not create the payment QR due to concurrent ride changes; retry',
       rideId,
     });
+  }
+
+  /** Expire the current company QR provider-side + locally. */
+  expirePaymentQr(
+    rider: RideRiderPrincipal,
+    rideIdInput: string,
+    dto: RidePaymentQrRequestDto | Record<string, any> = {},
+    options: RidePaymentOptions = {},
+  ): Promise<Record<string, any>> {
+    return this.createPaymentQr(rider, rideIdInput, { ...(dto || {}), action: 'expire' }, options);
+  }
+
+  /** Force regeneration of the company QR (old QR expired first). */
+  regeneratePaymentQr(
+    rider: RideRiderPrincipal,
+    rideIdInput: string,
+    dto: RidePaymentQrRequestDto | Record<string, any> = {},
+    options: RidePaymentOptions = {},
+  ): Promise<Record<string, any>> {
+    return this.createPaymentQr(rider, rideIdInput, { ...(dto || {}), action: 'regenerate' }, options);
   }
 
   /**
@@ -1479,20 +1832,28 @@ export class RidePaymentService {
     return this.createPaymentOrder(customer, rideIdInput, { ...(dto || {}), prepaid: true }, options);
   }
 
-  /** Customer payment status / receipt reference / QR for one ride. */
+  /** Customer payment status / receipt reference / QR + polling fallback for one ride. */
   async getCustomerPaymentStatus(
     customer: RideCustomerPrincipal,
     rideIdInput: string,
+    options: RidePaymentOptions = {},
   ): Promise<Record<string, any>> {
     const { companyId, customerId } = this.customerIdentity(customer);
     const rideId = clean(rideIdInput, 'rideId');
     const ride = await this.loadRideForCustomer(companyId, rideId, customerId);
     const financial = await this.financials.findFinancialByRideId(companyId, rideId).catch(() => null);
-    return toRidePaymentStatusDto(ride, financial);
+    return toRidePaymentStatusDto(ride, financial, {
+      now: normalizeNow(options.now),
+      env: options.env ?? process.env,
+    });
   }
 
-  /** Generic tenant-scoped payment status read model. */
-  async getPaymentStatus(companyIdInput: string, rideIdInput: string): Promise<Record<string, any>> {
+  /** Generic tenant-scoped payment status read model (polling fallback). */
+  async getPaymentStatus(
+    companyIdInput: string,
+    rideIdInput: string,
+    options: RidePaymentOptions = {},
+  ): Promise<Record<string, any>> {
     const companyId = clean(companyIdInput, 'companyId');
     const rideId = clean(rideIdInput, 'rideId');
     const ride = await findOneLean(this.rides, { companyId, rideId });
@@ -1500,7 +1861,33 @@ export class RidePaymentService {
       throw new NotFoundException({ code: 'RIDE_NOT_FOUND', message: 'Ride not found', rideId });
     }
     const financial = await this.financials.findFinancialByRideId(companyId, rideId).catch(() => null);
-    return toRidePaymentStatusDto(ride, financial);
+    return toRidePaymentStatusDto(ride, financial, {
+      now: normalizeNow(options.now),
+      env: options.env ?? process.env,
+    });
+  }
+
+  /** Rider-namespace payment/QR status polling fallback (includes chime-pending status). */
+  async getRiderPaymentStatus(
+    rider: RideRiderPrincipal,
+    rideIdInput: string,
+    options: RidePaymentOptions = {},
+  ): Promise<Record<string, any>> {
+    const { companyId, riderId } = this.riderIdentity(rider);
+    const rideId = clean(rideIdInput, 'rideId');
+    const ride = await this.loadRideForRider(companyId, rideId, riderId);
+    const financial = await this.financials.findFinancialByRideId(companyId, rideId).catch(() => null);
+    const status = toRidePaymentStatusDto(ride, financial, {
+      now: normalizeNow(options.now),
+      env: options.env ?? process.env,
+    });
+    const chimeEmitted = Array.isArray(ride.events)
+      ? ride.events.some((event: any) => event?.type === RIDE_PAYMENT_CHIME_EVENT_TYPE)
+      : false;
+    return {
+      ...status,
+      ...(status.qr ? { chimePending: status.status === 'paid' && !chimeEmitted } : {}),
+    };
   }
 
   /**
@@ -1612,12 +1999,31 @@ export class RidePaymentService {
           actorId,
           ...(input.session ? { session: input.session } : {}),
         });
+        let resultRide = ride;
+        if (settledMode === 'company_qr') {
+          await this.ensureRidePaymentChimeEvent({
+            companyId,
+            rideId,
+            mode: settledMode,
+            amountPaise: expected,
+            paymentReference:
+              input.providerPaymentId ?? storedPayment.paymentReference ?? input.paymentId,
+            qrId: storedPayment.qr?.qrId ?? intent?.qrId,
+            paidAt:
+              parseOptionalDate(storedPayment.paidAt) ??
+              parseOptionalDate(ride.paidAt) ??
+              parseOptionalDate(financial?.paidAt) ??
+              paidAt,
+            now,
+          });
+          resultRide = (await findOneLean(this.rides, { companyId, rideId })) ?? ride;
+        }
         return {
-          ...toRidePaymentStatusDto(ride, financial),
+          ...toRidePaymentStatusDto(resultRide, financial, { now, env }),
           replayed: true,
           completed: true,
           financial,
-          ride,
+          ride: resultRide,
           ledger: ledgerResult,
         };
       }
@@ -1725,6 +2131,7 @@ export class RidePaymentService {
           storedPayment.paymentReference ??
           storedPayment.paymentId ??
           storedPayment.providerOrderId;
+        const paidQr = this.paidQrSnapshot(storedPayment, paidAt);
         const payment: Record<string, any> = {
           ...storedPayment,
           mode,
@@ -1735,6 +2142,7 @@ export class RidePaymentService {
           paidAt: paidAt.toISOString(),
           prepaid: true,
           phase: 'prepaid',
+          ...(paidQr ? { qr: paidQr } : {}),
           ...(paymentReference ? { paymentReference: String(paymentReference) } : {}),
           ...(input.providerPaymentId ? { providerPaymentId: String(input.providerPaymentId) } : {}),
           ...(input.providerOrderId ? { providerOrderId: String(input.providerOrderId) } : {}),
@@ -1811,12 +2219,28 @@ export class RidePaymentService {
             paidAt: paidAt.toISOString(),
           },
         });
+        if (mode === 'company_qr') {
+          await this.ensureRidePaymentChimeEvent({
+            companyId,
+            rideId,
+            mode,
+            amountPaise: expected,
+            paymentReference,
+            qrId: storedPayment.qr?.qrId ?? intent?.qrId,
+            paidAt,
+            now,
+          });
+        }
+        const finalUpdated =
+          mode === 'company_qr'
+            ? (await findOneLean(this.rides, { companyId, rideId })) ?? updated
+            : updated;
         return {
-          ...toRidePaymentStatusDto(updated),
+          ...toRidePaymentStatusDto(finalUpdated, undefined, { now, env }),
           replayed: false,
           completed: false,
           financial: null,
-          ride: updated,
+          ride: finalUpdated,
           ledger: null,
         };
       }
@@ -1863,6 +2287,7 @@ export class RidePaymentService {
         storedPayment.paymentReference ??
         storedPayment.paymentId ??
         storedPayment.providerOrderId;
+      const paidQr = this.paidQrSnapshot(storedPayment, paidAt);
       const payment: Record<string, any> = {
         ...storedPayment,
         mode,
@@ -1871,6 +2296,7 @@ export class RidePaymentService {
         amountPaidPaise: expected,
         selectedAt: storedPayment.selectedAt ?? now.toISOString(),
         paidAt: paidAt.toISOString(),
+        ...(paidQr ? { qr: paidQr } : {}),
         ...(paymentReference ? { paymentReference: String(paymentReference) } : {}),
         ...(input.providerPaymentId ? { providerPaymentId: String(input.providerPaymentId) } : {}),
         ...(input.providerOrderId ? { providerOrderId: String(input.providerOrderId) } : {}),
@@ -1920,12 +2346,26 @@ export class RidePaymentService {
           paidAt,
           env,
         });
+        let finalRide = outcome.ride;
+        if (mode === 'company_qr') {
+          await this.ensureRidePaymentChimeEvent({
+            companyId,
+            rideId,
+            mode,
+            amountPaise: expected,
+            paymentReference,
+            qrId: storedPayment.qr?.qrId ?? intent?.qrId,
+            paidAt,
+            now,
+          });
+          finalRide = (await findOneLean(this.rides, { companyId, rideId })) ?? outcome.ride;
+        }
         return {
-          ...toRidePaymentStatusDto(outcome.ride, outcome.financial),
+          ...toRidePaymentStatusDto(finalRide, outcome.financial, { now, env }),
           replayed: outcome.replayed,
           completed: true,
           financial: outcome.financial,
-          ride: outcome.ride,
+          ride: finalRide,
           ledger: outcome.ledger,
         };
       } catch (error) {

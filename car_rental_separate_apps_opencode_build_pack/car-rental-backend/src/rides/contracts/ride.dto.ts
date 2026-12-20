@@ -143,6 +143,12 @@ export class RideDto {
   @IsOptional() @IsString() @IsIn([...RIDE_PAYMENT_MODES]) paymentMode?: string;
   @ApiPropertyOptional({ enum: [...RIDE_PAYMENT_STATUSES] })
   @IsOptional() @IsString() @IsIn([...RIDE_PAYMENT_STATUSES]) paymentStatus?: string;
+  @ApiPropertyOptional({ enum: ['end_of_ride', 'prepaid'] })
+  @IsOptional() @IsString() @IsIn(['end_of_ride', 'prepaid']) paymentStage?: string;
+  @ApiPropertyOptional({ enum: ['active', 'expired', 'paid', 'replaced'] })
+  @IsOptional() @IsString() @IsIn(['active', 'expired', 'paid', 'replaced']) qrStatus?: string;
+  @ApiPropertyOptional({ type: RideDynamicQrDto })
+  @IsOptional() @ValidateNested() @Type(() => RideDynamicQrDto) qr?: RideDynamicQrDto;
   @ApiPropertyOptional({ type: RideDriverSnapshotDto })
   @IsOptional() @ValidateNested() @Type(() => RideDriverSnapshotDto) driver?: RideDriverSnapshotDto;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(0) distanceKm?: number;
@@ -280,6 +286,16 @@ export class RidePaymentStatusDto {
   @ApiPropertyOptional({ type: RideDynamicQrDto })
   @IsOptional() @ValidateNested() @Type(() => RideDynamicQrDto) qr?: RideDynamicQrDto;
   @ApiPropertyOptional() @IsOptional() @IsDateString() paidAt?: string;
+  @ApiPropertyOptional({ enum: ['active', 'expired', 'paid', 'replaced'] })
+  @IsOptional() @IsString() @IsIn(['active', 'expired', 'paid', 'replaced']) qrStatus?: string;
+  @ApiPropertyOptional({ minimum: 500, maximum: 10000 })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(500) @Max(10000) pollIntervalMs?: number;
+  @ApiPropertyOptional({
+    minimum: 500,
+    maximum: 10000,
+    description: 'Alias of pollIntervalMs for clients that poll as a fallback to chime/realtime pushes.',
+  })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(500) @Max(10000) pollAfterMs?: number;
 }
 
 // ---------------------------------------------------------------------------

@@ -7,11 +7,13 @@ import {
   PageQueryDto,
   RideApiError,
   RideCreateRequestDto,
+  RideDynamicQrDto,
   RideGeoPointDto,
   RideOfferDto,
   RideOtpVerifyDto,
   RidePaymentModeSelectDto,
   RidePaymentOrderRequestDto,
+  RidePaymentQrRequestDto,
   RidePaymentStatusDto,
   RideQuoteRequestDto,
   RideRateCardUpsertDto,
@@ -148,6 +150,48 @@ describe('local rides DTO catalogue (Phase 0.3)', () => {
     expect(
       propertyErrors(RidePaymentOrderRequestDto, { mode: 'online', totalChargePaise: 1 }),
     ).toContain('totalChargePaise');
+
+    expect(propertyErrors(RidePaymentQrRequestDto, {})).toEqual([]);
+    expect(propertyErrors(RidePaymentQrRequestDto, { ttlSeconds: 120, regenerate: true })).toEqual([]);
+    expect(propertyErrors(RidePaymentQrRequestDto, { expire: true })).toEqual([]);
+    expect(propertyErrors(RidePaymentQrRequestDto, { action: 'regenerate' })).toEqual([]);
+    expect(propertyErrors(RidePaymentQrRequestDto, { action: 'refresh' })).toContain('action');
+    expect(propertyErrors(RidePaymentQrRequestDto, { ttlSeconds: 5 })).toContain('ttlSeconds');
+    expect(propertyErrors(RidePaymentQrRequestDto, { amountPaise: 7400 })).toContain('amountPaise');
+
+    const validQr = {
+      qrId: 'rqr_1234567890abcdef',
+      rideId: 'ride_1',
+      provider: 'dev-upi-qr',
+      upiUri: 'upi://pay?pa=wheelhouse@upi&am=74.00&cur=INR&tr=ride_1',
+      amountPaise: 7400,
+      currency: 'INR',
+      expiresAt: new Date().toISOString(),
+    };
+    expect(propertyErrors(RideDynamicQrDto, validQr)).toEqual([]);
+    expect(propertyErrors(RideDynamicQrDto, { ...validQr, status: 'active' })).toEqual([]);
+    expect(propertyErrors(RideDynamicQrDto, { ...validQr, status: 'bogus' })).toContain('status');
+
+    expect(
+      propertyErrors(RidePaymentStatusDto, {
+        rideId: 'ride_1',
+        status: 'pending',
+        amountDuePaise: 10300,
+        amountPaidPaise: 0,
+        qrStatus: 'active',
+        pollIntervalMs: 2000,
+        pollAfterMs: 2000,
+      }),
+    ).toEqual([]);
+    expect(
+      propertyErrors(RidePaymentStatusDto, {
+        rideId: 'ride_1',
+        status: 'pending',
+        amountDuePaise: 10300,
+        amountPaidPaise: 0,
+        pollIntervalMs: 100,
+      }),
+    ).toContain('pollIntervalMs');
 
     expect(propertyErrors(RideOtpVerifyDto, { otp: '123456', lat: 17.4, lng: 78.4 })).toEqual([]);
     expect(propertyErrors(RideOtpVerifyDto, { otp: '1234' })).toEqual([]);

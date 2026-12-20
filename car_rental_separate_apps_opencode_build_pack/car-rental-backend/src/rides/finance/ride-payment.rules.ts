@@ -325,6 +325,9 @@ export function resolveRideLockedFareChargePaise(ride: Record<string, any>): Rid
   return { amountPaise, source: 'ride_fare_snapshot' };
 }
 
+export const RIDE_PAYMENT_CHIME_EVENT_TYPE = 'ride.payment_paid';
+export const RIDE_PAYMENT_CHIME_SOUND = 'payment_chime';
+
 export interface RideDynamicQrView {
   qrId: string;
   rideId: string;
@@ -334,6 +337,10 @@ export interface RideDynamicQrView {
   amountPaise: number;
   currency: 'INR';
   expiresAt: string;
+  status?: 'active' | 'expired' | 'paid' | 'replaced';
+  createdAt?: string;
+  expiredAt?: string;
+  paidAt?: string;
   live: boolean;
   devMode: boolean;
   disclosure: string;

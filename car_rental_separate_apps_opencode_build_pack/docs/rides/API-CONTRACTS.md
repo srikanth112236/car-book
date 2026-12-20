@@ -95,7 +95,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | POST | `/api/v1/rider/rides/{id}/arrived-drop` | required | Geofenced arrival at drop |
 | POST | `/api/v1/rider/rides/{id}/drop-verify` | required | Drop OTP -> `payment_pending` |
 | POST | `/api/v1/rider/rides/{id}/payment-mode` | required | Select `online` / `company_qr` / `cash`; enforces ONLINE_ONLY and dues caps |
-| POST | `/api/v1/rider/rides/{id}/payment-qr` | required | Create/refresh company dynamic UPI QR bound to rideId + locked amount |
+| POST | `/api/v1/rider/rides/{id}/payment-qr` | required | Create/regenerate/expire company dynamic UPI QR bound to rideId + locked amount (TTL 60..3600s; provider dev no-op/HTTP HTTPS; prod fail-closed; paid appends voice-chime event) |
 | POST | `/api/v1/rider/rides/{id}/cancel` | required | Driver cancel with reason/policy snapshot |
 | GET | `/api/v1/rider/rides/finance/summary` | none | Balance, dues, today earnings, slab progress, online ratio, policy, caps |
 | GET | `/api/v1/rider/rides/ledger` | none | Append-only ledger entries (signed paise) |
@@ -175,10 +175,11 @@ taxPaise, passThroughPaise, totalChargePaise, currency: "INR"
 ### Payment
 
 - `RidePaymentModeSelectDto`: `{ mode: online|company_qr|cash, confirmedCashReceived? }`
+- `RidePaymentQrRequestDto`: `{ ttlSeconds?: 60..3600, regenerate?: boolean, expire?: boolean, action?: create|regenerate|expire }`
 - `RidePaymentOrderRequestDto`: `{ mode?: online|company_qr, prepaid?: boolean }` (`prepaid:true` allows active/searching ride prepaid order; client amount fields rejected)
-- `RideDynamicQrDto`: `qrId`, `rideId`, `provider`, `upiUri`, `qrPayload`, `amountPaise`, `currency`, `expiresAt`, `live`, `devMode`, `disclosure`
+- `RideDynamicQrDto`: `qrId`, `rideId`, `provider`, `upiUri`, `qrPayload`, `amountPaise`, `currency`, `expiresAt`, optional `status` (`active|expired|paid|replaced`), `createdAt`, `expiredAt`, `paidAt`, `live`, `devMode`, `disclosure`
 - `RidePaymentOrderDto`: `paymentId`, optional `intentId`, `rideId`, `provider`, `providerOrderId`, `amountPaise`, `currency`, `status`, optional `paymentStage` (`end_of_ride|prepaid`), `live`, `devMode`, `disclosure`, `checkout`
-- `RidePaymentStatusDto`: `rideId`, `mode`, `status` (`pending|paid|failed|refunded|partially_refunded`), `amountDuePaise`, `amountPaidPaise`, `paymentReference`, optional `paymentStage`, `intentId`, `qr`, `paidAt`
+- `RidePaymentStatusDto`: `rideId`, `mode`, `status` (`pending|paid|failed|refunded|partially_refunded`), `amountDuePaise`, `amountPaidPaise`, `paymentReference`, optional `paymentStage`, `intentId`, `qr`, optional `qrStatus` (`active|expired|paid|replaced`), `pollIntervalMs`/`pollAfterMs` (500..10000), `paidAt`
 
 ### Rider finance / compliance
 
