@@ -7,6 +7,7 @@ import { RideAssignmentSchema } from '../dispatch/schemas/ride-assignment.schema
 import { RiderComplianceStateSchema } from '../compliance/schemas/rider-compliance-state.schema';
 import { RideFinancialSchema } from '../finance/schemas/ride-financial.schema';
 import { RideDailyCounterSchema } from '../finance/schemas/ride-daily-counter.schema';
+import { MobilityLedgerEntrySchema } from '../finance/schemas/mobility-ledger-entry.schema';
 import { buildRideCollectionSpecs } from '../schemas/rides-index-manifest';
 import { RideZoneSchema } from './schemas/ride-zone.schema';
 
@@ -78,5 +79,9 @@ describe('rides mongoose schema index sync with manifest (Phase 1.1)', () => {
 
   it('RideDailyCounter schema uses collection ride_daily_counters with manifest indexes', () => {
     assertSchemaMatchesManifest(RideDailyCounterSchema, 'ride_daily_counters');
+  });
+
+  it('MobilityLedgerEntry schema uses collection mobility_ledger_entries with manifest indexes', () => {
+    assertSchemaMatchesManifest(MobilityLedgerEntrySchema, 'mobility_ledger_entries');
   });
 });

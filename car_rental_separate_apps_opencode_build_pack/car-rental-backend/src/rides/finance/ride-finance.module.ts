@@ -5,19 +5,24 @@ import { RideAssignment, RideAssignmentSchema } from '../dispatch/schemas/ride-a
 import { Ride, RideSchema } from '../rides/schemas/ride.schema';
 import { RideDailyCounter, RideDailyCounterSchema } from './schemas/ride-daily-counter.schema';
 import { RideFinancial, RideFinancialSchema } from './schemas/ride-financial.schema';
+import { MobilityLedgerEntry, MobilityLedgerEntrySchema } from './schemas/mobility-ledger-entry.schema';
+import { RiderComplianceState, RiderComplianceStateSchema } from '../compliance/schemas/rider-compliance-state.schema';
 import { RideFinancialService } from './ride-financial.service';
+import { MobilityLedgerService } from './mobility-ledger.service';
 
 @Module({
   imports: [
     MongooseModule.forFeature([
       { name: RideFinancial.name, schema: RideFinancialSchema },
       { name: RideDailyCounter.name, schema: RideDailyCounterSchema },
+      { name: MobilityLedgerEntry.name, schema: MobilityLedgerEntrySchema },
+      { name: RiderComplianceState.name, schema: RiderComplianceStateSchema },
       { name: Ride.name, schema: RideSchema },
       { name: RideAssignment.name, schema: RideAssignmentSchema },
       { name: RiderAvailability.name, schema: RiderAvailabilitySchema },
     ]),
   ],
-  providers: [RideFinancialService],
-  exports: [RideFinancialService, MongooseModule],
+  providers: [RideFinancialService, MobilityLedgerService],
+  exports: [RideFinancialService, MobilityLedgerService, MongooseModule],
 })
 export class RideFinanceModule {}

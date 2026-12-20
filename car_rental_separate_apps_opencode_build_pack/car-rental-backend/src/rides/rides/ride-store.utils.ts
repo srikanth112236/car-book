@@ -52,11 +52,13 @@ export async function findManyLean(
   model: any,
   filter: Record<string, any>,
   session?: any,
-  options?: { sort?: any; limit?: number },
+  options?: { sort?: any; limit?: number; skip?: number },
 ): Promise<any[]> {
   if (!model || typeof model.find !== 'function') return [];
-  const query = applyQueryOptions(model.find(filter), session, options);
-  const rows = await query;
+  let query = model.find(filter);
+  if (options?.skip && query && typeof query.skip === 'function') query = query.skip(options.skip);
+  const finalQuery = applyQueryOptions(query, session, options);
+  const rows = await finalQuery;
   return (Array.isArray(rows) ? rows : rows ? [rows] : []).map((row: any) => toPlain(row));
 }
 

@@ -19,6 +19,8 @@ export class RiderComplianceState {
   @Prop({ default: 0, min: 0 }) rollingWindowRides: number;
   @Prop({ default: 0, min: 0 }) duesPaise: number;
   @Prop({ default: 0, min: 0 }) payablePaise: number;
+  /** Signed materialized balance: positive = payable, negative = dues. */
+  @Prop({ default: 0 }) signedBalancePaise: number;
   @Prop({ type: Object, default: {} }) duesCaps: Record<string, any>;
   @Prop({ min: 0, max: 10000 }) slabOverrideRateBps?: number;
   @Prop({ default: false }) onlineOnlyOverride: boolean;
