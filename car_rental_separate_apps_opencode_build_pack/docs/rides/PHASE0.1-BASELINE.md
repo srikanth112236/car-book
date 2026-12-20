@@ -53,5 +53,7 @@ Hygiene done during P0.1:
 - [x] Pre-existing uncommitted work reviewed (file groups, sizes, secrets scan), snapshot-committed separately (`4315b64`).
 - [x] Phase 0 rides lock committed separately (`d1e48e9`).
 - [x] Stray duplicate removed; `.impeccable/` local review artifacts ignored.
-- [x] Working tree clean.
+- [x] Working tree clean after P0.1 commits.
+
+> Note: while the baseline Jest run was executing (~11:03-11:08 IST), a separate concurrent workstream modified delivery launch-gate/compliance files (`.env.example`, backend `package.json`, `src/delivery/launch/*`, `scripts/check-delivery-launch-gates-readiness.js`, `docs/QUALITY-GATE.md`, and delivery docs). Those changes appeared after the baseline snapshot commit `4315b64` and are intentionally left uncommitted/untouched on this branch because they belong to that other workstream, not local rides Phase 0.1.
 - [x] Baseline test evidence captured above (backend 211/1490, frontend 50/237, build/typecheck/lint green).
