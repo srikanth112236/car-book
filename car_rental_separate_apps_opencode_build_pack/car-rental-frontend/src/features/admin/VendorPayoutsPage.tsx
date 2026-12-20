@@ -5,27 +5,24 @@ import { useAuthStore } from '@/app/store';
 export const VendorPayoutsPage: React.FC = () => {
   const [settlements, setSettlements] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const user = useAuthStore((s) => s.user);
-  const companyId = user?.companyId || 'COMP-101';
+  const companyId = user?.companyId || '';
 
   const fetchSettlements = async () => {
+    if (!companyId) {
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
+      setError('');
       const res = await api.get(`/superadmin/tenant-payouts/${companyId}`);
-      if (Array.isArray(res.data) && res.data.length > 0) {
-        setSettlements(res.data);
-      } else {
-        setSettlements([
-          { _id: '1', settlementId: 'STL-9001', grossAmount: 45000, platformFee: 900, netPayout: 44100, razorpayRouteTransferId: 'trf_99812736', status: 'processed', processedAt: '2026-09-06T14:30:00Z' },
-          { _id: '2', settlementId: 'STL-9002', grossAmount: 120000, platformFee: 2400, netPayout: 117600, razorpayRouteTransferId: 'trf_99812737', status: 'processed', processedAt: '2026-09-01T10:15:00Z' },
-          { _id: '3', settlementId: 'STL-9003', grossAmount: 38000, platformFee: 760, netPayout: 37240, razorpayRouteTransferId: 'trf_99812799', status: 'pending', processedAt: null },
-        ]);
-      }
-    } catch (e) {
-      setSettlements([
-        { _id: '1', settlementId: 'STL-9001', grossAmount: 45000, platformFee: 900, netPayout: 44100, razorpayRouteTransferId: 'trf_99812736', status: 'processed', processedAt: '2026-09-06T14:30:00Z' },
-        { _id: '2', settlementId: 'STL-9002', grossAmount: 120000, platformFee: 2400, netPayout: 117600, razorpayRouteTransferId: 'trf_99812737', status: 'processed', processedAt: '2026-09-01T10:15:00Z' },
-      ]);
+      // Real settlement records only: an empty ledger is the truthful empty state.
+      setSettlements(Array.isArray(res.data) ? res.data : []);
+    } catch (e: any) {
+      setSettlements([]);
+      setError(e?.message || 'Could not load settlements');
     } finally {
       setLoading(false);
     }
@@ -59,21 +56,25 @@ export const VendorPayoutsPage: React.FC = () => {
           <div className="text-xs text-slate-400 mt-1">Processed via Razorpay Route</div>
         </div>
         <div className="p-5 bg-white rounded-xl border border-slate-200 shadow-sm">
-          <div className="text-xs font-semibold uppercase text-slate-500">Platform Split Fee (2%)</div>
+          <div className="text-xs font-semibold uppercase text-slate-500">Platform Fee</div>
           <div className="text-2xl font-bold text-amber-600 mt-1">₹{totalPlatformFees.toLocaleString('en-IN')}</div>
-          <div className="text-xs text-slate-400 mt-1">SaaS Commission Deducted</div>
+          <div className="text-xs text-slate-400 mt-1">Commission deducted from settlements</div>
         </div>
         <div className="p-5 bg-white rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xs font-semibold uppercase text-slate-500">Net Transferred to Bank</div>
           <div className="text-2xl font-bold text-emerald-600 mt-1">₹{totalNetPaid.toLocaleString('en-IN')}</div>
-          <div className="text-xs text-slate-400 mt-1">Cleared Vendor Account</div>
+          <div className="text-xs text-slate-400 mt-1">Per processed settlements only</div>
         </div>
         <div className="p-5 bg-white rounded-xl border border-slate-200 shadow-sm">
-          <div className="text-xs font-semibold uppercase text-slate-500">Linked Bank Account</div>
-          <div className="text-sm font-bold text-slate-900 mt-1">HDFC Bank **** 9812</div>
-          <div className="text-xs font-mono text-blue-600 mt-1">HDFC0001234 • Verified</div>
+          <div className="text-xs font-semibold uppercase text-slate-500">Payout Method</div>
+          <div className="text-sm font-bold text-slate-900 mt-1">Configured per seller</div>
+          <div className="text-xs text-slate-400 mt-1">Bank or UPI · platform approval required</div>
         </div>
       </div>
+
+      {error && (
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>
+      )}
 
       {/* Settlement History Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -96,6 +97,10 @@ export const VendorPayoutsPage: React.FC = () => {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr><td colSpan={7} className="p-8 text-center text-slate-400">Loading payout settlements...</td></tr>
+              ) : settlements.length === 0 ? (
+                <tr><td colSpan={7} className="p-8 text-center text-slate-400">
+                  No settlement records yet. Settlements appear here once payout batches are generated.
+                </td></tr>
               ) : settlements.map((item) => (
                 <tr key={item._id} className="hover:bg-slate-50 transition-colors">
                   <td className="p-3.5 font-mono font-semibold text-slate-900">{item.settlementId}</td>

@@ -89,5 +89,6 @@ import { RelayModule } from '../relay/relay.module';
   ],
   providers: [PortalService, PublicBookingService],
   controllers: [PortalController, PublicBookingController],
+  exports: [PortalService],
 })
 export class PortalModule {}

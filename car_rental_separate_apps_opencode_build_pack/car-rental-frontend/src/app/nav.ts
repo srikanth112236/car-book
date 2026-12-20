@@ -28,6 +28,12 @@ export const SUPERADMIN_NAV: NavItem[] = [
   { label: 'Support Knowledge Base', to: '/superadmin/knowledge-base', icon: 'reports' },
   { label: 'Team Roster', to: '/superadmin/team', icon: 'crm' },
   { label: 'Partner Commissions Hub', to: '/superadmin/commissions', icon: 'finance' },
+  { label: 'Marketplace Sellers', to: '/superadmin/marketplace/sellers', icon: 'crm', permission: 'marketplace.sellers.manage' },
+  { label: 'Marketplace Listings', to: '/superadmin/marketplace/listings', icon: 'fleet', permission: 'marketplace.listings.view' },
+  { label: 'Marketplace Trust', to: '/superadmin/marketplace/trust', icon: 'reports', permission: 'marketplace.disputes.view' },
+  { label: 'Marketplace Access', to: '/superadmin/marketplace/access', icon: 'reports', permission: 'roles.view' },
+  { label: 'Marketplace Report', to: '/superadmin/marketplace/report', icon: 'reports', permission: 'reports.view' },
+  { label: 'Marketplace Bookings', to: '/superadmin/marketplace/bookings', icon: 'booking' },
   { label: 'DLT SMS & WhatsApp Templates', to: '/superadmin/dlt-templates', icon: 'bell' },
   { label: 'Platform Branding', to: '/superadmin/branding', icon: 'settings' },
   { label: 'Security Audit Logs', to: '/superadmin/audit-logs', icon: 'reports' },
@@ -85,6 +91,11 @@ export const ADMIN_NAV: NavItem[] = [
       { label: 'Allocation Ledger', to: '/admin/allocations', icon: 'dot', permission: 'vehicles.view' },
       { label: 'Dispatch', to: '/admin/dispatch', icon: 'dot', permission: 'bookings.view', feature: 'dispatchDriverDuty' },
       { label: 'Relay dispatch', to: '/admin/relay', icon: 'dot', permission: 'bookings.view' },
+      { label: 'Delivery live ops', to: '/admin/delivery/ops', icon: 'dot', permission: 'settings.manage' },
+      { label: 'Delivery observability', to: '/admin/delivery/observability', icon: 'reports', permission: 'settings.manage' },
+      { label: 'Rider directory', to: '/admin/riders', icon: 'crm', permission: 'settings.manage' },
+      { label: 'Rider plans', to: '/admin/rider-plans', icon: 'finance', permission: 'settings.manage' },
+      { label: 'Rider payouts', to: '/admin/rider-payouts', icon: 'finance', permission: 'settings.manage' },
     ],
   },
   {
@@ -99,6 +110,11 @@ export const ADMIN_NAV: NavItem[] = [
       { label: 'Rate cards', to: '/admin/rate-cards', icon: 'dot', permission: 'quotes.view' },
       { label: 'Project sites', to: '/admin/project-sites', icon: 'dot', permission: 'vehicles.view' },
       { label: 'Fleet operations', to: '/admin/fleet-ops', icon: 'dot', permission: 'vehicles.view' },
+      { label: 'Marketplace', to: '/admin/marketplace', icon: 'dot', permission: 'marketplace.sellers.manage' },
+      { label: 'Marketplace trust', to: '/admin/marketplace/trust', icon: 'dot', permission: 'marketplace.disputes.view' },
+      { label: 'Marketplace access', to: '/admin/marketplace/access', icon: 'dot', permission: 'roles.view' },
+  { label: 'Marketplace report', to: '/admin/marketplace/report', icon: 'dot', permission: 'reports.view' },
+  { label: 'Marketplace bookings', to: '/admin/marketplace/bookings', icon: 'dot', permission: 'bookings.view' },
       { label: 'Trackers & alerts', to: '/admin/telematics', icon: 'dot', permission: 'vehicles.view' },
       { label: 'Paperwork & safety', to: '/admin/compliance', icon: 'dot', permission: 'vehicles.view' },
       { label: 'Vehicle features', to: '/admin/features', icon: 'dot', permission: 'vehicles.view' },
@@ -245,5 +261,16 @@ export const SALES_NAV: NavItem[] = [
   { label: 'Fleet Availability', to: '/sales/availability', icon: 'booking' },
   { label: 'Live Dispatch', to: '/sales/dispatch', icon: 'fleet' },
   { label: 'Profile', to: '/sales/profile', icon: 'dot' },
+];
+
+export const VENDOR_NAV: NavItem[] = [
+  { label: 'Seller Dashboard', to: '/vendor/dashboard', icon: 'dashboard' },
+  { label: 'Marketplace Listings', to: '/vendor/listings', icon: 'fleet', permission: 'marketplace.listings.view' },
+  { label: 'One-way rides', to: '/vendor/rides', icon: 'booking', permission: 'marketplace.listings.view' },
+  { label: 'Booking Inbox', to: '/vendor/bookings', icon: 'booking' },
+  { label: 'Payouts & Statement', to: '/vendor/payouts', icon: 'finance', permission: 'marketplace.settlements.view' },
+  { label: 'Customer Reviews', to: '/vendor/reviews', icon: 'crm', permission: 'marketplace.disputes.view' },
+  { label: 'Disputes & Damage', to: '/vendor/disputes', icon: 'reports', permission: 'marketplace.disputes.view' },
+  { label: 'Seller Profile & KYC', to: '/vendor/profile', icon: 'dot' },
 ];
 

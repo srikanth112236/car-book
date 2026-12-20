@@ -9,6 +9,7 @@ const SHELL = [
   '/offline.html',
   '/favicon.svg',
   '/manifest.webmanifest',
+  '/manifest-rider.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
 ];
@@ -127,23 +128,46 @@ self.addEventListener('push', (event) => {
   } catch {
     payload = { title: 'WheelHouse update', body: event.data ? event.data.text() : '' };
   }
-  const title = payload.title || 'WheelHouse update';
-  const deepLink = new URL(payload.deepLink || '/', self.location.origin).href;
+  const data = payload && typeof payload.data === 'object' && payload.data ? payload.data : {};
+  const field = (key) => (payload[key] !== undefined && payload[key] !== null ? payload[key] : data[key]);
+  const title = payload.title || data.title || 'WheelHouse update';
+  const deepLink = new URL(payload.deepLink || data.deepLink || '/', self.location.origin).href;
+  const notificationId = String(field('notificationId') || '');
+  const eventName = String(field('event') || '');
+  const eventSeq = field('eventSeq');
+  const expiresRaw = field('expiresAt');
+  const expiresAt = expiresRaw ? Date.parse(String(expiresRaw)) : NaN;
+  const expired = Number.isFinite(expiresAt) && expiresAt <= Date.now();
+  const normalized = {
+    ...payload,
+    ...(notificationId ? { notificationId } : {}),
+    ...(eventName ? { event: eventName } : {}),
+    ...(eventSeq !== undefined && eventSeq !== null ? { eventSeq } : {}),
+    ...(Number.isFinite(expiresAt) ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
+    ...(field('deepLink') ? { deepLink: String(field('deepLink')) } : {}),
+    data,
+  };
   event.waitUntil(
     (async () => {
       const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       for (const client of clients) {
-        client.postMessage({ type: 'WH_PUSH_RECEIVED', payload });
+        client.postMessage({ type: 'WH_PUSH_RECEIVED', payload: normalized });
       }
-      if (self.registration.sync) {
+      if (expired) return; // Critical offers/notifications expire at expiresAt; never show stale alert.
+      if (typeof self.registration.sync !== 'undefined' && self.registration.sync) {
         await self.registration.sync.register('wh-inspection-sync').catch(() => undefined);
       }
       await self.registration.showNotification(title, {
-        body: payload.body || 'Open WheelHouse for details.',
-        tag: payload.tag || 'wheelhouse',
+        body: payload.body || data.body || 'Open WheelHouse for details.',
+        tag: notificationId || payload.tag || data.tag || 'wheelhouse',
         icon: '/favicon.svg',
         badge: '/favicon.svg',
-        data: { deepLink },
+        data: {
+          deepLink,
+          ...(notificationId ? { notificationId } : {}),
+          ...(eventName ? { event: eventName } : {}),
+          ...(eventSeq !== undefined && eventSeq !== null ? { eventSeq } : {}),
+        },
       });
     })(),
   );

@@ -10,6 +10,7 @@ import { InspectionsController } from './inspections.controller';
 import { InspectionsService } from './inspections.service';
 import { UploadsModule } from '../uploads/uploads.module';
 import { BookingStateModule } from '../bookings/booking-state.module';
+import { ContractsModule } from '../contracts/contracts.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { BookingStateModule } from '../bookings/booking-state.module';
     ]),
     UploadsModule,
     BookingStateModule,
+    ContractsModule,
   ],
   controllers: [InspectionsController],
   providers: [InspectionsService],

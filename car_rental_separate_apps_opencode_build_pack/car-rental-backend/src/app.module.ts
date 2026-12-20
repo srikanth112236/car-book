@@ -45,6 +45,7 @@ import { BookingStateModule } from './bookings/booking-state.module';
 import { RelayModule } from './relay/relay.module';
 import { FxModule } from './fx/fx.module';
 import { InspectionsModule } from './inspections/inspections.module';
+import { EquipmentShiftsModule } from './fleet/equipment-shifts/equipment-shifts.module';
 import { FleetModule } from './fleet/fleet.module';
 import { FinanceModule } from './finance/finance.module';
 import { RewardsModule } from './rewards/rewards.module';
@@ -67,6 +68,37 @@ import { MessagingModule } from './messaging/messaging.module';
 import { PilotModule } from './pilot/pilot.module';
 import { OpsModule } from './operations/ops.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
+import { MarketplaceModule } from './marketplace/marketplace.module';
+import { DeliveryProvidersModule } from './delivery/providers/delivery-providers.module';
+import { DeliveryGeoModule } from './delivery/geo/delivery-geo.module';
+import { DeliveryAdminModule } from './delivery/admin/delivery-admin.module';
+import { DeliveryAddressModule } from './delivery/address/delivery-address.module';
+import { DeliveryServiceabilityModule } from './delivery/serviceability/delivery-serviceability.module';
+import { DeliveryQuoteModule } from './delivery/quotes/delivery-quote.module';
+import { DeliveryJobsModule } from './delivery/jobs/delivery-jobs.module';
+import { DeliveryIdempotencyModule } from './delivery/idempotency/delivery-idempotency.module';
+import { DeliveryBookingLockModule } from './delivery/booking/delivery-booking-lock.module';
+import { DeliveryBookingModule } from './delivery/booking/delivery-booking.module';
+import { DeliveryPolicyModule } from './delivery/policy/delivery-policy.module';
+import { DeliveryDisputesModule } from './delivery/disputes/delivery-disputes.module';
+import { DeliveryRidersModule } from './delivery/riders/delivery-riders.module';
+import { DeliveryKycModule } from './delivery/kyc/delivery-kyc.module';
+import { DeliveryDispatchModule } from './delivery/dispatch/delivery-dispatch.module';
+import { DeliveryRealtimeModule } from './delivery/realtime/delivery-realtime.module';
+import { DeliveryTrackingModule } from './delivery/tracking/delivery-tracking.module';
+import { DeliveryNotificationsModule } from './delivery/notifications/delivery-notifications.module';
+import { DeliveryRiderAuthModule } from './delivery/auth/delivery-rider-auth.module';
+import { DeliverySafetyModule } from './delivery/safety/delivery-safety.module';
+import { DeliverySubscriptionsModule } from './delivery/subscriptions/delivery-subscriptions.module';
+import { DeliveryRiderFlowModule } from './delivery/rider-flow/delivery-rider-flow.module';
+import { DeliveryRiderFinanceModule } from './delivery/finance/delivery-rider-finance.module';
+import { DeliveryCodModule } from './delivery/cod/delivery-cod.module';
+import { DeliveryProofModule } from './delivery/proof/delivery-proof.module';
+import { DeliveryObservabilityModule } from './delivery/observability/delivery-observability.module';
+import { DeliveryObservabilityInterceptor } from './delivery/observability/delivery-observability.interceptor';
+import { DeliveryTelemetryModule } from './delivery/observability/delivery-telemetry.module';
+import { DeliverySellerModule } from './delivery/seller/delivery-seller.module';
+import { DeliveryReconciliationModule } from './delivery/reconciliation/delivery-reconciliation.module';
 import { UsersService } from './users/users.service';
 import { RolesService } from './roles/roles.service';
 import { ALL_PERMISSIONS } from './roles/dto/role.dto';
@@ -142,6 +174,7 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
     RelayModule,
     FxModule,
     InspectionsModule,
+    EquipmentShiftsModule,
     FleetModule,
     FinanceModule,
     RewardsModule,
@@ -163,6 +196,36 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
     PilotModule,
     OpsModule,
     OnboardingModule,
+    MarketplaceModule,
+    DeliveryProvidersModule,
+    DeliveryGeoModule,
+    DeliveryAdminModule,
+    DeliveryAddressModule,
+    DeliveryServiceabilityModule,
+    DeliveryQuoteModule,
+    DeliveryJobsModule,
+    DeliveryIdempotencyModule,
+    DeliveryBookingLockModule,
+    DeliveryBookingModule,
+    DeliveryPolicyModule,
+    DeliveryDisputesModule,
+    DeliveryRidersModule,
+    DeliveryKycModule,
+    DeliveryDispatchModule,
+    DeliveryRealtimeModule,
+    DeliveryTrackingModule,
+    DeliveryNotificationsModule,
+    DeliveryRiderAuthModule,
+    DeliverySafetyModule,
+    DeliverySubscriptionsModule,
+    DeliveryRiderFlowModule,
+    DeliveryRiderFinanceModule,
+    DeliveryProofModule,
+    DeliveryCodModule,
+    DeliveryTelemetryModule,
+    DeliveryObservabilityModule,
+    DeliverySellerModule,
+    DeliveryReconciliationModule,
   ],
   providers: [
     CounterService,
@@ -171,6 +234,7 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
     SchedulerService,
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },
     { provide: APP_INTERCEPTOR, useClass: CorrelationInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: DeliveryObservabilityInterceptor },
     { provide: APP_INTERCEPTOR, useClass: MetricsInterceptor },
     { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
     { provide: APP_GUARD, useClass: TenantThrottlerGuard },

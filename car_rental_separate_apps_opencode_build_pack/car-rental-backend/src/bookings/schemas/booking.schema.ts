@@ -45,6 +45,33 @@ export class Booking {
   @Prop() customerId?: string;
   @Prop() leadId?: string;
   @Prop() quoteId?: string;
+  // Marketplace linkage. Absent for every direct booking, so existing flows
+  // are unchanged. commissionSnapshot is frozen at quote time and never
+  // recomputed after a commission rule changes.
+  @Prop({ index: true }) marketplaceListingId?: string;
+  @Prop({ index: true }) sellerId?: string;
+  @Prop({ default: false }) marketplace?: boolean;
+  @Prop({ type: Object }) commissionSnapshot?: Record<string, any>;
+  /** One-way marketplace rental: different return location. */
+  @Prop({ default: false }) oneWay?: boolean;
+  @Prop({ type: Object }) dropOffLocation?: Record<string, any>;
+  /** Instant-book marketplace booking: auto-confirmed at creation. */
+  @Prop({ default: false }) instantBook?: boolean;
+  // Marketplace booking lifecycle (Phase 5): request vs instant mode, the
+  // owner's accept-by deadline and lifecycle timestamps for the shared detail.
+  @Prop() marketplaceMode?: string;
+  @Prop() marketplaceRequestedAt?: Date;
+  @Prop() marketplaceAcceptBy?: Date;
+  @Prop() marketplaceConfirmedAt?: Date;
+  @Prop() marketplaceStartedAt?: Date;
+  @Prop() marketplaceCompletedAt?: Date;
+  @Prop() marketplaceRejectedAt?: Date;
+  @Prop() marketplaceCancelledAt?: Date;
+  @Prop() marketplaceRejectionReason?: string;
+  @Prop() marketplaceCancelReason?: string;
+  @Prop({ default: 0 }) marketplaceDeposit?: number;
+  /** Authenticated customer portal user who owns this marketplace booking. */
+  @Prop({ index: true }) marketplaceCustomerUserId?: string;
   @Prop({ required: true }) bookingType: string;
   @Prop() assetClass?: string;
   @Prop({ index: true }) rentalModel?: string;
@@ -99,6 +126,8 @@ export class Booking {
   @Prop({ type: Object }) damageWaiver?: Record<string, any>;
   @Prop({ type: Object }) damageCharges?: Record<string, any>;
   @Prop({ type: [Object], default: [] }) evidenceChain?: Record<string, any>[];
+  /** Damage evidence linked to booking from self-drive 360 inspections (Chunk 6.3). */
+  @Prop({ type: [Object], default: [] }) damageEvidence?: Record<string, any>[];
   @Prop() qrPassToken?: string;
   /** Purpose-bound handover tokens: pickup cannot be reused at return. */
   @Prop() qrPickupToken?: string;

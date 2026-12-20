@@ -49,6 +49,11 @@ export const ROUTE_PERMISSIONS = {
   staffRoutes: 'bookings.view',
   dispatch: 'bookings.view',
   relay: 'bookings.view',
+  deliveryOpsLive: 'settings.manage',
+  deliveryObservability: 'settings.manage',
+  riderDirectory: 'settings.manage',
+  riderPlans: 'settings.manage',
+  riderPayouts: 'settings.manage',
 
   // Fleet & Drivers
   fleet: 'vehicles.view',
@@ -77,6 +82,19 @@ export const ROUTE_PERMISSIONS = {
 
   // Reports
   reports: 'reports.view',
+
+  // Marketplace
+  vendorDashboard: 'marketplace.listings.view',
+  vendorListings: 'marketplace.listings.view',
+  vendorBookings: 'bookings.view',
+  vendorSettlement: 'marketplace.settlements.view',
+  vendorDisputes: 'marketplace.disputes.view',
+  vendorReviews: 'marketplace.disputes.view',
+  vendorProfile: 'marketplace.listings.view',
+  marketplaceSellers: 'marketplace.sellers.manage',
+  marketplaceListings: 'marketplace.listings.view',
+  tenantMarketplace: 'marketplace.sellers.manage',
+  marketplaceTrust: 'marketplace.disputes.view',
 
   // Settings & RBAC
   companySettings: 'settings.manage',

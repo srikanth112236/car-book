@@ -8,9 +8,11 @@ import {
   formatMoneyIn as formatMoneyInValue,
   setMoneyDisplay,
   setMoneyLocale,
+  setMoneyTimezone,
 } from '@/lib/money';
 import { translate, supportedLocale, type SupportedLocale } from '@/lib/i18n';
 import { DomI18nTranslator } from '@/shared/providers/DomI18nTranslator';
+import { fetchStorefront, tenantSlugFromPathname } from '@/features/public/api/storefront';
 
 type ResolvedLocale = {
   locale: string;
@@ -125,6 +127,10 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   const activeBranchId = useBranchStore((s) => s.activeBranchId);
   const [preferenceLocale, setPreferenceLocale] = useState(() => readPreference(LOCALE_KEY));
   const [preferenceCurrency, setPreferenceCurrency] = useState(() => readPreference(CURRENCY_KEY));
+  const [pathname, setPathname] = useState(() =>
+    typeof window !== 'undefined' ? window.location.pathname : '/',
+  );
+  const tenantSlug = tenantSlugFromPathname(pathname);
   const [ready, setReady] = useState(false);
   const [resolved, setResolved] = useState<ResolvedLocale>({
     locale: 'en-IN',
@@ -139,29 +145,50 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   }>({ table: null, currencies: DEFAULT_CURRENCIES });
 
   useEffect(() => {
+    const syncPathname = () => setPathname(window.location.pathname);
+    window.addEventListener('popstate', syncPathname);
+    window.addEventListener('wh:route-change', syncPathname);
+    return () => {
+      window.removeEventListener('popstate', syncPathname);
+      window.removeEventListener('wh:route-change', syncPathname);
+    };
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     const load = async () => {
       let data: any = null;
+      const storefront = tenantSlug ? await fetchStorefront(tenantSlug) : null;
       try {
-        if (user) {
+        if (user && !tenantSlug) {
           const branch =
             activeBranchId && activeBranchId !== 'all'
               ? `?branchId=${encodeURIComponent(activeBranchId)}`
               : '';
           data = await api<any>(`/settings/locale${branch}`);
         } else {
+          const companyId = storefront?.companyId || PUBLIC_COMPANY_ID;
           data = await timedJson<any>(
-            `${apiUrl}/public/locale?companyId=${encodeURIComponent(PUBLIC_COMPANY_ID)}`,
+            `${apiUrl}/public/locale?companyId=${encodeURIComponent(companyId)}`,
           );
         }
       } catch {
-        data = null;
+        data = storefront
+          ? {
+              locale: storefront.locale,
+              currency: storefront.currency,
+              displayCurrency: storefront.displayCurrency,
+              timezone: storefront.timezone,
+            }
+          : null;
       }
       const next: ResolvedLocale = {
-        locale: supportedLocale(data?.locale || 'en-IN'),
-        currency: String(data?.currency || 'INR').toUpperCase(),
-        displayCurrency: String(data?.displayCurrency || data?.currency || 'INR').toUpperCase(),
-        timezone: data?.timezone || 'Asia/Kolkata',
+        locale: supportedLocale(data?.locale || storefront?.locale || 'en-IN'),
+        currency: String(data?.currency || storefront?.currency || 'INR').toUpperCase(),
+        displayCurrency: String(
+          data?.displayCurrency || storefront?.displayCurrency || data?.currency || storefront?.currency || 'INR',
+        ).toUpperCase(),
+        timezone: data?.timezone || storefront?.timezone || 'Asia/Kolkata',
         paymentCurrency: data?.paymentCurrency || 'INR',
       };
       let table: FxRateTable | null = null;
@@ -197,6 +224,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
           : String(table?.sources?.[effectiveDisplay] || 'fallback');
 
       setMoneyLocale(effectiveLocale, next.currency);
+      setMoneyTimezone(next.timezone);
       setMoneyDisplay({
         displayCurrency: effectiveDisplay,
         rate,
@@ -214,7 +242,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [user, user?.companyId, user?.activeBranchId, activeBranchId, preferenceLocale, preferenceCurrency]);
+  }, [user, user?.companyId, user?.activeBranchId, activeBranchId, preferenceLocale, preferenceCurrency, tenantSlug]);
 
   const effectiveLocale = supportedLocale(preferenceLocale || resolved.locale);
   const effectiveDisplay = String(

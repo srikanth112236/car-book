@@ -1,4 +1,4 @@
-import { Controller, Get, Req, Res } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Optional, Req, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection } from 'mongoose';
@@ -6,6 +6,7 @@ import { Request, Response } from 'express';
 import { Public } from '../common/decorators/auth.decorators';
 import { MetricsService } from '../common/metrics/metrics.service';
 import { RealtimeMetricsService } from '../common/metrics/realtime-metrics.service';
+import { DeliveryMetricsService } from '../delivery/observability/delivery-metrics.service';
 import { ProductionReadinessService } from './production-readiness.service';
 import { QueueService } from '../common/queue/queue.service';
 
@@ -18,6 +19,7 @@ export class HealthController {
     private metrics: MetricsService,
     private queue: QueueService,
     private realtimeMetrics: RealtimeMetricsService,
+    @Optional() private deliveryMetrics?: DeliveryMetricsService,
   ) {}
 
   @Public()
@@ -43,7 +45,9 @@ export class HealthController {
     }
     res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
-    return res.send(await this.metrics.render());
+    const globalText = await this.metrics.render();
+    const deliveryText = this.deliveryMetrics?.renderPrometheus();
+    return res.send(deliveryText ? `${globalText}\n${deliveryText}` : globalText);
   }
 
   @Public()
@@ -59,6 +63,7 @@ export class HealthController {
       ...snapshot,
       ready: (await this.readiness.evaluate()).ready,
       realtime: this.realtimeMetrics.snapshot(),
+      ...(this.deliveryMetrics ? { delivery: this.deliveryMetrics.snapshot() } : {}),
     });
   }
 

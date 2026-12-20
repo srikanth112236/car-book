@@ -1,4 +1,12 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import * as crypto from 'crypto';
@@ -12,8 +20,18 @@ import { assertResourceBranch, assertSameCompany } from '../common/utils/scope.u
 import { AuditLogService } from '../common/audit/audit-log.service';
 import { assertIndependentApprover } from '../common/approvals/maker-checker';
 import { EventsService } from '../events/events.service';
-import { StorageProvider, sniffVideoContainer } from '../uploads/storage.provider';
+import { assertMagicBytes, StorageProvider, sniffVideoContainer } from '../uploads/storage.provider';
+import { EsignGateway } from '../contracts/esign.provider';
 import { BookingStateService } from '../bookings/booking-state.service';
+import {
+  canonicalJson,
+  computeSelfDriveDocumentHash,
+  evaluateSelfDriveHandoverReadiness,
+  isSelfDriveBooking,
+  sha256Hex,
+  summarizeSelfDriveSignatures,
+  validateSelfDriveSubmission,
+} from './self-drive.rules';
 import { Vehicle, VehicleDocument } from '../fleet/schemas/vehicle.schema';
 import {
   computeUsageSettlement,
@@ -30,14 +48,39 @@ export interface InspectionSubmission {
   checklist?: Record<string, any>;
   media?: Record<string, any>;
   signatures?: Record<string, any>;
+  /** Self-drive 360 photo set (Chunk 6.3). */
+  photoSet?: any[];
   odometer?: number;
   meterReading?: number;
   meterUnit?: 'km' | 'hours' | string;
   meterType?: 'km' | 'hours' | string;
   engineHours?: number;
   fuelLevel?: number;
+  batteryLevel?: number;
   notes?: string;
   damage?: any[];
+}
+
+export interface SelfDriveInspectionInput {
+  bookingId: string;
+  phase?: 'pre' | 'post' | string;
+  photoSet?: any[];
+  checklist?: Record<string, any>;
+  media?: Record<string, any>;
+  notes?: string;
+  damage?: any[];
+  odometer?: number;
+  meterReading?: number;
+  fuelLevel?: number;
+  batteryLevel?: number;
+  templateVersion?: string;
+}
+
+export interface SelfDriveSignInput {
+  role?: 'customer' | 'staff' | string;
+  signatureDataUrl?: string;
+  signerName?: string;
+  otpVerified?: boolean;
 }
 
 export const DEFAULT_INSPECTION_ITEMS: Record<string, any[]> = {
@@ -110,6 +153,7 @@ export class InspectionsService {
     private readonly events: EventsService,
     private readonly storage: StorageProvider,
     private readonly state: BookingStateService,
+    @Optional() private readonly esign?: EsignGateway,
   ) {}
 
   private async bookingFor(user: AuthUser, bookingId: string) {
@@ -282,12 +326,77 @@ export class InspectionsService {
     const items: any = checklist.items || {};
     const missing = required
       .map((item: any) => String(item.key || item.label || '').trim())
-      .filter((key: string) => key && checklist[key] === undefined && items[key] === undefined);
+      .filter((key: string) => {
+        if (!key) return false;
+        if (checklist[key] !== undefined || items[key] !== undefined) return false;
+        // EV self-drive vehicles satisfy the fuel row with battery state.
+        if (key === 'fuelLevelPct' && checklist.batteryLevelPct !== undefined) return false;
+        return true;
+      });
     if (missing.length) {
       throw new BadRequestException(
         `${type} checklist is missing required items: ${missing.join(', ')}`,
       );
     }
+  }
+
+  private async loadSelfDriveVehicle(booking: any) {
+    if (!booking?.vehicleId) return null;
+    const query: any = this.vehicles.findOne({
+      _id: booking.vehicleId,
+      companyId: booking.companyId,
+    });
+    if (!query) return null;
+    const chain = typeof query.select === 'function'
+      ? query.select('assetClass meterType currentKm engineHours fuelType')
+      : query;
+    return typeof chain?.lean === 'function' ? chain.lean() : chain;
+  }
+
+  private buildBookingDamageEvidence(booking: any, inspection: any): any[] {
+    const existing = Array.isArray(booking.damageEvidence) ? booking.damageEvidence : [];
+    const evidence = Array.isArray(inspection?.selfDrive?.damageEvidence)
+      ? inspection.selfDrive.damageEvidence
+      : [];
+    const others = existing.filter(
+      (entry: any) => String(entry?.inspectionId || '') !== String(inspection?._id || ''),
+    );
+    const linkedAt = new Date().toISOString();
+    return [
+      ...others,
+      ...evidence.map((entry: any) => ({
+        ...entry,
+        inspectionId: String(inspection._id),
+        inspectionType: inspection.type,
+        phase: inspection.selfDrive?.phase,
+        bookingId: String(booking._id),
+        bookingNumber: booking.bookingNumber,
+        linkedAt,
+      })),
+    ];
+  }
+
+  private assertSelfDriveHandoverReady(booking: any, inspection: any) {
+    const readiness = evaluateSelfDriveHandoverReadiness(booking, inspection);
+    if (!readiness.applicable || readiness.ready) return;
+    if (readiness.reasons.includes('INSPECTION_INCOMPLETE')) {
+      throw new BadRequestException({
+        code: 'SELF_DRIVE_INSPECTION_REQUIRED',
+        message:
+          'A complete 360 pre/post ride inspection with photo sets, scratch/odometer/fuel/battery checks and handover checklist is required before self-drive handover approval',
+      });
+    }
+    if (readiness.reasons.includes('ESIGN_STALE')) {
+      throw new BadRequestException({
+        code: 'SELF_DRIVE_ESIGN_STALE',
+        message:
+          'Inspection evidence changed after signing; collect a new customer e-signature before approving the self-drive handover',
+      });
+    }
+    throw new BadRequestException({
+      code: 'SELF_DRIVE_ESIGN_REQUIRED',
+      message: 'Customer e-signature is required before self-drive handover approval',
+    });
   }
 
   private async saveInspection(
@@ -298,8 +407,59 @@ export class InspectionsService {
     submittedByRole: string,
     submittedById?: string,
   ) {
-    await this.assertRequiredChecklist(booking, type, dto);
-    const meter = await this.resolveInspectionMeter(booking, type, dto);
+    let effectiveDto: InspectionSubmission = dto;
+    let selfDrive: Record<string, any> | undefined;
+    let selfDriveDamageClaim: Record<string, any> | undefined;
+    if (
+      submittedByRole === 'staff' &&
+      isSelfDriveBooking(booking) &&
+      (type === 'pickup' || type === 'return')
+    ) {
+      const vehicle = await this.loadSelfDriveVehicle(booking);
+      const normalized = validateSelfDriveSubmission({
+        booking,
+        type,
+        vehicle,
+        dto,
+        submittedById,
+      });
+      effectiveDto = {
+        ...dto,
+        checklist: normalized.checklist,
+        media: normalized.media,
+        photoSet: normalized.photoSet,
+        odometer: normalized.odometer,
+        meterReading: normalized.meterReading,
+        meterUnit: normalized.meterUnit,
+        meterType: normalized.meterType,
+        fuelLevel: normalized.fuelLevel,
+        batteryLevel: normalized.batteryLevel,
+        damage: normalized.damage,
+      };
+      selfDrive = normalized.selfDrive;
+      selfDriveDamageClaim = normalized.damageClaim;
+    }
+    await this.assertRequiredChecklist(booking, type, effectiveDto);
+    const meter = await this.resolveInspectionMeter(booking, type, effectiveDto);
+    const damageItems = Array.isArray(effectiveDto.damage) ? effectiveDto.damage : [];
+    const damageClaim =
+      selfDriveDamageClaim ??
+      (damageItems.length
+        ? submittedByRole === 'customer'
+          ? // Customer-reported damage is evidence only. Staff must open and
+            // approve a claim before anything is billed or completion blocked.
+            { status: 'customer_reported', lineItems: damageItems, reportedAt: new Date() }
+          : {
+              status: 'proposed',
+              lineItems: damageItems,
+              amount: damageItems.reduce(
+                (sum: number, item: any) => sum + Number(item?.charge || item?.amount || 0),
+                0,
+              ),
+              proposedBy: submittedById,
+              proposedAt: new Date(),
+            }
+        : { status: 'none' });
     const payload: any = {
       companyId: booking.companyId,
       branchId: booking.branchId,
@@ -309,33 +469,19 @@ export class InspectionsService {
       customerId: booking.customerId,
       type,
       status,
-      templateVersion: dto.templateVersion || 'v1',
-      checklist: dto.checklist || {},
-      media: dto.media || {},
-      signatures: dto.signatures || {},
-      odometer: meter.meterType === 'km' ? meter.reading ?? dto.odometer : undefined,
-      meterReading: meter.reading ?? dto.meterReading,
+      templateVersion: effectiveDto.templateVersion || 'v1',
+      checklist: effectiveDto.checklist || {},
+      media: effectiveDto.media || {},
+      signatures: effectiveDto.signatures || {},
+      odometer: meter.meterType === 'km' ? meter.reading ?? effectiveDto.odometer : undefined,
+      meterReading: meter.reading ?? effectiveDto.meterReading,
       meterType: meter.meterType,
-      fuelLevel: dto.fuelLevel,
-      notes: dto.notes,
-      damage: Array.isArray(dto.damage) ? dto.damage : [],
-      damageClaim:
-        Array.isArray(dto.damage) && dto.damage.length
-          ? submittedByRole === 'customer'
-            // Customer-reported damage is evidence only. Staff must open and
-            // approve a claim before anything is billed or completion blocked.
-            ? { status: 'customer_reported', lineItems: dto.damage, reportedAt: new Date() }
-            : {
-                status: 'proposed',
-                lineItems: dto.damage,
-                amount: dto.damage.reduce(
-                  (sum: number, item: any) => sum + Number(item?.charge || item?.amount || 0),
-                  0,
-                ),
-                proposedBy: submittedById,
-                proposedAt: new Date(),
-              }
-          : { status: 'none' },
+      fuelLevel: effectiveDto.fuelLevel,
+      ...(effectiveDto.batteryLevel !== undefined ? { batteryLevel: effectiveDto.batteryLevel } : {}),
+      notes: effectiveDto.notes,
+      damage: damageItems,
+      damageClaim,
+      ...(selfDrive ? { selfDrive } : {}),
       submittedByRole,
       submittedById,
       ...(status === 'approved' ? { approvedBy: submittedById, approvedAt: new Date() } : {}),
@@ -365,9 +511,23 @@ export class InspectionsService {
             inspectionHash: inspection.immutableHash,
             media: inspection.media || {},
             damage: inspection.damage || [],
+            damageEvidence: inspection.damageEvidence || [],
             signatures: inspection.signatures || {},
             odometer: inspection.odometer,
             fuel: inspection.fuelLevel,
+            battery: inspection.batteryLevel,
+            selfDrive: inspection.selfDrive
+              ? {
+                  phase: inspection.selfDrive.phase,
+                  photoSetHash: inspection.selfDrive.photoSetHash,
+                  photoSet: inspection.selfDrive.photoSet || [],
+                  damageEvidence: inspection.selfDrive.damageEvidence || [],
+                  signStatus: inspection.selfDrive.signStatus,
+                  signComplete: inspection.selfDrive.signComplete === true,
+                  documentHash: inspection.selfDrive.documentHash,
+                  signedAt: inspection.selfDrive.signedAt,
+                }
+              : undefined,
             submittedBy: inspection.submittedById,
             submittedRole: inspection.submittedByRole,
             at: inspection.createdAt || new Date(),
@@ -447,7 +607,27 @@ export class InspectionsService {
       inspectionId: String(inspection._id),
       submittedAt: new Date(),
       submittedBy: user.sub,
+      ...(inspection.selfDrive
+        ? {
+            selfDrive: {
+              phase: inspection.selfDrive.phase,
+              photoSetHash: inspection.selfDrive.photoSetHash,
+              photoCount: Array.isArray(inspection.selfDrive.photoSet)
+                ? inspection.selfDrive.photoSet.length
+                : 0,
+              checklistComplete: inspection.selfDrive.checklistComplete === true,
+              signStatus: inspection.selfDrive.signStatus || 'pending',
+              damageCount: Array.isArray(inspection.selfDrive.damageEvidence)
+                ? inspection.selfDrive.damageEvidence.length
+                : 0,
+            },
+          }
+        : {}),
     };
+    if (inspection.selfDrive?.damageEvidence?.length) {
+      booking.damageEvidence = this.buildBookingDamageEvidence(booking, inspection);
+      booking.markModified?.('damageEvidence');
+    }
     booking.markModified?.(field);
     await booking.save();
     await this.appendEvidence(booking, inspection);
@@ -458,7 +638,11 @@ export class InspectionsService {
       action: `inspection.${dto.type}.submitted`,
       entity: 'booking',
       entityId: String(booking._id),
-      after: { inspectionId: String(inspection._id), status: 'submitted' },
+      after: {
+        inspectionId: String(inspection._id),
+        status: 'submitted',
+        ...(inspection.selfDrive ? { selfDrive: true, photoSetHash: inspection.selfDrive.photoSetHash } : {}),
+      },
     });
     this.events.publish('inspection.submitted', booking.companyId, {
       bookingId: String(booking._id),
@@ -665,6 +849,9 @@ export class InspectionsService {
     if (booking.status === 'Completed' || booking.status === 'Cancelled') {
       throw new ForbiddenException('Completed or cancelled bookings are frozen');
     }
+    // Chunk 6.3: self-drive handovers cannot be approved until the 360
+    // inspection and customer e-signature are complete and current.
+    this.assertSelfDriveHandoverReady(booking, inspection);
     if (inspection.type === 'return') {
       await this.assertPaymentSettled(booking);
       // Preflight the completion gates (deposit/damage/pending payments)
@@ -789,6 +976,26 @@ export class InspectionsService {
   private async applyApproved(booking: any, inspection: any) {
     const actorId = inspection.approvedBy || inspection.submittedById;
     let updated = booking;
+    const damageEvidenceLink = inspection.selfDrive?.damageEvidence?.length
+      ? { damageEvidence: this.buildBookingDamageEvidence(booking, inspection) }
+      : {};
+    const selfDriveSummary = inspection.selfDrive
+      ? {
+          selfDrive: {
+            phase: inspection.selfDrive.phase,
+            photoSetHash: inspection.selfDrive.photoSetHash,
+            photoSetComplete: inspection.selfDrive.photoSetComplete === true,
+            checklistComplete: inspection.selfDrive.checklistComplete === true,
+            signStatus: inspection.selfDrive.signStatus,
+            signComplete: inspection.selfDrive.signComplete === true,
+            documentHash: inspection.selfDrive.documentHash,
+            signedAt: inspection.selfDrive.signedAt,
+            damageCount: Array.isArray(inspection.selfDrive.damageEvidence)
+              ? inspection.selfDrive.damageEvidence.length
+              : 0,
+          },
+        }
+      : {};
 
     if (inspection.type === 'kyc') {
       const kyc = {
@@ -830,20 +1037,21 @@ export class InspectionsService {
         inspectionId: String(inspection._id),
         verifiedAt: new Date(),
         verifiedBy: actorId,
+        ...selfDriveSummary,
       };
       if (['Confirmed', 'Driver Arrived'].includes(booking.status)) {
         updated = await this.state.transition(booking, 'Ride Started', {
           actorId,
           actorRole: 'STAFF',
           source: 'inspection.pickup_approved',
-          patch: { pickupHandover },
+          patch: { pickupHandover, ...damageEvidenceLink },
         });
       } else {
         await this.bookings.updateOne(
           { _id: booking._id, companyId: booking.companyId },
-          { $set: { pickupHandover } },
+          { $set: { pickupHandover, ...damageEvidenceLink } },
         );
-        updated = { ...booking, pickupHandover };
+        updated = { ...booking, pickupHandover, ...damageEvidenceLink };
       }
       await this.advanceVehicleMeter(booking, inspection);
     } else if (inspection.type === 'return') {
@@ -867,6 +1075,7 @@ export class InspectionsService {
         inspectionId: String(inspection._id),
         verifiedAt: new Date(),
         verifiedBy: actorId,
+        ...selfDriveSummary,
       };
       const pickup = booking.pickupHandover || {};
       const usageSettlement = computeUsageSettlement({
@@ -877,6 +1086,7 @@ export class InspectionsService {
       });
       const patch: Record<string, any> = {
         returnHandover,
+        ...damageEvidenceLink,
         ...(usageSettlement ? { usageSettlement } : {}),
       };
       if (['Ride Started', 'Ride In Progress', 'Driver Arrived'].includes(booking.status)) {
@@ -1511,6 +1721,365 @@ export class InspectionsService {
       fieldsMerged: mergedFields.length,
       totalPhotos: nextPhotos.length,
       mergeHash,
+    };
+  }
+
+  // ---- Self-drive 360 inspection + e-sign (Chunk 6.3) ----
+
+  async submitSelfDriveInspection(user: AuthUser, dto: SelfDriveInspectionInput) {
+    if (!dto || typeof dto !== 'object') {
+      throw new BadRequestException({
+        code: 'SELF_DRIVE_PHASE_INVALID',
+        message: 'Self-drive inspection payload is required',
+      });
+    }
+    const booking = await this.bookingFor(user, String(dto.bookingId || '').trim());
+    if (!isSelfDriveBooking(booking)) {
+      throw new BadRequestException({
+        code: 'SELF_DRIVE_NOT_APPLICABLE',
+        message: 'Self-drive 360 inspection applies only to self-drive bookings (withDriver=false)',
+      });
+    }
+    const phase = String(dto.phase || '').trim().toLowerCase();
+    if (!['pre', 'post'].includes(phase)) {
+      throw new BadRequestException({
+        code: 'SELF_DRIVE_PHASE_INVALID',
+        message: "phase must be 'pre' or 'post'",
+      });
+    }
+    const type = phase === 'pre' ? 'pickup' : 'return';
+    const rawPhotoSet =
+      dto.photoSet ??
+      (dto.media && typeof dto.media === 'object' ? (dto.media as any).photoSet : undefined);
+    const submission: InspectionSubmission = {
+      bookingId: String(dto.bookingId),
+      type,
+      templateVersion: dto.templateVersion,
+      checklist: dto.checklist || {},
+      media: {
+        ...(dto.media && typeof dto.media === 'object' && !Array.isArray(dto.media) ? dto.media : {}),
+        ...(rawPhotoSet ? { photoSet: rawPhotoSet } : {}),
+      },
+      photoSet: rawPhotoSet,
+      odometer: dto.odometer,
+      meterReading: dto.meterReading,
+      meterType: 'km',
+      meterUnit: 'km',
+      fuelLevel: dto.fuelLevel,
+      batteryLevel: dto.batteryLevel,
+      notes: dto.notes,
+      damage: dto.damage,
+    };
+    return this.submitStaff(user, submission);
+  }
+
+  async uploadSelfDrivePhoto(file: Express.Multer.File | undefined, companyId?: string) {
+    if (!file?.buffer || !file.buffer.length) {
+      throw new BadRequestException({
+        code: 'SELF_DRIVE_PHOTO_INVALID',
+        message: 'No photo file provided',
+      });
+    }
+    const mime = String(file.mimetype || '').toLowerCase();
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
+      throw new BadRequestException({
+        code: 'SELF_DRIVE_PHOTO_INVALID',
+        message: 'Only JPEG, PNG or WebP photos are accepted',
+      });
+    }
+    const size = Number(file.size ?? file.buffer.length);
+    if (
+      !Number.isFinite(size) ||
+      size <= 0 ||
+      size > 8 * 1024 * 1024 ||
+      file.buffer.length > 8 * 1024 * 1024
+    ) {
+      throw new BadRequestException({
+        code: 'SELF_DRIVE_PHOTO_TOO_LARGE',
+        message: 'Photo must be 8 MB or smaller',
+      });
+    }
+    try {
+      assertMagicBytes(file.buffer, mime);
+    } catch {
+      throw new BadRequestException({
+        code: 'SELF_DRIVE_PHOTO_INVALID',
+        message: 'Photo content does not match its declared image type',
+      });
+    }
+    const imageHash = sha256Hex(file.buffer);
+    const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
+    const stored: any = await this.storage.savePrivate(
+      file.buffer,
+      `self-drive.${ext}`,
+      mime,
+      'handover',
+      7 * 24 * 3600,
+      companyId,
+    );
+    const fileName =
+      Array.from(String(file.originalname || `self-drive.${ext}`))
+        .filter((char) => {
+          const code = char.charCodeAt(0);
+          return code > 0x1f && code !== 0x7f && char !== '"';
+        })
+        .join('')
+        .slice(0, 160) || `self-drive.${ext}`;
+    return {
+      fileRef: stored.fileRef,
+      url: stored.url,
+      mimeType: mime,
+      sizeBytes: file.buffer.length,
+      fileName,
+      imageHash,
+      uploadedAt: new Date().toISOString(),
+    };
+  }
+
+  async signSelfDriveHandover(
+    user: AuthUser,
+    id: string,
+    dto: SelfDriveSignInput = {},
+    meta: { ip?: string; userAgent?: string } = {},
+  ) {
+    const inspection: any = await this.inspections.findById(id);
+    if (!inspection) throw new NotFoundException('Inspection not found');
+    assertSameCompany(user, inspection.companyId);
+    assertResourceBranch(user, inspection.branchId);
+    if (!['pickup', 'return'].includes(String(inspection.type))) {
+      throw new BadRequestException({
+        code: 'SELF_DRIVE_NOT_APPLICABLE',
+        message: 'Self-drive e-sign applies only to pickup or return inspections',
+      });
+    }
+    const booking = await this.bookingFor(user, String(inspection.bookingId));
+    if (!isSelfDriveBooking(booking)) {
+      throw new BadRequestException({
+        code: 'SELF_DRIVE_NOT_APPLICABLE',
+        message: 'Self-drive e-sign applies only to self-drive bookings (withDriver=false)',
+      });
+    }
+    if (inspection.status === 'approved') {
+      throw new BadRequestException({
+        code: 'SELF_DRIVE_ALREADY_APPROVED',
+        message: 'Approved handover cannot be signed',
+      });
+    }
+    if (inspection.status === 'rejected') {
+      throw new BadRequestException({
+        code: 'SELF_DRIVE_INSPECTION_REJECTED',
+        message: 'Rejected inspection must be resubmitted before signing',
+      });
+    }
+    const role = String(dto?.role || 'customer').trim().toLowerCase();
+    if (!['customer', 'staff'].includes(role)) {
+      throw new BadRequestException({
+        code: 'SELF_DRIVE_SIGN_ROLE_INVALID',
+        message: "role must be 'customer' or 'staff'",
+      });
+    }
+    const signatureDataUrl = String(dto?.signatureDataUrl || '');
+    if (!/^data:image\/(png|jpeg|webp);base64,/i.test(signatureDataUrl)) {
+      throw new BadRequestException({
+        code: 'SELF_DRIVE_SIGNATURE_INVALID',
+        message: 'A valid signature image is required',
+      });
+    }
+    if (signatureDataUrl.length > 1_500_000) {
+      throw new BadRequestException({
+        code: 'SELF_DRIVE_SIGNATURE_TOO_LARGE',
+        message: 'Signature image is too large',
+      });
+    }
+    const existingSignatures: Record<string, any> =
+      inspection.signatures && typeof inspection.signatures === 'object'
+        ? { ...inspection.signatures }
+        : {};
+    if (existingSignatures[role]?.verified) {
+      throw new BadRequestException({
+        code: 'SELF_DRIVE_ALREADY_SIGNED',
+        message: `${role} signature is already recorded for this inspection`,
+      });
+    }
+    if (
+      !inspection.selfDrive ||
+      inspection.selfDrive.photoSetComplete !== true ||
+      inspection.selfDrive.checklistComplete !== true
+    ) {
+      throw new BadRequestException({
+        code: 'SELF_DRIVE_INSPECTION_REQUIRED',
+        message: 'Complete the 360 inspection photo set and checklist before signing',
+      });
+    }
+    if (!this.esign) {
+      throw new ServiceUnavailableException({
+        code: 'ESIGN_PROVIDER_UNAVAILABLE',
+        message: 'E-sign provider is not configured',
+      });
+    }
+    const documentHash = computeSelfDriveDocumentHash(booking, inspection);
+    const signedAt = new Date();
+    const signatureHash = sha256Hex(signatureDataUrl);
+    const signerName =
+      String(dto?.signerName || '').trim().slice(0, 120) ||
+      (role === 'customer'
+        ? String(booking.customerName || 'Customer')
+        : String((user as any).name || (user as any).email || 'Staff'));
+    const signerId =
+      role === 'customer'
+        ? String(booking.customerId || 'customer')
+        : String((user as any).sub || (user as any).id || 'staff');
+    let result: any;
+    try {
+      result = await this.esign.verify({
+        companyId: String(inspection.companyId),
+        bookingId: String(booking._id),
+        bookingNumber: String(booking.bookingNumber || ''),
+        contractNumber: `HANDOVER-${String(booking.bookingNumber || booking._id)}`,
+        documentHash,
+        signatureDataUrl,
+        signer: {
+          role: role === 'customer' ? 'customer' : 'staff',
+          id: signerId,
+          name: signerName,
+        },
+        signedAt,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+      });
+    } catch (error: any) {
+      const response = typeof error?.getResponse === 'function' ? error.getResponse() : undefined;
+      try {
+        await this.auditLog.write({
+          companyId: inspection.companyId,
+          branchId: inspection.branchId,
+          actorId: user.sub,
+          action: 'inspection.selfdrive.sign_failed',
+          entity: 'inspection',
+          entityId: String(inspection._id),
+          after: {
+            role,
+            code: response && typeof response === 'object' ? (response as any).code ?? null : null,
+          },
+        });
+      } catch {
+        /* audit failure must never mask provider failure */
+      }
+      throw error;
+    }
+    if (result?.verified !== true || !result?.envelopeId) {
+      throw new BadRequestException({
+        code: 'SELF_DRIVE_SIGNATURE_UNVERIFIED',
+        message: 'E-sign provider did not verify the signature',
+      });
+    }
+    const record = {
+      role,
+      signerRole: role,
+      signerId,
+      signerName,
+      signatureHash,
+      documentHash,
+      verified: true,
+      provider: result.provider,
+      envelopeId: result.envelopeId,
+      ...(result.providerEventId ? { providerEventId: result.providerEventId } : {}),
+      verificationMethod: result.verificationMethod,
+      signedAt: result.signedAt || signedAt.toISOString(),
+      certificate: result.certificate || {},
+      otpVerified: Boolean(dto?.otpVerified),
+      ip: meta.ip,
+      userAgent: meta.userAgent,
+    };
+    const nextSignatures = { ...existingSignatures, [role]: record, documentHash };
+    const signComplete = nextSignatures.customer?.verified === true;
+    inspection.signatures = nextSignatures;
+    inspection.selfDrive = {
+      ...(inspection.selfDrive || {}),
+      signRequired: ['customer'],
+      requiredSigners: ['customer'],
+      signStatus: signComplete ? 'signed' : 'pending',
+      signComplete,
+      documentHash,
+      ...(signComplete ? { signedAt: nextSignatures.customer.signedAt } : {}),
+    };
+    inspection.markModified?.('signatures');
+    inspection.markModified?.('selfDrive');
+    const hashable =
+      typeof inspection.toObject === 'function' ? inspection.toObject() : { ...inspection };
+    delete hashable.immutableHash;
+    inspection.immutableHash = sha256Hex(canonicalJson(hashable));
+    await inspection.save();
+    await this.appendEvidence(booking, inspection);
+    await this.auditLog.write({
+      companyId: inspection.companyId,
+      branchId: inspection.branchId,
+      actorId: user.sub,
+      action: 'inspection.selfdrive.signed',
+      entity: 'inspection',
+      entityId: String(inspection._id),
+      after: {
+        role,
+        envelopeId: result.envelopeId,
+        provider: result.provider,
+        documentHash,
+        signatureHash,
+        signComplete,
+      },
+    });
+    return {
+      success: true,
+      inspectionId: String(inspection._id),
+      type: inspection.type,
+      role,
+      signatureHash,
+      documentHash,
+      envelopeId: result.envelopeId,
+      provider: result.provider,
+      verificationMethod: result.verificationMethod,
+      signedAt: record.signedAt,
+      signComplete,
+      signStatus: inspection.selfDrive.signStatus,
+    };
+  }
+
+  async getSelfDriveStatus(user: AuthUser, id: string) {
+    const inspection: any = await this.inspections.findById(id);
+    if (!inspection) throw new NotFoundException('Inspection not found');
+    assertSameCompany(user, inspection.companyId);
+    assertResourceBranch(user, inspection.branchId);
+    const booking = await this.bookingFor(user, String(inspection.bookingId));
+    const readiness = evaluateSelfDriveHandoverReadiness(booking, inspection);
+    const sd = inspection.selfDrive || null;
+    return {
+      inspectionId: String(inspection._id),
+      bookingId: String(inspection.bookingId),
+      type: inspection.type,
+      phase:
+        sd?.phase ??
+        (inspection.type === 'pickup' ? 'pre' : inspection.type === 'return' ? 'post' : null),
+      status: inspection.status,
+      selfDrive: sd
+        ? {
+            phase: sd.phase,
+            assetClass: sd.assetClass,
+            electric: sd.electric === true,
+            photoSetHash: sd.photoSetHash,
+            photoSetComplete: sd.photoSetComplete === true,
+            checklistComplete: sd.checklistComplete === true,
+            requiredPhotoSlots: sd.requiredPhotoSlots || [],
+            photoCount: Array.isArray(sd.photoSet) ? sd.photoSet.length : 0,
+            checks: sd.checks || {},
+            damageEvidence: sd.damageEvidence || [],
+            signStatus: sd.signStatus || 'pending',
+            signComplete: sd.signComplete === true,
+            requiredSigners: sd.requiredSigners || ['customer'],
+            documentHash: sd.documentHash ?? null,
+            signedAt: sd.signedAt ?? null,
+          }
+        : null,
+      signatures: summarizeSelfDriveSignatures(inspection.signatures),
+      readiness,
     };
   }
 

@@ -4,6 +4,7 @@ import { Model } from 'mongoose';
 import { Role, RoleDocument } from './schemas/role.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { CreateRoleDto, UpdateRoleDto, ALL_PERMISSIONS } from './dto/role.dto';
+import { SYSTEM_ROLE_DEFINITIONS, systemRoleDefinition } from './system-role-definitions';
 import { AuditLogService } from '../common/audit/audit-log.service';
 import { invalidateRoleCache } from '../common/security/role-cache';
 import { AuthUser } from '../common/decorators/current-user.decorator';
@@ -111,249 +112,143 @@ export class RolesService {
   }
 
   async ensureAdminRole(companyId: string, allPermissions: string[]) {
-    let role = await this.model.findOne({ companyId, name: 'Admin' });
-    if (!role) {
-      role = await this.model.create({
-        companyId,
-        name: 'Admin',
-        description: 'Full access',
-        permissions: allPermissions,
-        isSystem: true,
-      });
-    } else {
-      role.permissions = allPermissions;
-      await role.save();
-    }
-    return role;
+    const perms = Array.isArray(allPermissions) && allPermissions.length ? allPermissions : [...ALL_PERMISSIONS];
+    return this.ensureRole(companyId, 'Admin', 'Full access', perms);
   }
 
   async ensureDriverRole(companyId: string) {
-    const driverPerms = [
-      'bookings.view',
-      'bookings.edit',
-      'vehicles.view',
-      'drivers.view',
-      'rides.view',
-      'rides.manage',
-      'driver.duty',
-      'driver.trips',
-      'driver.handover',
-      'inspection.verify',
-      'notifications.view',
-      'branches.view',
-    ];
-    let role = await this.model.findOne({ companyId, name: 'Driver' });
-    if (!role) {
-      role = await this.model.create({
-        companyId,
-        name: 'Driver',
-        description: 'Driver / Chauffeur operational access',
-        permissions: driverPerms,
-        isSystem: true,
-      });
-    } else {
-      role.permissions = driverPerms;
-      await role.save();
-    }
-    return role;
+    return this.ensureDefinitionRole(companyId, 'Driver');
   }
 
   async ensureCustomerRole(companyId: string) {
-    // Customer access is intentionally portal-only. Granting bookings/payments
-    // here would let a portal user enter the staff shell.
-    const customerPerms = ['customer.portal'];
-    let role = await this.model.findOne({ companyId, name: 'Customer' });
-    if (!role) {
-      role = await this.model.create({
-        companyId,
-        name: 'Customer',
-        description: 'Customer portal and subscription access',
-        permissions: customerPerms,
-        isSystem: true,
-      });
-    } else {
-      role.permissions = customerPerms;
-      await role.save();
-    }
-    return role;
+    return this.ensureDefinitionRole(companyId, 'Customer');
+  }
+
+  async ensureVendorAdminRole(companyId: string) {
+    return this.ensureDefinitionRole(companyId, 'Vendor Admin');
+  }
+
+  async ensureVendorStaffRole(companyId: string) {
+    return this.ensureDefinitionRole(companyId, 'Vendor Staff');
   }
 
   async ensureBranchManagerRole(companyId: string) {
-    const hubPerms = [
-      'vehicles.view',
-      'vehicles.manage',
-      'bookings.view',
-      'bookings.create',
-      'bookings.edit',
-      'bookings.confirm',
-      'bookings.cancel',
-      'quotes.view',
-      'quotes.create',
-      'drivers.view',
-      'drivers.manage',
-      'drivers.assign',
-      'rides.view',
-      'rides.manage',
-      'customers.view',
-      'customers.create',
-      'customers.edit',
-      'leads.view',
-      'leads.create',
-      'leads.edit',
-      'leads.assign',
-      'payments.view',
-      'reports.view',
-      'notifications.view',
-      'branches.view',
-      'inspection.view',
-      'inspection.manage',
-      'inspection.verify',
-      'kyc.view',
-      'kyc.verify',
-      'vehicle.documents',
-    ];
-    let role = await this.model.findOne({ companyId, name: 'Branch Manager' });
-    if (!role) {
-      role = await this.model.create({
-        companyId,
-        name: 'Branch Manager',
-        description: 'Hub / Branch Manager operations',
-        permissions: hubPerms,
-        isSystem: true,
-      });
-    } else {
-      role.permissions = hubPerms;
-      await role.save();
-    }
-    return role;
+    return this.ensureDefinitionRole(companyId, 'Branch Manager');
   }
 
   async ensureAccountantRole(companyId: string) {
-    const financePerms = [
-      'payments.view',
-      'payments.manage',
-      'payments.refund',
-      'invoices.view',
-      'invoices.create',
-      'invoices.manage',
-      'reports.view',
-      'reports.export',
-      'finance.manage',
-      'customers.view',
-      'bookings.view',
-      'notifications.view',
-      'branches.view',
-      'driver.payroll',
-    ];
-    let role = await this.model.findOne({ companyId, name: 'Accountant' });
-    if (!role) {
-      role = await this.model.create({
-        companyId,
-        name: 'Accountant',
-        description: 'Accountant & Staff Payroll Manager',
-        permissions: financePerms,
-        isSystem: true,
-      });
-    } else {
-      role.permissions = financePerms;
-      await role.save();
-    }
-    return role;
+    return this.ensureDefinitionRole(companyId, 'Accountant');
   }
 
   async ensureSalesExecutiveRole(companyId: string) {
-    const salesPerms = [
-      'leads.view',
-      'leads.create',
-      'leads.edit',
-      'leads.assign',
-      'customers.view',
-      'customers.create',
-      'customers.edit',
-      'bookings.view',
-      'bookings.create',
-      'quotes.view',
-      'quotes.create',
-      'vehicles.view',
-      'drivers.view',
-      'rides.view',
-      'notifications.view',
-      'branches.view',
-    ];
-    return this.ensureRole(companyId, 'Sales Executive', 'Sales representative portal: leads, customers, quotes and fleet availability', salesPerms);
+    return this.ensureDefinitionRole(companyId, 'Sales Executive');
   }
 
   async ensureFleetManagerRole(companyId: string) {
-    return this.ensureRole(companyId, 'Fleet Manager', 'Fleet, drivers, dispatch and ride operations', [
-      'vehicles.view',
-      'vehicles.manage',
-      'drivers.view',
-      'drivers.manage',
-      'drivers.assign',
-      'rides.view',
-      'rides.manage',
-      'bookings.view',
-      'notifications.view',
-      'branches.view',
-      'inspection.view',
-      'inspection.manage',
-      'inspection.verify',
-      'vehicle.documents',
-      'driver.payroll',
-    ]);
+    return this.ensureDefinitionRole(companyId, 'Fleet Manager');
   }
 
   async ensureBookingAgentRole(companyId: string) {
-    return this.ensureRole(companyId, 'Booking Agent', 'Reservations, quotes and customer booking support', [
-      'bookings.view',
-      'bookings.create',
-      'bookings.edit',
-      'bookings.confirm',
-      'bookings.cancel',
-      'quotes.view',
-      'quotes.create',
-      'customers.view',
-      'customers.create',
-      'vehicles.view',
-      'drivers.view',
-      'notifications.view',
-      'branches.view',
-      'inspection.view',
-      'inspection.manage',
-      'inspection.verify',
-      'kyc.view',
-    ]);
+    return this.ensureDefinitionRole(companyId, 'Booking Agent');
   }
 
   async ensureDispatcherRole(companyId: string) {
-    return this.ensureRole(companyId, 'Dispatcher', 'Live dispatch, driver assignment and ride execution', [
-      'bookings.view',
-      'bookings.edit',
-      'drivers.view',
-      'drivers.assign',
-      'rides.view',
-      'rides.manage',
-      'vehicles.view',
-      'notifications.view',
-      'branches.view',
-      'inspection.view',
-      'inspection.verify',
-    ]);
+    return this.ensureDefinitionRole(companyId, 'Dispatcher');
   }
 
   async ensureBillingManagerRole(companyId: string) {
-    return this.ensureRole(companyId, 'Finance Manager', 'SaaS billing, invoices and financial reporting', [
-      'payments.view',
-      'payments.manage',
-      'invoices.view',
-      'invoices.create',
-      'invoices.manage',
-      'reports.view',
-      'reports.export',
-      'finance.manage',
-      'notifications.view',
-      'branches.view',
-    ]);
+    return this.ensureDefinitionRole(companyId, 'Finance Manager');
+  }
+
+  private async ensureDefinitionRole(companyId: string, name: string) {
+    const def = systemRoleDefinition(name);
+    if (!def) throw new BadRequestException(`Unknown system role '${name}'`);
+    return this.ensureRole(companyId, def.name, def.description, def.permissions);
+  }
+
+  /**
+   * Compare the tenant's persisted system roles against the canonical
+   * definitions (Phase 8). Admin wildcard ('*') satisfies every permission;
+   * marketplace roles reflect the live capability matrix.
+   */
+  async systemRoleSyncStatus(companyId: string) {
+    if (!companyId || companyId === 'platform_global') {
+      return {
+        companyId: companyId || '',
+        applies: false,
+        inSync: true,
+        totalRoles: 0,
+        outOfSync: 0,
+        roles: [] as any[],
+      };
+    }
+    const rows: any[] = await this.model
+      .find({ companyId, status: { $ne: 'deleted' } })
+      .lean()
+      .catch(() => []);
+    const byName = new Map(rows.map((row) => [String(row.name), row]));
+    const roles = SYSTEM_ROLE_DEFINITIONS.map((def) => {
+      const row: any = byName.get(def.name);
+      const actual: string[] = Array.isArray(row?.permissions) ? row.permissions.map(String) : [];
+      const actualSet = new Set(actual);
+      const wildcard = actualSet.has('*');
+      const expected = def.permissions;
+      const missing = wildcard && def.name === 'Admin' ? [] : expected.filter((perm) => !actualSet.has(perm));
+      const extra = def.name === 'Admin' ? [] : actual.filter((perm) => perm !== '*' && !expected.includes(perm));
+      const exists = Boolean(row);
+      return {
+        name: def.name,
+        description: def.description,
+        exists,
+        inSync: exists && missing.length === 0 && extra.length === 0,
+        permissions: actual,
+        expectedPermissions: expected,
+        missingPermissions: missing,
+        extraPermissions: extra,
+        marketplacePermissions: actual.filter((perm) => perm.startsWith('marketplace.')),
+      };
+    });
+    const outOfSync = roles.filter((role) => !role.inSync).length;
+    return {
+      companyId,
+      applies: true,
+      inSync: outOfSync === 0,
+      totalRoles: roles.length,
+      outOfSync,
+      roles,
+    };
+  }
+
+  /** Reconcile all tenant system roles with the canonical definitions. */
+  async syncSystemRoles(companyId: string, actorId?: string) {
+    if (!companyId || companyId === 'platform_global') {
+      throw new BadRequestException('Choose a tenant workspace to sync roles');
+    }
+    await this.ensureAdminRole(companyId, ALL_PERMISSIONS);
+    await this.ensureVendorAdminRole(companyId);
+    await this.ensureVendorStaffRole(companyId);
+    await this.ensureCustomerRole(companyId);
+    await this.ensureDriverRole(companyId);
+    await this.ensureBranchManagerRole(companyId);
+    await this.ensureFleetManagerRole(companyId);
+    await this.ensureBookingAgentRole(companyId);
+    await this.ensureDispatcherRole(companyId);
+    await this.ensureAccountantRole(companyId);
+    await this.ensureSalesExecutiveRole(companyId);
+    await this.ensureBillingManagerRole(companyId);
+    invalidateRoleCache();
+    const status = await this.systemRoleSyncStatus(companyId);
+    await this.auditLog
+      .write({
+        companyId,
+        actorId,
+        action: 'roles.synced',
+        entity: 'role',
+        entityId: companyId,
+        after: { totalRoles: status.totalRoles, outOfSync: status.outOfSync },
+      })
+      .catch(() => undefined);
+    return { success: true, ...status };
   }
 
   private async ensureRole(companyId: string, name: string, description: string, permissions: string[]) {

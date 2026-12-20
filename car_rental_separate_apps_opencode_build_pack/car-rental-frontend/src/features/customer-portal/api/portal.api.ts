@@ -1,5 +1,5 @@
 import type { PortalOffer, PortalTrack } from '@/features/customer-portal/types';
-import { getCustomerAccessToken } from '@/lib/session-memory';
+import { getCustomerAccessToken, setCustomerAccessToken } from '@/lib/session-memory';
 
 const BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api/v1';
 const KEY = import.meta.env.VITE_PUBLIC_API_KEY ?? '';
@@ -10,6 +10,35 @@ function customerToken(): string | null {
 
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
   const token = customerToken();
+  return { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(extra ?? {}) };
+}
+
+/**
+ * Portal actions can be triggered from public marketplace pages (e.g. Save
+ * search). Access tokens live only in memory, so restore the customer token
+ * from the HttpOnly refresh cookie when a reload cleared it.
+ */
+async function portalAuthHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
+  let token = customerToken();
+  if (!token) {
+    try {
+      const res = await fetch(`${BASE}/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': KEY },
+        body: JSON.stringify({}),
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (data?.accessToken) {
+          setCustomerAccessToken(data.accessToken);
+          token = data.accessToken;
+        }
+      }
+    } catch {
+      /* unauthenticated - the API will return 401 */
+    }
+  }
   return { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(extra ?? {}) };
 }
 
@@ -211,6 +240,77 @@ export const portalApi = {
       method: 'POST',
       headers: authHeaders(),
       body: JSON.stringify(input),
+    }),
+  marketplaceBookings: () => pub<any[]>('/portal/marketplace/bookings', { headers: authHeaders() }),
+  marketplaceBookingDetail: (id: string) => pub<any>(`/portal/marketplace/bookings/${encodeURIComponent(id)}`, { headers: authHeaders() }),
+  marketplaceAnalytics: () => pub<any>('/portal/marketplace/analytics', { headers: authHeaders() }),
+  createMarketplaceBooking: async (body: {
+    quoteToken: string;
+    consent: boolean;
+    notes?: string;
+    customer?: { name: string; phone: string; email?: string };
+    tripDetails?: Record<string, any>;
+  }) =>
+    pub<any>('/portal/marketplace/bookings', {
+      method: 'POST',
+      headers: await portalAuthHeaders(),
+      body: JSON.stringify(body),
+    }),
+  createMarketplaceRideBooking: async (
+    id: string,
+    body: {
+      seats: number;
+      extras?: string[];
+      notes?: string;
+      consent: boolean;
+      customer?: { name: string; phone: string; email?: string };
+    },
+  ) =>
+    pub<any>(`/portal/marketplace/rides/${encodeURIComponent(id)}/book`, {
+      method: 'POST',
+      headers: await portalAuthHeaders(),
+      body: JSON.stringify(body),
+    }),
+  marketplaceMessages: (id: string) =>
+    pub<any>(`/portal/marketplace/bookings/${encodeURIComponent(id)}/messages`, { headers: authHeaders() }),
+  sendMarketplaceMessage: (id: string, message: string) =>
+    pub<any>(`/portal/marketplace/bookings/${encodeURIComponent(id)}/messages`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ message }),
+    }),
+  savedSearches: async () =>
+    pub<any[]>('/portal/marketplace/saved-searches', { headers: await portalAuthHeaders() }),
+  createSavedSearch: async (body: {
+    name?: string;
+    filters: Record<string, any>;
+    query?: string;
+    alertsEnabled?: boolean;
+  }) =>
+    pub<any>('/portal/marketplace/saved-searches', {
+      method: 'POST',
+      headers: await portalAuthHeaders(),
+      body: JSON.stringify(body),
+    }),
+  updateSavedSearch: async (
+    id: string,
+    body: { name?: string; filters?: Record<string, any>; query?: string; alertsEnabled?: boolean },
+  ) =>
+    pub<any>(`/portal/marketplace/saved-searches/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: await portalAuthHeaders(),
+      body: JSON.stringify(body),
+    }),
+  deleteSavedSearch: async (id: string) =>
+    pub<any>(`/portal/marketplace/saved-searches/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: await portalAuthHeaders(),
+    }),
+  cancelMarketplaceBooking: (id: string, reason?: string) =>
+    pub<any>(`/portal/marketplace/bookings/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ reason }),
     }),
   analytics: () =>
     pub<{

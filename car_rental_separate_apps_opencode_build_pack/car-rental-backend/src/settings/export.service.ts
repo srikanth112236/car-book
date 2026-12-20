@@ -17,6 +17,9 @@ import { Role, RoleDocument } from '../roles/schemas/role.schema';
 import { CustomerSubscription, CustomerSubscriptionDocument } from '../subscriptions/schemas/customer-subscription.schema';
 import { Offer, OfferDocument } from '../finance/schemas/offer.schema';
 import { Referral, ReferralDocument } from '../rewards/schemas/referral.schema';
+import { MarketplaceSeller, MarketplaceSellerDocument } from '../marketplace/schemas/marketplace-seller.schema';
+import { MarketplaceLedgerEntry, MarketplaceLedgerEntryDocument } from '../marketplace/schemas/marketplace-ledger-entry.schema';
+import { MarketplaceDisputeCase, MarketplaceDisputeCaseDocument } from '../marketplace/schemas/marketplace-dispute-case.schema';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { applyBranchFence, assertBranchAccess } from '../common/utils/scope.util';
 
@@ -48,6 +51,9 @@ export class ExportService {
     @InjectModel(CustomerSubscription.name) private subscriptionModel: Model<CustomerSubscriptionDocument>,
     @InjectModel(Offer.name) private offerModel: Model<OfferDocument>,
     @InjectModel(Referral.name) private referralModel: Model<ReferralDocument>,
+    @InjectModel(MarketplaceSeller.name) private marketplaceSellerModel: Model<MarketplaceSellerDocument>,
+    @InjectModel(MarketplaceLedgerEntry.name) private marketplaceLedgerModel: Model<MarketplaceLedgerEntryDocument>,
+    @InjectModel(MarketplaceDisputeCase.name) private marketplaceDisputeModel: Model<MarketplaceDisputeCaseDocument>,
   ) {}
 
   /** Build a branch-safe base filter for every exported collection. */
@@ -103,7 +109,7 @@ export class ExportService {
 
     const baseFilter = this.baseScope(user, query);
 
-    const [bookings, customers, leads, vehicles, drivers, payments, invoices, expenses, quotes, branches, staff, roles, subscriptions, offers, referrals] = await Promise.all([
+    const [bookings, customers, leads, vehicles, drivers, payments, invoices, expenses, quotes, branches, staff, roles, subscriptions, offers, referrals, mSellers, mLedger, mDisputes] = await Promise.all([
       this.bookingModel.countDocuments({ ...baseFilter, ...dateClause }),
       this.customerModel.countDocuments({ ...baseFilter, ...(fromDate ? { createdAt: { $gte: fromDate } } : {}) }),
       this.leadModel.countDocuments({ ...baseFilter, ...dateClause }),
@@ -119,13 +125,16 @@ export class ExportService {
       this.subscriptionModel.countDocuments(baseFilter),
       this.offerModel.countDocuments({ companyId: user.companyId }),
       this.referralModel.countDocuments({ companyId: user.companyId }),
+      this.marketplaceSellerModel.countDocuments({ ownerCompanyId: user.companyId }),
+      this.marketplaceLedgerModel.countDocuments({ ownerCompanyId: user.companyId }),
+      this.marketplaceDisputeModel.countDocuments({ ownerCompanyId: user.companyId }),
     ]);
 
     return {
       dateRange: query.range || 'monthly',
       fromDate,
       toDate,
-      counts: { bookings, customers, leads, vehicles, drivers, payments, invoices, expenses, quotes, branches, staff, roles, subscriptions, offers, referrals },
+      counts: { bookings, customers, leads, vehicles, drivers, payments, invoices, expenses, quotes, branches, staff, roles, subscriptions, offers, referrals, marketplaceSellers: mSellers, marketplaceLedger: mLedger, marketplaceDisputes: mDisputes },
       totalBookings: bookings,
       totalCustomers: customers,
       totalLeads: leads,
@@ -141,7 +150,7 @@ export class ExportService {
       totalSubscriptions: subscriptions,
       totalOffers: offers,
       totalReferrals: referrals,
-      totalRecords: bookings + customers + leads + vehicles + drivers + payments + invoices + expenses + quotes + branches + staff + roles + subscriptions + offers + referrals,
+      totalRecords: bookings + customers + leads + vehicles + drivers + payments + invoices + expenses + quotes + branches + staff + roles + subscriptions + offers + referrals + mSellers + mLedger + mDisputes,
       companyId: user.companyId,
     };
   }
@@ -156,7 +165,7 @@ export class ExportService {
     const baseFilter = this.baseScope(user, query);
 
     // Fetch all collections in parallel
-    const [bookings, customers, leads, vehicles, drivers, payments, invoices, expenses, quotes, branches, staff, roles, subscriptions, offers, referrals] = await Promise.all([
+    const [bookings, customers, leads, vehicles, drivers, payments, invoices, expenses, quotes, branches, staff, roles, subscriptions, offers, referrals, mSellers, mLedger, mDisputes] = await Promise.all([
       this.bookingModel.find({ ...baseFilter, ...dateClause }).sort({ createdAt: -1 }).lean(),
       this.customerModel.find({ ...baseFilter, ...(fromDate ? { createdAt: { $gte: fromDate } } : {}) }).sort({ createdAt: -1 }).lean(),
       this.leadModel.find({ ...baseFilter, ...dateClause }).sort({ createdAt: -1 }).lean(),
@@ -172,6 +181,9 @@ export class ExportService {
       this.subscriptionModel.find(baseFilter).sort({ createdAt: -1 }).lean(),
       this.offerModel.find({ companyId: user.companyId }).sort({ createdAt: -1 }).lean(),
       this.referralModel.find({ companyId: user.companyId }).sort({ createdAt: -1 }).lean(),
+      this.marketplaceSellerModel.find({ ownerCompanyId: user.companyId }).lean(),
+      this.marketplaceLedgerModel.find({ ownerCompanyId: user.companyId }).lean(),
+      this.marketplaceDisputeModel.find({ ownerCompanyId: user.companyId }).lean(),
     ]);
 
     const workbook = new ExcelJS.Workbook();
@@ -538,6 +550,84 @@ export class ExportService {
       });
     }
 
+    // Sheet 16: Marketplace sellers (DPDP export)
+    const sellerSheet = workbook.addWorksheet('Marketplace Sellers');
+    sellerSheet.columns = [
+      { header: 'Seller ID', key: 'sellerId', width: 20 },
+      { header: 'Display Name', key: 'displayName', width: 26 },
+      { header: 'Type', key: 'type', width: 14 },
+      { header: 'Status', key: 'status', width: 14 },
+      { header: 'GSTIN', key: 'gstin', width: 18 },
+      { header: 'Payout Method', key: 'payoutMethod', width: 14 },
+      { header: 'Rating', key: 'rating', width: 10 },
+      { header: 'Created', key: 'createdAt', width: 14 },
+    ];
+    sellerSheet.getRow(1).eachCell((cell) => Object.assign(cell, headerStyle));
+    for (const s of mSellers as any[]) {
+      sellerSheet.addRow({
+        sellerId: s.sellerId,
+        displayName: s.displayName,
+        type: s.type,
+        status: s.status,
+        gstin: s.gstin || '',
+        payoutMethod: s.payoutMethod || '',
+        rating: s.rating ?? 0,
+        createdAt: s.createdAt ? new Date(s.createdAt).toISOString().split('T')[0] : '',
+      });
+    }
+
+    // Sheet 17: Marketplace ledger (append-only money rows)
+    const ledgerSheet = workbook.addWorksheet('Marketplace Ledger');
+    ledgerSheet.columns = [
+      { header: 'Entry ID', key: 'entryId', width: 22 },
+      { header: 'Seller ID', key: 'sellerId', width: 20 },
+      { header: 'Booking', key: 'bookingNumber', width: 18 },
+      { header: 'Type', key: 'type', width: 12 },
+      { header: 'Direction', key: 'direction', width: 10 },
+      { header: 'Amount (INR)', key: 'amount', width: 14 },
+      { header: 'Settlement', key: 'settlementId', width: 22 },
+      { header: 'Date', key: 'createdAt', width: 14 },
+    ];
+    ledgerSheet.getRow(1).eachCell((cell) => Object.assign(cell, headerStyle));
+    for (const l of mLedger as any[]) {
+      ledgerSheet.addRow({
+        entryId: l.entryId,
+        sellerId: l.sellerId,
+        bookingNumber: l.bookingNumber || '',
+        type: l.type,
+        direction: l.direction,
+        amount: l.amount,
+        settlementId: l.settlementId || '',
+        createdAt: l.createdAt ? new Date(l.createdAt).toISOString().split('T')[0] : '',
+      });
+    }
+
+    // Sheet 18: Marketplace disputes
+    const disputeSheet = workbook.addWorksheet('Marketplace Disputes');
+    disputeSheet.columns = [
+      { header: 'Case ID', key: 'caseId', width: 18 },
+      { header: 'Seller ID', key: 'sellerId', width: 20 },
+      { header: 'Type', key: 'type', width: 14 },
+      { header: 'Status', key: 'status', width: 12 },
+      { header: 'Claimed (INR)', key: 'claimedAmount', width: 14 },
+      { header: 'Deduction (INR)', key: 'deductionAmount', width: 16 },
+      { header: 'Refund (INR)', key: 'refundAmount', width: 14 },
+      { header: 'Created', key: 'createdAt', width: 14 },
+    ];
+    disputeSheet.getRow(1).eachCell((cell) => Object.assign(cell, headerStyle));
+    for (const d of mDisputes as any[]) {
+      disputeSheet.addRow({
+        caseId: d.caseId,
+        sellerId: d.sellerId,
+        type: d.type,
+        status: d.status,
+        claimedAmount: d.claimedAmount || 0,
+        deductionAmount: d.deductionAmount || 0,
+        refundAmount: d.refundAmount || 0,
+        createdAt: d.createdAt ? new Date(d.createdAt).toISOString().split('T')[0] : '',
+      });
+    }
+
     const uint8Array = await workbook.xlsx.writeBuffer();
     return Buffer.from(uint8Array);
   }
@@ -551,7 +641,7 @@ export class ExportService {
 
     const baseFilter = this.baseScope(user, query);
 
-    const [bookings, customers, leads, vehicles, drivers, payments, invoices, expenses, quotes, branches, staff, roles, subscriptions, offers, referrals] = await Promise.all([
+    const [bookings, customers, leads, vehicles, drivers, payments, invoices, expenses, quotes, branches, staff, roles, subscriptions, offers, referrals, mSellers, mLedger, mDisputes] = await Promise.all([
       this.bookingModel.find({ ...baseFilter, ...dateClause }).lean(),
       this.customerModel.find({ ...baseFilter, ...(fromDate ? { createdAt: { $gte: fromDate } } : {}) }).lean(),
       this.leadModel.find({ ...baseFilter, ...dateClause }).lean(),
@@ -567,6 +657,9 @@ export class ExportService {
       this.subscriptionModel.find(baseFilter).lean(),
       this.offerModel.find({ companyId: user.companyId }).lean(),
       this.referralModel.find({ companyId: user.companyId }).lean(),
+      this.marketplaceSellerModel.find({ ownerCompanyId: user.companyId }).lean(),
+      this.marketplaceLedgerModel.find({ ownerCompanyId: user.companyId }).lean(),
+      this.marketplaceDisputeModel.find({ ownerCompanyId: user.companyId }).lean(),
     ]);
 
     return {
@@ -591,6 +684,9 @@ export class ExportService {
         subscriptions: subscriptions.length,
         offers: offers.length,
         referrals: referrals.length,
+        marketplaceSellers: mSellers.length,
+        marketplaceLedger: mLedger.length,
+        marketplaceDisputes: mDisputes.length,
       },
       data: {
         bookings,
@@ -608,6 +704,7 @@ export class ExportService {
         subscriptions,
         offers,
         referrals,
+        marketplace: { sellers: mSellers, ledger: mLedger, disputes: mDisputes },
       },
     };
   }

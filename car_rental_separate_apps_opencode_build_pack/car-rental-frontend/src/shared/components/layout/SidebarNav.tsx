@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
-import { ADMIN_NAV, SUPERADMIN_NAV, PARTNER_NAV, SUPPORT_NAV, DRIVER_NAV, SALES_NAV, BILLING_NAV } from '@/app/nav';
+import { ADMIN_NAV, SUPERADMIN_NAV, PARTNER_NAV, SUPPORT_NAV, DRIVER_NAV, SALES_NAV, BILLING_NAV, VENDOR_NAV } from '@/app/nav';
 import { useAuthStore } from '@/app/store';
 import { SidebarNavItem } from './SidebarNavItem';
 import { isPlatformRole, isSalesRole, normalizeRole } from '@/app/roles';
@@ -17,8 +17,11 @@ export function SidebarNav({ collapsed }: { collapsed: boolean }) {
   const isSupport = location.pathname.startsWith('/support') || role === 'SUPPORT_ENGINEER';
   const isSuperAdmin = user?.isPlatformSuperAdmin || isPlatformRole(role, user?.isPlatformSuperAdmin === true);
   const isBillingManager = role === 'BILLING_MANAGER';
+  const isVendor = location.pathname.startsWith('/vendor') || role === 'VENDOR_ADMIN' || role === 'VENDOR_STAFF';
 
-  const rawNavItems = isDriver
+  const rawNavItems = isVendor
+    ? VENDOR_NAV
+    : isDriver
     ? DRIVER_NAV
     : isPartner
       ? PARTNER_NAV

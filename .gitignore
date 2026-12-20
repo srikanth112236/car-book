@@ -60,3 +60,4 @@ coverage/
 .cache/
 .parcel-cache/
 .turbo/
+.impeccable/

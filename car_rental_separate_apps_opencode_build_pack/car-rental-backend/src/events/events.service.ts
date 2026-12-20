@@ -88,6 +88,10 @@ export class EventsService {
         if (payload.partnerId) {
           this.realtimeGateway.emitToPartner(payload.partnerId, event.type, event);
         }
+        // Broadcast to the marketplace seller room when present.
+        if (payload.sellerId) {
+          this.realtimeGateway.emitToSeller(String(payload.sellerId), event.type, event);
+        }
       } catch {
         /* ignore WS broadcast errors */
       }

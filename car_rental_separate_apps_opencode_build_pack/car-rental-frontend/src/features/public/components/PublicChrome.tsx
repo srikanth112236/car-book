@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { PubIcon } from './primitives';
 import { NewsletterForm } from './NewsletterForm';
+import { useStorefront } from '../hooks/useStorefront';
 import { LocaleCurrencyControls } from '@/shared/components/i18n/LocaleCurrencyControls';
 
 const LINKS = [
@@ -21,6 +22,15 @@ export function PublicNav() {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const location = useLocation();
+  const { storefront, slug } = useStorefront();
+  const brandName = storefront?.name || 'WheelHouse';
+  const brandSub = storefront ? 'Verified marketplace' : 'Mobility';
+  const brandHome = storefront && slug ? `/t/${encodeURIComponent(slug)}/marketplace` : '/';
+  const brandLogo = storefront?.logoUrl ? (
+    <img src={storefront.logoUrl} alt="" className="h-5 w-5 object-contain" />
+  ) : (
+    <PubIcon name="car" size={20} />
+  );
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -44,14 +54,14 @@ export function PublicNav() {
     <>
       <header className={`pub-nav ${scrolled || open ? 'pub-nav-scrolled' : ''}`}>
         <div className="pub-container pub-nav-inner">
-          <Link to="/" className="pub-logo" aria-label="WheelHouse home">
+          <Link to={brandHome} className="pub-logo" aria-label={storefront ? `${brandName} home` : 'WheelHouse home'}>
             <span className="pub-logo-mark">
-              <PubIcon name="car" size={20} />
+              {brandLogo}
             </span>
-            <span>
-              WheelHouse
+            <span className="max-w-[180px] truncate">
+              {brandName}
               <span className="block text-[10px] font-semibold uppercase tracking-[0.22em] text-[var(--pub-ink-mute)]">
-                Mobility
+                {brandSub}
               </span>
             </span>
           </Link>
@@ -101,12 +111,12 @@ export function PublicNav() {
             transition={{ duration: 0.24 }}
           >
             <div className="flex items-center justify-between">
-              <span className="pub-logo">
+              <Link to={brandHome} onClick={() => setOpen(false)} className="pub-logo" aria-label={storefront ? `${brandName} home` : 'WheelHouse home'}>
                 <span className="pub-logo-mark">
-                  <PubIcon name="car" size={20} />
+                  {brandLogo}
                 </span>
-                WheelHouse
-              </span>
+                <span className="max-w-[200px] truncate">{brandName}</span>
+              </Link>
               <button
                 type="button"
                 className="pub-burger"

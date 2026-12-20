@@ -103,7 +103,11 @@ async function bootstrap() {
 
   // Meta requires the webhook at root /webhook (not /api/v1/webhook).
   app.setGlobalPrefix('api', {
-    exclude: [{ path: 'webhook', method: RequestMethod.ALL }],
+    exclude: [
+      { path: 'webhook', method: RequestMethod.ALL },
+      { path: 'webhook/delivery/payment', method: RequestMethod.POST },
+      { path: 'webhook/delivery/kyc', method: RequestMethod.POST },
+    ],
   });
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
 

@@ -10,6 +10,16 @@ jobs:
   backend:
     name: Backend build & unit tests
     runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: car_rental_separate_apps_opencode_build_pack/car-rental-backend
@@ -24,6 +34,8 @@ jobs:
       - run: npm run build
       - run: npm run lint
       - run: npm test -- --runInBand
+      - name: Dispatch concurrency race suite (under 2 min)
+        run: npm run verify:dispatch-race
 
   frontend:
     name: Frontend typecheck, unit tests & build
@@ -89,6 +101,8 @@ jobs:
           npm run build
           npm run seed:tenant
           npm run seed:demo
+          node scripts/seed-marketplace.js comp_demo_seed01
+          node scripts/seed-marketplace-classes.js comp_demo_seed01
 
       - name: Start backend
         working-directory: car_rental_separate_apps_opencode_build_pack/car-rental-backend
@@ -107,11 +121,25 @@ jobs:
           npm ci
           npx playwright install --with-deps chrome
 
+      - name: Quality gate static contracts
+        working-directory: car_rental_separate_apps_opencode_build_pack/car-rental-frontend
+        run: node ../scripts/quality-gate.mjs static
+
       - name: Run Phase 9 and Phase 10 API/UI smoke
         working-directory: car_rental_separate_apps_opencode_build_pack/car-rental-frontend
         run: |
           npx playwright test e2e/api-phase9.spec.ts e2e/api-phase6-reminders.spec.ts e2e/api-offline-phase11.spec.ts e2e/api-documents-phase11.spec.ts e2e/api-refund-flow.spec.ts e2e/ui-phase9.spec.ts e2e/ui-fleet-phase11.spec.ts e2e/a11y-phase10.spec.ts --project=desktop-chrome
           npx playwright test e2e/ui-mobile-phase10.spec.ts --project=mobile-chrome
+
+      - name: Run marketplace quality gate smoke
+        working-directory: car_rental_separate_apps_opencode_build_pack/car-rental-frontend
+        run: |
+          npx playwright test e2e/ui-marketplace-quality.spec.ts e2e/ui-marketplace-global.spec.ts e2e/api-marketplace.spec.ts e2e/api-production-readiness.spec.ts e2e/ui-fx-i18n.spec.ts --project=desktop-chrome
+
+      - name: Run delivery multi-context quality gate smoke
+        working-directory: car_rental_separate_apps_opencode_build_pack/car-rental-frontend
+        run: |
+          npx playwright test e2e/ui-delivery --project=desktop-chrome
 
       - name: Run PWA, mobile hardening and push gates
         working-directory: car_rental_separate_apps_opencode_build_pack/car-rental-frontend

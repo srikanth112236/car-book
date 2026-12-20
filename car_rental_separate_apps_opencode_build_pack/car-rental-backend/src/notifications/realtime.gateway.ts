@@ -45,7 +45,7 @@ function socketOriginAllowed(
 
 /**
  * Authenticated multi-role realtime WebSocket channel.
- * Rooms: superadmin, support, partner:<id>, company:<companyId>, user:<userId>, customer:<phone>
+ * Rooms: superadmin, support, partner:<id>, company:<companyId>, user:<userId>, customer:<phone>, seller:<sellerId>
  */
 @WebSocketGateway({ cors: { origin: socketOriginAllowed, credentials: true }, namespace: 'realtime' })
 export class RealtimeGateway implements OnModuleInit, OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnModuleDestroy {
@@ -202,8 +202,22 @@ export class RealtimeGateway implements OnModuleInit, OnGatewayInit, OnGatewayCo
 
       const isDriver = effectiveRole === 'DRIVER' || payload.isDriver === true || Boolean(driverId);
       const isCustomer = effectiveRole === 'CUSTOMER' || payload.isCustomer === true || Boolean(customerId);
+
+      // Marketplace seller binding: JWT claim first, DB fallback for older tokens.
+      let sellerId: string | undefined = payload.sellerId;
+      if (!sellerId && (effectiveRole === 'VENDOR_ADMIN' || effectiveRole === 'VENDOR_STAFF')) {
+        const sellerDoc: any = await this.users.db.collection('marketplace_sellers').findOne(
+          { vendorUserIds: String(payload.sub) },
+          { projection: { sellerId: 1 } },
+        ).catch(() => null);
+        sellerId = sellerDoc?.sellerId ? String(sellerDoc.sellerId) : undefined;
+      }
+      const isVendor = effectiveRole === 'VENDOR_ADMIN' || effectiveRole === 'VENDOR_STAFF' || Boolean(sellerId);
+
       payload.driverId = driverId;
       payload.customerId = customerId;
+      payload.sellerId = sellerId;
+      payload.isVendor = isVendor;
       payload.isDriver = isDriver;
       payload.isCustomer = isCustomer;
       (client.data as any).user = payload;
@@ -246,6 +260,10 @@ export class RealtimeGateway implements OnModuleInit, OnGatewayInit, OnGatewayCo
       }
       if (customerId) {
         await client.join(`customer:${customerId}`);
+      }
+      if (sellerId) {
+        // Seller-scoped room: a vendor user only ever joins its own seller room.
+        await client.join(`seller:${sellerId}`);
       }
       const phone = account.phone || payload.phone;
       if (phone) {
@@ -342,6 +360,14 @@ export class RealtimeGateway implements OnModuleInit, OnGatewayInit, OnGatewayCo
   emitToCustomerId(customerId: string, event: string, data: any) {
     try {
       this.server?.to(`customer:${customerId}`).emit(event, data);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  emitToSeller(sellerId: string, event: string, data: any) {
+    try {
+      if (sellerId) this.server?.to(`seller:${sellerId}`).emit(event, data);
     } catch {
       /* ignore */
     }

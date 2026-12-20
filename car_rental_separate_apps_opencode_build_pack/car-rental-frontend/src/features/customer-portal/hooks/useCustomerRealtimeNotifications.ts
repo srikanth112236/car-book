@@ -47,6 +47,10 @@ export function useCustomerRealtimeNotifications() {
   const phone = usePortalStore((s) => s.phone);
   const [notifications, setNotifications] = useState<CustomerNotificationItem[]>([]);
   const [isConnected, setIsConnected] = useState<boolean>(false);
+  // Access tokens are volatile and restored from the HttpOnly refresh cookie
+  // after a reload. Re-run the loader when that refresh lands so the bell
+  // does not stay empty until the next focus/interval tick.
+  const [sessionTick, setSessionTick] = useState(0);
 
   const load = useCallback(async () => {
     if (!phone || !customerToken()) return;
@@ -57,6 +61,29 @@ export function useCustomerRealtimeNotifications() {
       setIsConnected(false);
     }
   }, [phone]);
+
+  useEffect(() => {
+    const onSessionRefresh = () => setSessionTick((n) => n + 1);
+    window.addEventListener('wh-session-refresh', onSessionRefresh);
+    return () => window.removeEventListener('wh-session-refresh', onSessionRefresh);
+  }, []);
+
+  // On a hard reload the refresh event can land before this popover mounts.
+  // Poll briefly for the volatile token, then trigger the loader once it lands.
+  useEffect(() => {
+    if (!phone || customerToken()) return;
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      tries += 1;
+      if (customerToken()) {
+        window.clearInterval(timer);
+        setSessionTick((n) => n + 1);
+      } else if (tries >= 20) {
+        window.clearInterval(timer);
+      }
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [phone, sessionTick]);
 
   useEffect(() => {
     if (!phone) {
@@ -97,7 +124,7 @@ export function useCustomerRealtimeNotifications() {
       socket?.off('notification:read_all', reload);
       socket?.off('notification:cleared', reload);
     };
-  }, [phone, load]);
+  }, [phone, load, sessionTick]);
 
   const markAsRead = useCallback((id: string) => {
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));

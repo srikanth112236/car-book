@@ -70,6 +70,20 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Invalid or expired token');
     }
 
+    // Rider-namespace tokens are never accepted on staff/customer routes even
+    // though they are signed by the same JWT service. The rider namespace is a
+    // separate identity path (Chunk 5.1).
+    const tokenKind = String(payload?.kind || payload?.tokenType || '').trim().toLowerCase();
+    const tokenRole = String(payload?.role || payload?.userType || '').trim().toLowerCase();
+    if (
+      tokenKind === 'rider' ||
+      tokenKind === 'delivery_rider' ||
+      tokenRole === 'rider' ||
+      tokenRole === 'delivery_rider'
+    ) {
+      throw new ForbiddenException('Rider tokens cannot access staff or customer routes');
+    }
+
     const user = await this.userModel.findById(payload.sub).lean();
     if (!user || user.status !== 'active') throw new UnauthorizedException('User inactive');
 
@@ -205,6 +219,17 @@ export class JwtAuthGuard implements CanActivate {
       if (!ok) throw new ForbiddenException('Missing permission');
     }
 
+    // Resolve the marketplace seller binding for vendor workspaces so every
+    // downstream service can scope by the JWT claim instead of re-querying.
+    let sellerId: string | undefined = (payload as any).sellerId || (user as any).sellerId;
+    if (!sellerId && (effectiveRole === 'VENDOR_ADMIN' || effectiveRole === 'VENDOR_STAFF')) {
+      const sellerDoc: any = await this.userModel.db.collection('marketplace_sellers').findOne(
+        { vendorUserIds: String((user as any)._id) },
+        { projection: { sellerId: 1 } },
+      ).catch(() => null);
+      sellerId = sellerDoc?.sellerId ? String(sellerDoc.sellerId) : undefined;
+    }
+
     req.user = {
       sub: String(user._id),
       name: user.name,
@@ -224,6 +249,8 @@ export class JwtAuthGuard implements CanActivate {
       workspaceOwner: isWorkspaceOwner,
       driverId: (user as any).driverId,
       customerId: (user as any).customerId,
+      sellerId,
+      isVendor: effectiveRole === 'VENDOR_ADMIN' || effectiveRole === 'VENDOR_STAFF',
       isDriver: effectiveRole === 'DRIVER' || Boolean((user as any).driverId),
       isCustomer: effectiveRole === 'CUSTOMER' || Boolean((user as any).customerId),
     };

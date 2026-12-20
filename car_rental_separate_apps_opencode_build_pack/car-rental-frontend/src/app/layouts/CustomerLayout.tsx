@@ -100,6 +100,9 @@ export function CustomerLayout() {
       items: [
         { to: '/customer/dashboard', label: 'Dashboard', icon: 'dashboard', end: true },
         { to: '/customer/bookings', label: 'My Trips', icon: 'booking', badge: activeTripsCount > 0 ? activeTripsCount : undefined },
+        { to: '/customer/marketplace', label: 'Marketplace Trips', icon: 'booking' },
+    { to: '/customer/marketplace/analytics', label: 'Marketplace Analytics', icon: 'reports' },
+    { to: '/customer/marketplace/saved-searches', label: 'Saved Searches', icon: 'search' },
         { to: '/customer/book', label: 'Book a Trip', icon: 'booking' },
         { to: '/customer/contracts', label: 'Rental Contracts', icon: 'reports' },
         { to: '/customer/handover', label: 'Vehicle Handover', icon: 'fleet' },

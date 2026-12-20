@@ -40,6 +40,13 @@ export const MAINTENANCE_JOBS: MaintenanceJob[] = [
   { name: 'invoice-overdue', every: 6 * 3600_000, description: 'Overdue invoice balance reminders' },
   { name: 'subscription-renewals', every: 6 * 3600_000, description: 'CaaS subscription renewal due reminders' },
   { name: 'rewards-expiring', every: 24 * 3600_000, description: 'Reward points expiry reminders' },
+  { name: 'delivery-rider-reminders', every: 6 * 3600_000, description: 'Delivery rider document and subscription expiry reminders (D-30/D-7/D-1, D-3/D-1/D0)' },
+  { name: 'delivery-proof-cleanup', every: 6 * 3600_000, description: 'Purge orphaned unlinked proof media files after orphan TTL' },
+  { name: 'delivery-dispute-sla', every: 15 * 60_000, description: 'Escalate delivery disputes past SLA deadline (audit + admin notification)' },
+  { name: 'delivery-outbox-replay', every: 15 * 60_000, description: 'Replay cooldown-eligible dead delivery/tenant outbox events for redelivery' },
+  { name: 'delivery-payout-reconcile', every: 60 * 60_000, description: 'Reconcile rider payout batches against the append-only ledger per tenant' },
+  { name: 'delivery-cod-reconcile', every: 60 * 60_000, description: 'Reconcile COD collections against remittances per tenant when COD is enabled' },
+  { name: 'delivery-kyc-maintenance', every: 15 * 60_000, description: 'Flag delivery manual-review KYC SLA breaches and recheck due/expiring documents' },
 ];
 
 export const MAINTENANCE_JOB_NAMES = MAINTENANCE_JOBS.map((job) => job.name);

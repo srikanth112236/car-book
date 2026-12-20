@@ -170,8 +170,15 @@ export class AuthService {
       }
     }
 
-    if (role === 'CUSTOMER' && !user.customerId) {
-      const email = user.email ? String(user.email).toLowerCase() : '';
+    if ((role === 'VENDOR_ADMIN' || role === 'VENDOR_STAFF') && !user.sellerId) {
+      const seller: any = await db.collection('marketplace_sellers').findOne(
+        { vendorUserIds: String(user._id) },
+        { projection: { sellerId: 1 } },
+      );
+      if (seller?.sellerId) user.sellerId = String(seller.sellerId);
+    }
+
+    if (role === 'CUSTOMER' && !user.customerId) {      const email = user.email ? String(user.email).toLowerCase() : '';
       const phone = user.phone ? String(user.phone) : '';
       let customer: any = await db.collection('customers').findOne(
         { companyId, userId: String(user._id) },
@@ -234,6 +241,8 @@ export class AuthService {
       activeBranchId: user.activeBranchId ?? 'all',
       driverId: user.driverId,
       customerId: user.customerId,
+      sellerId: user.sellerId,
+      isVendor: tokenRole === 'VENDOR_ADMIN' || tokenRole === 'VENDOR_STAFF',
       isDriver: tokenRole === 'DRIVER' || Boolean(user.driverId),
       isCustomer: tokenRole === 'CUSTOMER' || Boolean(user.customerId),
     };

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { io, type Socket } from 'socket.io-client';
 
-function getSocketUrl(): string {
+export function resolveSocketOrigin(): string {
   // Socket origin is explicit configuration or the current origin behind the
   // same edge/proxy. No provider-specific hostname is embedded in the client.
   const envUrl =
@@ -12,7 +12,7 @@ function getSocketUrl(): string {
   return String(envUrl).trim().replace(/\/+$/, '');
 }
 
-const SOCKET_URL = getSocketUrl();
+const SOCKET_URL = resolveSocketOrigin();
 
 let socket: Socket | null = null;
 let currentToken: string | null = null;

@@ -226,7 +226,15 @@ export class NotificationsService implements OnModuleInit {
       if (!targets.some((row) => row.key === target.key)) targets.push(target);
     };
 
+    const excludedAudiences = Array.isArray(payload.excludeAudience)
+      ? payload.excludeAudience.map((value: any) => String(value))
+      : payload.excludeAudience
+        ? [String(payload.excludeAudience)]
+        : [];
     for (const audience of def.audiences as NotificationAudience[]) {
+      // Publishers can exclude the sender's own side (e.g. booking chat must
+      // only notify the other participant, not the author).
+      if (excludedAudiences.includes(String(audience))) continue;
       if (audience === 'company') {
         addTarget({ key: 'company', kind: 'company' });
       } else if (audience === 'customer') {
@@ -245,6 +253,21 @@ export class NotificationsService implements OnModuleInit {
         const userId = await this.driverUserIdFor(payload);
         if (userId) addTarget({ key: `user:${userId}`, kind: 'user', userId });
         else addTarget({ key: 'company', kind: 'company' });
+      } else if (audience === 'seller') {
+        const sellerId = payload.sellerId ? String(payload.sellerId) : undefined;
+        if (sellerId) {
+          const sellerDoc: any = await this.users.db.collection('marketplace_sellers').findOne(
+            { sellerId },
+            { projection: { vendorUserIds: 1 } },
+          ).catch(() => null);
+          const vendorUserIds: string[] = sellerDoc?.vendorUserIds ?? [];
+          for (const vendorUserId of vendorUserIds) {
+            addTarget({ key: `user:${String(vendorUserId)}`, kind: 'user', userId: String(vendorUserId) });
+          }
+          if (!vendorUserIds.length) addTarget({ key: 'company', kind: 'company' });
+        } else {
+          addTarget({ key: 'company', kind: 'company' });
+        }
       } else if (audience === 'admins') {
         const opsUsers: any[] = await this.users
           .find({
@@ -286,6 +309,12 @@ export class NotificationsService implements OnModuleInit {
         const channelPayload = {
           ...payload,
           ...(rendered?.deepLink ? { deepLink: rendered.deepLink } : {}),
+          // Customers get the customer-facing deep link when the publisher
+          // supplies one (e.g. marketplace customer portal); staff keep the
+          // default admin/vendor link.
+          ...(target.kind === 'customer' && payload.customerDeepLink
+            ? { deepLink: String(payload.customerDeepLink) }
+            : {}),
         };
         const renderedTitle = rendered?.title || def.title;
         const renderedBody = rendered?.body || notificationBodyFor(def, payload);
@@ -1067,8 +1096,15 @@ export class NotificationsService implements OnModuleInit {
     and.push({
       $or: [
         { userId: user.sub },
-        { userId: { $exists: false } },
-        { userId: null },
+        // Company-wide notifications have neither a user nor a customer
+        // recipient. Customer-targeted copies (customerId set, userId unset)
+        // must never surface in the staff notification centre.
+        {
+          $and: [
+            { $or: [{ userId: { $exists: false } }, { userId: null }] },
+            { $or: [{ customerId: { $exists: false } }, { customerId: null }] },
+          ],
+        },
       ],
     });
     if (q.event) and.push({ event: String(q.event) });

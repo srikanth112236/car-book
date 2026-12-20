@@ -41,4 +41,10 @@ export const ALL_PERMISSIONS = [
   'ai.use',
   'users.view', 'users.manage',
   'roles.view', 'roles.manage',
+  // Marketplace (seller portal, admin console, settlements, disputes).
+  'marketplace.listings.view', 'marketplace.listings.manage',
+  'marketplace.sellers.manage',
+  'marketplace.settlements.view', 'marketplace.settlements.manage',
+  'marketplace.disputes.view', 'marketplace.disputes.manage',
+  'marketplace.pools.view', 'marketplace.pools.manage', 'marketplace.oneway.manage',
 ];

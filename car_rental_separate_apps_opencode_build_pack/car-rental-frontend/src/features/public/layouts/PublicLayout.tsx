@@ -1,13 +1,25 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { motion, useScroll, useSpring } from 'framer-motion';
 import { PublicFooter, PublicNav } from '../components/PublicChrome';
 import { CookieConsent } from '../components/CookieConsent';
 import { SmoothScroll } from '../components/SmoothScroll';
 import { ScrollFX } from '../components/ScrollFX';
+import { fetchStorefront, tenantSlugFromPathname, type MarketplaceStorefront } from '../api/storefront';
+import { StorefrontContext, type StorefrontState } from '../hooks/useStorefront';
 import '../public.css';
 
 const META: Record<string, { title: string; description: string }> = {
+  '/marketplace': {
+    title: 'Marketplace - Rent cars, bikes, buses & equipment | WheelHouse',
+    description:
+      'Browse verified rental companies, partner fleets and owner-operators. Compare rates, check live availability and book instantly or request confirmation.',
+  },
+  '/delivery': {
+    title: 'Local delivery within 40 km | WheelHouse',
+    description:
+      'Send documents and parcels across town: check serviceability, see an itemised quote with GST and cancellation rules, and book with a tracking link.',
+  },
   '/': {
     title: 'WheelHouse Mobility — Premium car rentals, chauffeurs & subscriptions',
     description:
@@ -89,6 +101,28 @@ export function PublicLayout() {
   const location = useLocation();
   const { scrollYProgress } = useScroll();
   const progress = useSpring(scrollYProgress, { stiffness: 120, damping: 24, restDelta: 0.001 });
+  const [storefrontState, setStorefrontState] = useState<StorefrontState>({
+    slug: null,
+    storefront: null,
+    loading: false,
+  });
+
+  useEffect(() => {
+    window.dispatchEvent(new Event('wh:route-change'));
+    const slug = tenantSlugFromPathname(location.pathname);
+    let cancelled = false;
+    if (!slug) {
+      setStorefrontState({ slug: null, storefront: null, loading: false });
+      return;
+    }
+    setStorefrontState((prev) => ({ ...prev, slug, loading: true }));
+    fetchStorefront(slug).then((storefront: MarketplaceStorefront | null) => {
+      if (!cancelled) setStorefrontState({ slug, storefront, loading: false });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [location.pathname]);
 
   useEffect(() => {
     const meta =
@@ -98,6 +132,12 @@ export function PublicLayout() {
             title: 'The WheelHouse Journal | WheelHouse Mobility',
             description: 'Practical guides, operating notes and honest advice from the WheelHouse fleet team.',
           }
+        : location.pathname.startsWith('/delivery')
+          ? {
+              title: 'Delivery tracking | WheelHouse Delivery',
+              description:
+                'Job-scoped tracking links and booking status lookup for WheelHouse local delivery parcels.',
+            }
         : location.pathname.startsWith('/fleet/')
           ? {
               title: 'Fleet details | WheelHouse Mobility',
@@ -113,25 +153,93 @@ export function PublicLayout() {
     if (theme) theme.setAttribute('content', '#f7f4ee');
   }, [location.pathname]);
 
+  useEffect(() => {
+    const storefront = storefrontState.storefront;
+    if (!storefront) {
+      document.querySelectorAll('[data-wh-storefront]').forEach((node) => node.remove());
+      document.getElementById('wh-storefront-jsonld')?.remove();
+      return;
+    }
+    document.title = storefront.seo.title;
+    const desc = document.querySelector('meta[name="description"]');
+    if (desc) desc.setAttribute('content', storefront.seo.description);
+
+    let canonical = document.head.querySelector('link[rel="canonical"][data-wh-storefront]') as HTMLLinkElement | null;
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.rel = 'canonical';
+      canonical.dataset.whStorefront = 'true';
+      document.head.appendChild(canonical);
+    }
+    const canonicalPath = storefront.seo.canonicalPath || `/t/${storefront.slug}/marketplace`;
+    const canonicalHref = /^https?:\/\//i.test(canonicalPath) ? canonicalPath : `${window.location.origin}${canonicalPath}`;
+    canonical.href = canonicalHref;
+
+    const setMeta = (key: 'property' | 'name', value: string, content: string) => {
+      let el = document.head.querySelector(`meta[${key}="${value}"]`) as HTMLMetaElement | null;
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(key, value);
+        el.dataset.whStorefront = 'true';
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', content);
+    };
+    setMeta('property', 'og:title', storefront.seo.title);
+    setMeta('property', 'og:description', storefront.seo.description);
+    setMeta('property', 'og:type', 'website');
+    setMeta('property', 'og:url', canonicalHref);
+
+    let script = document.getElementById('wh-storefront-jsonld') as HTMLScriptElement | null;
+    if (!script) {
+      script = document.createElement('script');
+      script.id = 'wh-storefront-jsonld';
+      script.type = 'application/ld+json';
+      document.head.appendChild(script);
+    }
+    const addressParts = [storefront.city, storefront.state, storefront.country].filter(Boolean);
+    script.textContent = JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'AutoRental',
+      name: storefront.name,
+      url: canonicalHref,
+      ...(storefront.logoUrl ? { logo: storefront.logoUrl } : {}),
+      ...(storefront.contactPhone ? { telephone: storefront.contactPhone } : {}),
+      ...(storefront.contactEmail ? { email: storefront.contactEmail } : {}),
+      ...(addressParts.length
+        ? {
+            address: {
+              '@type': 'PostalAddress',
+              ...(storefront.city ? { addressLocality: storefront.city } : {}),
+              ...(storefront.state ? { addressRegion: storefront.state } : {}),
+              addressCountry: storefront.country || 'IN',
+            },
+          }
+        : {}),
+    });
+  }, [storefrontState.storefront]);
+
   return (
-    <div className="pub-root" id="top">
-      <SmoothScroll />
-      <ScrollFX />
-      <motion.div className="pub-scroll-progress" style={{ scaleX: progress }} />
+    <StorefrontContext.Provider value={storefrontState}>
+      <div className="pub-root" id="top">
+        <SmoothScroll />
+        <ScrollFX />
+        <motion.div className="pub-scroll-progress" style={{ scaleX: progress }} />
 
-      <a
-        href="#pub-main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[200] focus:rounded-lg focus:bg-[var(--pub-gold)] focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-black"
-      >
-        Skip to content
-      </a>
+        <a
+          href="#pub-main"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[200] focus:rounded-lg focus:bg-[var(--pub-gold)] focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-black"
+        >
+          Skip to content
+        </a>
 
-      <PublicNav />
-      <main id="pub-main">
-        <Outlet />
-      </main>
-      <PublicFooter />
-      <CookieConsent />
-    </div>
+        <PublicNav />
+        <main id="pub-main">
+          <Outlet />
+        </main>
+        <PublicFooter />
+        <CookieConsent />
+      </div>
+    </StorefrontContext.Provider>
   );
 }

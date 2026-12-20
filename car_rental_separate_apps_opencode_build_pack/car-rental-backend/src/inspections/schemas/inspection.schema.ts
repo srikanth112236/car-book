@@ -22,8 +22,11 @@ export class Inspection {
   @Prop() meterReading?: number;
   @Prop({ enum: ['km', 'hours'] }) meterType?: string;
   @Prop() fuelLevel?: number;
+  @Prop() batteryLevel?: number;
   @Prop() notes?: string;
   @Prop({ type: [Object], default: [] }) damage: any[];
+  /** Self-drive 360 inspection evidence: photo set, checks, damage links, e-sign state (Chunk 6.3). */
+  @Prop({ type: Object }) selfDrive?: Record<string, any>;
   @Prop({ type: Object, default: { status: 'none' } }) damageClaim: Record<string, any>;
   @Prop({ type: Object, default: {} }) dispute: Record<string, any>;
   @Prop({ default: 'staff' }) submittedByRole: string;

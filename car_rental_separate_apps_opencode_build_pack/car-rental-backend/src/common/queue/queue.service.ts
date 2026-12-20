@@ -241,7 +241,14 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       case 'booking-reminders':
       case 'invoice-overdue':
       case 'subscription-renewals':
-      case 'rewards-expiring': {
+      case 'rewards-expiring':
+      case 'delivery-rider-reminders':
+      case 'delivery-proof-cleanup':
+      case 'delivery-dispute-sla':
+      case 'delivery-outbox-replay':
+      case 'delivery-payout-reconcile':
+      case 'delivery-cod-reconcile':
+      case 'delivery-kyc-maintenance': {
         // Lazy require avoids a module cycle: SchedulerService already injects
         // QueueService. The scheduler owns the job implementations, so both
         // the in-process and durable paths run identical code.

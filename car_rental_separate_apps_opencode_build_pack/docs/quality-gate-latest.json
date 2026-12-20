@@ -1,0 +1,224 @@
+{
+  "generatedAt": "2026-12-18T18:25:20.714Z",
+  "node": "v24.11.1",
+  "platform": "win32",
+  "modes": [
+    "static",
+    "unit",
+    "build",
+    "e2e",
+    "runtime"
+  ],
+  "configVersion": 1,
+  "ok": true,
+  "summary": {
+    "gates": 11,
+    "passed": 11,
+    "failed": 0,
+    "durationMs": 1382579
+  },
+  "staticChecks": [
+    {
+      "id": "config-version",
+      "ok": true,
+      "detail": "config v1, 5 e2e glob group(s)"
+    },
+    {
+      "id": "file-size-guard",
+      "ok": true,
+      "detail": "23 marketplace files checked (max 800 lines; 2 grandfathered may only shrink)"
+    },
+    {
+      "id": "no-native-marketplace-controls",
+      "ok": true,
+      "detail": "17 marketplace files free of native select/date inputs"
+    },
+    {
+      "id": "accessible-name-contracts",
+      "ok": true,
+      "detail": "14 contract strings present"
+    },
+    {
+      "id": "route-contracts",
+      "ok": true,
+      "detail": "8 key marketplace/portal routes present"
+    },
+    {
+      "id": "backend-guard-and-role-contracts",
+      "ok": true,
+      "detail": "8 guarded controllers + 12 canonical roles + 12 system roles present"
+    },
+    {
+      "id": "marketplace-e2e-matrix-current",
+      "ok": true,
+      "detail": "E2E matrix no longer claims browser E2E is absent from CI"
+    },
+    {
+      "id": "demo-seed-role-parity",
+      "ok": true,
+      "detail": "demo seed declares all 12 canonical system roles"
+    },
+    {
+      "id": "workflow-wiring",
+      "ok": true,
+      "detail": "2 workflow files wired"
+    },
+    {
+      "id": "quality-docs",
+      "ok": true,
+      "detail": "3 quality docs present"
+    },
+    {
+      "id": "e2e-spec-inventory",
+      "ok": true,
+      "detail": "27 marketplace/quality e2e specs discovered"
+    }
+  ],
+  "e2eSpecs": [
+    "e2e/api-marketplace.spec.ts",
+    "e2e/api-production-readiness.spec.ts",
+    "e2e/ui-fx-i18n.spec.ts",
+    "e2e/ui-marketplace-a11y.spec.ts",
+    "e2e/ui-marketplace-access-sync.spec.ts",
+    "e2e/ui-marketplace-asset-classes.spec.ts",
+    "e2e/ui-marketplace-booking-lifecycle.spec.ts",
+    "e2e/ui-marketplace-bottom-sheet.spec.ts",
+    "e2e/ui-marketplace-compare.spec.ts",
+    "e2e/ui-marketplace-global.spec.ts",
+    "e2e/ui-marketplace-instant-book.spec.ts",
+    "e2e/ui-marketplace-journey.spec.ts",
+    "e2e/ui-marketplace-location-search.spec.ts",
+    "e2e/ui-marketplace-messaging.spec.ts",
+    "e2e/ui-marketplace-p87.spec.ts",
+    "e2e/ui-marketplace-pincode-loading.spec.ts",
+    "e2e/ui-marketplace-polish.spec.ts",
+    "e2e/ui-marketplace-portal-checkout.spec.ts",
+    "e2e/ui-marketplace-pricing.spec.ts",
+    "e2e/ui-marketplace-quality.spec.ts",
+    "e2e/ui-marketplace-rides.spec.ts",
+    "e2e/ui-marketplace-roles.spec.ts",
+    "e2e/ui-marketplace-saved-search-alerts.spec.ts",
+    "e2e/ui-marketplace-search-experience.spec.ts",
+    "e2e/ui-marketplace-showcase.spec.ts",
+    "e2e/ui-marketplace-visibility.spec.ts",
+    "e2e/ui-marketplace.spec.ts"
+  ],
+  "gates": [
+    {
+      "id": "static-contracts",
+      "mode": "static",
+      "label": "Marketplace static contracts",
+      "ok": true,
+      "durationMs": 65,
+      "detail": "11 checks passed"
+    },
+    {
+      "id": "backend-lint",
+      "mode": "static",
+      "label": "Backend ESLint gate",
+      "command": "npm.cmd run lint",
+      "cwd": "car-rental-backend",
+      "ok": true,
+      "exitCode": 0,
+      "durationMs": 16180,
+      "detail": ""
+    },
+    {
+      "id": "frontend-lint",
+      "mode": "static",
+      "label": "Frontend ESLint gate",
+      "command": "npm.cmd run lint",
+      "cwd": "car-rental-frontend",
+      "ok": true,
+      "exitCode": 0,
+      "durationMs": 19600,
+      "detail": ""
+    },
+    {
+      "id": "backend-jest",
+      "mode": "unit",
+      "label": "Backend Jest suite",
+      "command": "npx.cmd jest --runInBand",
+      "cwd": "car-rental-backend",
+      "ok": true,
+      "exitCode": 0,
+      "durationMs": 246382,
+      "detail": ""
+    },
+    {
+      "id": "frontend-vitest",
+      "mode": "unit",
+      "label": "Frontend Vitest suite",
+      "command": "npm.cmd test -- --run",
+      "cwd": "car-rental-frontend",
+      "ok": true,
+      "exitCode": 0,
+      "durationMs": 9164,
+      "detail": ""
+    },
+    {
+      "id": "backend-build",
+      "mode": "build",
+      "label": "Backend Nest build",
+      "command": "npm.cmd run build",
+      "cwd": "car-rental-backend",
+      "ok": true,
+      "exitCode": 0,
+      "durationMs": 28694,
+      "detail": ""
+    },
+    {
+      "id": "frontend-typecheck",
+      "mode": "build",
+      "label": "Frontend TypeScript check",
+      "command": "npx.cmd tsc --noEmit",
+      "cwd": "car-rental-frontend",
+      "ok": true,
+      "exitCode": 0,
+      "durationMs": 125070,
+      "detail": ""
+    },
+    {
+      "id": "frontend-build",
+      "mode": "build",
+      "label": "Frontend production build",
+      "command": "npm.cmd run build",
+      "cwd": "car-rental-frontend",
+      "ok": true,
+      "exitCode": 0,
+      "durationMs": 238214,
+      "detail": ""
+    },
+    {
+      "id": "frontend-bundle-budget",
+      "mode": "build",
+      "label": "Frontend bundle budget",
+      "command": "npm.cmd run check:bundle",
+      "cwd": "car-rental-frontend",
+      "ok": true,
+      "exitCode": 0,
+      "durationMs": 1873,
+      "detail": ""
+    },
+    {
+      "id": "marketplace-e2e",
+      "mode": "e2e",
+      "label": "Playwright marketplace, FX, API readiness and quality gate suite",
+      "command": "npx.cmd playwright test e2e/api-marketplace.spec.ts e2e/api-production-readiness.spec.ts e2e/ui-fx-i18n.spec.ts e2e/ui-marketplace-a11y.spec.ts e2e/ui-marketplace-access-sync.spec.ts e2e/ui-marketplace-asset-classes.spec.ts e2e/ui-marketplace-booking-lifecycle.spec.ts e2e/ui-marketplace-bottom-sheet.spec.ts e2e/ui-marketplace-compare.spec.ts e2e/ui-marketplace-global.spec.ts e2e/ui-marketplace-instant-book.spec.ts e2e/ui-marketplace-journey.spec.ts e2e/ui-marketplace-location-search.spec.ts e2e/ui-marketplace-messaging.spec.ts e2e/ui-marketplace-p87.spec.ts e2e/ui-marketplace-pincode-loading.spec.ts e2e/ui-marketplace-polish.spec.ts e2e/ui-marketplace-portal-checkout.spec.ts e2e/ui-marketplace-pricing.spec.ts e2e/ui-marketplace-quality.spec.ts e2e/ui-marketplace-rides.spec.ts e2e/ui-marketplace-roles.spec.ts e2e/ui-marketplace-saved-search-alerts.spec.ts e2e/ui-marketplace-search-experience.spec.ts e2e/ui-marketplace-showcase.spec.ts e2e/ui-marketplace-visibility.spec.ts e2e/ui-marketplace.spec.ts --project=desktop-chrome --reporter=line --retries=0",
+      "cwd": "car-rental-frontend",
+      "ok": true,
+      "exitCode": 0,
+      "durationMs": 696179,
+      "detail": ""
+    },
+    {
+      "id": "runtime-probes",
+      "mode": "runtime",
+      "label": "Runtime readiness, storefront, sitemap and enterprise export",
+      "ok": true,
+      "durationMs": 1125,
+      "detail": "6 probes passed"
+    }
+  ],
+  "failed": []
+}

@@ -3290,10 +3290,24 @@ export class SuperadminService implements OnModuleInit {
   }
 
   async processVendorSettlement(id: string) {
-    await this.settlementModel.findByIdAndUpdate(id, { $set: { status: 'processed', processedAt: new Date() } });
+    const settlement: any = await this.settlementModel.findById(id);
+    if (!settlement) throw new NotFoundException('Settlement not found');
+    if (settlement.status === 'processed') {
+      return { success: true, alreadyProcessed: true, message: 'Settlement was already processed.' };
+    }
+    // A payout is only "processed" when the provider confirms it. Marking it
+    // processed without a Razorpay Route transfer id would fake money movement.
+    if (!settlement.razorpayRouteTransferId) {
+      throw new BadRequestException(
+        'Settlement has no provider transfer reference. Complete the Razorpay Route transfer first; the provider webhook marks it processed.',
+      );
+    }
+    settlement.status = 'processed';
+    settlement.processedAt = new Date();
+    await settlement.save();
     return {
       success: true,
-      message: 'Vendor settlement marked processed. External provider transfer/reference remains required for actual settlement confirmation.',
+      message: 'Vendor settlement marked processed against its provider transfer reference.',
     };
   }
 

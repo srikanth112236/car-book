@@ -170,13 +170,106 @@ async function seedDemoTenant() {
   // 4. ROLES & STAFF
   console.log('4. Setting up Roles & Staff Members...');
   await db.collection('roles').deleteMany({ companyId: TARGET_COMPANY_ID });
+  // Mirrors backend `SYSTEM_ROLE_DEFINITIONS` (12 canonical tenant system roles)
+  // so a freshly seeded workspace is in sync with GET /marketplace/access-sync
+  // and the continuous quality gate passes against a clean database.
+  const seedMarketplaceAdmin = [
+    'bookings.view', 'bookings.edit', 'vehicles.view', 'customers.view',
+    'marketplace.listings.view', 'marketplace.listings.manage', 'marketplace.settlements.view',
+    'marketplace.disputes.view', 'marketplace.disputes.manage', 'marketplace.pools.view',
+    'marketplace.pools.manage', 'marketplace.oneway.manage', 'inspection.view', 'reports.view',
+    'notifications.view', 'branches.view',
+  ];
+  const seedMarketplaceStaff = [
+    'bookings.view', 'bookings.edit', 'vehicles.view',
+    'marketplace.listings.view', 'marketplace.listings.manage', 'marketplace.oneway.manage',
+    'inspection.view', 'inspection.manage', 'notifications.view', 'branches.view',
+  ];
   const roleDefs = [
-    { name: 'Admin', description: 'Super Administrator', permissions: ['*'], isSystem: true },
-    { name: 'Fleet Manager', description: 'Fleet & Vehicle Operations', permissions: ['vehicles.view', 'vehicles.manage', 'drivers.view', 'drivers.manage', 'rides.view', 'rides.manage', 'bookings.view'], isSystem: false },
-    { name: 'Booking Agent', description: 'Reservations & Quotes', permissions: ['bookings.view', 'bookings.create', 'bookings.edit', 'bookings.confirm', 'quotes.view', 'quotes.create', 'customers.view', 'customers.create'], isSystem: false },
-    { name: 'Accountant', description: 'Invoices & Financials', permissions: ['payments.view', 'payments.manage', 'payments.refund', 'invoices.view', 'invoices.create', 'reports.view'], isSystem: false },
-    { name: 'Driver', description: 'Chauffeur Duty & Trips', permissions: ['bookings.view', 'drivers.view', 'driver.duty', 'driver.trips', 'driver.handover'], isSystem: true },
-    { name: 'Sales Executive', description: 'Dedicated Sales Desk', permissions: ['leads.view', 'leads.edit', 'bookings.view', 'quotes.view', 'vehicles.view', 'drivers.view'], isSystem: true },
+    { name: 'Admin', description: 'Full access', permissions: ['*'], isSystem: true },
+    { name: 'Vendor Admin', description: 'Marketplace seller owner: listings, bookings, payouts and disputes', permissions: seedMarketplaceAdmin, isSystem: true },
+    { name: 'Vendor Staff', description: 'Marketplace seller operations: bookings and handover', permissions: seedMarketplaceStaff, isSystem: true },
+    { name: 'Customer', description: 'Customer portal and subscription access', permissions: ['customer.portal'], isSystem: true },
+    {
+      name: 'Driver',
+      description: 'Driver / Chauffeur operational access',
+      permissions: [
+        'bookings.view', 'bookings.edit', 'vehicles.view', 'drivers.view', 'rides.view', 'rides.manage',
+        'driver.duty', 'driver.trips', 'driver.handover', 'inspection.verify', 'notifications.view', 'branches.view',
+      ],
+      isSystem: true,
+    },
+    {
+      name: 'Branch Manager',
+      description: 'Single-branch operations: bookings, CRM, fleet, dispatch and staff',
+      permissions: [
+        'vehicles.view', 'vehicles.manage', 'bookings.view', 'bookings.create', 'bookings.edit', 'bookings.confirm',
+        'bookings.cancel', 'quotes.view', 'quotes.create', 'drivers.view', 'drivers.manage', 'drivers.assign',
+        'rides.view', 'rides.manage', 'customers.view', 'customers.create', 'customers.edit', 'leads.view',
+        'leads.create', 'leads.edit', 'leads.assign', 'payments.view', 'reports.view', 'notifications.view',
+        'branches.view', 'inspection.view', 'inspection.manage', 'inspection.verify', 'kyc.view', 'kyc.verify',
+        'vehicle.documents',
+      ],
+      isSystem: true,
+    },
+    {
+      name: 'Fleet Manager',
+      description: 'Fleet, drivers, dispatch and ride operations',
+      permissions: [
+        'vehicles.view', 'vehicles.manage', 'drivers.view', 'drivers.manage', 'drivers.assign', 'rides.view',
+        'rides.manage', 'bookings.view', 'notifications.view', 'branches.view', 'inspection.view',
+        'inspection.manage', 'inspection.verify', 'vehicle.documents', 'driver.payroll',
+      ],
+      isSystem: true,
+    },
+    {
+      name: 'Booking Agent',
+      description: 'Reservations, quotes and customer booking support',
+      permissions: [
+        'bookings.view', 'bookings.create', 'bookings.edit', 'bookings.confirm', 'bookings.cancel', 'quotes.view',
+        'quotes.create', 'customers.view', 'customers.create', 'vehicles.view', 'drivers.view', 'notifications.view',
+        'branches.view', 'inspection.view', 'inspection.manage', 'inspection.verify', 'kyc.view',
+      ],
+      isSystem: true,
+    },
+    {
+      name: 'Dispatcher',
+      description: 'Live dispatch, driver assignment and ride execution',
+      permissions: [
+        'bookings.view', 'bookings.edit', 'drivers.view', 'drivers.assign', 'rides.view', 'rides.manage',
+        'vehicles.view', 'notifications.view', 'branches.view', 'inspection.view', 'inspection.verify',
+      ],
+      isSystem: true,
+    },
+    {
+      name: 'Accountant',
+      description: 'Payments, invoices, refunds and financial reporting',
+      permissions: [
+        'payments.view', 'payments.manage', 'payments.refund', 'invoices.view', 'invoices.create', 'invoices.manage',
+        'reports.view', 'reports.export', 'finance.manage', 'customers.view', 'bookings.view', 'notifications.view',
+        'branches.view', 'driver.payroll',
+      ],
+      isSystem: true,
+    },
+    {
+      name: 'Sales Executive',
+      description: 'Sales representative portal: leads, customers, quotes and fleet availability',
+      permissions: [
+        'leads.view', 'leads.create', 'leads.edit', 'leads.assign', 'customers.view', 'customers.create',
+        'customers.edit', 'bookings.view', 'bookings.create', 'quotes.view', 'quotes.create', 'vehicles.view',
+        'drivers.view', 'rides.view', 'notifications.view', 'branches.view',
+      ],
+      isSystem: true,
+    },
+    {
+      name: 'Finance Manager',
+      description: 'SaaS billing, invoices and financial reporting',
+      permissions: [
+        'payments.view', 'payments.manage', 'invoices.view', 'invoices.create', 'invoices.manage', 'reports.view',
+        'reports.export', 'finance.manage', 'notifications.view', 'branches.view',
+      ],
+      isSystem: true,
+    },
   ];
 
   const roleMap = {};
@@ -341,6 +434,7 @@ async function seedDemoTenant() {
       address: `Sector ${i + 1}, HSR Layout, Bengaluru`,
       licenseNumber: d.license,
       licenseType: 'Commercial Light & Heavy Vehicle',
+      licenseClass: 'MCWG, LMV/HMV',
       licenseExpiry: new Date(Date.now() + 720 * 86400000),
       drivingExperienceYears: d.exp,
       preferredShift: i % 2 === 0 ? 'Day Shift (06:00 - 18:00)' : 'Night Shift (18:00 - 06:00)',

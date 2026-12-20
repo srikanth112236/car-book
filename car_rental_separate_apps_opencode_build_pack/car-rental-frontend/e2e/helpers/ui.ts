@@ -25,7 +25,9 @@ export async function staffLogin(page: Page, role: Exclude<Role, 'customer'>) {
         ? /\/superadmin\/payouts-settlements/
         : role === 'driver'
           ? /\/driver\/duty/
-          : role === 'partner'
+          : role === 'vendor'
+            ? /\/vendor\/dashboard/
+            : role === 'partner'
             ? /\/partner\/dashboard/
             : role === 'support'
               ? /\/support\/workspace/
@@ -36,8 +38,21 @@ export async function staffLogin(page: Page, role: Exclude<Role, 'customer'>) {
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await page.goto('/login');
-    await page.locator('#email').fill(creds.email);
-    await page.locator('#password').fill(creds.password);
+    // Hydration can swap the form node mid-fill; retry the fill with a short
+    // timeout instead of burning the whole test timeout on a detached node.
+    const fillWithRetry = async (selector: string, value: string) => {
+      for (let i = 0; i < 3; i += 1) {
+        try {
+          await page.locator(selector).fill(value, { timeout: 8_000 });
+          return;
+        } catch {
+          await page.waitForTimeout(500);
+        }
+      }
+      await page.locator(selector).fill(value, { timeout: 15_000 });
+    };
+    await fillWithRetry('#email', creds.email);
+    await fillWithRetry('#password', creds.password);
     await page.getByRole('button', { name: /sign in/i }).click();
     try {
       // Multi-workspace identities whose password matches several tenants land

@@ -1,0 +1,165 @@
+{
+  "version": 1,
+  "name": "WheelHouse marketplace continuous quality gate",
+  "frontendRoot": "car-rental-frontend",
+  "backendRoot": "car-rental-backend",
+  "fileSize": {
+    "maxLines": 800,
+    "globs": [
+      "car-rental-frontend/src/features/public/pages/Marketplace*.tsx",
+      "car-rental-frontend/src/features/public/components/marketplace/**/*.tsx",
+      "car-rental-frontend/src/features/marketplace/**/*.tsx"
+    ],
+    "grandfathered": {
+      "car-rental-frontend/src/features/public/pages/MarketplacePage.tsx": 2357,
+      "car-rental-frontend/src/features/public/pages/MarketplaceListingPage.tsx": 1300
+    },
+    "notes": "Two legacy marketplace pages exceed 800 lines. They are grandfathered at their Phase 10 line count and may only shrink; split before adding lines."
+  },
+  "noNativeControls": {
+    "globs": [
+      "car-rental-frontend/src/features/public/pages/Marketplace*.tsx",
+      "car-rental-frontend/src/features/public/components/marketplace/**/*.tsx"
+    ],
+    "forbidden": [
+      "<select\\b",
+      "<input\\b[^>]*\\btype\\s*=\\s*[\"'](?:date|datetime-local)[\"']"
+    ],
+    "notes": "Public marketplace surfaces use the marketplace ui-kit; global header locale/currency controls live outside the marketplace kit."
+  },
+  "accessibleContracts": [
+    {
+      "file": "car-rental-frontend/src/features/public/pages/MarketplacePage.tsx",
+      "snippets": [
+        "Rent from verified partners",
+        "Search cars, buses",
+        "Show filters",
+        "Price applied",
+        "Compare vehicles",
+        "Area map",
+        "All sellers",
+        "View all"
+      ]
+    },
+    {
+      "file": "car-rental-frontend/src/features/public/components/marketplace/ui-kit.tsx",
+      "snippets": ["Pick dates", "Done"]
+    },
+    {
+      "file": "car-rental-frontend/src/features/public/pages/MarketplaceListingPage.tsx",
+      "snippets": ["Image preview", "Seller profile"]
+    },
+    {
+      "file": "car-rental-frontend/src/features/public/components/marketplace/BookingDetail.tsx",
+      "snippets": ["Price breakdown"]
+    },
+    {
+      "file": "car-rental-frontend/src/features/public/components/marketplace/FxIndicativeNote.tsx",
+      "snippets": ["fx-indicative-note"]
+    }
+  ],
+  "routes": {
+    "file": "car-rental-frontend/src/app/router.tsx",
+    "required": [
+      "t/:slug/marketplace",
+      "t/:slug/marketplace/:id",
+      "t/:slug/marketplace/rides/:id",
+      "marketplace/booking",
+      "marketplace/rides/:id",
+      "marketplace/analytics",
+      "marketplace/saved-searches",
+      "marketplace/report"
+    ]
+  },
+  "backend": {
+    "guardSpec": "car-rental-backend/src/marketplace/marketplace-guard-coverage.spec.ts",
+    "guardFile": "car-rental-backend/src/common/guards/marketplace-capability.guard.ts",
+    "capabilityFiles": [
+      "car-rental-backend/src/common/access/marketplace-capabilities.ts"
+    ],
+    "systemRoleFiles": [
+      "car-rental-backend/src/roles/system-role-definitions.ts",
+      "car-rental-backend/src/roles/system-role-sync.spec.ts"
+    ],
+    "systemRoleMarkers": [
+      "SYSTEM_ROLE_DEFINITIONS",
+      "Vendor Staff",
+      "toHaveLength(12)"
+    ],
+    "requiredControllers": [
+      "MarketplaceController",
+      "MarketplaceListingsController",
+      "MarketplaceSellerBookingsController",
+      "MarketplaceSettlementsController",
+      "MarketplaceTrustController",
+      "MarketplaceRidesController",
+      "MarketplacePoolController",
+      "MarketplaceEnterpriseController"
+    ],
+    "canonicalRoles": [
+      "SUPERADMIN",
+      "SUPPORT_ENGINEER",
+      "BILLING_MANAGER",
+      "SALES_PARTNER",
+      "TENANT_ADMIN",
+      "STAFF",
+      "SALES_EXECUTIVE",
+      "SALES_REP",
+      "DRIVER",
+      "CUSTOMER",
+      "VENDOR_ADMIN",
+      "VENDOR_STAFF"
+    ]
+  },
+  "seed": {
+    "file": "car-rental-backend/scripts/seed-demo-user.js",
+    "marketplaceSeed": "car-rental-backend/scripts/seed-marketplace.js",
+    "requiredRoles": [
+      "Admin",
+      "Vendor Admin",
+      "Vendor Staff",
+      "Customer",
+      "Driver",
+      "Branch Manager",
+      "Fleet Manager",
+      "Booking Agent",
+      "Dispatcher",
+      "Accountant",
+      "Sales Executive",
+      "Finance Manager"
+    ]
+  },
+  "workflows": [
+    "../.github/workflows/ci.yml",
+    "../.github/workflows/quality-gate.yml"
+  ],
+  "docs": [
+    "docs/QUALITY-GATE.md",
+    "docs/MARKETPLACE-E2E-MATRIX.md",
+    "docs/MARKETPLACE-LAUNCH-GATES.md"
+  ],
+  "e2e": {
+    "globs": [
+      "ui-marketplace-quality.spec.ts",
+      "ui-marketplace*.spec.ts",
+      "ui-fx-i18n.spec.ts",
+      "api-marketplace.spec.ts",
+      "api-production-readiness.spec.ts",
+      "ui-delivery*.spec.ts"
+    ]
+  },
+  "deliveryQuality": {
+    "specGlob": "ui-delivery*.spec.ts",
+    "multiContextSpec": "ui-delivery-multi-context.spec.ts",
+    "manualTourSpec": "manual-delivery-multi-context-tour.spec.ts",
+    "bundleBudgetScript": "car-rental-frontend/scripts/check-bundle-budget.mjs",
+    "tourScreenshotDir": "test-results/delivery-tour"
+  },
+  "runtime": {
+    "defaultApiBase": "http://localhost:4100/api/v1",
+    "demoCompanyId": "comp_demo_seed01",
+    "demoStorefrontSlug": "demo-city-rentals",
+    "tenantEmail": "demo@gmail.com",
+    "tenantPassword": "VedaOwner#2026!"
+  }
+}

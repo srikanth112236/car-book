@@ -78,4 +78,57 @@ describe('OutboxService', () => {
       NotFoundException,
     );
   });
+
+  it('lists tenants with cooldown-eligible dead event rows', async () => {
+    const cutoff = new Date('2026-12-20T09:30:00.000Z');
+    const events = {
+      distinct: jest.fn().mockResolvedValue(['comp_b', 'comp_a', 'comp_a', ' ', null]),
+    };
+    const companies = await makeService(events).deadCompanyIds(cutoff);
+    expect(companies).toEqual(['comp_a', 'comp_b']);
+    expect(events.distinct).toHaveBeenCalledWith('companyId', {
+      status: 'dead',
+      deadLetteredAt: { $lte: cutoff },
+    });
+  });
+
+  it('replays only cooldown-eligible dead events and counts guarded rewrites', async () => {
+    const cutoff = new Date('2026-12-20T09:30:00.000Z');
+    const rows = [
+      { _id: 'e1', eventId: 'evt-1', companyId: 'comp_test', status: 'dead' },
+      { _id: 'e2', eventId: 'evt-2', companyId: 'comp_test', status: 'dead' },
+    ];
+    const chain = {
+      sort: jest.fn(() => chain),
+      limit: jest.fn(() => chain),
+      lean: jest.fn(async () => rows),
+    };
+    const events = {
+      find: jest.fn(() => chain),
+      updateOne: jest
+        .fn()
+        .mockResolvedValueOnce({ matchedCount: 1, modifiedCount: 1 })
+        .mockResolvedValueOnce({ matchedCount: 0, modifiedCount: 0 }),
+    };
+    const result = await makeService(events).replayDeadBefore('comp_test', cutoff, 500);
+    expect(result).toEqual({ replayed: 1, scanned: 2 });
+    expect(events.find).toHaveBeenCalledWith({
+      companyId: 'comp_test',
+      status: 'dead',
+      deadLetteredAt: { $lte: cutoff },
+    });
+    // Limit is clamped to the registry maximum (200).
+    expect(chain.limit).toHaveBeenCalledWith(200);
+    expect(events.updateOne.mock.calls[0][0]).toEqual({
+      _id: 'e1',
+      companyId: 'comp_test',
+      status: 'dead',
+    });
+    expect(events.updateOne.mock.calls[0][1].$set).toMatchObject({
+      status: 'pending',
+      attempts: 0,
+      error: undefined,
+      deadLetteredAt: undefined,
+    });
+  });
 });

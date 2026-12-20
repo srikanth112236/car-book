@@ -18,6 +18,8 @@ export interface AuthUser {
   mfaEnabled?: boolean;
   driverId?: string;
   customerId?: string;
+  sellerId?: string;
+  isVendor?: boolean;
   isDriver?: boolean;
   isCustomer?: boolean;
 }

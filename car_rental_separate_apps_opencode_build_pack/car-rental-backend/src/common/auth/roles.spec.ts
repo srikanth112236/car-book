@@ -7,6 +7,8 @@ describe('canonical roles', () => {
     expect(normalizeRole('SUPPORT')).toBe('SUPPORT_ENGINEER');
     expect(normalizeRole('SALES')).toBe('SALES_EXECUTIVE');
     expect(normalizeRole('SALES_REP')).toBe('SALES_REP');
+    expect(normalizeRole('VENDOR')).toBe('VENDOR_ADMIN');
+    expect(normalizeRole('Vendor Staff')).toBe('VENDOR_STAFF');
   });
 
   it('treats platform identities separately', () => {
@@ -25,6 +27,8 @@ describe('canonical roles', () => {
     expect(landingForRole('CUSTOMER')).toBe('/customer/dashboard');
     expect(landingForRole('SALES_EXECUTIVE')).toBe('/sales/dashboard');
     expect(landingForRole('TENANT_ADMIN')).toBe('/admin/dashboard');
+    expect(landingForRole('VENDOR_ADMIN')).toBe('/vendor/dashboard');
+    expect(landingForRole('VENDOR_STAFF')).toBe('/vendor/bookings');
   });
 
   it('recognises platform accounts by workspace, not by role label', () => {

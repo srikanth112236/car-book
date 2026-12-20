@@ -1,5 +1,5 @@
 export const PLATFORM_ROLES = ['SUPERADMIN', 'SUPPORT_ENGINEER', 'BILLING_MANAGER', 'SALES_PARTNER'] as const;
-export const TENANT_ROLES = ['TENANT_ADMIN', 'STAFF', 'SALES_EXECUTIVE', 'SALES_REP', 'DRIVER', 'CUSTOMER'] as const;
+export const TENANT_ROLES = ['TENANT_ADMIN', 'STAFF', 'SALES_EXECUTIVE', 'SALES_REP', 'DRIVER', 'CUSTOMER', 'VENDOR_ADMIN', 'VENDOR_STAFF'] as const;
 export type Role = (typeof PLATFORM_ROLES)[number] | (typeof TENANT_ROLES)[number];
 
 const ALIASES: Record<string, Role> = {
@@ -8,6 +8,7 @@ const ALIASES: Record<string, Role> = {
   SALES: 'SALES_EXECUTIVE', SALESEXECUTIVE: 'SALES_EXECUTIVE', SALESREP: 'SALES_REP',
   SUPPORT: 'SUPPORT_ENGINEER', BILLING: 'BILLING_MANAGER', BILLINGMANAGER: 'BILLING_MANAGER',
   DRIVER: 'DRIVER', CUSTOMER: 'CUSTOMER', STAFF: 'STAFF',
+  VENDOR: 'VENDOR_ADMIN', VENDORADMIN: 'VENDOR_ADMIN', VENDORSTAFF: 'VENDOR_STAFF', SELLER: 'VENDOR_ADMIN',
 };
 
 export function normalizeRole(value?: string | null, isPlatformSuperAdmin = false): Role {
@@ -36,6 +37,8 @@ export function landingForRole(value?: string | null, isPlatformSuperAdmin = fal
   if (role === 'SALES_PARTNER') return '/partner/dashboard';
   if (role === 'DRIVER') return '/driver/duty';
   if (role === 'CUSTOMER') return '/customer/dashboard';
+  if (role === 'VENDOR_ADMIN') return '/vendor/dashboard';
+  if (role === 'VENDOR_STAFF') return '/vendor/bookings';
   if (role === 'SALES_EXECUTIVE' || role === 'SALES_REP') return '/sales/dashboard';
   return '/admin/dashboard';
 }

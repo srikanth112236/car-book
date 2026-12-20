@@ -26,6 +26,9 @@ import { CustomerSubscription, CustomerSubscriptionSchema } from '../subscriptio
 import { Role, RoleSchema } from '../roles/schemas/role.schema';
 import { Offer, OfferSchema } from '../finance/schemas/offer.schema';
 import { Referral, ReferralSchema } from '../rewards/schemas/referral.schema';
+import { MarketplaceSeller, MarketplaceSellerSchema } from '../marketplace/schemas/marketplace-seller.schema';
+import { MarketplaceLedgerEntry, MarketplaceLedgerEntrySchema } from '../marketplace/schemas/marketplace-ledger-entry.schema';
+import { MarketplaceDisputeCase, MarketplaceDisputeCaseSchema } from '../marketplace/schemas/marketplace-dispute-case.schema';
 import { ExportService } from './export.service';
 import { ExportController } from './export.controller';
 import { CounterService } from '../common/utils/counter.service';
@@ -59,6 +62,9 @@ import { UploadsModule } from '../uploads/uploads.module';
       { name: Role.name, schema: RoleSchema },
       { name: Offer.name, schema: OfferSchema },
       { name: Referral.name, schema: ReferralSchema },
+      { name: MarketplaceSeller.name, schema: MarketplaceSellerSchema },
+      { name: MarketplaceLedgerEntry.name, schema: MarketplaceLedgerEntrySchema },
+      { name: MarketplaceDisputeCase.name, schema: MarketplaceDisputeCaseSchema },
       { name: TenantApiKey.name, schema: TenantApiKeySchema },
       { name: TenantWebhook.name, schema: TenantWebhookSchema },
       { name: ExportJob.name, schema: ExportJobSchema },

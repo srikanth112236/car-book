@@ -1,7 +1,12 @@
-import { Body, Controller, Get, Param, Patch, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Req, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { InspectionsService, InspectionSubmission } from './inspections.service';
+import {
+  InspectionsService,
+  InspectionSubmission,
+  SelfDriveInspectionInput,
+  SelfDriveSignInput,
+} from './inspections.service';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/auth.decorators';
 import { RequireFeature } from '../common/decorators/feature.decorator';
@@ -124,6 +129,42 @@ export class InspectionsController {
     @Body() dto: { invoiceId: string },
   ) {
     return this.inspections.linkDamageInvoice(u, id, dto?.invoiceId);
+  }
+
+  @RequirePermissions('inspection.manage')
+  @Post('self-drive/photo')
+  @UseInterceptors(FileInterceptor('photo', { limits: { fileSize: 8 * 1024 * 1024 } }))
+  uploadSelfDrivePhoto(
+    @CurrentUser() u: AuthUser,
+    @UploadedFile() file: Express.Multer.File | undefined,
+  ) {
+    return this.inspections.uploadSelfDrivePhoto(file, u.companyId);
+  }
+
+  @RequirePermissions('inspection.manage')
+  @Post('self-drive')
+  submitSelfDrive(@CurrentUser() u: AuthUser, @Body() dto: SelfDriveInspectionInput) {
+    return this.inspections.submitSelfDriveInspection(u, dto);
+  }
+
+  @RequirePermissions('inspection.verify')
+  @Post(':id/self-drive/sign')
+  signSelfDrive(
+    @CurrentUser() u: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: SelfDriveSignInput,
+    @Req() req?: any,
+  ) {
+    return this.inspections.signSelfDriveHandover(u, id, dto || {}, {
+      ip: req?.ip,
+      userAgent: req?.headers?.['user-agent'],
+    });
+  }
+
+  @RequirePermissions('inspection.view')
+  @Get(':id/self-drive')
+  getSelfDrive(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.inspections.getSelfDriveStatus(u, id);
   }
 
   @RequirePermissions('inspection.view')

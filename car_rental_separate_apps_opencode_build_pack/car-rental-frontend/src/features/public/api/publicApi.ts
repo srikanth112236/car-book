@@ -38,6 +38,136 @@ async function publicRequest<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const publicApi = {
+  listMarketplace: (
+    params: {
+      companyId?: string;
+      city?: string;
+      origin?: string;
+      destination?: string;
+      passengers?: number;
+      assetClass?: string;
+      from?: string;
+      to?: string;
+      minPrice?: number;
+      maxPrice?: number;
+      sellerType?: string;
+      duration?: string;
+      page?: number;
+      limit?: number;
+      oneWay?: string;
+      instantBook?: string;
+      pincode?: string;
+      lat?: number;
+      lng?: number;
+      radiusKm?: number;
+      priceUnit?: string;
+      allIn?: string;
+      rcVerified?: string;
+      zeroDeposit?: string;
+      freeCancellation?: string;
+      liveGps?: string;
+    } = {},
+  ) => {
+    const query = new URLSearchParams();
+    query.set('companyId', params.companyId || PUBLIC_COMPANY_ID);
+    for (const [key, value] of Object.entries(params)) {
+      if (key !== 'companyId' && value !== undefined && value !== '') query.set(key, String(value));
+    }
+    return publicRequest<any>(`/public/marketplace/listings?${query}`);
+  },
+  /** Chunk 1.3: nearest PIN lookup for "Near me" (straight-line centroid; labelled approximate). */
+  marketplaceNearbyPincodes: (params: { lat: number; lng: number; radiusKm?: number; limit?: number; strategy?: 'geo' | 'h3' }) => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== null && String(value) !== '') query.set(key, String(value));
+    }
+    return publicRequest<any>(`/public/marketplace/geo/pincodes/near?${query.toString()}`);
+  },
+  getMarketplaceListing: (id: string) =>
+    publicRequest<any>(`/public/marketplace/listings/${encodeURIComponent(id)}`),
+  marketplaceStorefront: (slug: string) =>
+    publicRequest<any>(`/public/marketplace/storefront/${encodeURIComponent(slug)}`),
+  marketplaceRides: (params: { companyId?: string; origin?: string; destination?: string; date?: string; passengers?: number } = {}) => {
+    const query = new URLSearchParams();
+    query.set('companyId', params.companyId || PUBLIC_COMPANY_ID);
+    for (const [key, value] of Object.entries(params)) {
+      if (key !== 'companyId' && value !== undefined && value !== '') query.set(key, String(value));
+    }
+    return publicRequest<{ rows: any[]; total: number }>(`/public/marketplace/rides?${query.toString()}`);
+  },
+  getMarketplaceRide: (id: string) =>
+    publicRequest<any>(`/public/marketplace/rides/${encodeURIComponent(id)}`),
+  bookMarketplaceRide: (
+    id: string,
+    body: {
+      seats: number;
+      customer: { name: string; phone: string; email?: string };
+      extras?: string[];
+      notes?: string;
+      consent: boolean;
+    },
+  ) => publicRequest<any>(`/public/marketplace/rides/${encodeURIComponent(id)}/book`, { method: 'POST', body: JSON.stringify(body) }),
+  lookupMarketplaceBooking: (body: { bookingNumber: string; phone: string }) =>
+    publicRequest<any>(`/public/marketplace/bookings/lookup`, { method: 'POST', body: JSON.stringify(body) }),
+  getMarketplaceMessages: (bookingNumber: string, phone: string) =>
+    publicRequest<any>(`/public/marketplace/bookings/messages/list`, {
+      method: 'POST',
+      body: JSON.stringify({ bookingNumber, phone }),
+    }),
+  sendMarketplaceMessage: (body: { bookingNumber: string; phone: string; message: string }) =>
+    publicRequest<any>(`/public/marketplace/bookings/messages/send`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  cancelMarketplaceBookingPublic: (body: { bookingNumber: string; phone: string; reason?: string }) =>
+    publicRequest<any>(`/public/marketplace/bookings/cancel`, { method: 'POST', body: JSON.stringify(body) }),
+  listMarketplaceCategories: () => publicRequest<any[]>(`/public/marketplace/categories`),
+  marketplaceSegments: (companyId?: string) =>
+    publicRequest<any[]>(`/public/marketplace/segments?companyId=${encodeURIComponent(companyId || PUBLIC_COMPANY_ID)}`),
+  marketplaceFacets: (companyId?: string, filters: Record<string, any> = {}) => {
+    const query = new URLSearchParams();
+    query.set('companyId', companyId || PUBLIC_COMPANY_ID);
+    for (const [key, value] of Object.entries(filters)) {
+      if (value !== undefined && value !== null && value !== '') query.set(key, String(value));
+    }
+    return publicRequest<any>(`/public/marketplace/facets?${query.toString()}`);
+  },
+  marketplaceSuggest: (q: string, companyId?: string) =>
+    publicRequest<any>(
+      `/public/marketplace/suggest?q=${encodeURIComponent(q)}&companyId=${encodeURIComponent(companyId || PUBLIC_COMPANY_ID)}`,
+    ),
+  marketplacePincodes: (
+    params: { q?: string; state?: string; district?: string; areaType?: 'urban' | 'semi-urban' | 'rural'; limit?: number; page?: number } = {},
+  ) => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== null && value !== '') query.set(key, String(value));
+    }
+    const suffix = query.toString();
+    return publicRequest<any>(`/public/marketplace/pincodes${suffix ? `?${suffix}` : ''}`);
+  },
+  marketplaceLocations: (
+    params: { companyId?: string; country?: string; state?: string; q?: string; limit?: number } = {},
+  ) => {
+    const query = new URLSearchParams();
+    if (params.companyId) query.set('companyId', params.companyId);
+    if (params.country) query.set('country', params.country);
+    if (params.state) query.set('state', params.state);
+    if (params.q) query.set('q', params.q);
+    if (params.limit) query.set('limit', String(params.limit));
+    const suffix = query.toString();
+    return publicRequest<any>(`/public/marketplace/locations${suffix ? `?${suffix}` : ''}`);
+  },
+  quoteMarketplace: (body: { listingId: string; from: string; to: string; withDriver?: boolean; oneWay?: boolean; dropOff?: string }) =>
+    publicRequest<any>(`/public/marketplace/quote`, { method: 'POST', body: JSON.stringify(body) }),
+  bookMarketplace: (body: {
+    quoteToken: string;
+    customer: { name: string; phone: string; email?: string };
+    consent: boolean;
+    marketingConsent?: boolean;
+    notes?: string;
+    tripDetails?: Record<string, any>;
+  }) => publicRequest<any>(`/public/marketplace/bookings`, { method: 'POST', body: JSON.stringify(body) }),
   listBlogs: (params: { category?: string; q?: string; limit?: number } = {}) => {
     const query = new URLSearchParams();
     if (params.category && params.category !== 'All') query.set('category', params.category);

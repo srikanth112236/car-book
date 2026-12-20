@@ -16,6 +16,9 @@ export const TENANT_ROLES = [
   'SALES_REP',
   'DRIVER',
   'CUSTOMER',
+  // Marketplace seller workspace roles (tenant seller, sub-vendor or independent).
+  'VENDOR_ADMIN',
+  'VENDOR_STAFF',
 ] as const;
 
 export type PlatformRole = (typeof PLATFORM_ROLES)[number];
@@ -37,6 +40,10 @@ const ALIASES: Record<string, CanonicalRole> = {
   DRIVER: 'DRIVER',
   CUSTOMER: 'CUSTOMER',
   STAFF: 'STAFF',
+  VENDOR: 'VENDOR_ADMIN',
+  VENDORADMIN: 'VENDOR_ADMIN',
+  VENDORSTAFF: 'VENDOR_STAFF',
+  SELLER: 'VENDOR_ADMIN',
 };
 
 export function normalizeRole(value?: string | null, isPlatformSuperAdmin = false): CanonicalRole {
@@ -107,6 +114,8 @@ export function landingForRole(value?: string | null, isPlatformSuperAdmin = fal
   if (role === 'SALES_PARTNER') return '/partner/dashboard';
   if (role === 'DRIVER') return '/driver/duty';
   if (role === 'CUSTOMER') return '/customer/dashboard';
+  if (role === 'VENDOR_ADMIN') return '/vendor/dashboard';
+  if (role === 'VENDOR_STAFF') return '/vendor/bookings';
   if (role === 'SALES_EXECUTIVE' || role === 'SALES_REP') return '/sales/dashboard';
   return '/admin/dashboard';
 }

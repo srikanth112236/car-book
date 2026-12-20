@@ -59,6 +59,31 @@ const DriversPage = lazy(() => import('@/features/drivers/pages/DriversPage').th
 const DriverDetailPage = lazy(() => import('@/features/drivers/pages/DriverDetailPage').then((m) => ({ default: m.DriverDetailPage })));
 const DispatchBoardPage = lazy(() => import('@/features/operations/pages/DispatchBoardPage').then((m) => ({ default: m.DispatchBoardPage })));
 const RelayDispatchPage = lazy(() => import('@/features/relay/pages/RelayDispatchPage').then((m) => ({ default: m.RelayDispatchPage })));
+const DeliveryLiveOpsPage = lazy(() =>
+  import('@/features/delivery-admin/pages/DeliveryLiveOpsPage').then((m) => ({
+    default: m.DeliveryLiveOpsPage,
+  })),
+);
+const DeliveryObservabilityPage = lazy(() =>
+  import('@/features/delivery-admin/pages/DeliveryObservabilityPage').then((m) => ({
+    default: m.DeliveryObservabilityPage,
+  })),
+);
+const RiderDirectoryPage = lazy(() =>
+  import('@/features/delivery-admin/pages/RiderDirectoryPage').then((m) => ({
+    default: m.RiderDirectoryPage,
+  })),
+);
+const RiderPlansAdminPage = lazy(() =>
+  import('@/features/delivery-admin/pages/RiderPlansAdminPage').then((m) => ({
+    default: m.RiderPlansAdminPage,
+  })),
+);
+const RiderPayoutsAdminPage = lazy(() =>
+  import('@/features/delivery-admin/pages/RiderPayoutsAdminPage').then((m) => ({
+    default: m.RiderPayoutsAdminPage,
+  })),
+);
 const PaymentsPage = lazy(() => import('@/features/finance/pages/PaymentsPage').then((m) => ({ default: m.PaymentsPage })));
 const ReconciliationPage = lazy(() => import('@/features/finance/pages/ReconciliationPage').then((m) => ({ default: m.ReconciliationPage })));
 const GstReconciliationPage = lazy(() => import('@/features/finance/pages/GstReconciliationPage').then((m) => ({ default: m.GstReconciliationPage })));
@@ -93,6 +118,16 @@ import { PortalGuard } from '@/features/customer-portal/components/PortalGuard';
 const PortalLoginPage = lazy(() => import('@/features/customer-portal/pages/PortalLoginPage').then((m) => ({ default: m.PortalLoginPage })));
 const PortalDashboardPage = lazy(() => import('@/features/customer-portal/pages/PortalDashboardPage').then((m) => ({ default: m.PortalDashboardPage })));
 const PortalBookingsPage = lazy(() => import('@/features/customer-portal/pages/PortalBookingsPage').then((m) => ({ default: m.PortalBookingsPage })));
+const PortalMarketplacePage = lazy(() => import('@/features/customer-portal/pages/PortalMarketplacePage').then((m) => ({ default: m.PortalMarketplacePage })));
+const PortalMarketplaceBookingPage = lazy(() =>
+  import('@/features/customer-portal/pages/PortalMarketplaceBookingPage').then((m) => ({ default: m.PortalMarketplaceBookingPage })),
+);
+const PortalMarketplaceAnalyticsPage = lazy(() =>
+  import('@/features/customer-portal/pages/PortalMarketplaceAnalyticsPage').then((m) => ({ default: m.PortalMarketplaceAnalyticsPage })),
+);
+const PortalSavedSearchesPage = lazy(() =>
+  import('@/features/customer-portal/pages/PortalSavedSearchesPage').then((m) => ({ default: m.PortalSavedSearchesPage })),
+);
 const PortalBookingDetailPage = lazy(() => import('@/features/customer-portal/pages/PortalBookingDetailPage').then((m) => ({ default: m.PortalBookingDetailPage })));
 const PortalHandoverPage = lazy(() => import('@/features/customer-portal/pages/PortalHandoverPage').then((m) => ({ default: m.PortalHandoverPage })));
 const PortalInvoicesPage = lazy(() => import('@/features/customer-portal/pages/PortalMoneyPages').then((m) => ({ default: m.PortalInvoicesPage })));
@@ -110,9 +145,58 @@ const PortalBookPage = lazy(() => import('@/features/customer-portal/pages/Porta
 const DashboardPage = lazy(() => import('@/features/dashboard/pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
 const CommandCenterPage = lazy(() => import('@/features/operations/pages/CommandCenterPage').then((m) => ({ default: m.CommandCenterPage })));
 import { PublicLayout } from '@/features/public/layouts/PublicLayout';
+const PublicDeliveryBookingPage = lazy(() =>
+  import('@/features/public/pages/DeliveryBookingPage').then((m) => ({ default: m.DeliveryBookingPage })),
+);
+const PublicDeliveryTrackingPage = lazy(() =>
+  import('@/features/public/pages/DeliveryTrackingPage').then((m) => ({ default: m.DeliveryTrackingPage })),
+);
+const RiderJobFlowPage = lazy(() =>
+  import('@/features/rider/pages/RiderJobFlowPage').then((m) => ({ default: m.RiderJobFlowPage })),
+);
+const RiderAppShell = lazy(() =>
+  import('@/features/rider/components/RiderAppShell').then((m) => ({ default: m.RiderAppShell })),
+);
+const RiderHomePage = lazy(() =>
+  import('@/features/rider/pages/RiderHomePage').then((m) => ({ default: m.RiderHomePage })),
+);
+const RiderEarningsPage = lazy(() =>
+  import('@/features/rider/pages/RiderEarningsPage').then((m) => ({ default: m.RiderEarningsPage })),
+);
+const RiderPlanPage = lazy(() =>
+  import('@/features/rider/pages/RiderPlanPage').then((m) => ({ default: m.RiderPlanPage })),
+);
+const RiderShiftPage = lazy(() =>
+  import('@/features/rider/pages/RiderShiftPage').then((m) => ({ default: m.RiderShiftPage })),
+);
+const RiderDocumentsPage = lazy(() =>
+  import('@/features/rider/pages/RiderDocumentsPage').then((m) => ({ default: m.RiderDocumentsPage })),
+);
+const RiderInboxPage = lazy(() =>
+  import('@/features/rider/pages/RiderInboxPage').then((m) => ({ default: m.RiderInboxPage })),
+);
+const RiderSupportPage = lazy(() =>
+  import('@/features/rider/pages/RiderSupportPage').then((m) => ({ default: m.RiderSupportPage })),
+);
 const PublicHomePage = lazy(() => import('@/features/public/pages/HomePage').then((m) => ({ default: m.HomePage })));
 const PublicServicesPage = lazy(() => import('@/features/public/pages/ServicesPage').then((m) => ({ default: m.ServicesPage })));
 const PublicFleetPage = lazy(() => import('@/features/public/pages/FleetPage').then((m) => ({ default: m.FleetPage })));
+const PublicMarketplacePage = lazy(() => import('@/features/public/pages/MarketplacePage').then((m) => ({ default: m.MarketplacePage })));
+const PublicMarketplaceListingPage = lazy(() =>
+  import('@/features/public/pages/MarketplaceListingPage').then((m) => ({ default: m.MarketplaceListingPage })),
+);
+const PublicMarketplaceRidePage = lazy(() =>
+  import('@/features/public/pages/MarketplaceRidePage').then((m) => ({ default: m.MarketplaceRidePage })),
+);
+const PublicMarketplaceBookingPage = lazy(() =>
+  import('@/features/public/pages/MarketplaceBookingPage').then((m) => ({ default: m.MarketplaceBookingPage })),
+);
+const PublicMarketplaceReviewPage = lazy(() =>
+  import('@/features/public/pages/MarketplaceReviewPage').then((m) => ({ default: m.MarketplaceReviewPage })),
+);
+const PublicMarketplaceDisputePage = lazy(() =>
+  import('@/features/public/pages/MarketplaceDisputePage').then((m) => ({ default: m.MarketplaceDisputePage })),
+);
 const PublicBookingPage = lazy(() => import('@/features/public/pages/PublicBookingPage').then((m) => ({ default: m.PublicBookingPage })));
 const CataloguePage = lazy(() => import('@/features/superadmin/CataloguePage').then((m) => ({ default: m.CataloguePage })));
 const SuperadminGovernancePage = lazy(() => import('@/features/superadmin/SuperadminGovernancePage').then((m) => ({ default: m.SuperadminGovernancePage })));
@@ -304,6 +388,91 @@ const PartnerRegisterPage = lazy(() =>
     default: m.PartnerRegisterPage,
   })),
 );
+const VendorDashboardPage = lazy(() =>
+  import(/* webpackChunkName: "vendor-pages" */ '@/features/vendor/pages/VendorDashboardPage').then((m) => ({
+    default: m.VendorDashboardPage,
+  })),
+);
+const VendorListingsPage = lazy(() =>
+  import(/* webpackChunkName: "vendor-pages" */ '@/features/vendor/pages/VendorListingsPage').then((m) => ({
+    default: m.VendorListingsPage,
+  })),
+);
+const VendorRidesPage = lazy(() =>
+  import(/* webpackChunkName: "vendor-pages" */ '@/features/vendor/pages/VendorRidesPage').then((m) => ({
+    default: m.VendorRidesPage,
+  })),
+);
+const VendorProfilePage = lazy(() =>
+  import(/* webpackChunkName: "vendor-pages" */ '@/features/vendor/pages/VendorProfilePage').then((m) => ({
+    default: m.VendorProfilePage,
+  })),
+);
+const VendorBookingsPage = lazy(() =>
+  import(/* webpackChunkName: "vendor-pages" */ '@/features/vendor/pages/VendorBookingsPage').then((m) => ({
+    default: m.VendorBookingsPage,
+  })),
+);
+const VendorBookingDetailPage = lazy(() =>
+  import(/* webpackChunkName: "vendor-pages" */ '@/features/vendor/pages/VendorBookingDetailPage').then((m) => ({
+    default: m.VendorBookingDetailPage,
+  })),
+);
+const VendorPortalPayoutsPage = lazy(() =>
+  import(/* webpackChunkName: "vendor-pages" */ '@/features/vendor/pages/VendorPayoutsPage').then((m) => ({
+    default: m.VendorPayoutsPage,
+  })),
+);
+const VendorDisputesPage = lazy(() =>
+  import(/* webpackChunkName: "vendor-pages" */ '@/features/vendor/pages/VendorDisputesPage').then((m) => ({
+    default: m.VendorDisputesPage,
+  })),
+);
+const VendorReviewsPage = lazy(() =>
+  import(/* webpackChunkName: "vendor-pages" */ '@/features/vendor/pages/VendorReviewsPage').then((m) => ({
+    default: m.VendorReviewsPage,
+  })),
+);
+const AdminMarketplaceSellersPage = lazy(() =>
+  import(/* webpackChunkName: "marketplace-pages" */ '@/features/marketplace/pages/AdminMarketplaceSellersPage').then((m) => ({
+    default: m.AdminMarketplaceSellersPage,
+  })),
+);
+const AdminMarketplaceListingsPage = lazy(() =>
+  import(/* webpackChunkName: "marketplace-pages" */ '@/features/marketplace/pages/AdminMarketplaceListingsPage').then((m) => ({
+    default: m.AdminMarketplaceListingsPage,
+  })),
+);
+const AdminMarketplaceTrustPage = lazy(() =>
+  import(/* webpackChunkName: "marketplace-pages" */ '@/features/marketplace/pages/AdminMarketplaceTrustPage').then((m) => ({
+    default: m.AdminMarketplaceTrustPage,
+  })),
+);
+const AdminMarketplaceAccessPage = lazy(() =>
+  import(/* webpackChunkName: "marketplace-pages" */ '@/features/marketplace/pages/AdminMarketplaceAccessPage').then((m) => ({
+    default: m.AdminMarketplaceAccessPage,
+  })),
+);
+const MarketplaceEnterpriseReportPage = lazy(() =>
+  import(/* webpackChunkName: "marketplace-pages" */ '@/features/marketplace/pages/MarketplaceEnterpriseReportPage').then((m) => ({
+    default: m.MarketplaceEnterpriseReportPage,
+  })),
+);
+const AdminMarketplaceBookingLookupPage = lazy(() =>
+  import(/* webpackChunkName: "marketplace-pages" */ '@/features/marketplace/pages/AdminMarketplaceBookingPage').then((m) => ({
+    default: m.AdminMarketplaceBookingLookupPage,
+  })),
+);
+const AdminMarketplaceBookingDetailPage = lazy(() =>
+  import(/* webpackChunkName: "marketplace-pages" */ '@/features/marketplace/pages/AdminMarketplaceBookingPage').then((m) => ({
+    default: m.AdminMarketplaceBookingDetailPage,
+  })),
+);
+const SellerRegisterPage = lazy(() =>
+  import(/* webpackChunkName: "public-pages" */ '@/features/public/pages/SellerRegisterPage').then((m) => ({
+    default: m.SellerRegisterPage,
+  })),
+);
 const SupportWorkspacePage = lazy(() =>
   import(/* webpackChunkName: "support-pages" */ '@/features/support/SupportWorkspacePage').then((m) => ({
     default: m.SupportWorkspacePage,
@@ -398,6 +567,26 @@ export const router = createBrowserRouter(
   { path: '/403', element: <ForbiddenPage /> },
   { path: '/quotes/view/:id', element: <CustomerQuoteViewPage /> },
   {
+    path: '/rider',
+    element: (
+      <Chunk>
+        <RiderAppShell />
+      </Chunk>
+    ),
+    children: [
+      { index: true, element: <Chunk><RiderHomePage /></Chunk> },
+      { path: 'jobs', element: <Chunk><RiderJobFlowPage /></Chunk> },
+      { path: 'earnings', element: <Chunk><RiderEarningsPage /></Chunk> },
+      { path: 'plan', element: <Chunk><RiderPlanPage /></Chunk> },
+      { path: 'subscription', element: <Chunk><RiderPlanPage /></Chunk> },
+      { path: 'shift', element: <Chunk><RiderShiftPage /></Chunk> },
+      { path: 'documents', element: <Chunk><RiderDocumentsPage /></Chunk> },
+      { path: 'onboarding', element: <Chunk><RiderDocumentsPage /></Chunk> },
+      { path: 'inbox', element: <Chunk><RiderInboxPage /></Chunk> },
+      { path: 'support', element: <Chunk><RiderSupportPage /></Chunk> },
+    ],
+  },
+  {
     path: '/superadmin',
     element: (
       <RequireSuperAdmin>
@@ -432,6 +621,13 @@ export const router = createBrowserRouter(
       { path: 'tenants/:id/360', element: <SuperadminTenant360Page />, handle: { crumb: 'Tenant 360' } },
       { path: 'enterprise-contracts', element: <SuperadminEnterpriseContractsPage />, handle: { crumb: 'Enterprise SLA Contracts' } },
       { path: 'dlt-templates', element: <SuperadminDltTemplatesPage />, handle: { crumb: 'DLT SMS & WhatsApp Templates' } },
+      { path: 'marketplace/sellers', element: <Chunk><AdminMarketplaceSellersPage /></Chunk>, handle: { crumb: 'Marketplace Sellers' } },
+      { path: 'marketplace/listings', element: <Chunk><AdminMarketplaceListingsPage /></Chunk>, handle: { crumb: 'Marketplace Listings' } },
+      { path: 'marketplace/trust', element: <Chunk><AdminMarketplaceTrustPage /></Chunk>, handle: { crumb: 'Marketplace Trust' } },
+      { path: 'marketplace/access', element: <Chunk><AdminMarketplaceAccessPage /></Chunk>, handle: { crumb: 'Marketplace Access' } },
+      { path: 'marketplace/report', element: <Chunk><MarketplaceEnterpriseReportPage /></Chunk>, handle: { crumb: 'Marketplace Report' } },
+      { path: 'marketplace/bookings', element: <Chunk><AdminMarketplaceBookingLookupPage /></Chunk>, handle: { crumb: 'Marketplace Bookings' } },
+      { path: 'marketplace/bookings/:id', element: <Chunk><AdminMarketplaceBookingDetailPage /></Chunk>, handle: { crumb: 'Marketplace Booking Detail' } },
     ],
   },
   {
@@ -802,6 +998,51 @@ export const router = createBrowserRouter(
         handle: { crumb: 'Relay dispatch' },
       },
       {
+        path: 'delivery/ops',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.deliveryOpsLive}>
+            <DeliveryLiveOpsPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Delivery live ops' },
+      },
+      {
+        path: 'delivery/observability',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.deliveryObservability}>
+            <DeliveryObservabilityPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Delivery observability' },
+      },
+      {
+        path: 'riders',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.riderDirectory}>
+            <RiderDirectoryPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Rider directory' },
+      },
+      {
+        path: 'rider-plans',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.riderPlans}>
+            <RiderPlansAdminPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Rider plans' },
+      },
+      {
+        path: 'rider-payouts',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.riderPayouts}>
+            <RiderPayoutsAdminPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Rider payouts' },
+      },
+      {
         path: 'ai-optimizer',
         element: (
           <RequirePermission permission="bookings.view" feature="dispatchDriverDuty">
@@ -899,6 +1140,60 @@ export const router = createBrowserRouter(
           </RequirePermission>
         ),
         handle: { crumb: 'Fleet operations' },
+      },
+      {
+        path: 'marketplace',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.tenantMarketplace}>
+            <Chunk><AdminMarketplaceSellersPage /></Chunk>
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Marketplace' },
+      },
+      {
+        path: 'marketplace/trust',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.marketplaceTrust}>
+            <Chunk><AdminMarketplaceTrustPage /></Chunk>
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Marketplace Trust' },
+      },
+      {
+        path: 'marketplace/access',
+        element: (
+          <RequirePermission permission="roles.view">
+            <Chunk><AdminMarketplaceAccessPage /></Chunk>
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Marketplace Access' },
+      },
+      {
+        path: 'marketplace/report',
+        element: (
+          <RequirePermission permission="reports.view">
+            <Chunk><MarketplaceEnterpriseReportPage /></Chunk>
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Marketplace Report' },
+      },
+      {
+        path: 'marketplace/bookings',
+        element: (
+          <RequirePermission permission="bookings.view">
+            <Chunk><AdminMarketplaceBookingLookupPage /></Chunk>
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Marketplace Bookings' },
+      },
+      {
+        path: 'marketplace/bookings/:id',
+        element: (
+          <RequirePermission permission="bookings.view">
+            <Chunk><AdminMarketplaceBookingDetailPage /></Chunk>
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Marketplace Booking Detail' },
       },
       {
         path: 'compliance',
@@ -1512,6 +1807,95 @@ export const router = createBrowserRouter(
     ],
   },
   { path: '/partner/register', element: <Chunk><PartnerRegisterPage /></Chunk> },
+  { path: '/list-your-fleet', element: <Chunk><SellerRegisterPage /></Chunk> },
+  {
+    path: '/vendor',
+    element: (
+      <ProtectedRoute>
+        <RequireRole roles={['VENDOR_ADMIN', 'VENDOR_STAFF']}>
+          <Chunk>
+            <AdminShell />
+          </Chunk>
+        </RequireRole>
+      </ProtectedRoute>
+    ),
+    children: [
+      { index: true, element: <Navigate to="dashboard" replace /> },
+      { path: 'dashboard', element: <Chunk><VendorDashboardPage /></Chunk>, handle: { crumb: 'Seller Dashboard' } },
+      {
+        path: 'listings',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.vendorListings}>
+            <Chunk><VendorListingsPage /></Chunk>
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Marketplace Listings' },
+      },
+      {
+        path: 'rides',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.vendorListings}>
+            <Chunk><VendorRidesPage /></Chunk>
+          </RequirePermission>
+        ),
+        handle: { crumb: 'One-way Rides' },
+      },
+      {
+        path: 'bookings',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.vendorBookings}>
+            <Chunk><VendorBookingsPage /></Chunk>
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Booking Inbox' },
+      },
+      {
+        path: 'bookings/:id',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.vendorBookings}>
+            <Chunk><VendorBookingDetailPage /></Chunk>
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Booking Detail' },
+      },
+      {
+        path: 'payouts',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.vendorSettlement}>
+            <Chunk><VendorPortalPayoutsPage /></Chunk>
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Payouts & Statement' },
+      },
+      {
+        path: 'disputes',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.vendorDisputes}>
+            <Chunk><VendorDisputesPage /></Chunk>
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Disputes & Damage' },
+      },
+      {
+        path: 'reviews',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.vendorReviews}>
+            <Chunk><VendorReviewsPage /></Chunk>
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Customer Reviews' },
+      },
+      {
+        path: 'profile',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.vendorProfile}>
+            <Chunk><VendorProfilePage /></Chunk>
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Seller Profile & KYC' },
+      },
+    ],
+  },
   {
     path: '/support',
     element: (
@@ -1543,6 +1927,10 @@ export const router = createBrowserRouter(
       { path: 'contracts', element: <PortalGuard><PortalContractsPage /></PortalGuard> },
       { path: 'esign/:bookingId', element: <PortalGuard><CustomerESignPage /></PortalGuard> },
       { path: 'bookings', element: <PortalGuard><PortalBookingsPage /></PortalGuard> },
+      { path: 'marketplace', element: <PortalGuard><PortalMarketplacePage /></PortalGuard> },
+      { path: 'marketplace/analytics', element: <PortalGuard><PortalMarketplaceAnalyticsPage /></PortalGuard> },
+      { path: 'marketplace/saved-searches', element: <PortalGuard><PortalSavedSearchesPage /></PortalGuard> },
+      { path: 'marketplace/:id', element: <PortalGuard><PortalMarketplaceBookingPage /></PortalGuard> },
       { path: 'bookings/:id', element: <PortalGuard><PortalBookingDetailPage /></PortalGuard> },
       { path: 'bookings/:id/handover', element: <PortalGuard><PortalHandoverPage /></PortalGuard> },
       { path: 'handover', element: <PortalGuard><PortalHandoverPage /></PortalGuard> },
@@ -1587,7 +1975,19 @@ export const router = createBrowserRouter(
       { index: true, element: <PublicHomePage /> },
       { path: 'services', element: <PublicServicesPage /> },
       { path: 'fleet', element: <PublicFleetPage /> },
+      { path: 'marketplace', element: <PublicChunk><PublicMarketplacePage /></PublicChunk> },
+      { path: 't/:slug/marketplace', element: <PublicChunk><PublicMarketplacePage /></PublicChunk> },
+      { path: 'marketplace/review', element: <PublicChunk><PublicMarketplaceReviewPage /></PublicChunk> },
+      { path: 'marketplace/dispute', element: <PublicChunk><PublicMarketplaceDisputePage /></PublicChunk> },
+      { path: 'marketplace/booking', element: <PublicChunk><PublicMarketplaceBookingPage /></PublicChunk> },
+      { path: 'marketplace/rides/:id', element: <PublicChunk><PublicMarketplaceRidePage /></PublicChunk> },
+      { path: 't/:slug/marketplace/rides/:id', element: <PublicChunk><PublicMarketplaceRidePage /></PublicChunk> },
+      { path: 'marketplace/:id', element: <PublicChunk><PublicMarketplaceListingPage /></PublicChunk> },
+      { path: 't/:slug/marketplace/:id', element: <PublicChunk><PublicMarketplaceListingPage /></PublicChunk> },
       { path: 'fleet/:id', element: <PublicChunk><PublicFleetDetailPage /></PublicChunk> },
+      { path: 'delivery', element: <PublicChunk><PublicDeliveryBookingPage /></PublicChunk> },
+      { path: 't/:slug/delivery', element: <PublicChunk><PublicDeliveryBookingPage /></PublicChunk> },
+      { path: 'delivery/track/:token', element: <PublicChunk><PublicDeliveryTrackingPage /></PublicChunk> },
       { path: 'book', element: <PublicBookingPage /> },
       { path: 'book/recover', element: <PublicGuestRecoveryPage /> },
       { path: 'book/track/:id', element: <PublicTrackingPage /> },

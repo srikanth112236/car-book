@@ -23,6 +23,11 @@ import { PrivacyService } from '../../privacy/privacy.service';
 import { MetaWebhookService } from '../../meta-webhook/meta-webhook.service';
 import { FleetOpsService } from '../../fleet/fleet-ops.service';
 import { EventsService } from '../../events/events.service';
+import { DeliveryRiderReminderService } from '../../delivery/notifications/delivery-rider-reminder.service';
+import { DeliveryProofService } from '../../delivery/proof/delivery-proof.service';
+import { DeliveryDisputeService } from '../../delivery/disputes/delivery-dispute.service';
+import { DeliveryReconciliationService } from '../../delivery/reconciliation/delivery-reconciliation.service';
+import { DeliveryKycService } from '../../delivery/kyc/delivery-kyc.service';
 
 /**
  * Lightweight in-process scheduler.
@@ -64,6 +69,11 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly fleetOps: FleetOpsService,
     @Optional() @InjectConnection() private readonly conn?: Connection,
     @Optional() private readonly events?: EventsService,
+    @Optional() private readonly riderReminders?: DeliveryRiderReminderService,
+    @Optional() private readonly proofService?: DeliveryProofService,
+    @Optional() private readonly disputeService?: DeliveryDisputeService,
+    @Optional() private readonly deliveryReconciliation?: DeliveryReconciliationService,
+    @Optional() private readonly deliveryKyc?: DeliveryKycService,
   ) {}
 
   async onApplicationBootstrap() {
@@ -406,8 +416,150 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
         return this.runSubscriptionRenewals();
       case 'rewards-expiring':
         return this.runRewardsExpiring();
+      case 'delivery-rider-reminders':
+        return this.runDeliveryRiderReminders();
+      case 'delivery-proof-cleanup':
+        return this.runDeliveryProofCleanup();
+      case 'delivery-dispute-sla':
+        return this.runDeliveryDisputeSla();
+      case 'delivery-outbox-replay':
+        return this.runDeliveryOutboxReplay();
+      case 'delivery-payout-reconcile':
+        return this.runDeliveryPayoutReconciliation();
+      case 'delivery-cod-reconcile':
+        return this.runDeliveryCodReconciliation();
+      case 'delivery-kyc-maintenance':
+        return this.runDeliveryKycMaintenance();
       default:
         throw new Error(`Unknown maintenance job: ${name}`);
+    }
+  }
+
+  private async runDeliveryOutboxReplay() {
+    if (!this.deliveryReconciliation) return;
+    try {
+      await this.locked('delivery.outbox_replay', 14 * 60_000, async () => {
+        const result = await this.deliveryReconciliation!.runOutboxReplay();
+        if (result.replayed > 0) {
+          this.logger.log(
+            `Delivery outbox replay requeued ${result.replayed} dead event(s) across ${result.companies} tenant(s)`,
+          );
+        }
+        if (result.errors > 0) {
+          this.logger.warn(`Delivery outbox replay had ${result.errors} tenant error(s)`);
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Delivery outbox replay failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async runDeliveryPayoutReconciliation() {
+    if (!this.deliveryReconciliation) return;
+    try {
+      await this.locked('delivery.payout_reconcile', 55 * 60_000, async () => {
+        const result = await this.deliveryReconciliation!.runPayoutReconciliation();
+        if (result.mismatchCount > 0) {
+          this.logger.warn(
+            `Delivery payout reconciliation mismatches: ${result.mismatchCount} across ${result.mismatchBatches}/${result.batches} batch(es)`,
+          );
+        } else if (result.errors > 0) {
+          this.logger.warn(
+            `Delivery payout reconciliation errors: ${result.errors} of ${result.companies} tenant(s)`,
+          );
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Delivery payout reconciliation failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async runDeliveryCodReconciliation() {
+    if (!this.deliveryReconciliation) return;
+    try {
+      await this.locked('delivery.cod_reconcile', 55 * 60_000, async () => {
+        const result = await this.deliveryReconciliation!.runCodReconciliation();
+        if (result.skipped) return;
+        if (result.mismatchCount > 0) {
+          this.logger.warn(
+            `Delivery COD reconciliation mismatches: ${result.mismatchCount} (collections ${result.collectionMismatches}, remittances ${result.remittanceMismatches})`,
+          );
+        } else if (result.errors > 0) {
+          this.logger.warn(
+            `Delivery COD reconciliation errors: ${result.errors} of ${result.companies} tenant(s)`,
+          );
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Delivery COD reconciliation failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async runDeliveryKycMaintenance() {
+    if (!this.deliveryKyc) return;
+    try {
+      await this.locked('delivery.kyc_maintenance', 14 * 60_000, async () => {
+        const result = await this.deliveryKyc!.runMaintenance();
+        if (
+          result.manualReviewBreached > 0 ||
+          result.rechecked > 0 ||
+          result.failed > 0
+        ) {
+          this.logger.log(
+            `Delivery KYC maintenance: reviewDue=${result.manualReviewDue} reviewBreached=${result.manualReviewBreached} recheck=${result.rechecked}/${result.recheckScanned} failed=${result.failed}`,
+          );
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Delivery KYC maintenance failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async runDeliveryDisputeSla() {
+    if (!this.disputeService) return;
+    try {
+      await this.locked('delivery.dispute_sla', 14 * 60_000, async () => {
+        const result = await this.disputeService!.sweepBreachedSla();
+        if (result.breached > 0) {
+          this.logger.warn(
+            `Delivery dispute SLA sweep escalated ${result.breached} dispute(s) (${result.escalated} admin notification(s))`,
+          );
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Delivery dispute SLA sweep failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async runDeliveryProofCleanup() {
+    if (!this.proofService) return;
+    try {
+      await this.locked('delivery.proof_cleanup', 5 * 3600_000, async () => {
+        const result = await this.proofService!.cleanupOrphanedMedia();
+        if (result.deleted > 0 || result.failed > 0) {
+          this.logger.log(
+            `Delivery proof cleanup: ${result.deleted} deleted, ${result.filesDeleted} file(s), ${result.failed} failed (scanned ${result.scanned})`,
+          );
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Delivery proof cleanup failed: ${e?.message ?? e}`);
+    }
+  }
+
+  private async runDeliveryRiderReminders() {
+    if (!this.riderReminders) return;
+    try {
+      await this.locked('delivery.rider_reminders', 5 * 3600_000, async () => {
+        const result = await this.riderReminders.run();
+        if (result.dispatched > 0 || result.duplicates > 0) {
+          this.logger.log(
+            `Delivery rider reminders: ${result.documentNotifications} document, ${result.subscriptionNotifications} subscription, ${result.expiredNotifications} expired dispatched (${result.duplicates} duplicate)`,
+          );
+        }
+      });
+    } catch (e: any) {
+      this.logger.warn(`Delivery rider reminders failed: ${e?.message ?? e}`);
     }
   }
 

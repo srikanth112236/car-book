@@ -268,17 +268,26 @@ export class PortalService {
       .sort({ createdAt: -1 })
       .limit(Math.min(Math.max(Number(limit) || 50, 1), 100))
       .lean();
-    return rows.map((n) => ({
-      id: String(n._id),
-      event: n.event,
-      title: n.title,
-      message: n.body || '',
-      timestamp: n.createdAt,
-      type: this.notificationType(n.event),
-      read: n.status === 'read' || Boolean(n.readAt),
-      link: this.notificationLink(n.event),
-      data: n.data || {},
-    }));
+    return rows.map((n) => {
+      const storedDeepLink =
+        typeof n.data?.deepLink === 'string' &&
+        n.data.deepLink.startsWith('/') &&
+        !n.data.deepLink.startsWith('//') &&
+        (n.data.deepLink.startsWith('/customer') || n.data.deepLink.startsWith('/marketplace'))
+          ? n.data.deepLink
+          : null;
+      return {
+        id: String(n._id),
+        event: n.event,
+        title: n.title,
+        message: n.body || '',
+        timestamp: n.createdAt,
+        type: this.notificationType(n.event),
+        read: n.status === 'read' || Boolean(n.readAt),
+        link: storedDeepLink || this.notificationLink(n.event),
+        data: n.data || {},
+      };
+    });
   }
 
   async markCustomerNotificationRead(payload: any, id: string) {

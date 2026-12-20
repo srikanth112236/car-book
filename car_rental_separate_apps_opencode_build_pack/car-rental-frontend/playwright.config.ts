@@ -19,6 +19,9 @@ export default defineConfig({
     baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:5174',
     channel: 'chrome',
     headless: true,
+    // Watchable runs: E2E_SLOWMO=700 makes every browser action pause so a
+    // human can follow along. Default 0 keeps CI fast.
+    launchOptions: { slowMo: Number(process.env.E2E_SLOWMO ?? 0) },
     viewport: { width: 1440, height: 900 },
     ignoreHTTPSErrors: true,
     trace: 'retain-on-failure',

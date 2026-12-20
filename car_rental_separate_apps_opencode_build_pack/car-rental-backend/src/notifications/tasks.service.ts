@@ -118,6 +118,7 @@ export class TasksService {
           pickup,
           drop,
           summary: `Reminder: booking ${b.bookingNumber} is scheduled for ${label}${pickup ? ` (${pickup}${drop ? ` to ${drop}` : ''})` : ''}.`,
+          ...(b.marketplace ? { customerDeepLink: '/customer/marketplace' } : {}),
         },
         `booking-reminder:${String(b._id)}:${scheduledIso}`,
       );

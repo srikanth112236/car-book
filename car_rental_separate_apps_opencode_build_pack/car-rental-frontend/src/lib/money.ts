@@ -10,6 +10,7 @@ let activeRate = 1;
 let activeRateAsOf: string | null = null;
 let activeRateSource = 'identity';
 let activeIndicative = false;
+let activeTimezone = 'Asia/Kolkata';
 
 export interface MoneyDisplayConfig {
   displayCurrency: string;
@@ -32,6 +33,10 @@ export function setMoneyLocale(locale?: string, currency?: string): void {
   }
 }
 
+export function setMoneyTimezone(timezone?: string): void {
+  if (timezone) activeTimezone = String(timezone);
+}
+
 export function setMoneyDisplay(config: MoneyDisplayConfig): void {
   const display = String(config.displayCurrency || activeSettlementCurrency).toUpperCase();
   const rate = Number(config.rate);
@@ -52,6 +57,7 @@ export function getMoneyLocale(): {
   rateAsOf: string | null;
   rateSource: string;
   indicative: boolean;
+  timezone: string;
 } {
   return {
     locale: activeLocale,
@@ -62,6 +68,7 @@ export function getMoneyLocale(): {
     rateAsOf: activeRateAsOf,
     rateSource: activeRateSource,
     indicative: activeIndicative,
+    timezone: activeTimezone,
   };
 }
 

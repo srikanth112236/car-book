@@ -17,7 +17,8 @@ export type Role =
   | 'support'
   | 'partner'
   | 'billing'
-  | 'customer';
+  | 'customer'
+  | 'vendor';
 
 export const CREDENTIALS: Record<Role, { email: string; password: string }> = {
   platform: { email: 'rahul.sharma@vedasynk.com', password: 'VedaPlatform#2026!' },
@@ -33,6 +34,7 @@ export const CREDENTIALS: Record<Role, { email: string; password: string }> = {
   partner: { email: 'amit.patel@partner.com', password: 'VedaPartner#2026!' },
   billing: { email: 'finance@vedasynk.com', password: 'VedaBilling#2026!' },
   customer: { email: 'srikanth@gmail.com', password: 'VedaCustomer#2026!' },
+  vendor: { email: 'vendor@demo.local', password: 'VedaVendor#2026!' },
 };
 
 export interface Session {

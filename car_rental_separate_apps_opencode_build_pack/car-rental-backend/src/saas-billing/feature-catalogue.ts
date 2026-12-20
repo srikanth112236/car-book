@@ -143,6 +143,12 @@ export const SUBSCRIPTION_FEATURES: readonly FeatureCatalogueFeature[] = [
     description: 'Referral programme and reward tracking.',
     category: 'Growth & loyalty',
   },
+  {
+    key: 'marketplace',
+    label: 'Marketplace',
+    description: 'Seller onboarding, marketplace listings, public catalog and settlements.',
+    category: 'Growth & loyalty',
+  },
 ];
 
 export const SUBSCRIPTION_LIMITS: readonly FeatureCatalogueLimit[] = [

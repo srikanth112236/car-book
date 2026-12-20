@@ -13,6 +13,12 @@ export class CustomerReview {
   @Prop({ maxlength: 2000 }) comment?: string;
   @Prop({ default: 'published', enum: ['pending', 'published', 'rejected'] }) status: string;
   @Prop() staffResponse?: string;
+  // Marketplace linkage (Wave F). Direct bookings leave these unset.
+  @Prop({ index: true }) sellerId?: string;
+  @Prop() marketplaceListingId?: string;
+  @Prop({ default: false }) marketplace?: boolean;
+  @Prop() sellerReply?: string;
+  @Prop() sellerRepliedAt?: Date;
   @Prop({ type: Object }) driverDispute?: {
     status?: string;
     reason?: string;

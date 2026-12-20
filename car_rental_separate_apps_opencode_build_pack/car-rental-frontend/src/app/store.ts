@@ -7,7 +7,7 @@ import { queryClient } from '@/lib/query-client';
 import { clearAllHandoverMedia } from '@/shared/lib/handover-db';
 import { clearEntitlementCache } from '@/app/entitlements-cache';
 import { clearOfflineQueue } from '@/shared/lib/offline-queue';
-import { clearAccessTokens, getStaffAccessToken, setStaffAccessToken } from '@/lib/session-memory';
+import { clearAccessTokens, getStaffAccessToken, setCustomerAccessToken, setStaffAccessToken } from '@/lib/session-memory';
 import { endSessionSafely, clearSessionEndMarker, sessionEndedRecently } from '@/app/session-end';
 import { disableDeviceNotifications } from '@/shared/lib/push-notifications';
 
@@ -334,7 +334,16 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
           body: {},
         });
         accessToken = refreshed.accessToken;
-        setStaffAccessToken(accessToken);
+        // The HttpOnly refresh cookie is shared by staff and customer sessions;
+        // on customer routes keep the restored token in the customer namespace
+        // so the portal API/bell can use it after a hard reload.
+        const isCustomerRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/customer');
+        if (isCustomerRoute) {
+          setCustomerAccessToken(accessToken);
+          window.dispatchEvent(new Event('wh-session-refresh'));
+        } else {
+          setStaffAccessToken(accessToken);
+        }
         session = { accessToken };
       } catch (err) {
         // A rejected refresh token means the session is really over. Anything

@@ -14,6 +14,7 @@ export type NotificationAudience =
   | 'customer'
   | 'assignee'
   | 'driver'
+  | 'seller'
   | 'admins';
 
 export type NotificationCategory =
@@ -29,7 +30,8 @@ export type NotificationCategory =
   | 'subscription'
   | 'support'
   | 'approval'
-  | 'marketing';
+  | 'marketing'
+  | 'marketplace';
 
 export interface NotificationEventDefinition {
   key: string;
@@ -232,6 +234,172 @@ export const NOTIFICATION_EVENTS: NotificationEventDefinition[] = [
     deepLink: bookingLink,
   }),
 
+  // ---- Marketplace ----
+  defineEvent({
+    key: 'marketplace.booking.created',
+    category: 'marketplace',
+    title: 'New marketplace booking request',
+    audiences: ['seller', 'company'],
+    priority: 'high',
+    defaultChannels: ['in-app', 'push', 'email'],
+    deepLink: (p) => (p.sellerId ? '/vendor/bookings' : bookingLink(p)),
+  }),
+  defineEvent({
+    key: 'marketplace.booking.confirmed',
+    category: 'marketplace',
+    title: 'Marketplace booking confirmed',
+    audiences: ['seller', 'company', 'customer'],
+    priority: 'high',
+    defaultChannels: ['in-app', 'email', 'sms'],
+    deepLink: (p) => (p.sellerId ? '/vendor/bookings' : bookingLink(p)),
+  }),
+  defineEvent({
+    key: 'marketplace.booking.cancelled',
+    category: 'marketplace',
+    title: 'Marketplace booking cancelled',
+    audiences: ['seller', 'company', 'customer'],
+    priority: 'high',
+    defaultChannels: ['in-app', 'email', 'sms'],
+    deepLink: (p) => (p.sellerId ? '/vendor/bookings' : bookingLink(p)),
+  }),
+  defineEvent({
+    key: 'marketplace.booking.completed',
+    category: 'marketplace',
+    title: 'Marketplace booking completed',
+    audiences: ['seller', 'company'],
+    defaultChannels: ['in-app', 'email'],
+    deepLink: (p) => (p.sellerId ? '/vendor/bookings' : bookingLink(p)),
+  }),
+  defineEvent({
+    key: 'marketplace.booking.rejected',
+    category: 'marketplace',
+    title: 'Marketplace booking declined',
+    audiences: ['customer', 'company'],
+    priority: 'high',
+    defaultChannels: ['in-app', 'email', 'sms'],
+    deepLink: (p) => (p.sellerId ? '/vendor/bookings' : bookingLink(p)),
+  }),
+  defineEvent({
+    key: 'marketplace.driver_assigned',
+    category: 'dispatch',
+    title: 'Driver assigned to marketplace booking',
+    audiences: ['driver', 'customer'],
+    priority: 'high',
+    defaultChannels: ['in-app', 'push', 'sms'],
+    deepLink: bookingLink,
+  }),
+  defineEvent({
+    key: 'marketplace.dispute.opened',
+    category: 'marketplace',
+    title: 'Marketplace dispute opened',
+    audiences: ['seller', 'company'],
+    priority: 'high',
+    defaultChannels: ['in-app', 'email'],
+    deepLink: () => '/vendor/disputes',
+  }),
+  defineEvent({
+    key: 'marketplace.dispute.resolved',
+    category: 'marketplace',
+    title: 'Marketplace dispute resolved',
+    audiences: ['seller', 'customer', 'company'],
+    defaultChannels: ['in-app', 'email'],
+    deepLink: (p) => (p.sellerId ? '/vendor/disputes' : bookingLink(p)),
+  }),
+  defineEvent({
+    key: 'marketplace.seller.approved',
+    category: 'marketplace',
+    title: 'Seller account approved',
+    audiences: ['seller'],
+    priority: 'high',
+    defaultChannels: ['in-app', 'email'],
+    deepLink: () => '/vendor/dashboard',
+  }),
+  defineEvent({
+    key: 'marketplace.seller.rejected',
+    category: 'marketplace',
+    title: 'Seller application needs attention',
+    audiences: ['seller'],
+    priority: 'high',
+    defaultChannels: ['in-app', 'email'],
+    deepLink: () => '/vendor/profile',
+  }),
+  defineEvent({
+    key: 'marketplace.settlement.approved',
+    category: 'marketplace',
+    title: 'Settlement approved for payout',
+    audiences: ['seller'],
+    defaultChannels: ['in-app', 'email'],
+    deepLink: () => '/vendor/payouts',
+  }),
+  defineEvent({
+    key: 'marketplace.pool.seat_joined',
+    category: 'marketplace',
+    title: 'New pool seat request',
+    audiences: ['seller'],
+    priority: 'high',
+    defaultChannels: ['in-app', 'push'],
+    deepLink: () => '/vendor',
+  }),
+  defineEvent({
+    key: 'marketplace.pool.departed',
+    category: 'marketplace',
+    title: 'Pool trip departed',
+    audiences: ['seller', 'customer'],
+    defaultChannels: ['in-app'],
+  }),
+  // Phase 0 bus events: catalogued + persisted to the outbox so search-alert
+  // and chat subscribers can react later; no automatic notification is written
+  // for these yet (notifyOnPublish: false avoids noisy tenant-wide alerts).
+  defineEvent({
+    key: 'marketplace.listing.created',
+    category: 'marketplace',
+    title: 'Marketplace listing created',
+    audiences: ['company'],
+    notifyOnPublish: false,
+    deepLink: (p) => (p.listingId ? `/vendor/listings/${p.listingId}` : '/vendor/listings'),
+  }),
+  defineEvent({
+    key: 'marketplace.listing.updated',
+    category: 'marketplace',
+    title: 'Marketplace listing updated',
+    audiences: ['company'],
+    notifyOnPublish: false,
+    deepLink: (p) => (p.listingId ? `/vendor/listings/${p.listingId}` : '/vendor/listings'),
+  }),
+  defineEvent({
+    key: 'marketplace.ride.created',
+    category: 'marketplace',
+    title: 'One-way ride listed',
+    audiences: ['company'],
+    notifyOnPublish: false,
+    deepLink: (p) => (p.rideId ? `/marketplace/rides/${p.rideId}` : '/marketplace?mode=oneway'),
+  }),
+  defineEvent({
+    key: 'marketplace.message.sent',
+    category: 'marketplace',
+    title: 'New booking message',
+    audiences: ['seller', 'customer'],
+    priority: 'low',
+    defaultChannels: ['in-app'],
+    notifyOnPublish: true,
+    deepLink: (p) =>
+      p.vendorDeepLink
+        ? String(p.vendorDeepLink)
+        : p.bookingId
+          ? `/vendor/bookings/${p.bookingId}`
+          : '/vendor/bookings',
+  }),
+  defineEvent({
+    key: 'marketplace.search.matched',
+    category: 'marketplace',
+    title: 'New listing matches your saved search',
+    audiences: ['customer'],
+    priority: 'normal',
+    defaultChannels: ['in-app', 'email'],
+    notifyOnPublish: true,
+    deepLink: () => '/customer/marketplace/saved-searches',
+  }),
+
   // ---- Dispatch / driver / ride ----
   defineEvent({
     key: 'driver.assigned',
@@ -281,6 +449,28 @@ export const NOTIFICATION_EVENTS: NotificationEventDefinition[] = [
     priority: 'critical',
     defaultChannels: ['in-app', 'push', 'sms', 'email'],
     deepLink: bookingLink,
+  }),
+  defineEvent({
+    key: 'delivery.job.reassigned',
+    category: 'dispatch',
+    title: 'Delivery job reassigned',
+    audiences: ['company', 'customer'],
+    priority: 'high',
+    defaultChannels: ['in-app', 'push'],
+    notifyOnPublish: false,
+    deepLink: (p) =>
+      p.jobId ? `/admin/delivery/jobs/${String(p.jobId)}` : '/admin/delivery',
+  }),
+  defineEvent({
+    key: 'delivery.job.redispatched',
+    category: 'dispatch',
+    title: 'Delivery redispatch requested',
+    audiences: ['company', 'customer'],
+    priority: 'normal',
+    defaultChannels: ['in-app'],
+    notifyOnPublish: false,
+    deepLink: (p) =>
+      p.jobId ? `/admin/delivery/jobs/${String(p.jobId)}` : '/admin/delivery',
   }),
   defineEvent({
     key: 'relay.leg_assigned',

@@ -1,0 +1,10 @@
+[
+  {
+    "code": "IN",
+    "name": "India",
+    "dialCode": "+91",
+    "currency": "INR",
+    "region": "South Asia",
+    "aliases": ["Bharat", "Republic of India"]
+  }
+]
