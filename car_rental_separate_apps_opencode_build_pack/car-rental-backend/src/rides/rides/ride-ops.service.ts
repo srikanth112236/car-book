@@ -24,6 +24,7 @@ import { RideOffer, type RideOfferDocument } from '../dispatch/schemas/ride-offe
 import { resolveRideAssignmentLeaseTtlSeconds } from '../dispatch/ride-accept.service';
 import { toRideDto } from './ride-view';
 import { buildRideTransitionSet, planRideTransition } from './ride-state';
+import { evaluateRideWaitingCharge, extractRideGeoPoint } from '../trip/ride-trip.rules';
 import { Ride, type RideDocument } from './schemas/ride.schema';
 import {
   asDate,
@@ -42,6 +43,16 @@ export interface RideReassignOptions {
   now?: Date;
   env?: NodeJS.ProcessEnv;
 }
+
+export const RIDE_LIVE_OPS_ACTIVE_STATUSES = [
+  'searching_driver',
+  'driver_assigned',
+  'en_route_pickup',
+  'arrived_pickup',
+  'in_progress',
+  'arrived_drop',
+  'payment_pending',
+] as const;
 
 const REASSIGNABLE_STATUSES = [
   'searching_driver',
@@ -202,6 +213,294 @@ export class RideOpsService {
       acquired.push(handle);
     }
     return acquired;
+  }
+
+  private companyId(user: AuthUser): string {
+    const companyId = String(user?.companyId || '').trim();
+    if (!companyId) throw new ForbiddenException({ code: 'RIDE_FORBIDDEN', message: 'No company scope' });
+    return companyId;
+  }
+
+  private resolveStaleSeconds(env: NodeJS.ProcessEnv): number {
+    const raw = Number(env?.RIDE_STALE_LOCATION_SECONDS);
+    if (!Number.isFinite(raw)) return 60;
+    return Math.min(600, Math.max(10, Math.trunc(raw)));
+  }
+
+  private safePointSummary(raw: any): Record<string, any> | undefined {
+    const point = extractRideGeoPoint(raw);
+    if (!point) return undefined;
+    return {
+      lat: point.lat,
+      lng: point.lng,
+      ...(raw?.pincode ? { pincode: String(raw.pincode) } : {}),
+      ...(raw?.addressLabel ? { addressLabel: String(raw.addressLabel) } : {}),
+      ...(raw?.locality ? { locality: String(raw.locality) } : {}),
+    };
+  }
+
+  private liveWaiting(ride: any, now: Date): Record<string, any> | null {
+    const arrivedAt = asDate(ride.arrivedPickupAt);
+    const startedAt = asDate(ride.startedAt);
+    if (arrivedAt && !startedAt) {
+      const verified = ride.arrival?.pickup?.verified === true;
+      if (!verified) return null;
+      try {
+        const live = evaluateRideWaitingCharge({
+          arrivedAt,
+          arrivalVerified: true,
+          rateCard: ride.rateCardSnapshot,
+          now,
+        });
+        return {
+          running: true,
+          arrivedAt: live.arrivedAt,
+          waitedSeconds: live.waitedSeconds,
+          waitedMinutes: live.waitedMinutes,
+          freeMinutes: live.freeMinutes,
+          billableMinutes: live.billableMinutes,
+          perMinutePaise: live.perMinutePaise,
+          billablePaise: live.billablePaise,
+          graceEndsAt: live.graceEndsAt,
+        };
+      } catch {
+        return null;
+      }
+    }
+    if (ride.waiting && typeof ride.waiting === 'object') {
+      const waiting = ride.waiting;
+      return {
+        running: waiting.running === true || waiting.status === 'running',
+        ...(asDate(arrivedAt)
+          ? { arrivedAt: asDate(arrivedAt)!.toISOString() }
+          : waiting.arrivedAt
+            ? { arrivedAt: waiting.arrivedAt }
+            : {}),
+        waitedSeconds: Number(waiting.waitedSeconds ?? 0),
+        waitedMinutes: Number(waiting.waitedMinutes ?? 0),
+        freeMinutes: Number(waiting.freeMinutes ?? waiting.waitingFreeMinutes ?? 0),
+        billableMinutes: Number(waiting.billableMinutes ?? 0),
+        perMinutePaise: Number(waiting.perMinutePaise ?? waiting.waitingPerMinPaise ?? 0),
+        billablePaise: Number(waiting.billablePaise ?? 0),
+        ...(waiting.graceEndsAt ? { graceEndsAt: waiting.graceEndsAt } : {}),
+        ...(waiting.stoppedAt ? { stoppedAt: waiting.stoppedAt } : {}),
+      };
+    }
+    return null;
+  }
+
+  /**
+   * Admin live rides ops read model (Phase 2.6): tenant-scoped active rides,
+   * counts, waiting timers and stale-GPS rider ids. Read-only (no audit/write).
+   */
+  async liveOps(
+    user: AuthUser,
+    options: { now?: Date; env?: NodeJS.ProcessEnv } = {},
+  ): Promise<Record<string, any>> {
+    const companyId = this.companyId(user);
+    const now = normalizeNow(options.now);
+    const env = options.env ?? process.env;
+    const rows = await findManyLean(
+      this.rides,
+      { companyId, status: { $in: [...RIDE_LIVE_OPS_ACTIVE_STATUSES] } },
+      undefined,
+      { sort: { updatedAt: -1 }, limit: 500 },
+    );
+    const activeRideIds = rows.map((ride) => String(ride.rideId));
+    const activeRiderIds = [
+      ...new Set(rows.map((ride) => String(ride.assignment?.riderId || '').trim()).filter(Boolean)),
+    ];
+    const openOffers = activeRideIds.length
+      ? await findManyLean(this.offers, {
+          companyId,
+          status: 'sent',
+          rideId: { $in: activeRideIds },
+        })
+      : [];
+    const staleSeconds = this.resolveStaleSeconds(env);
+    const staleLocationRiderIds: string[] = [];
+    if (this.availabilities && activeRiderIds.length) {
+      const availabilityRows = await findManyLean(this.availabilities, {
+        companyId,
+        riderId: { $in: activeRiderIds },
+      });
+      for (const row of availabilityRows) {
+        const riderId = String(row.riderId || '').trim();
+        if (!riderId) continue;
+        const lastSeen =
+          asDate(row.lastLocationAt) ?? asDate(row.lastHeartbeatAt) ?? null;
+        const ageSec = lastSeen ? (now.getTime() - lastSeen.getTime()) / 1000 : Infinity;
+        if (
+          row.stale === true ||
+          row.mockLocationFlagged === true ||
+          !Number.isFinite(ageSec) ||
+          ageSec > staleSeconds
+        ) {
+          staleLocationRiderIds.push(riderId);
+        }
+      }
+    }
+    staleLocationRiderIds.sort();
+
+    const counts: Record<string, number> = {
+      active: rows.length,
+      searching_driver: 0,
+      driver_assigned: 0,
+      en_route_pickup: 0,
+      arrived_pickup: 0,
+      in_progress: 0,
+      arrived_drop: 0,
+      payment_pending: 0,
+      waiting: 0,
+      staleGps: staleLocationRiderIds.length,
+      openOffers: openOffers.length,
+    };
+    const activeRides = rows.map((ride) => {
+      const status = String(ride.status);
+      if (status in counts) counts[status] += 1;
+      const waiting = this.liveWaiting(ride, now);
+      if (waiting?.running === true) counts.waiting += 1;
+      return {
+        rideId: String(ride.rideId),
+        companyId: String(ride.companyId ?? companyId),
+        customerId: ride.customerId ? String(ride.customerId) : undefined,
+        zoneId: ride.zoneId ? String(ride.zoneId) : undefined,
+        vehicleClass: ride.vehicleClass ? String(ride.vehicleClass) : undefined,
+        paymentMode: ride.paymentMode ? String(ride.paymentMode) : undefined,
+        status,
+        statusSince: asDate(ride.updatedAt) ? asDate(ride.updatedAt)!.toISOString() : null,
+        riderId: ride.assignment?.riderId ? String(ride.assignment.riderId) : undefined,
+        vehicleId: ride.assignment?.vehicleId ? String(ride.assignment.vehicleId) : undefined,
+        assignmentId: ride.assignment?.assignmentId ? String(ride.assignment.assignmentId) : undefined,
+        pickup: this.safePointSummary(ride.pickup),
+        drop: this.safePointSummary(ride.drop),
+        createdAt: asDate(ride.createdAt)?.toISOString() ?? null,
+        assignedAt: asDate(ride.assignedAt)?.toISOString() ?? null,
+        arrivedPickupAt: asDate(ride.arrivedPickupAt)?.toISOString() ?? null,
+        startedAt: asDate(ride.startedAt)?.toISOString() ?? null,
+        arrivedDropAt: asDate(ride.arrivedDropAt)?.toISOString() ?? null,
+        paymentPendingAt: asDate(ride.paymentPendingAt)?.toISOString() ?? null,
+        waiting,
+        dispatch: {
+          ...(Number.isFinite(Number(ride.dispatch?.wave)) ? { wave: Number(ride.dispatch.wave) } : {}),
+          redispatchCount: Math.max(0, Math.trunc(Number(ride.dispatch?.redispatchCount) || 0)),
+          offersIssued: Math.max(0, Math.trunc(Number(ride.dispatch?.offersIssued) || 0)),
+          silentRematchCount: Math.max(0, Math.trunc(Number(ride.dispatch?.silentRematchCount) || 0)),
+          ...(asDate(ride.dispatch?.startedAt)
+            ? { startedAt: asDate(ride.dispatch.startedAt)!.toISOString() }
+            : {}),
+        },
+        approximate: ride.approximate === true,
+        version: Number.isFinite(Number(ride.version)) ? Number(ride.version) : 0,
+      };
+    });
+
+    return {
+      generatedAt: now.toISOString(),
+      counts,
+      activeRides,
+      staleLocationRiderIds,
+    };
+  }
+
+  /**
+   * Admin ride detail read model: ride, immutable financial snapshot, offers,
+   * assignment history (lease tokens omitted) and timeline/events.
+   */
+  async getRideDetail(
+    user: AuthUser,
+    rideIdInput: string,
+    options: { now?: Date; env?: NodeJS.ProcessEnv } = {},
+  ): Promise<Record<string, any>> {
+    const companyId = this.companyId(user);
+    const rideId = clean(rideIdInput, 'rideId');
+    const ride = await findOneLean(this.rides, { companyId, rideId });
+    if (!ride) throw new NotFoundException({ code: 'RIDE_NOT_FOUND', message: 'Ride not found', rideId });
+    const offerRows = await findManyLean(
+      this.offers,
+      { companyId, rideId },
+      undefined,
+      { sort: { sentAt: -1 } },
+    );
+    const assignmentRows = await findManyLean(
+      this.assignments,
+      { companyId, rideId },
+      undefined,
+      { sort: { createdAt: -1 } },
+    );
+    const offers = offerRows.map((offer) => ({
+      offerId: String(offer.offerId),
+      rideId: String(offer.rideId),
+      riderId: String(offer.riderId),
+      ...(offer.vehicleId ? { vehicleId: String(offer.vehicleId) } : {}),
+      wave: Number(offer.wave ?? 1),
+      score: Number(offer.score ?? 0),
+      status: String(offer.status ?? 'sent'),
+      sentAt: asDate(offer.sentAt)?.toISOString() ?? null,
+      expiresAt: asDate(offer.expiresAt)?.toISOString() ?? null,
+      ...(asDate(offer.respondedAt) ? { respondedAt: asDate(offer.respondedAt)!.toISOString() } : {}),
+      ...(asDate(offer.acceptedAt) ? { acceptedAt: asDate(offer.acceptedAt)!.toISOString() } : {}),
+      ...(asDate(offer.declinedAt) ? { declinedAt: asDate(offer.declinedAt)!.toISOString() } : {}),
+      ...(asDate(offer.expiredAt) ? { expiredAt: asDate(offer.expiredAt)!.toISOString() } : {}),
+      ...(asDate(offer.cancelledAt) ? { cancelledAt: asDate(offer.cancelledAt)!.toISOString() } : {}),
+      ...(offer.declineReason ? { declineReason: String(offer.declineReason) } : {}),
+      ...(offer.cancelReason ? { cancelReason: String(offer.cancelReason) } : {}),
+      version: Number.isFinite(Number(offer.version)) ? Number(offer.version) : 0,
+      scoreBreakdown: offer.scoreBreakdown ?? {},
+      offerSnapshot: offer.offerSnapshot ?? {},
+    }));
+    const assignments = assignmentRows.map((assignment) => ({
+      assignmentId: String(assignment.assignmentId),
+      rideId: String(assignment.rideId),
+      riderId: String(assignment.riderId),
+      vehicleId: String(assignment.vehicleId),
+      ...(assignment.offerId ? { offerId: String(assignment.offerId) } : {}),
+      status: String(assignment.status ?? ''),
+      isActive: assignment.isActive === true,
+      assignedAt: asDate(assignment.assignedAt)?.toISOString() ?? null,
+      ...(asDate(assignment.acceptedAt) ? { acceptedAt: asDate(assignment.acceptedAt)!.toISOString() } : {}),
+      ...(asDate(assignment.endedAt) ? { endedAt: asDate(assignment.endedAt)!.toISOString() } : {}),
+      ...(asDate(assignment.leaseIssuedAt)
+        ? { leaseIssuedAt: asDate(assignment.leaseIssuedAt)!.toISOString() }
+        : {}),
+      ...(asDate(assignment.leaseExpiresAt)
+        ? { leaseExpiresAt: asDate(assignment.leaseExpiresAt)!.toISOString() }
+        : {}),
+      ...(asDate(assignment.leaseRevokedAt)
+        ? { leaseRevokedAt: asDate(assignment.leaseRevokedAt)!.toISOString() }
+        : {}),
+      ...(assignment.leaseRevokeReason ? { leaseRevokeReason: String(assignment.leaseRevokeReason) } : {}),
+      hasLease: Boolean(assignment.leaseToken),
+      ...(assignment.assignedBy ? { assignedBy: String(assignment.assignedBy) } : {}),
+      ...(assignment.reassignmentReason ? { reassignmentReason: String(assignment.reassignmentReason) } : {}),
+      version: Number.isFinite(Number(assignment.version)) ? Number(assignment.version) : 0,
+    }));
+    const financial = {
+      currency: String(ride.fareSnapshot?.currency ?? 'INR'),
+      fareSnapshot: ride.fareSnapshot ?? {},
+      appliedSnapshot: ride.appliedSnapshot ?? {},
+      rateCardId: ride.rateCardId ?? null,
+      rateCardVersion: ride.rateCardVersion ?? null,
+      commissionBasePaise: Number(ride.commissionBasePaise ?? 0) || 0,
+      amountDuePaise: Number(ride.amountDuePaise ?? 0) || 0,
+      amountPaidPaise: Number(ride.amountPaidPaise ?? 0) || 0,
+      paymentMode: ride.paymentMode ?? null,
+      paymentStatus: ride.paymentStatus ?? null,
+      payment: ride.payment ?? {},
+      passApplied: ride.passApplied === true,
+      platformFeeWaived: ride.platformFeeWaived === true,
+      cancellation: ride.cancellation ?? {},
+      waiting: ride.waiting ?? {},
+    };
+    return {
+      ride: toRideDto(ride),
+      financial,
+      offers,
+      assignments,
+      timeline: Array.isArray(ride.timeline) ? ride.timeline : [],
+      events: Array.isArray(ride.events) ? ride.events : [],
+      ledgerEntries: [],
+    };
   }
 
   async reassign(

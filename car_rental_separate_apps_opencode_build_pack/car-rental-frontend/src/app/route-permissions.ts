@@ -50,6 +50,7 @@ export const ROUTE_PERMISSIONS = {
   dispatch: 'bookings.view',
   relay: 'bookings.view',
   deliveryOpsLive: 'settings.manage',
+  ridesOpsLive: 'rides.ops.manage',
   deliveryObservability: 'settings.manage',
   riderDirectory: 'settings.manage',
   riderPlans: 'settings.manage',

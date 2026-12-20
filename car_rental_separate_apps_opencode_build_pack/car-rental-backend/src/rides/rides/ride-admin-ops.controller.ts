@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   Param,
   Post,
@@ -33,6 +34,11 @@ import { RideOpsService } from './ride-ops.service';
 export class RideAdminOpsController {
   constructor(private readonly ops: RideOpsService) {}
 
+  @Get('live')
+  live(@CurrentUser() user: AuthUser) {
+    return this.ops.liveOps(user);
+  }
+
   @Post(':id/reassign')
   @HttpCode(200)
   @UseInterceptors(RideIdempotencyInterceptor)
@@ -42,5 +48,10 @@ export class RideAdminOpsController {
     @Body() dto: RideReassignDto,
   ) {
     return this.ops.reassign(user, id, dto);
+  }
+
+  @Get(':id')
+  detail(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.ops.getRideDetail(user, id);
   }
 }

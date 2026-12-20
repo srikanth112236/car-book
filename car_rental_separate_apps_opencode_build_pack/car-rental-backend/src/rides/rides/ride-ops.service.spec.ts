@@ -397,6 +397,175 @@ describe('RideOpsService manual reassign (Phase 2.4)', () => {
     expect(queue.dispatch.advanceDispatch).toHaveBeenCalled();
   });
 
+  it('serves tenant-scoped live ops snapshot with counts, waiting timers and stale GPS ids', async () => {
+    const h = buildHarness();
+    const minutesAgo = (mins: number) => new Date(NOW.getTime() - mins * 60000);
+    await h.rides.model.create(
+      rideDoc({
+        rideId: 'rd_active_1',
+        status: 'arrived_pickup',
+        arrivedPickupAt: minutesAgo(6),
+        arrival: { pickup: { verified: true, distanceM: 20, radiusM: 100 } },
+        rateCardSnapshot: { waitingFreeMinutes: 5, waitingPerMinPaise: 100 },
+        assignment: { assignmentId: 'asg_1', riderId: 'rider_wait', vehicleId: 'veh_1', isActive: true },
+      }),
+    );
+    await h.rides.model.create(
+      rideDoc({
+        rideId: 'rd_active_2',
+        status: 'searching_driver',
+        assignment: {},
+        assignedAt: undefined,
+      }),
+    );
+    await h.rides.model.create(
+      rideDoc({
+        rideId: 'rd_done',
+        status: 'completed',
+        assignment: { assignmentId: 'asg_done', riderId: 'rider_done', isActive: false },
+      }),
+    );
+    await h.offers.model.create({
+      offerId: 'ro_open',
+      companyId: 'comp_a',
+      rideId: 'rd_active_2',
+      riderId: 'rider_wait',
+      status: 'sent',
+      expiresAt: new Date(NOW.getTime() + 15000),
+    });
+    await h.availabilities.model.create({
+      riderId: 'rider_wait',
+      companyId: 'comp_a',
+      status: 'BUSY',
+      activeJobId: 'rd_active_1',
+      lastLocationAt: minutesAgo(5),
+      lastHeartbeatAt: minutesAgo(5),
+      stale: false,
+    });
+    await h.audit.write.mockClear();
+
+    const live = await h.service.liveOps(USER, { now: NOW, env: {} });
+    expect(live.generatedAt).toBe(NOW.toISOString());
+    expect(live.counts).toMatchObject({
+      active: 2,
+      arrived_pickup: 1,
+      searching_driver: 1,
+      in_progress: 0,
+      waiting: 1,
+      staleGps: 1,
+      openOffers: 1,
+    });
+    expect(live.activeRides.map((ride: any) => ride.rideId).sort()).toEqual(['rd_active_1', 'rd_active_2']);
+    expect(live.activeRides.find((ride: any) => ride.rideId === 'rd_done')).toBeUndefined();
+    const waitingRide = live.activeRides.find((ride: any) => ride.rideId === 'rd_active_1');
+    expect(waitingRide).toMatchObject({
+      status: 'arrived_pickup',
+      riderId: 'rider_wait',
+      vehicleId: 'veh_1',
+      waiting: {
+        running: true,
+        waitedSeconds: 360,
+        waitedMinutes: 6,
+        freeMinutes: 5,
+        billableMinutes: 1,
+        billablePaise: 100,
+      },
+    });
+    expect(live.staleLocationRiderIds).toEqual(['rider_wait']);
+    expect(h.audit.write).not.toHaveBeenCalled();
+
+    const otherTenant = await h.service.liveOps({ ...USER, companyId: 'comp_b' }, { now: NOW, env: {} });
+    expect(otherTenant.counts.active).toBe(0);
+    expect(otherTenant.activeRides).toEqual([]);
+    expect(otherTenant.staleLocationRiderIds).toEqual([]);
+
+    await expect(h.service.liveOps({ ...USER, companyId: '' })).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('serves ride detail with financial snapshot, offers, assignment history (no raw lease token) and timeline/events', async () => {
+    const h = buildHarness();
+    await seedCommon(h);
+    Object.assign(h.rides.rows[0], {
+      commissionBasePaise: 6600,
+      amountDuePaise: 6900,
+      amountPaidPaise: 0,
+      paymentMode: 'online',
+      paymentStatus: 'pending',
+      rateCardId: 'rc_1',
+      rateCardVersion: 2,
+      payment: { mode: 'online', status: 'pending' },
+    });
+    await h.offers.model.create({
+      offerId: 'ro_hist',
+      companyId: 'comp_a',
+      rideId: 'rd_1',
+      riderId: 'rider_old',
+      vehicleId: 'veh_old',
+      wave: 1,
+      score: 90,
+      status: 'accepted',
+      sentAt: minutesAgo(6),
+      expiresAt: minutesAgo(5),
+      acceptedAt: minutesAgo(5),
+      version: 1,
+      scoreBreakdown: { score: 90 },
+      offerSnapshot: { netEarningsPaise: 5610 },
+    });
+    Object.assign(h.assignments.rows[0], {
+      leaseIssuedAt: minutesAgo(5),
+      leaseExpiresAt: NOW,
+    });
+
+    const detail = await h.service.getRideDetail(USER, 'rd_1', { now: NOW });
+    expect(detail.ride).toMatchObject({
+      rideId: 'rd_1',
+      status: 'driver_assigned',
+      vehicleClass: 'BIKE',
+      fare: { totalChargePaise: 6900, currency: 'INR' },
+    });
+    expect(detail.financial).toMatchObject({
+      currency: 'INR',
+      paymentMode: 'online',
+      paymentStatus: 'pending',
+      amountDuePaise: 6900,
+      amountPaidPaise: 0,
+      commissionBasePaise: 6600,
+      rateCardId: 'rc_1',
+      rateCardVersion: 2,
+      fareSnapshot: { totalChargePaise: 6900 },
+    });
+    expect(detail.offers).toHaveLength(2);
+    expect(detail.offers).toContainEqual(
+      expect.objectContaining({
+        offerId: 'ro_hist',
+        riderId: 'rider_old',
+        wave: 1,
+        score: 90,
+        status: 'accepted',
+      }),
+    );
+    expect(detail.assignments).toEqual([
+      expect.objectContaining({
+        assignmentId: 'asg_old',
+        riderId: 'rider_old',
+        vehicleId: 'veh_old',
+        status: 'driver_assigned',
+        isActive: true,
+        hasLease: true,
+      }),
+    ]);
+    expect(detail.assignments[0].leaseToken).toBeUndefined();
+    expect(JSON.stringify(detail)).not.toContain('lease_old');
+    expect(detail.timeline).toHaveLength(1);
+    expect(detail.events).toHaveLength(1);
+    expect(detail.ledgerEntries).toEqual([]);
+
+    await expect(h.service.getRideDetail(USER, 'missing')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      h.service.getRideDetail({ ...USER, companyId: 'comp_b' }, 'rd_1'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it('validates tenant/status/reason and target driver eligibility', async () => {
     const h = buildHarness();
     await seedCommon(h);

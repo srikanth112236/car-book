@@ -67,6 +67,8 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(Reflect.getMetadata(PERMISSIONS_KEY, RideAdminOpsController)).toEqual(['rides.ops.manage']);
     expect(Reflect.getMetadata(RIDE_FEATURE_FLAG_KEY, RideAdminOpsController)).toBe(RIDES_FEATURE_FLAGS.ridesEnabled);
     expect(typeof RideAdminOpsController.prototype.reassign).toBe('function');
+    expect(typeof RideAdminOpsController.prototype.live).toBe('function');
+    expect(typeof RideAdminOpsController.prototype.detail).toBe('function');
   });
 
   it('ticker delegates to dispatch.tick and catches errors without throwing', async () => {

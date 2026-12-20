@@ -64,6 +64,11 @@ const DeliveryLiveOpsPage = lazy(() =>
     default: m.DeliveryLiveOpsPage,
   })),
 );
+const RidesLiveOpsPage = lazy(() =>
+  import('@/features/rides-admin/pages/RidesLiveOpsPage').then((m) => ({
+    default: m.RidesLiveOpsPage,
+  })),
+);
 const DeliveryObservabilityPage = lazy(() =>
   import('@/features/delivery-admin/pages/DeliveryObservabilityPage').then((m) => ({
     default: m.DeliveryObservabilityPage,
@@ -177,6 +182,9 @@ const RiderInboxPage = lazy(() =>
 );
 const RiderSupportPage = lazy(() =>
   import('@/features/rider/pages/RiderSupportPage').then((m) => ({ default: m.RiderSupportPage })),
+);
+const RiderRideModePage = lazy(() =>
+  import('@/features/rider/pages/RiderRideModePage').then((m) => ({ default: m.RiderRideModePage })),
 );
 const PublicHomePage = lazy(() => import('@/features/public/pages/HomePage').then((m) => ({ default: m.HomePage })));
 const PublicServicesPage = lazy(() => import('@/features/public/pages/ServicesPage').then((m) => ({ default: m.ServicesPage })));
@@ -576,6 +584,7 @@ export const router = createBrowserRouter(
     children: [
       { index: true, element: <Chunk><RiderHomePage /></Chunk> },
       { path: 'jobs', element: <Chunk><RiderJobFlowPage /></Chunk> },
+      { path: 'ride', element: <Chunk><RiderRideModePage /></Chunk> },
       { path: 'earnings', element: <Chunk><RiderEarningsPage /></Chunk> },
       { path: 'plan', element: <Chunk><RiderPlanPage /></Chunk> },
       { path: 'subscription', element: <Chunk><RiderPlanPage /></Chunk> },
@@ -1005,6 +1014,15 @@ export const router = createBrowserRouter(
           </RequirePermission>
         ),
         handle: { crumb: 'Delivery live ops' },
+      },
+      {
+        path: 'rides/ops',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.ridesOpsLive}>
+            <RidesLiveOpsPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Rides live ops' },
       },
       {
         path: 'delivery/observability',

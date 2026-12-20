@@ -92,6 +92,7 @@ export const ADMIN_NAV: NavItem[] = [
       { label: 'Dispatch', to: '/admin/dispatch', icon: 'dot', permission: 'bookings.view', feature: 'dispatchDriverDuty' },
       { label: 'Relay dispatch', to: '/admin/relay', icon: 'dot', permission: 'bookings.view' },
       { label: 'Delivery live ops', to: '/admin/delivery/ops', icon: 'dot', permission: 'settings.manage' },
+      { label: 'Rides live ops', to: '/admin/rides/ops', icon: 'dot', permission: 'rides.ops.manage' },
       { label: 'Delivery observability', to: '/admin/delivery/observability', icon: 'reports', permission: 'settings.manage' },
       { label: 'Rider directory', to: '/admin/riders', icon: 'crm', permission: 'settings.manage' },
       { label: 'Rider plans', to: '/admin/rider-plans', icon: 'finance', permission: 'settings.manage' },
