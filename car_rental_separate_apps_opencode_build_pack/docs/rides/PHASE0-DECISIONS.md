@@ -23,6 +23,7 @@ Source of truth in code:
 - Quote service + signed single-use tokens (Phase 1.4): `src/rides/quotes/**`, `docs/rides/QUOTES.md`
 - Route/zone resolver + routing-backed serviceability (Phase 1.5, Phase 1 complete): `src/rides/zones/ride-serviceability.service.ts`, `ride-zone.rules.ts` (`resolveRideZoneForLocations`), `docs/rides/ROUTING-AND-SERVICEABILITY.md`
 - Shared dispatch primitives + ride eligibility (Phase 2.1): `src/mobility/dispatch/**`, `src/rides/dispatch/ride-eligibility.ts`, `docs/rides/DISPATCH-PRIMITIVES.md`
+- Ride domain schema + state machine (Phase 2.2): `src/rides/rides/ride-state.ts`, `src/rides/rides/schemas/ride.schema.ts`, `src/rides/dispatch/ride-offer-state.ts`, `src/rides/dispatch/ride-assignment-state.ts`, `src/rides/dispatch/schemas/ride-offer.schema.ts`, `ride-assignment.schema.ts`, `docs/rides/RIDE-DOMAIN.md`
 - Collection/index manifest + runner (Phase 0.4): `src/rides/schemas/rides-index-manifest.ts`, `scripts/rides-migrations.js`, `docs/rides/DATA-MIGRATION-PLAN.md`
 - Payments / Route / compliance doc: `docs/rides/PAYMENTS-AND-ROUTE-COMPLIANCE.md`
 - ADR set (Phase 0.2): `docs/rides/adr/README.md` (ADR-0001 .. ADR-0007)
