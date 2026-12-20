@@ -4952,6 +4952,19 @@
             }
           },
           {
+            "name": "cityTier",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "tier_1",
+                "tier_2",
+                "tier_3"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "name": "vehicleClass",
             "in": "query",
             "required": false,
@@ -4968,6 +4981,14 @@
           },
           {
             "name": "active",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rateCardId",
             "in": "query",
             "required": false,
             "schema": {
@@ -9706,6 +9727,14 @@
           "zoneId": {
             "type": "string"
           },
+          "cityTier": {
+            "enum": [
+              "tier_1",
+              "tier_2",
+              "tier_3"
+            ],
+            "type": "string"
+          },
           "vehicleClass": {
             "enum": [
               "BIKE",
@@ -9718,6 +9747,9 @@
           },
           "active": {
             "type": "string"
+          },
+          "rateCardId": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -9725,6 +9757,10 @@
       "RideRateCardUpsertDto": {
         "type": "object",
         "properties": {
+          "rateCardId": {
+            "type": "string",
+            "maxLength": 120
+          },
           "zoneId": {
             "type": "string"
           },

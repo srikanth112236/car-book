@@ -122,12 +122,17 @@ export class RideRateCardDto {
 
 export class RideRateCardQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsString() zoneId?: string;
+  @ApiPropertyOptional({ enum: [...CITY_TIERS] })
+  @IsOptional() @IsString() @IsIn([...CITY_TIERS]) cityTier?: string;
   @ApiPropertyOptional({ enum: [...RIDE_VEHICLE_CLASSES] })
   @IsOptional() @IsString() @IsIn([...RIDE_VEHICLE_CLASSES]) vehicleClass?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() active?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() rateCardId?: string;
 }
 
 export class RideRateCardUpsertDto {
+  @ApiPropertyOptional({ description: 'Existing rateCardId to create a new version; omit to create a new rate card' })
+  @IsOptional() @IsString() @MaxLength(120) rateCardId?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() zoneId?: string;
   @ApiPropertyOptional({ enum: [...CITY_TIERS] })
   @IsOptional() @IsString() @IsIn([...CITY_TIERS]) cityTier?: string;

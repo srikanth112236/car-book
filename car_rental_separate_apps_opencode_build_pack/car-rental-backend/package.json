@@ -85,6 +85,7 @@
     "verify:delivery-compliance": "node scripts/check-delivery-compliance-readiness.js",
     "geo:build-pincode-centroids": "node scripts/build-pincode-centroids.js",
     "seed:pincode-centroids": "node scripts/seed-pincode-centroids.js",
+    "seed:ride-ratecards": "node scripts/seed-ride-ratecards.js",
     "backfill:listing-geo": "node scripts/backfill-listing-geo.js",
     "verify:delivery-geo": "node scripts/verify-delivery-geo.js",
     "verify:dispatch-race": "node scripts/verify-dispatch-concurrency.js",

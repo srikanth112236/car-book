@@ -1,3 +1,4 @@
+import { RideRateCardSchema } from '../ratecards/schemas/ride-rate-card.schema';
 import { RideIdempotencyRecordSchema } from '../idempotency/schemas/ride-idempotency-record.schema';
 import { buildRideCollectionSpecs } from '../schemas/rides-index-manifest';
 import { RideZoneSchema } from './schemas/ride-zone.schema';
@@ -38,5 +39,9 @@ describe('rides mongoose schema index sync with manifest (Phase 1.1)', () => {
 
   it('RideIdempotencyRecord schema uses collection ride_idempotency_keys with TTL + unique key', () => {
     assertSchemaMatchesManifest(RideIdempotencyRecordSchema, 'ride_idempotency_keys');
+  });
+
+  it('RideRateCard schema uses collection ride_ratecards with manifest-matching indexes', () => {
+    assertSchemaMatchesManifest(RideRateCardSchema, 'ride_ratecards');
   });
 });
