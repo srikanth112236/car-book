@@ -9,6 +9,7 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { AuditLogService } from '../../common/audit/audit-log.service';
+import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { RiderAvailability } from '../../delivery/riders/schemas/rider-availability.schema';
 import type { RideCancelRequestDto } from '../contracts/ride.dto';
 import type { RideCustomerPrincipal } from '../security/ride-customer-auth';
@@ -20,6 +21,12 @@ import {
   type RideCancellationActor,
   type RideDriverMovementEvidence,
 } from './ride-cancel.rules';
+import { buildRideDriverMovementEvidence } from './ride-charge-evidence.rules';
+import { RideRefundService } from '../finance/ride-refund.service';
+import {
+  buildRideRefundSnapshot,
+  type RideRefundSnapshot,
+} from '../finance/ride-refund.rules';
 import { Ride, type RideDocument } from './schemas/ride.schema';
 import { RideAssignment, type RideAssignmentDocument } from '../dispatch/schemas/ride-assignment.schema';
 import { RideOffer, type RideOfferDocument } from '../dispatch/schemas/ride-offer.schema';
@@ -75,6 +82,7 @@ export class RideCancelService {
     @Optional() @InjectModel(RiderAvailability.name) private readonly availabilities?: Model<any>,
     @Optional() private readonly audit?: AuditLogService,
     @Optional() private readonly dispatch?: RideDispatchService,
+    @Optional() private readonly refunds?: RideRefundService,
   ) {}
 
   async cancelByCustomer(
@@ -99,6 +107,32 @@ export class RideCancelService {
       actorId: customerId,
       dto,
       now: normalizeNow(options.now),
+      env: options.env,
+      driverMovement: options.driverMovement,
+    });
+  }
+
+  /** Ops/staff cancel (POST /admin/rides/:id/cancel); audited with refund snapshot. */
+  async cancelByOps(
+    user: AuthUser,
+    rideId: string,
+    dto: RideCancelRequestDto,
+    options: RideCancelOptions = {},
+  ): Promise<Record<string, any>> {
+    const companyId = String(user?.companyId || '').trim();
+    if (!companyId) {
+      throw new ForbiddenException({ code: 'RIDE_FORBIDDEN', message: 'No company scope' });
+    }
+    const actorId = String((user as any)?.sub || user?.email || 'ops').trim() || 'ops';
+    const ride = await this.loadRide(companyId, rideId);
+    return this.cancelRide({
+      ride,
+      companyId,
+      cancelledBy: 'ops',
+      actorId,
+      dto,
+      now: normalizeNow(options.now),
+      env: options.env,
       driverMovement: options.driverMovement,
     });
   }
@@ -128,6 +162,7 @@ export class RideCancelService {
       actorId: riderId,
       dto,
       now,
+      env,
       driverMovement: options.driverMovement,
     });
     const shouldRematch = options.rematch === true || (options.rematch !== false && resolveRideRematchOnDriverCancel(env));
@@ -167,12 +202,30 @@ export class RideCancelService {
     actorId: string;
     dto: RideCancelRequestDto;
     now: Date;
+    env?: NodeJS.ProcessEnv;
     driverMovement?: RideDriverMovementEvidence | null;
   }): Promise<Record<string, any>> {
     const { ride, companyId, cancelledBy, actorId, dto, now } = args;
     const reasonCode = String(dto?.reasonCode || '').trim();
     if (!reasonCode) throw new BadRequestException('reasonCode is required');
     const note = dto?.note !== undefined && dto?.note !== null ? String(dto.note).trim() : undefined;
+    const env = args.env ?? process.env;
+    const assignedRiderId = String(ride.assignment?.riderId ?? '').trim();
+    const availability =
+      assignedRiderId && this.availabilities
+        ? await findOneLean(this.availabilities, { companyId, riderId: assignedRiderId })
+        : null;
+    const movementEvidence = buildRideDriverMovementEvidence({
+      ride,
+      availability,
+      explicitMovement: args.driverMovement ?? null,
+      now,
+      env,
+    });
+    const requestLocation =
+      Number.isFinite(Number(dto?.lat)) && Number.isFinite(Number(dto?.lng))
+        ? { lat: Number(dto?.lat), lng: Number(dto?.lng) }
+        : null;
 
     const evaluation = evaluateRideCancellation({
       ride,
@@ -180,7 +233,8 @@ export class RideCancelService {
       now,
       policy: ride.cancellationPolicy,
       reasonCode,
-      driverMovement: args.driverMovement ?? null,
+      driverMovement: movementEvidence as any,
+      ...(requestLocation ? { requestLocation } : {}),
     });
     const snapshot = buildRideCancellationSnapshot(evaluation, {
       reasonCode,
@@ -188,13 +242,91 @@ export class RideCancelService {
       actorId,
       now,
     });
+
+    const amountPaidPaise = Math.max(0, Math.trunc(Number(ride.amountPaidPaise) || 0));
+    const totalChargePaise = Math.max(
+      0,
+      Math.trunc(
+        Number(
+          ride.fareSnapshot?.totalChargePaise ??
+            ride.amountDuePaise ??
+            ride.totalChargePaise ??
+            0,
+        ) || 0,
+      ),
+    );
+    let reversalEntryIds: string[] = [];
+    let reversedOriginalEntryIds: string[] = [];
+    let partialRefund = false;
+    if (this.refunds && evaluation.refundDuePaise > 0) {
+      const reversed = await this.refunds.reverseRideLedgerEntries({
+        companyId,
+        rideId: String(ride.rideId),
+        ...(assignedRiderId ? { riderId: assignedRiderId } : {}),
+        refundPaise: evaluation.refundDuePaise,
+        totalChargePaise,
+        reason: `Cancellation: ${reasonCode}`,
+        actorId,
+        now,
+      });
+      reversalEntryIds = reversed.reversalEntryIds;
+      reversedOriginalEntryIds = reversed.reversedOriginalEntryIds;
+      partialRefund = reversed.partial;
+    }
+    if (evaluation.refundDuePaise > 0 && amountPaidPaise > 0 && evaluation.refundDuePaise < amountPaidPaise) {
+      partialRefund = true;
+    }
+    const refundSnapshot: RideRefundSnapshot = buildRideRefundSnapshot({
+      companyId,
+      rideId: String(ride.rideId),
+      riderId: assignedRiderId || null,
+      kind: 'cancellation',
+      paymentMode: ride.paymentMode ?? ride.payment?.mode ?? null,
+      paymentStatusBefore: ride.paymentStatus ?? ride.payment?.status ?? null,
+      amountPaidPaise,
+      refundDuePaise: evaluation.refundDuePaise,
+      feePaise: evaluation.feePaise,
+      chargeBreakdown: evaluation.chargeBreakdown as any,
+      reasonCode,
+      actorId,
+      now,
+      reversalEntryIds,
+      reversedOriginalEntryIds,
+      partial: partialRefund,
+    });
+    snapshot.refund = refundSnapshot;
+    snapshot.chargeBreakdown = evaluation.chargeBreakdown;
+    snapshot.evidence = evaluation.evidence;
+    const paymentStatusAfter = refundSnapshot.paymentStatusAfter;
+    const nextPayment = {
+      ...(ride.payment && typeof ride.payment === 'object' ? ride.payment : {}),
+      ...(refundSnapshot.amountPaise > 0
+        ? {
+            refundId: refundSnapshot.refundId,
+            refundAmountPaise: refundSnapshot.amountPaise,
+            refundFeePaise: refundSnapshot.feePaise,
+            refundStatus: refundSnapshot.status,
+            ...(refundSnapshot.providerRefund ? { providerRefund: refundSnapshot.providerRefund } : {}),
+            refundedAt: refundSnapshot.processedAt,
+          }
+        : {}),
+    };
+
     const planned = planRideTransition({
       ride,
       to: evaluation.toStatus,
-      actor: { type: cancelledBy === 'customer' ? 'customer' : 'rider', id: actorId },
+      actor: {
+        type:
+          cancelledBy === 'customer'
+            ? 'customer'
+            : cancelledBy === 'driver'
+              ? 'rider'
+              : cancelledBy,
+        id: actorId,
+      },
       reasonCode,
       ...(note ? { note } : {}),
-      patch: { cancellation: snapshot },
+      patch: { cancellation: snapshot, refund: refundSnapshot, payment: nextPayment },
       now,
     });
     const fromVersion = Number.isFinite(Number(ride.version)) ? Number(ride.version) : 0;
@@ -205,6 +337,11 @@ export class RideCancelService {
       version: planned.ride.version,
       eventSequence: planned.ride.eventSequence,
       cancellation: snapshot,
+      refund: refundSnapshot,
+      payment: nextPayment,
+      ...(refundSnapshot.amountPaise > 0 && paymentStatusAfter !== String(ride.paymentStatus ?? '')
+        ? { paymentStatus: paymentStatusAfter }
+        : {}),
     };
     if (planned.ride.assignment !== undefined) updateSet.assignment = planned.ride.assignment;
     if (planned.ride.cancelledAt) updateSet.cancelledAt = planned.ride.cancelledAt;
@@ -284,6 +421,23 @@ export class RideCancelService {
             driverCompensationPaise: evaluation.driverCompensationPaise,
             waived: evaluation.waived,
             ...(evaluation.waiverReason ? { waiverReason: evaluation.waiverReason } : {}),
+            chargeBreakdown: evaluation.chargeBreakdown,
+            ...(evaluation.evidence?.driverMovement
+              ? {
+                  evidence: {
+                    driverMovement: evaluation.evidence.driverMovement,
+                    pickupArrival: evaluation.evidence.pickupArrival,
+                    waiting: evaluation.evidence.waiting,
+                  },
+                }
+              : {}),
+            refund: {
+              refundId: refundSnapshot.refundId,
+              amountPaise: refundSnapshot.amountPaise,
+              status: refundSnapshot.status,
+              paymentStatusAfter: refundSnapshot.paymentStatusAfter,
+              reversalEntryIds: refundSnapshot.reversalEntryIds,
+            },
             reasonCode,
           },
         });
@@ -292,7 +446,13 @@ export class RideCancelService {
       }
     }
 
-    const updatedRide = toPlain(planned.ride) ?? planned.ride;
+    const updatedRide = {
+      ...(toPlain(planned.ride) ?? planned.ride),
+      payment: nextPayment,
+      refund: refundSnapshot,
+      ...(refundSnapshot.amountPaise > 0 ? { paymentStatus: paymentStatusAfter } : {}),
+      cancellation: snapshot,
+    };
     return toRideCancellationResultDto({
       ride: updatedRide,
       cancelledBy,
@@ -305,6 +465,9 @@ export class RideCancelService {
         ...(evaluation.waiverReason ? { waiverReason: evaluation.waiverReason } : {}),
         computedAt: evaluation.computedAt,
       },
+      chargeBreakdown: evaluation.chargeBreakdown,
+      evidenceSnapshot: evaluation.evidence,
+      refund: refundSnapshot,
     });
   }
 }

@@ -243,3 +243,159 @@ describe('ride cancellation rules v1 (Phase 2.3)', () => {
     });
   });
 });
+
+describe('ride cancellation pickup/waiting charges + evidence snapshots (Phase 3.5)', () => {
+  it('charges pickup/no-show fee + verified waiting charge after arrived_pickup with evidence breakdown', () => {
+    const evaluation = evaluateRideCancellation({
+      ride: ride({
+        status: 'arrived_pickup',
+        arrivedPickupAt: minutesAgo(10),
+        arrival: {
+          pickup: {
+            verified: true,
+            startedAt: minutesAgo(10),
+            distanceM: 18.5,
+            radiusM: 100,
+            maxAccuracyM: 150,
+            request: { lat: 17.4402, lng: 78.4401, accuracyM: 20, capturedAt: minutesAgo(10) },
+          },
+        },
+        rateCardSnapshot: { waitingFreeMinutes: 5, waitingPerMinPaise: 100 },
+      }),
+      cancelledBy: 'customer',
+      now: NOW,
+      reasonCode: 'no_show',
+      requestLocation: { lat: 17.44, lng: 78.44 },
+    });
+    expect(evaluation).toMatchObject({
+      toStatus: 'cancelled_by_customer',
+      waived: false,
+      feePaise: 900,
+      refundDuePaise: 9100,
+      driverCompensationPaise: 200,
+      chargeBreakdown: {
+        cancellationFeePaise: 0,
+        pickupChargePaise: 400,
+        waitingChargePaise: 500,
+        payableBeforeCapPaise: 900,
+        capApplied: false,
+        totalChargePaise: 10000,
+        chargedPaise: 900,
+      },
+      pickupCharge: { applied: true, feeType: 'pickup_no_show', arrivalVerified: true, chargePaise: 400 },
+      waiting: {
+        arrivalVerified: true,
+        waitedMinutes: 10,
+        freeMinutes: 5,
+        billableMinutes: 5,
+        perMinutePaise: 100,
+        billablePaise: 500,
+        running: false,
+      },
+      evidence: {
+        cancelledBy: 'customer',
+        fromStatus: 'arrived_pickup',
+        freeWindowMinutes: 3,
+        freeIfDriverNotMovedMinutes: 3,
+        pickupArrival: { present: true, verified: true, distanceM: 18.5, radiusM: 100 },
+        waiting: { arrivalVerified: true, billablePaise: 500 },
+        requestLocation: { lat: 17.44, lng: 78.44 },
+        driverMovement: { tracked: false, sufficientEvidence: false, reason: 'NO_MOVEMENT_EVIDENCE' },
+      },
+    });
+    expect(evaluation.waiverReason).toBeUndefined();
+    expect(evaluation.evidence.assignedAt).toBe(minutesAgo(10));
+    expect(evaluation.evidence.elapsedSinceAssignedMinutes).toBe(10);
+  });
+
+  it('caps pickup + waiting charges at the locked total charge and ignores pre-arrival movement waivers after arrival', () => {
+    const capped = evaluateRideCancellation({
+      ride: ride({
+        status: 'arrived_pickup',
+        totalChargePaise: 300,
+        amountPaidPaise: 300,
+        arrivedPickupAt: minutesAgo(10),
+        arrival: { pickup: { verified: true, startedAt: minutesAgo(10) } },
+        rateCardSnapshot: { waitingFreeMinutes: 5, waitingPerMinPaise: 100 },
+      }),
+      cancelledBy: 'customer',
+      now: NOW,
+      driverMovement: { tracked: true, movedTowardPickup: false, movingAway: true, stationaryMinutes: 5 },
+    });
+    expect(capped).toMatchObject({
+      feePaise: 300,
+      refundDuePaise: 0,
+      waived: false,
+      chargeBreakdown: {
+        pickupChargePaise: 400,
+        waitingChargePaise: 500,
+        payableBeforeCapPaise: 900,
+        capApplied: true,
+        chargedPaise: 300,
+      },
+    });
+    expect(capped.waiverReason).toBeUndefined();
+    expect(capped.evidence.driverMovement).toMatchObject({ tracked: true, movingAway: true, stationaryMinutes: 5 });
+  });
+
+  it('records zero waiting without verified arrival evidence and falls back to customer fee when no-show fee is unset', () => {
+    const unverified = evaluateRideCancellation({
+      ride: ride({
+        status: 'arrived_pickup',
+        arrivedPickupAt: minutesAgo(10),
+        arrival: {},
+        waiting: { freeMinutes: 5, perMinutePaise: 100 },
+        rateCardSnapshot: { waitingFreeMinutes: 5, waitingPerMinPaise: 100 },
+      }),
+      cancelledBy: 'customer',
+      now: NOW,
+    });
+    expect(unverified).toMatchObject({
+      feePaise: 400,
+      refundDuePaise: 9600,
+      pickupCharge: { applied: true, arrivalVerified: false, chargePaise: 400 },
+      waiting: { arrivalVerified: false, billablePaise: 0, reason: 'ARRIVAL_NOT_VERIFIED' },
+    });
+
+    const fallback = evaluateRideCancellation({
+      ride: ride({
+        status: 'arrived_pickup',
+        assignedAt: new Date(NOW.getTime() - 30_000),
+        arrivedPickupAt: minutesAgo(1),
+        arrival: { pickup: { verified: true, startedAt: minutesAgo(1) } },
+        cancellationPolicy: {
+          freeWindowMinutes: 1,
+          freeIfDriverNotMovedMinutes: 3,
+          customerFeePaise: 350,
+          noShowFeePaise: 0,
+        },
+      }),
+      cancelledBy: 'customer',
+      now: NOW,
+    });
+    expect(fallback.feePaise).toBe(0);
+    expect(fallback.waiverReason).toBe('FREE_WINDOW');
+
+    const beyondWindow = evaluateRideCancellation({
+      ride: ride({
+        status: 'arrived_pickup',
+        assignedAt: minutesAgo(10),
+        arrivedPickupAt: minutesAgo(2),
+        arrival: { pickup: { verified: true, startedAt: minutesAgo(2) } },
+        cancellationPolicy: {
+          freeWindowMinutes: 3,
+          freeIfDriverNotMovedMinutes: 3,
+          customerFeePaise: 350,
+          noShowFeePaise: 0,
+        },
+      }),
+      cancelledBy: 'customer',
+      now: NOW,
+    });
+    expect(beyondWindow).toMatchObject({
+      feePaise: 350,
+      pickupCharge: { feeType: 'pickup_no_show', chargePaise: 350 },
+      waiting: { billablePaise: 0 },
+    });
+  });
+});

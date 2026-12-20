@@ -490,6 +490,8 @@ export class RideOpsService {
       passApplied: ride.passApplied === true,
       platformFeeWaived: ride.platformFeeWaived === true,
       cancellation: ride.cancellation ?? {},
+      ...(ride.refund && typeof ride.refund === 'object' ? { refund: ride.refund } : {}),
+      ...(ride.dispute && typeof ride.dispute === 'object' ? { dispute: ride.dispute } : {}),
       waiting: ride.waiting ?? {},
     };
     return {

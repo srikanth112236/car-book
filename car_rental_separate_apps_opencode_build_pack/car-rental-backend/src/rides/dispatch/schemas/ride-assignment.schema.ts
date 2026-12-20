@@ -49,6 +49,10 @@ export class RideAssignment {
   @Prop() assignedBy?: string;
   @Prop() reassignmentReason?: string;
   @Prop() deviceId?: string;
+  /** Assignment-time driver location baseline (movement/cancellation evidence). */
+  @Prop({ type: Object }) startLocation?: Record<string, any>;
+  @Prop({ min: 0 }) pickupDistanceM?: number;
+  @Prop({ type: Date }) pickupDistanceAt?: Date;
   /** Optimistic concurrency counter. */
   @Prop({ default: 0, min: 0 }) version: number;
   createdAt?: Date;

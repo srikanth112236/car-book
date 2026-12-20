@@ -565,6 +565,8 @@ export function buildRideTransitionSet(
   if (planned.paymentMode !== undefined) set.paymentMode = planned.paymentMode;
   if (planned.paymentStatus !== undefined) set.paymentStatus = planned.paymentStatus;
   if (planned.payment !== undefined) set.payment = planned.payment;
+  if (planned.refund !== undefined) set.refund = planned.refund;
+  if (planned.dispute !== undefined) set.dispute = planned.dispute;
   if (planned.amountDuePaise !== undefined) set.amountDuePaise = planned.amountDuePaise;
   if (planned.amountPaidPaise !== undefined) set.amountPaidPaise = planned.amountPaidPaise;
   if (planned.paidAt !== undefined) set.paidAt = planned.paidAt;

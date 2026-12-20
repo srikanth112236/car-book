@@ -180,7 +180,12 @@ export class RideCancellationResultDto {
   @ApiProperty() @Type(() => Number) @IsInt() @Min(0) refundDuePaise: number;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) driverCompensationPaise?: number;
   @ApiPropertyOptional() @IsOptional() @IsObject() policySnapshot?: Record<string, any>;
+  @ApiPropertyOptional() @IsOptional() @IsObject() chargeBreakdown?: Record<string, any>;
+  @ApiPropertyOptional() @IsOptional() @IsObject() evidenceSnapshot?: Record<string, any>;
+  @ApiPropertyOptional() @IsOptional() @IsObject() refund?: Record<string, any>;
 }
+
+
 
 export class RideRateRequestDto {
   @ApiProperty({ minimum: 1, maximum: 5 })

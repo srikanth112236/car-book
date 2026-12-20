@@ -222,6 +222,30 @@ describe('RideAcceptService atomic accept (Phase 2.3)', () => {
     expect(harness.assignments.rows).toHaveLength(1);
   });
 
+  it('captures the assignment-time location baseline for later cancellation movement evidence', async () => {
+    const harness = buildHarness();
+    await seedBasic(harness);
+    const av = harness.availabilities.rows[0];
+    av.lat = 17.45;
+    av.lng = 78.45;
+    av.accuracyM = 15;
+    av.lastLocationAt = NOW;
+    const result = await harness.service.acceptOffer({
+      companyId: 'comp_a',
+      riderId: 'rider_1',
+      offerId: 'ro_1',
+      now: NOW,
+      env: {},
+    });
+    expect(result.assignment.startLocation).toMatchObject({ lat: 17.45, lng: 78.45, accuracyM: 15 });
+    expect(result.assignment.pickupDistanceM).toBeGreaterThan(0);
+    expect(result.assignment.pickupDistanceAt).toEqual(NOW);
+    expect(result.ride.assignment).toMatchObject({
+      startLocation: { lat: 17.45, lng: 78.45, accuracyM: 15 },
+      pickupDistanceM: result.assignment.pickupDistanceM,
+    });
+  });
+
   it('rejects expired, missing, foreign and already-terminal offers with clean locked errors', async () => {
     const expired = buildHarness();
     await seedBasic(expired, {}, { expiresAt: new Date(NOW.getTime() - 1000) });

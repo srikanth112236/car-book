@@ -80,8 +80,9 @@ export class Ride {
   @Prop({ type: Object, default: {} }) waiting: Record<string, any>;
   @Prop({ type: Object, default: {} }) tracking: Record<string, any>;
 
-  // Cancellation / dispute / rating
+  // Cancellation / refund / dispute / rating
   @Prop({ type: Object, default: {} }) cancellation: Record<string, any>;
+  @Prop({ type: Object, default: {} }) refund: Record<string, any>;
   @Prop({ type: Object }) dispute?: Record<string, any>;
   @Prop({ type: Number, min: 1, max: 5 }) rating?: number;
   @Prop({ type: Date }) ratedAt?: Date;

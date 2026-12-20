@@ -76,6 +76,7 @@ import { RideZonesModule } from './rides/zones/ride-zones.module';
 import { RideRateCardsModule } from './rides/ratecards/ride-ratecards.module';
 import { RideQuotesModule } from './rides/quotes/ride-quotes.module';
 import { RideComplianceModule } from './rides/compliance/ride-compliance.module';
+import { RideDisputesModule } from './rides/disputes/ride-disputes.module';
 import { RideLifecycleModule } from './rides/rides/ride-lifecycle.module';
 import { RideFinanceModule } from './rides/finance/ride-finance.module';
 import { DeliveryAddressModule } from './delivery/address/delivery-address.module';
@@ -210,6 +211,7 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
     RideRateCardsModule,
     RideQuotesModule,
     RideComplianceModule,
+    RideDisputesModule,
     RideLifecycleModule,
     RideFinanceModule,
     DeliveryAddressModule,

@@ -33,6 +33,7 @@ import {
   runRideTransaction,
 } from '../rides/ride-store.utils';
 import { Ride, type RideDocument } from '../rides/schemas/ride.schema';
+import { extractRideGeoPoint, haversineMeters } from '../trip/ride-trip.rules';
 import { RiderComplianceState } from '../compliance/schemas/rider-compliance-state.schema';
 import { evaluateRideCompliancePolicy } from '../compliance/rider-compliance.rules';
 import { RideOffer, type RideOfferDocument } from './schemas/ride-offer.schema';
@@ -582,6 +583,30 @@ export class RideAcceptService {
     const assignmentId = newAssignmentId(now);
     const lease = createAssignmentLease({ ttlSeconds: leaseTtlSeconds, now, tokenPrefix: 'lease_', tokenBytes: 24 });
 
+    // Capture the assignment-time driver location baseline for later
+    // cancellation movement evidence (only when real server coordinates exist).
+    const baselinePoint = extractRideGeoPoint(availabilityBefore ?? {});
+    const pickupPoint = extractRideGeoPoint(ride.pickup);
+    const pickupDistanceM =
+      baselinePoint && pickupPoint ? Math.round(haversineMeters(pickupPoint, baselinePoint) * 10) / 10 : undefined;
+    const startLocationEvidence =
+      baselinePoint
+        ? {
+            lat: baselinePoint.lat,
+            lng: baselinePoint.lng,
+            ...(availabilityBefore?.lastLocationAt || availabilityBefore?.lastHeartbeatAt
+              ? {
+                  capturedAt: new Date(
+                    String(availabilityBefore.lastLocationAt ?? availabilityBefore.lastHeartbeatAt),
+                  ).toISOString(),
+                }
+              : {}),
+            ...(Number.isFinite(Number(availabilityBefore?.accuracyM))
+              ? { accuracyM: Number(availabilityBefore.accuracyM) }
+              : {}),
+          }
+        : undefined;
+
     // Insert active assignment first: unique partial indexes on rideId/riderId/vehicleId
     // are the DB-level double-booking guard (third layer).
     const assignmentDoc: Record<string, any> = {
@@ -599,6 +624,8 @@ export class RideAcceptService {
       assignedAt: now,
       acceptedAt: now,
       assignedBy: 'rider_accept',
+      ...(startLocationEvidence ? { startLocation: startLocationEvidence } : {}),
+      ...(pickupDistanceM !== undefined ? { pickupDistanceM, pickupDistanceAt: now } : {}),
       ...(deviceId ? { deviceId: String(deviceId) } : {}),
       version: 0,
     };
@@ -725,6 +752,8 @@ export class RideAcceptService {
       leaseExpiresAt: lease.expiresAt,
       assignedAt: now,
       acceptedAt: now,
+      ...(startLocationEvidence ? { startLocation: startLocationEvidence } : {}),
+      ...(pickupDistanceM !== undefined ? { pickupDistanceM, pickupDistanceAt: now } : {}),
       ...(deviceId ? { deviceId: String(deviceId) } : {}),
       ...(riderSnapshot ? { rider: riderSnapshot } : {}),
     };

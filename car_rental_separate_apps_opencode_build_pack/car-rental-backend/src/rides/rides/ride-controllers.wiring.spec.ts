@@ -9,6 +9,8 @@ import { RideAdminOpsController } from './ride-admin-ops.controller';
 import { RideLifecycleModule } from './ride-lifecycle.module';
 import { RideComplianceAdminController } from '../compliance/ride-compliance.admin.controller';
 import { RideComplianceModule } from '../compliance/ride-compliance.module';
+import { RideDisputesAdminController } from '../disputes/ride-disputes.admin.controller';
+import { RideDisputesModule } from '../disputes/ride-disputes.module';
 import { RideCustomerBearerGuard } from '../security/ride-customer-auth';
 import { RideRiderBearerGuard } from '../security/ride-rider-auth';
 import { RideLifecycleTickerService } from '../dispatch/ride-lifecycle.ticker';
@@ -32,6 +34,7 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RideCustomerController.prototype.createShareLink).toBe('function');
     expect(typeof RideCustomerController.prototype.createPaymentOrder).toBe('function');
     expect(typeof RideCustomerController.prototype.getPaymentStatus).toBe('function');
+    expect(typeof RideCustomerController.prototype.openDispute).toBe('function');
   });
 
   it('wires rider ride-mode controller to contract path, public + rider bearer guard and rides flag', () => {
@@ -75,6 +78,7 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RideAdminOpsController.prototype.reassign).toBe('function');
     expect(typeof RideAdminOpsController.prototype.live).toBe('function');
     expect(typeof RideAdminOpsController.prototype.detail).toBe('function');
+    expect(typeof RideAdminOpsController.prototype.cancel).toBe('function');
   });
 
   it('ticker delegates to dispatch.tick and catches errors without throwing', async () => {
@@ -104,5 +108,16 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RideComplianceAdminController.prototype.getCompliance).toBe('function');
     expect(typeof RideComplianceAdminController.prototype.updateCompliance).toBe('function');
     expect(RideComplianceModule).toBeDefined();
+  });
+
+  it('wires admin disputes controller with rides.disputes.manage + rides flag (Phase 3.5)', () => {
+    expect(Reflect.getMetadata(PATH_METADATA, RideDisputesAdminController)).toBe('admin/rides/disputes');
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, RideDisputesAdminController)).toEqual(['rides.disputes.manage']);
+    expect(Reflect.getMetadata(RIDE_FEATURE_FLAG_KEY, RideDisputesAdminController)).toBe(
+      RIDES_FEATURE_FLAGS.ridesEnabled,
+    );
+    expect(typeof RideDisputesAdminController.prototype.list).toBe('function');
+    expect(typeof RideDisputesAdminController.prototype.resolve).toBe('function');
+    expect(RideDisputesModule).toBeDefined();
   });
 });

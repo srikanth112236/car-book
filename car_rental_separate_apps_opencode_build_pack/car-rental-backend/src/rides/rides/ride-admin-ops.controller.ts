@@ -13,9 +13,11 @@ import { RequirePermissions } from '../../common/decorators/auth.decorators';
 import { CurrentUser, type AuthUser } from '../../common/decorators/current-user.decorator';
 import { RIDES_FEATURE_FLAGS } from '../contracts/ride-domain';
 import { RideReassignDto } from '../contracts/admin-ride.dto';
+import { RideCancelRequestDto } from '../contracts/ride.dto';
 import { RideContractHeadersInterceptor } from '../contracts/ride-contract-headers.interceptor';
 import { RideIdempotencyInterceptor } from '../idempotency/ride-idempotency.interceptor';
 import { RequireRideFlag, RidesFeatureGuard } from '../security/rides-feature-flags';
+import { RideCancelService } from './ride-cancel.service';
 import { RideOpsService } from './ride-ops.service';
 
 /**
@@ -32,7 +34,10 @@ import { RideOpsService } from './ride-ops.service';
 @UseInterceptors(RideContractHeadersInterceptor)
 @Controller('admin/rides')
 export class RideAdminOpsController {
-  constructor(private readonly ops: RideOpsService) {}
+  constructor(
+    private readonly ops: RideOpsService,
+    private readonly cancelService: RideCancelService,
+  ) {}
 
   @Get('live')
   live(@CurrentUser() user: AuthUser) {
@@ -48,6 +53,17 @@ export class RideAdminOpsController {
     @Body() dto: RideReassignDto,
   ) {
     return this.ops.reassign(user, id, dto);
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  cancel(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: RideCancelRequestDto,
+  ) {
+    return this.cancelService.cancelByOps(user, id, dto);
   }
 
   @Get(':id')

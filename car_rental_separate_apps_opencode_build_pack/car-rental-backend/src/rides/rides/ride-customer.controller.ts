@@ -13,7 +13,12 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Public } from '../../common/decorators/auth.decorators';
 import { RIDES_FEATURE_FLAGS } from '../contracts/ride-domain';
 import { PageQueryDto } from '../contracts/common.dto';
-import { RideCancelRequestDto, RideCreateRequestDto, RidePaymentOrderRequestDto } from '../contracts/ride.dto';
+import {
+  RideCancelRequestDto,
+  RideCreateRequestDto,
+  RideDisputeRequestDto,
+  RidePaymentOrderRequestDto,
+} from '../contracts/ride.dto';
 import { RideContractHeadersInterceptor } from '../contracts/ride-contract-headers.interceptor';
 import { RideIdempotencyInterceptor } from '../idempotency/ride-idempotency.interceptor';
 import { RequireRideFlag, RidesFeatureGuard } from '../security/rides-feature-flags';
@@ -26,6 +31,7 @@ import { RideCreateService } from './ride-create.service';
 import { RideCancelService } from './ride-cancel.service';
 import { RideTrackingService } from '../trip/ride-tracking.service';
 import { RidePaymentService } from '../finance/ride-payment.service';
+import { RideDisputeService } from '../disputes/ride-dispute.service';
 
 /**
  * Local Rides customer portal controller (Phase 2.3).
@@ -47,6 +53,7 @@ export class RideCustomerController {
     private readonly cancelService: RideCancelService,
     private readonly tracking: RideTrackingService,
     private readonly paymentService: RidePaymentService,
+    private readonly disputeService: RideDisputeService,
   ) {}
 
   @Post()
@@ -93,6 +100,17 @@ export class RideCustomerController {
     @Body() dto: RidePaymentOrderRequestDto,
   ) {
     return this.paymentService.createPaymentOrder(customer, id, dto);
+  }
+
+  @Post(':id/dispute')
+  @HttpCode(201)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  openDispute(
+    @CurrentRideCustomer() customer: RideCustomerPrincipal,
+    @Param('id') id: string,
+    @Body() dto: RideDisputeRequestDto,
+  ) {
+    return this.disputeService.openDispute(customer, id, dto);
   }
 
   @Get(':id/payment')

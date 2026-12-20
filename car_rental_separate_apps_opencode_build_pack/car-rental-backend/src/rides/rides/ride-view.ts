@@ -186,6 +186,9 @@ export function toRideCancellationResultDto(input: {
   refundDuePaise: number;
   driverCompensationPaise?: number;
   policySnapshot?: Record<string, any>;
+  chargeBreakdown?: Record<string, any>;
+  evidenceSnapshot?: Record<string, any>;
+  refund?: Record<string, any>;
 }): Record<string, any> {
   return {
     ride: toRideDto(input.ride),
@@ -196,5 +199,8 @@ export function toRideCancellationResultDto(input: {
       ? { driverCompensationPaise: Math.max(0, Math.trunc(Number(input.driverCompensationPaise) || 0)) }
       : {}),
     ...(input.policySnapshot ? { policySnapshot: input.policySnapshot } : {}),
+    ...(input.chargeBreakdown ? { chargeBreakdown: input.chargeBreakdown } : {}),
+    ...(input.evidenceSnapshot ? { evidenceSnapshot: input.evidenceSnapshot } : {}),
+    ...(input.refund ? { refund: input.refund } : {}),
   };
 }
