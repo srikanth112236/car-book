@@ -16,6 +16,7 @@ Source of truth in code:
 - API contract doc: `docs/rides/API-CONTRACTS.md`
 - Shared DTO classes / registry: `docs/rides/API-CONTRACTS.md` section 4 + `src/rides/contracts/*.dto.ts`
 - Error code catalogue: `docs/rides/ERROR-CATALOGUE.md`
+- Collection/index manifest + runner (Phase 0.4): `src/rides/schemas/rides-index-manifest.ts`, `scripts/rides-migrations.js`, `docs/rides/DATA-MIGRATION-PLAN.md`
 - Payments / Route / compliance doc: `docs/rides/PAYMENTS-AND-ROUTE-COMPLIANCE.md`
 - ADR set (Phase 0.2): `docs/rides/adr/README.md` (ADR-0001 .. ADR-0007)
 
@@ -199,6 +200,6 @@ External sign-off table:
 ## 9. Residual Phase 0 / next-phase items
 
 - Register `RIDES_*` env vars in `.env.example` / deployment secret checklist when Phase 4-5 wiring lands (documented in the compliance doc).
-- Add collection/index manifest in Phase 1 with schemas (`rides`, `ridezones`, `ride_ratecards`, `ride_financials`, `mobility_ledger_entries`, `rider_compliance_states`, `customer_passes`, `settlement_transfers`).
+- Add Mongoose schemas in Phase 1 that conform to the Phase 0.4 manifest (`rides-index-manifest.ts`: 14 collections / 59 indexes; every schema passes `{ collection: name }` and keeps index names/keys in sync).
 - Wire the proposed admin permissions into the canonical permission catalogue with the first admin controllers (Phase 1).
 - Obtain external sign-offs in the table above before enabling live money.

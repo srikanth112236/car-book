@@ -96,6 +96,11 @@
     "delivery:migrate:dry-run": "node scripts/delivery-migrations.js dry-run",
     "delivery:migrate:up": "node scripts/delivery-migrations.js up",
     "delivery:migrate:verify": "node scripts/delivery-migrations.js verify",
+    "rides:migrate:plan": "node scripts/rides-migrations.js plan",
+    "rides:migrate:rollback-check": "node scripts/rides-migrations.js rollback-check",
+    "rides:migrate:dry-run": "node scripts/rides-migrations.js dry-run",
+    "rides:migrate:up": "node scripts/rides-migrations.js up",
+    "rides:migrate:verify": "node scripts/rides-migrations.js verify",
     "push:keys": "web-push generate-vapid-keys",
     "verify:feature-gates": "jest --runInBand feature-gate-coverage"
   },

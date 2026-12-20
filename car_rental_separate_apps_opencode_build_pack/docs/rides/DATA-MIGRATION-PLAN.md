@@ -1,0 +1,79 @@
+# Local Rides Data & Index Migration Plan (Phase 0.4)
+
+Date: 20 Dec 2026
+Status: **Manifest + migration runner + lint spec landed. No Mongoose schemas/controllers yet; Phase 1+ schemas must use these collection names and the migration runner creates collections/indexes.**
+
+Source of truth: `car-rental-backend/src/rides/schemas/rides-index-manifest.ts`
+Runner: `car-rental-backend/scripts/rides-migrations.js` (`npm run rides:migrate:*`)
+Spec: `src/rides/schemas/rides-index-manifest.spec.ts`
+
+Current manifest: **14 collections / 59 indexes / 73 migration ops** (each collection + index has a matching rollback op).
+
+---
+
+## 1. Collections and indexes
+
+| Collection | Domain | Key indexes |
+|---|---|---|
+| `ridezones` | rides | unique `(companyId, zoneId)`; `(companyId, active)`; `(companyId, pincodes)`; `(companyId, city, tier)` |
+| `ride_ratecards` | rides | unique `(companyId, rateCardId, version)`; `(companyId, zoneId, vehicleClass, active, effectiveFrom)`; `(companyId, cityTier, vehicleClass, active)` |
+| `ride_quotes` | rides | unique `quoteId`; unique `tokenHash`; `(companyId, createdAt)`; TTL `expiresAt` after retention days (default 90, max 365) |
+| `rides` | rides | unique `rideId`; `(companyId, status, createdAt)`; `(companyId, customerId, createdAt)`; `(zoneId, status)`; `('assignment.riderId', status)`; `(companyId, createdAt)` |
+| `ride_offers` | rides | unique `offerId`; `(rideId, status)`; `(riderId, status)`; `(expiresAt)` |
+| `ride_assignments` | rides | unique `assignmentId`; **unique partial** `rideId` / `riderId` / `vehicleId` where `isActive: true`; `(rideId, createdAt)`; `(riderId, createdAt)` |
+| `ride_financials` | rides | unique `rideId`; `(companyId, completedAt)`; `(companyId, riderId, completedAt)`; `(companyId, paymentMode, paymentStatus)`; `(riderId, istDayKey)` |
+| `mobility_ledger_entries` | rider | unique `entryId`; **unique idempotency** `(riderId, referenceType, referenceId, type)`; `(companyId, riderId, occurredAt)`; `(companyId, rideId)`; `(companyId, type, occurredAt)` |
+| `ride_daily_counters` | rider | unique `(riderId, istDayKey)`; `(companyId, istDayKey)` |
+| `rider_compliance_states` | rider | unique `(companyId, riderId)`; `(companyId, paymentPolicy)`; `(companyId, updatedAt)` |
+| `customer_passes` | customer | unique `passId`; **unique partial** `(companyId, customerId)` where `isActive: true`; `(companyId, customerId, createdAt)`; `(companyId, status, periodEnd)` |
+| `settlement_transfers` | settlement | unique `transferId`; unique `idempotencyKey`; `(companyId, status, createdAt)`; `(companyId, riderId, createdAt)`; `(companyId, rideId)`; `(providerReference)` |
+| `ride_disputes` | rides | unique `disputeId`; `(companyId, status, createdAt)`; `(companyId, rideId)`; `(companyId, riderId)` |
+| `ride_idempotency_keys` | rides | unique `(scope, keyHash)`; TTL `expiresAt` (0s -> delete at expiry, default 24h, clamp 1-168h via `RIDE_IDEMPOTENCY_TTL_HOURS`); `(createdAt)` |
+| `ridemigrations` (reference, created by runner) | rides | migration ledger (`RIDE_REFERENCE_COLLECTIONS`) |
+
+(The 8 roadmap-required collection names are all present: `rides`, `ridezones`, `ride_ratecards`, `ride_financials`, `mobility_ledger_entries`, `rider_compliance_states`, `customer_passes`, `settlement_transfers`.)
+
+---
+
+## 2. Locked index rules
+
+- **Zero double-booking:** `ride_assignments` keeps `isActive=true` exactly while status is one of `RIDE_ACTIVE_ASSIGNMENT_STATUSES` (`driver_assigned`, `en_route_pickup`, `arrived_pickup`, `in_progress`, `arrived_drop`, `payment_pending`); unique partial indexes allow one active ride, one active driver and one active vehicle. `isActive=false` (or unset) on terminal/reassigned rows.
+- **Equality-style partial filters only** (`{ isActive: true }`) for MongoDB portability; no `$in`/`$exists` in partial filters.
+- **Exactly-once money:** `mobility_ledger_entries` unique `(riderId, referenceType, referenceId, type)`; `ride_financials` unique `rideId`; `settlement_transfers` unique `transferId` + `idempotencyKey`.
+- **Slab counters:** `ride_daily_counters` unique `(riderId, istDayKey)` with atomic `$inc` for slab position/online counters.
+- **Single active pass per customer:** `customer_passes` unique partial `(companyId, customerId)` where `isActive: true`.
+- **One-time quotes:** `ride_quotes` unique `quoteId` + `tokenHash`; raw quote token never stored; TTL purge after expiry + retention window.
+- **Idempotency:** `ride_idempotency_keys` unique `(scope, keyHash)`, TTL on `expiresAt`; webhook dedupe uses provider event id stored in payment/settlement process records (same pattern).
+- **Retention:** finance/ledger/settlement/financial/pass billing records 8 years, assignment/dispute/offer/counter audit windows documented per collection; schemas must not include contradicting TTL indexes.
+- **Schema convention (Phase 1+):** Mongoose schemas must pass `{ collection: '<name>' }` matching this manifest; index names/keys must match (or be added to this manifest + spec together).
+
+---
+
+## 3. Runner commands
+
+From `car-rental-backend`:
+
+```powershell
+npm run rides:migrate:plan             # print collections/indexes/ops (14 / 59 / 73)
+npm run rides:migrate:rollback-check   # every op has a matching rollback action
+npm run rides:migrate:dry-run          # needs MongoDB; no writes, reports conflicts
+npm run rides:migrate:up               # create collections/indexes + record in ridemigrations
+npm run rides:migrate:verify           # verify manifest matches DB
+# node scripts/rides-migrations.js down --confirm   # destructive: drops recorded migration-created collections
+```
+
+Runner defaults to `MONGODB_URI` (or `.env`) and never drops data without `--confirm`.
+
+## 4. Environment additions (planned for Phase 1 .env.example wiring)
+
+| Env var | Purpose |
+|---|---|
+| `RIDE_QUOTE_RETENTION_DAYS` | Days after `expiresAt` before quote rows are TTL-purged (default 90, max 365) |
+| `RIDE_IDEMPOTENCY_TTL_HOURS` | Idempotency record TTL hours (default 24, clamp 1-168) |
+
+## 5. Verification evidence (Phase 0.4)
+
+- `npx jest --runInBand "src/rides"` -> 5 suites / 50 tests passed (includes index manifest lint).
+- `node scripts/rides-migrations.js plan` -> 14 collections, 59 indexes, 73 ops.
+- `node scripts/rides-migrations.js rollback-check` -> all 73 ops have matching rollback.
+- Actual Mongo `dry-run/up/verify` not executed in this pass (no Mongo instance in this environment); manifest/spec verified statically.
