@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { randomBytes } from 'crypto';
+import { resolveLeaseTtlSeconds } from '../../mobility/dispatch/lease';
 import { ClientSession, Model } from 'mongoose';
 import { AuditLogService } from '../../common/audit/audit-log.service';
 import { FraudAbuseService } from '../fraud/fraud-abuse.service';
@@ -17,6 +18,9 @@ import { withTransaction } from '../../common/utils/transaction.util';
 import { DeliveryJobStateMachineService } from '../jobs/delivery-job-state.service';
 import { DeliveryJob, DeliveryJobDocument } from '../jobs/schemas/delivery-job.schema';
 import { RiderAvailability, RiderAvailabilityDocument } from '../riders/schemas/rider-availability.schema';
+import { Rider } from '../riders/schemas/rider.schema';
+import { RiderVehicle } from '../riders/schemas/rider-vehicle.schema';
+import { maskRiderPhone } from '../riders/rider-profile.rules';
 import { RiderLockService } from './rider-lock.service';
 import { resolveAcceptLockPollMs } from './rider-lock.service';
 import {
@@ -65,11 +69,12 @@ export function resolveAssignmentLeaseTtlSeconds(
   env: NodeJS.ProcessEnv = process.env,
   override?: number,
 ): number {
-  const raw =
-    override !== undefined
-      ? Number(override)
-      : parseEnvNumber(env.DELIVERY_ASSIGNMENT_LEASE_TTL_SECONDS, DEFAULT_ASSIGNMENT_LEASE_TTL_SECONDS);
-  return clampNumber(raw, MIN_ASSIGNMENT_LEASE_TTL_SECONDS, MAX_ASSIGNMENT_LEASE_TTL_SECONDS);
+  return resolveLeaseTtlSeconds(env, override, {
+    envKey: 'DELIVERY_ASSIGNMENT_LEASE_TTL_SECONDS',
+    defaultSeconds: DEFAULT_ASSIGNMENT_LEASE_TTL_SECONDS,
+    minSeconds: MIN_ASSIGNMENT_LEASE_TTL_SECONDS,
+    maxSeconds: MAX_ASSIGNMENT_LEASE_TTL_SECONDS,
+  });
 }
 
 export interface AcceptOfferInput {
@@ -165,7 +170,61 @@ export class DispatchAcceptService {
     @Optional() private readonly outbox?: OutboxService,
     @Optional() private readonly fraud?: FraudAbuseService,
     @Optional() private readonly deliveryMetrics?: DeliveryMetricsService,
+    // Optional so direct unit-test construction stays unchanged; Nest DI
+    // supplies these via DeliveryRidersModule's exported Mongoose models.
+    @Optional() @InjectModel(Rider.name) private readonly riders?: Model<any>,
+    @Optional() @InjectModel(RiderVehicle.name) private readonly vehicles?: Model<any>,
   ) {}
+
+  /**
+   * Safe rider snapshot for the public tracking read model (name, vehicle
+   * class, masked phone/registration). Never includes raw phone or address PII.
+   */
+  private async buildRiderSnapshot(
+    companyId: string,
+    riderId: string,
+    session?: ClientSession,
+  ): Promise<Record<string, any> | undefined> {
+    if (!this.riders) return undefined;
+    try {
+      const rider = await this.findLean(this.riders, { companyId, riderId }, session);
+      if (!rider) return undefined;
+      let vehicleRows: any[] = [];
+      if (this.vehicles) {
+        let query: any = this.vehicles.find({ companyId, riderId });
+        if (session && query && typeof query.session === 'function') query = query.session(session);
+        if (query && typeof query.lean === 'function') query = query.lean();
+        const rows = await query;
+        vehicleRows = Array.isArray(rows) ? rows : [];
+      }
+      const activeVehicle =
+        vehicleRows.find(
+          (vehicle) =>
+            vehicle?.vehicleId && String(vehicle.vehicleId) === String(rider.activeVehicleId ?? ''),
+        ) ??
+        vehicleRows.find((vehicle) => String(vehicle?.status ?? '') === 'active') ??
+        vehicleRows[0];
+      const rawClass = String(activeVehicle?.vehicleClass ?? '').trim();
+      const vehicleClass = ['2W', '3W'].includes(rawClass) ? rawClass : undefined;
+      const name = String(rider.fullName ?? rider.name ?? '').trim() || riderId;
+      const phoneMasked = maskRiderPhone(rider.phone);
+      const registration = String(activeVehicle?.registrationNumber ?? '').trim();
+      const maskedRegistration =
+        registration.length > 4
+          ? `${registration.slice(0, 4)}${'*'.repeat(Math.max(2, registration.length - 7))}${registration.slice(-3)}`
+          : undefined;
+      const rating = Number(rider.rating);
+      return {
+        name,
+        ...(vehicleClass ? { vehicleClass } : {}),
+        ...(Number.isFinite(rating) ? { rating } : {}),
+        ...(maskedRegistration ? { vehicleNumberMasked: maskedRegistration } : {}),
+        ...(phoneMasked ? { phoneMasked } : {}),
+      };
+    } catch {
+      return undefined;
+    }
+  }
 
   private async writeAudit(entry: {
     companyId: string;
@@ -865,6 +924,7 @@ export class DispatchAcceptService {
     });
 
     // 4) Transition job to rider_assigned with assignment/lease snapshot.
+    const riderSnapshot = await this.buildRiderSnapshot(companyId, riderId, session);
     const assignmentSnapshot = {
       assignmentId,
       riderId,
@@ -876,6 +936,7 @@ export class DispatchAcceptService {
       assignedAt: now,
       acceptedAt: now,
       ...(input.deviceId ? { deviceId: String(input.deviceId) } : {}),
+      ...(riderSnapshot ? { rider: riderSnapshot } : {}),
     };
     const updatedJobRaw = await this.jobs.transitionJob({
       jobId,

@@ -1,6 +1,12 @@
 import { BadRequestException } from '@nestjs/common';
 import { resolveRiderEligibilityPolicy } from '../riders/rider-eligibility';
 import { extractLatLng, type LatLngPoint } from './rider-matching-score';
+import {
+  resolveWavePolicy,
+  effectiveDispatchBatchSize as genericEffectiveDispatchBatchSize,
+  getWaveDefinition as genericGetWaveDefinition,
+  resolveWaveAtElapsed as genericResolveWaveAtElapsed,
+} from '../../mobility/dispatch/wave-policy';
 
 /**
  * Wave dispatch + offer lifecycle policy (Chunk 3.4, Plan Section 7.3).
@@ -126,163 +132,28 @@ export function resolveWaveDispatchPolicy(
   overrides: WaveDispatchPolicyOverrides = {},
 ): WaveDispatchPolicy {
   const eligibilityPolicy = resolveRiderEligibilityPolicy({ env });
-  const wave1End = overrideOrEnvNumber(
-    undefined,
-    env,
-    'DELIVERY_DISPATCH_WAVE1_END_SECONDS',
-    DEFAULT_WAVE_END_SECONDS[1],
-    MIN_WAVE1_END_SECONDS,
-    MAX_WAVE1_END_SECONDS,
-  );
-  const wave2Raw = parseEnvNumber(
-    env?.DELIVERY_DISPATCH_WAVE2_END_SECONDS,
-    Math.max(DEFAULT_WAVE_END_SECONDS[2], wave1End + MIN_WAVE_WINDOW_SECONDS),
-  );
-  const wave2End = clampNumber(
-    Math.max(wave2Raw, wave1End + MIN_WAVE_WINDOW_SECONDS),
-    wave1End + MIN_WAVE_WINDOW_SECONDS,
-    MAX_WAVE_END_SECONDS,
-  );
-  const wave3Raw = parseEnvNumber(
-    env?.DELIVERY_DISPATCH_WAVE3_END_SECONDS,
-    Math.max(DEFAULT_WAVE_END_SECONDS[3], wave2End + MIN_WAVE_WINDOW_SECONDS),
-  );
-  const wave3End = clampNumber(
-    Math.max(wave3Raw, wave2End + MIN_WAVE_WINDOW_SECONDS),
-    wave2End + MIN_WAVE_WINDOW_SECONDS,
-    MAX_WAVE_END_SECONDS,
-  );
-
-  const defaultWaves: WaveDefinition[] = [
-    {
-      wave: 1,
-      startSec: 0,
-      endSec: wave1End,
-      radiusKm: 2,
-      maxEtaMin: 8,
-      maxOffers: DEFAULT_MAX_OFFERS_PER_WAVE,
+  return resolveWavePolicy(env, overrides, {
+    envKeys: {
+      wave1End: 'DELIVERY_DISPATCH_WAVE1_END_SECONDS',
+      wave2End: 'DELIVERY_DISPATCH_WAVE2_END_SECONDS',
+      wave3End: 'DELIVERY_DISPATCH_WAVE3_END_SECONDS',
+      mode: 'DELIVERY_DISPATCH_MODE',
+      offerTtlSeconds: 'DELIVERY_DISPATCH_OFFER_TTL_SECONDS',
+      microBatchSize: 'DELIVERY_DISPATCH_MICRO_BATCH_SIZE',
+      maxCandidates: 'DELIVERY_DISPATCH_MAX_CANDIDATES',
+      backhaulCustomerConfirmation: 'DELIVERY_BACKHAUL_REQUIRE_CUSTOMER_CONFIRMATION',
     },
-    {
-      wave: 2,
-      startSec: wave1End,
-      endSec: wave2End,
-      radiusKm: 5,
-      maxEtaMin: 20,
-      maxOffers: DEFAULT_MAX_OFFERS_PER_WAVE,
-    },
-    {
-      wave: 3,
-      startSec: wave2End,
-      endSec: wave3End,
-      radiusKm: 10,
-      maxEtaMin: 40,
-      maxOffers: DEFAULT_MAX_OFFERS_PER_WAVE,
-    },
-  ];
-
-  if (Array.isArray(overrides.waves)) {
-    for (const patch of overrides.waves) {
-      if (!patch || !Number.isFinite(Number(patch.wave))) continue;
-      const target = defaultWaves.find((wave) => wave.wave === Number(patch.wave));
-      if (!target) continue;
-      if (patch.radiusKm !== undefined) {
-        target.radiusKm = clampNumber(Number(patch.radiusKm), 0.05, 50);
-      }
-      if (patch.maxEtaMin !== undefined) {
-        target.maxEtaMin = clampNumber(Number(patch.maxEtaMin), 0.5, 240);
-      }
-      if (patch.maxOffers !== undefined) {
-        target.maxOffers = clampNumber(
-          Math.trunc(Number(patch.maxOffers)),
-          MIN_MAX_OFFERS_PER_WAVE,
-          MAX_MAX_OFFERS_PER_WAVE,
-        );
-      }
-    }
-  }
-
-  const mode =
-    overrides.mode !== undefined
-      ? normalizeMode(overrides.mode)
-      : normalizeMode(env?.DELIVERY_DISPATCH_MODE);
-  const offerTtlSeconds = overrideOrEnvNumber(
-    overrides.offerTtlSeconds,
-    env,
-    'DELIVERY_DISPATCH_OFFER_TTL_SECONDS',
-    DEFAULT_OFFER_TTL_SECONDS,
-    MIN_OFFER_TTL_SECONDS,
-    MAX_OFFER_TTL_SECONDS,
-  );
-  const microBatchSize = Math.trunc(
-    overrideOrEnvNumber(
-      overrides.microBatchSize,
-      env,
-      'DELIVERY_DISPATCH_MICRO_BATCH_SIZE',
-      DEFAULT_MICRO_BATCH_SIZE,
-      MIN_MICRO_BATCH_SIZE,
-      MAX_MICRO_BATCH_SIZE,
-    ),
-  );
-  const maxCandidates = Math.trunc(
-    overrideOrEnvNumber(
-      overrides.maxCandidates,
-      env,
-      'DELIVERY_DISPATCH_MAX_CANDIDATES',
-      DEFAULT_DISPATCH_MAX_CANDIDATES,
-      MIN_DISPATCH_MAX_CANDIDATES,
-      MAX_DISPATCH_MAX_CANDIDATES,
-    ),
-  );
-  const allowBackhaul =
-    overrides.allowBackhaul !== undefined
-      ? overrides.allowBackhaul === true
-      : eligibilityPolicy.allowBatching;
-  const backhaulMaxDistanceKm = clampNumber(
-    overrides.backhaulMaxDistanceKm !== undefined
-      ? Number(overrides.backhaulMaxDistanceKm)
-      : eligibilityPolicy.chainMaxDistanceKm,
-    MIN_BACKHAUL_MAX_DISTANCE_KM,
-    MAX_BACKHAUL_MAX_DISTANCE_KM,
-  );
-  const backhaulMaxEtaMin = clampNumber(
-    overrides.backhaulMaxEtaMin !== undefined
-      ? Number(overrides.backhaulMaxEtaMin)
-      : eligibilityPolicy.chainMaxEtaMin,
-    MIN_BACKHAUL_MAX_ETA_MIN,
-    MAX_BACKHAUL_MAX_ETA_MIN,
-  );
-  const backhaulRequireCustomerConfirmation =
-    overrides.backhaulRequireCustomerConfirmation !== undefined
-      ? overrides.backhaulRequireCustomerConfirmation === true
-      : parseEnvBool(
-          env?.DELIVERY_BACKHAUL_REQUIRE_CUSTOMER_CONFIRMATION,
-          DEFAULT_BACKHAUL_REQUIRE_CUSTOMER_CONFIRMATION,
-        );
-
-  return {
-    mode,
-    offerTtlSeconds,
-    microBatchSize,
-    maxCandidates,
-    waves: defaultWaves,
-    allowBackhaul,
-    backhaulMaxDistanceKm,
-    backhaulMaxEtaMin,
-    backhaulRequireCustomerConfirmation,
-  };
+    allowBackhaulDefault: eligibilityPolicy.allowBatching,
+    backhaulMaxDistanceDefault: eligibilityPolicy.chainMaxDistanceKm,
+    backhaulMaxEtaDefault: eligibilityPolicy.chainMaxEtaMin,
+  });
 }
-
 export function effectiveDispatchBatchSize(policy: WaveDispatchPolicy): number {
-  if (policy.mode !== 'micro_batch') return 1;
-  return clampNumber(
-    Math.trunc(Number(policy.microBatchSize) || DEFAULT_MICRO_BATCH_SIZE),
-    MIN_MICRO_BATCH_SIZE,
-    MAX_MICRO_BATCH_SIZE,
-  );
+  return genericEffectiveDispatchBatchSize(policy);
 }
 
 export function getWaveDefinition(policy: WaveDispatchPolicy, wave: number): WaveDefinition | null {
-  return policy.waves.find((entry) => entry.wave === Number(wave)) ?? null;
+  return genericGetWaveDefinition(policy, wave);
 }
 
 /** Resolve the active wave from elapsed dispatch seconds; null = exhausted. */
@@ -290,10 +161,7 @@ export function resolveWaveAtElapsed(
   elapsedSeconds: number,
   policy: WaveDispatchPolicy,
 ): { wave: WaveDefinition | null; elapsedSec: number } {
-  const elapsed = Number.isFinite(Number(elapsedSeconds)) ? Math.max(0, Number(elapsedSeconds)) : 0;
-  const wave =
-    policy.waves.find((entry) => elapsed >= entry.startSec && elapsed < entry.endSec) ?? null;
-  return { wave, elapsedSec: Math.round(elapsed * 1000) / 1000 };
+  return genericResolveWaveAtElapsed(elapsedSeconds, policy);
 }
 
 // ---------------------------------------------------------------------------

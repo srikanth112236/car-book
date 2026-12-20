@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
-import { h3CellsForRadius } from '../geo/geo.util';
+import { buildH3CandidateFilter } from '../../mobility/dispatch/candidate-search';
+import { computeWeightedScore } from '../../mobility/dispatch/weighted-score';
 import {
   resolveHeartbeatMaxAgeSeconds,
   type EligibilityJobContext,
@@ -450,19 +451,13 @@ export function scoreRiderMatch(
     idleFairness,
     zoneFamiliarity,
   };
-  const weightedContributions = Object.fromEntries(
-    (Object.keys(weights) as Array<keyof MatchingWeights>).map((key) => [
-      key,
-      round((components[key] * weights[key] * 100) / weightTotal, 4),
-    ]),
-  ) as Record<keyof MatchingWeights, number>;
-  const weightedRaw =
-    (Object.keys(weights) as Array<keyof MatchingWeights>).reduce(
-      (sum, key) => sum + components[key] * weights[key],
-      0,
-    ) /
-    weightTotal *
-    100;
+  const weighted = computeWeightedScore(
+    components as unknown as Record<string, number>,
+    weights as unknown as Record<string, number>,
+    { contributionDigits: 4, scoreDigits: 2 },
+  );
+  const weightedContributions = weighted.weightedContributions as Record<keyof MatchingWeights, number>;
+  const weightedRaw = weighted.weightedRaw;
   const rawScore = round(clamp(weightedRaw, 0, 100), 2);
 
   // Penalties -----------------------------------------------------------------
@@ -642,28 +637,31 @@ export function buildCandidateBucketFilter(input: {
   radiusKm: number;
   pickup: LatLngPoint;
 } {
-  const companyId = String(input?.companyId || '').trim();
-  if (!companyId) throw new BadRequestException('companyId is required');
-  const pickup = extractLatLng(input?.pickupLocation);
-  if (!pickup) throw new BadRequestException('pickupLocation with valid lat/lng is required');
-  const radiusKm = Number(input?.radiusKm);
-  if (!Number.isFinite(radiusKm) || radiusKm <= 0 || radiusKm > 50) {
-    throw new BadRequestException('radiusKm must be between 0 and 50');
-  }
-  const now = input.now instanceof Date ? input.now : new Date();
-  const heartbeatMaxAgeSec = clamp(
-    input.heartbeatMaxAgeSec ?? resolveHeartbeatMaxAgeSeconds(input.env ?? process.env),
-    5,
-    300,
-  );
-  const h3Cells = h3CellsForRadius(pickup.lat, pickup.lng, radiusKm, 9);
-  const allowedStatuses = input.allowBatching === true ? ['ONLINE', 'IDLE', 'BUSY'] : ['ONLINE', 'IDLE'];
-  const filter = {
-    companyId,
-    status: { $in: allowedStatuses },
-    acceptingJobs: true,
-    h3r9: { $in: h3Cells },
-    lastHeartbeatAt: { $gte: new Date(now.getTime() - heartbeatMaxAgeSec * 1000) },
+  const result = buildH3CandidateFilter({
+    companyId: input?.companyId,
+    pickupLocation: input?.pickupLocation,
+    radiusKm: input?.radiusKm,
+    now: input.now,
+    heartbeatMaxAgeSec: input.heartbeatMaxAgeSec,
+    env: input.env,
+    resolveHeartbeatMaxAgeSec: (env) => resolveHeartbeatMaxAgeSeconds(env),
+    allowBatching: input.allowBatching,
+    openStatuses: ['ONLINE', 'IDLE'],
+    batchingStatuses: ['ONLINE', 'IDLE', 'BUSY'],
+    fields: {
+      status: 'status',
+      acceptingJobs: 'acceptingJobs',
+      heartbeat: 'lastHeartbeatAt',
+      h3: 'h3r9',
+      acceptingJobsValue: true,
+    },
+    h3Resolution: 9,
+  });
+  return {
+    filter: result.filter,
+    h3Cells: result.h3Cells,
+    heartbeatMaxAgeSec: result.heartbeatMaxAgeSec,
+    radiusKm: result.radiusKm,
+    pickup: result.pickup,
   };
-  return { filter, h3Cells, heartbeatMaxAgeSec, radiusKm, pickup };
 }

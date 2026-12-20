@@ -22,6 +22,7 @@ Source of truth in code:
 - Pure fare engine (Phase 1.3): `src/rides/pricing/ride-fare.rules.ts` (+ spec), `docs/rides/FARE-ENGINE.md`
 - Quote service + signed single-use tokens (Phase 1.4): `src/rides/quotes/**`, `docs/rides/QUOTES.md`
 - Route/zone resolver + routing-backed serviceability (Phase 1.5, Phase 1 complete): `src/rides/zones/ride-serviceability.service.ts`, `ride-zone.rules.ts` (`resolveRideZoneForLocations`), `docs/rides/ROUTING-AND-SERVICEABILITY.md`
+- Shared dispatch primitives + ride eligibility (Phase 2.1): `src/mobility/dispatch/**`, `src/rides/dispatch/ride-eligibility.ts`, `docs/rides/DISPATCH-PRIMITIVES.md`
 - Collection/index manifest + runner (Phase 0.4): `src/rides/schemas/rides-index-manifest.ts`, `scripts/rides-migrations.js`, `docs/rides/DATA-MIGRATION-PLAN.md`
 - Payments / Route / compliance doc: `docs/rides/PAYMENTS-AND-ROUTE-COMPLIANCE.md`
 - ADR set (Phase 0.2): `docs/rides/adr/README.md` (ADR-0001 .. ADR-0007)
