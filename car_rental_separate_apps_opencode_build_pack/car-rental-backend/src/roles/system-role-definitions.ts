@@ -82,6 +82,7 @@ const BRANCH_MANAGER_PERMISSIONS = [
   'kyc.view',
   'kyc.verify',
   'vehicle.documents',
+  'rides.ops.manage',
 ];
 
 const ACCOUNTANT_PERMISSIONS = [
@@ -99,6 +100,7 @@ const ACCOUNTANT_PERMISSIONS = [
   'notifications.view',
   'branches.view',
   'driver.payroll',
+  'rides.settlements.manage',
 ];
 
 const SALES_EXECUTIVE_PERMISSIONS = [
@@ -136,6 +138,7 @@ const FLEET_MANAGER_PERMISSIONS = [
   'inspection.verify',
   'vehicle.documents',
   'driver.payroll',
+  'rides.ops.manage',
 ];
 
 const BOOKING_AGENT_PERMISSIONS = [
@@ -170,6 +173,7 @@ const DISPATCHER_PERMISSIONS = [
   'branches.view',
   'inspection.view',
   'inspection.verify',
+  'rides.ops.manage',
 ];
 
 const FINANCE_MANAGER_PERMISSIONS = [
@@ -183,6 +187,7 @@ const FINANCE_MANAGER_PERMISSIONS = [
   'finance.manage',
   'notifications.view',
   'branches.view',
+  'rides.settlements.manage',
 ];
 
 /** Canonical tenant system roles kept in sync by the role-sync endpoint. */

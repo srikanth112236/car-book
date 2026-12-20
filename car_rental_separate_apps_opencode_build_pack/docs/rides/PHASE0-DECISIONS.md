@@ -16,6 +16,7 @@ Source of truth in code:
 - API contract doc: `docs/rides/API-CONTRACTS.md`
 - Shared DTO classes / registry: `docs/rides/API-CONTRACTS.md` section 4 + `src/rides/contracts/*.dto.ts`
 - Error code catalogue: `docs/rides/ERROR-CATALOGUE.md`
+- RBAC / auth reuse / feature flags (Phase 0.5): `docs/rides/RBAC-AND-FLAGS.md`, `src/rides/security/rides-feature-flags.ts`, `src/rides/security/ride-rider-auth.ts`
 - Collection/index manifest + runner (Phase 0.4): `src/rides/schemas/rides-index-manifest.ts`, `scripts/rides-migrations.js`, `docs/rides/DATA-MIGRATION-PLAN.md`
 - Payments / Route / compliance doc: `docs/rides/PAYMENTS-AND-ROUTE-COMPLIANCE.md`
 - ADR set (Phase 0.2): `docs/rides/adr/README.md` (ADR-0001 .. ADR-0007)

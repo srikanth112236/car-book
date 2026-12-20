@@ -47,4 +47,8 @@ export const ALL_PERMISSIONS = [
   'marketplace.settlements.view', 'marketplace.settlements.manage',
   'marketplace.disputes.view', 'marketplace.disputes.manage',
   'marketplace.pools.view', 'marketplace.pools.manage', 'marketplace.oneway.manage',
+  // Local rides (Ola/Rapido/Uber style) admin/ops console.
+  'rides.zones.manage', 'rides.ratecards.manage',
+  'rides.ops.manage', 'rides.compliance.manage',
+  'rides.settlements.manage', 'rides.disputes.manage',
 ];
