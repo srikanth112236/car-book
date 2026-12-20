@@ -19,6 +19,7 @@ Source of truth in code:
 - RBAC / auth reuse / feature flags (Phase 0.5): `docs/rides/RBAC-AND-FLAGS.md`, `src/rides/security/rides-feature-flags.ts`, `src/rides/security/ride-rider-auth.ts`
 - Zones + pincode serviceability (Phase 1.1): `src/rides/zones/**`, `src/rides/idempotency/**`, `docs/rides/ZONES-AND-SERVICEABILITY.md`
 - Versioned rate cards + Tier 1/2/3 presets (Phase 1.2): `src/rides/ratecards/**`, `scripts/seed-ride-ratecards.js`, `docs/rides/RATE-CARDS.md`
+- Pure fare engine (Phase 1.3): `src/rides/pricing/ride-fare.rules.ts` (+ spec), `docs/rides/FARE-ENGINE.md`
 - Collection/index manifest + runner (Phase 0.4): `src/rides/schemas/rides-index-manifest.ts`, `scripts/rides-migrations.js`, `docs/rides/DATA-MIGRATION-PLAN.md`
 - Payments / Route / compliance doc: `docs/rides/PAYMENTS-AND-ROUTE-COMPLIANCE.md`
 - ADR set (Phase 0.2): `docs/rides/adr/README.md` (ADR-0001 .. ADR-0007)
