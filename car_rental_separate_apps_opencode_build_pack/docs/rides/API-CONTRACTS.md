@@ -147,7 +147,7 @@ All 57 schemas referenced by the 52-operation manifest are real class-validator 
 
 Validation rules exercised by tests: required nested objects (`IsDefined` + `ValidateNested`), enum membership from code constants, pincode `^[1-9][0-9]{5}$`, OTP `^[0-9]{4,6}$`, bounded page/limit, integer paise (`@IsInt`, non-negative for charges, signed for adjustments), unknown fields rejected with whitelist + forbidNonWhitelisted, webhook DTOs are open raw objects verified before parsing.
 
-Error codes: 29 locked codes in `RIDE_ERROR_CODES` (`ride-domain.ts`) documented in `docs/rides/ERROR-CATALOGUE.md`; `RideApiError.code` validates against the code list and the catalogue doc is checked against code/status drift by the DTO validation spec.
+Error codes: 30 locked codes in `RIDE_ERROR_CODES` (`ride-domain.ts`) documented in `docs/rides/ERROR-CATALOGUE.md`; `RideApiError.code` validates against the code list and the catalogue doc is checked against code/status drift by the DTO validation spec.
 
 ## 4.1 Core DTO shapes (see generated OpenAPI for all 57 schemas)
 

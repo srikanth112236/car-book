@@ -74,6 +74,7 @@ import { DeliveryGeoModule } from './delivery/geo/delivery-geo.module';
 import { DeliveryAdminModule } from './delivery/admin/delivery-admin.module';
 import { RideZonesModule } from './rides/zones/ride-zones.module';
 import { RideRateCardsModule } from './rides/ratecards/ride-ratecards.module';
+import { RideQuotesModule } from './rides/quotes/ride-quotes.module';
 import { DeliveryAddressModule } from './delivery/address/delivery-address.module';
 import { DeliveryServiceabilityModule } from './delivery/serviceability/delivery-serviceability.module';
 import { DeliveryQuoteModule } from './delivery/quotes/delivery-quote.module';
@@ -204,6 +205,7 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
     DeliveryAdminModule,
     RideZonesModule,
     RideRateCardsModule,
+    RideQuotesModule,
     DeliveryAddressModule,
     DeliveryServiceabilityModule,
     DeliveryQuoteModule,

@@ -186,6 +186,7 @@ export const RIDE_ERROR_CODES = {
   RIDE_ONLINE_ONLY_POLICY: { status: 422, message: 'Driver is on ONLINE_ONLY policy; cash mode is blocked' },
   RIDE_CASH_DUES_CAP_EXCEEDED: { status: 422, message: 'Cash mode would exceed the driver dues hard cap' },
   RIDE_ROUTING_UNAVAILABLE: { status: 503, message: 'Routing provider unavailable; fail closed in production' },
+  RIDE_RATE_CARD_NOT_CONFIGURED: { status: 503, message: 'No active rate card is configured for this zone/vehicle class' },
   RIDE_PAYMENT_PROVIDER_UNAVAILABLE: { status: 503, message: 'Payment provider unavailable; no payment state changed' },
   RIDE_PAYMENT_AMOUNT_MISMATCH: { status: 422, message: 'Payment amount does not match the locked ride charge' },
   RIDE_PAYMENT_ALREADY_PAID: { status: 409, message: 'Ride payment is already captured' },

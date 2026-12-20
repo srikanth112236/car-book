@@ -1,4 +1,5 @@
 import { RideRateCardSchema } from '../ratecards/schemas/ride-rate-card.schema';
+import { RideQuoteSchema } from '../quotes/schemas/ride-quote.schema';
 import { RideIdempotencyRecordSchema } from '../idempotency/schemas/ride-idempotency-record.schema';
 import { buildRideCollectionSpecs } from '../schemas/rides-index-manifest';
 import { RideZoneSchema } from './schemas/ride-zone.schema';
@@ -43,5 +44,9 @@ describe('rides mongoose schema index sync with manifest (Phase 1.1)', () => {
 
   it('RideRateCard schema uses collection ride_ratecards with manifest-matching indexes', () => {
     assertSchemaMatchesManifest(RideRateCardSchema, 'ride_ratecards');
+  });
+
+  it('RideQuote schema uses collection ride_quotes with manifest-matching indexes + TTL', () => {
+    assertSchemaMatchesManifest(RideQuoteSchema, 'ride_quotes');
   });
 });

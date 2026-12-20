@@ -24,6 +24,7 @@ All codes follow `^RIDES?_[A-Z0-9_]+$` and are verified by `ride-dto-validation.
 | `RIDE_ONLINE_ONLY_POLICY` | 422 | Driver is on ONLINE_ONLY policy; cash mode is blocked | Rolling online share < 40% or override |
 | `RIDE_CASH_DUES_CAP_EXCEEDED` | 422 | Cash mode would exceed the driver dues hard cap | Projected dues > hard cap |
 | `RIDE_ROUTING_UNAVAILABLE` | 503 | Routing provider unavailable; fail closed in production | No routing provider/error |
+| `RIDE_RATE_CARD_NOT_CONFIGURED` | 503 | No active rate card is configured for this zone/vehicle class | Quote resolution found no active rate card |
 | `RIDE_PAYMENT_PROVIDER_UNAVAILABLE` | 503 | Payment provider unavailable; no payment state changed | Gateway down/timeout |
 | `RIDE_PAYMENT_AMOUNT_MISMATCH` | 422 | Payment amount does not match the locked ride charge | Webhook amount/currency/order mismatch |
 | `RIDE_PAYMENT_ALREADY_PAID` | 409 | Ride payment is already captured | Duplicate/conflicting capture |
@@ -46,4 +47,4 @@ All codes follow `^RIDES?_[A-Z0-9_]+$` and are verified by `ride-dto-validation.
 | 409 | `RIDE_QUOTE_EXPIRED`, `RIDE_QUOTE_ALREADY_USED`, `RIDE_OFFER_EXPIRED`, `RIDE_OFFER_ALREADY_TAKEN`, `RIDE_RIDER_ALREADY_ON_ACTIVE_RIDE`, `RIDE_VEHICLE_ALREADY_ASSIGNED`, `RIDE_INVALID_TRANSITION`, `RIDE_PAYMENT_ALREADY_PAID`, `RIDE_PASS_ALREADY_ACTIVE` |
 | 422 | `RIDE_ZONE_NOT_SERVICEABLE`, `RIDE_VEHICLE_CLASS_NOT_ENABLED`, `RIDE_PAYMENT_MODE_NOT_ALLOWED`, `RIDE_RIDER_NOT_ELIGIBLE`, `RIDE_ONLINE_ONLY_POLICY`, `RIDE_CASH_DUES_CAP_EXCEEDED`, `RIDE_PAYMENT_AMOUNT_MISMATCH`, `RIDE_REFUND_NOT_ALLOWED`, `RIDE_PASS_NOT_ACTIVE`, `RIDE_WAITING_NOT_VERIFIED` |
 | 429 | `RIDE_RATE_LIMITED` |
-| 503 | `RIDES_DISABLED`, `RIDE_ROUTING_UNAVAILABLE`, `RIDE_PAYMENT_PROVIDER_UNAVAILABLE`, `RIDE_SETTLEMENT_NOT_CONFIGURED`, `RIDE_PAYOUT_PROVIDER_UNAVAILABLE`, `RIDE_PROVIDER_NOT_CONFIGURED` |
+| 503 | `RIDES_DISABLED`, `RIDE_ROUTING_UNAVAILABLE`, `RIDE_RATE_CARD_NOT_CONFIGURED`, `RIDE_PAYMENT_PROVIDER_UNAVAILABLE`, `RIDE_SETTLEMENT_NOT_CONFIGURED`, `RIDE_PAYOUT_PROVIDER_UNAVAILABLE`, `RIDE_PROVIDER_NOT_CONFIGURED` |

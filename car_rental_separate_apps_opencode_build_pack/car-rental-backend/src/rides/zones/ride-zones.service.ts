@@ -283,6 +283,22 @@ export class RideZonesService {
   }
 
   /**
+   * Resolve the active zone that covers both pickup and drop (same zone) for
+   * quote/serviceability consumers. Returns the raw lean zone document
+   * (including companyId/tier/capabilities) or null.
+   */
+  async findZoneForTrip(
+    pickup: { pincode?: string; lat: number; lng: number },
+    drop: { pincode?: string; lat: number; lng: number },
+    options: { companyId?: string } = {},
+  ): Promise<any | null> {
+    const filter: Record<string, any> = { active: true };
+    if (options.companyId && String(options.companyId).trim()) filter.companyId = String(options.companyId).trim();
+    const zones: any[] = await this.zones.find(filter).lean();
+    return findServiceableRideZone(zones ?? [], pickup, drop);
+  }
+
+  /**
    * Public pincode/polygon serviceability (Phase 1.1). Distance is Haversine
    * (explicitly approximate, never claimed as road distance); road routing and
    * ETA fail-closed provider calls land in Phase 1.5. No live driver/vehicle
@@ -292,13 +308,10 @@ export class RideZonesService {
     dto: RideServiceabilityRequestDto,
     options: { companyId?: string } = {},
   ): Promise<RideServiceabilityResponseDto> {
-    const filter: Record<string, any> = { active: true };
-    if (options.companyId && String(options.companyId).trim()) filter.companyId = String(options.companyId).trim();
-    const zones: any[] = await this.zones.find(filter).lean();
     const pickup = { pincode: dto.pickup?.pincode, lat: Number(dto.pickup?.lat), lng: Number(dto.pickup?.lng) };
     const drop = { pincode: dto.drop?.pincode, lat: Number(dto.drop?.lat), lng: Number(dto.drop?.lng) };
     const base = { distanceSource: 'haversine_approx' as const, approximate: true, currency: 'INR' };
-    const zone = findServiceableRideZone(zones ?? [], pickup, drop);
+    const zone = await this.findZoneForTrip(pickup, drop, options);
     if (!zone) {
       return {
         serviceable: false,
