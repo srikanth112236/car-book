@@ -85,6 +85,7 @@ export class RideIdempotencyInterceptor implements NestInterceptor {
     const companyIdRaw =
       req?.user?.companyId ??
       req?.deliveryRider?.companyId ??
+      req?.rideCustomer?.companyId ??
       req?.query?.companyId ??
       (req?.body && typeof req.body.companyId === 'string' ? req.body.companyId : undefined);
     const companyId =
@@ -92,7 +93,13 @@ export class RideIdempotencyInterceptor implements NestInterceptor {
         ? String(companyIdRaw).trim()
         : undefined;
     const actorRaw =
-      req?.user?.sub ?? req?.user?.id ?? req?.user?._id ?? req?.deliveryRider?.riderId ?? req?.deliveryRider?.userId;
+      req?.user?.sub ??
+      req?.user?.id ??
+      req?.user?._id ??
+      req?.deliveryRider?.riderId ??
+      req?.deliveryRider?.userId ??
+      req?.rideCustomer?.customerId ??
+      req?.rideCustomer?.userId;
     const actorId = actorRaw !== undefined && actorRaw !== null && String(actorRaw).trim() ? String(actorRaw).trim() : undefined;
 
     return defer(() =>

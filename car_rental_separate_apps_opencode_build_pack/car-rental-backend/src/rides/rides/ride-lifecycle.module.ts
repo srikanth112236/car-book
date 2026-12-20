@@ -1,0 +1,64 @@
+import { Module } from '@nestjs/common';
+import { MongooseModule } from '@nestjs/mongoose';
+import { RideIdempotencyModule } from '../idempotency/ride-idempotency.module';
+import { RideQuotesModule } from '../quotes/ride-quotes.module';
+import { RideZonesModule } from '../zones/ride-zones.module';
+import { Rider, RiderSchema } from '../../delivery/riders/schemas/rider.schema';
+import { RiderAvailability, RiderAvailabilitySchema } from '../../delivery/riders/schemas/rider-availability.schema';
+import { RiderVehicle, RiderVehicleSchema } from '../../delivery/riders/schemas/rider-vehicle.schema';
+import { RiderDocumentRecord, RiderDocumentRecordSchema } from '../../delivery/riders/schemas/rider-document.schema';
+import { RiderSubscription, RiderSubscriptionSchema } from '../../delivery/riders/schemas/rider-subscription.schema';
+import { RiderComplianceState, RiderComplianceStateSchema } from '../compliance/schemas/rider-compliance-state.schema';
+import { RideDispatchService } from '../dispatch/ride-dispatch.service';
+import { RideAcceptService } from '../dispatch/ride-accept.service';
+import { RideRiderService } from '../dispatch/ride-rider.service';
+import { RideRiderLockService } from '../dispatch/ride-lock.service';
+import { RideOffer, RideOfferSchema } from '../dispatch/schemas/ride-offer.schema';
+import { RideAssignment, RideAssignmentSchema } from '../dispatch/schemas/ride-assignment.schema';
+import { Ride, RideSchema } from './schemas/ride.schema';
+import { RideCreateService } from './ride-create.service';
+import { RideCancelService } from './ride-cancel.service';
+import { RideCustomerController } from './ride-customer.controller';
+import { RideRiderController } from './ride-rider.controller';
+import { RideCustomerBearerGuard } from '../security/ride-customer-auth';
+import { RideRiderBearerGuard } from '../security/ride-rider-auth';
+
+@Module({
+  imports: [
+    RideIdempotencyModule,
+    RideQuotesModule,
+    RideZonesModule,
+    MongooseModule.forFeature([
+      { name: Ride.name, schema: RideSchema },
+      { name: RideOffer.name, schema: RideOfferSchema },
+      { name: RideAssignment.name, schema: RideAssignmentSchema },
+      { name: RiderComplianceState.name, schema: RiderComplianceStateSchema },
+      { name: Rider.name, schema: RiderSchema },
+      { name: RiderAvailability.name, schema: RiderAvailabilitySchema },
+      { name: RiderVehicle.name, schema: RiderVehicleSchema },
+      { name: RiderDocumentRecord.name, schema: RiderDocumentRecordSchema },
+      { name: RiderSubscription.name, schema: RiderSubscriptionSchema },
+    ]),
+  ],
+  controllers: [RideCustomerController, RideRiderController],
+  providers: [
+    RideCreateService,
+    RideCancelService,
+    RideDispatchService,
+    RideAcceptService,
+    RideRiderService,
+    RideRiderLockService,
+    RideCustomerBearerGuard,
+    RideRiderBearerGuard,
+  ],
+  exports: [
+    MongooseModule,
+    RideCreateService,
+    RideCancelService,
+    RideDispatchService,
+    RideAcceptService,
+    RideRiderService,
+    RideRiderLockService,
+  ],
+})
+export class RideLifecycleModule {}

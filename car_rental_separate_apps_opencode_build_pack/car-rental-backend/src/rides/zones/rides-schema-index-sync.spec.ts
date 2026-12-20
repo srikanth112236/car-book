@@ -4,6 +4,7 @@ import { RideIdempotencyRecordSchema } from '../idempotency/schemas/ride-idempot
 import { RideSchema } from '../rides/schemas/ride.schema';
 import { RideOfferSchema } from '../dispatch/schemas/ride-offer.schema';
 import { RideAssignmentSchema } from '../dispatch/schemas/ride-assignment.schema';
+import { RiderComplianceStateSchema } from '../compliance/schemas/rider-compliance-state.schema';
 import { buildRideCollectionSpecs } from '../schemas/rides-index-manifest';
 import { RideZoneSchema } from './schemas/ride-zone.schema';
 
@@ -63,5 +64,9 @@ describe('rides mongoose schema index sync with manifest (Phase 1.1)', () => {
 
   it('RideAssignment schema uses collection ride_assignments with manifest partial unique indexes', () => {
     assertSchemaMatchesManifest(RideAssignmentSchema, 'ride_assignments');
+  });
+
+  it('RiderComplianceState schema uses collection rider_compliance_states with manifest indexes', () => {
+    assertSchemaMatchesManifest(RiderComplianceStateSchema, 'rider_compliance_states');
   });
 });
