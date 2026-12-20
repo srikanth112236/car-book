@@ -182,8 +182,9 @@ taxPaise, passThroughPaise, totalChargePaise, currency: "INR"
 ### Rider finance / compliance
 
 - `RiderLedgerEntryDto`: `entryId`, `riderId`, `type` (10 locked types), `amountPaise` (signed: positive credit/payable, negative debit), `balanceAfterPaise`, `rideId`, `referenceType`, `referenceId`, `description`, `occurredAt`
-- `RiderFinanceSummaryDto`: `payablePaise`, `duesPaise`, `todayEarningsPaise`, `todayRideCount`, `todayCommissionPaise`, `slabNumber`, `rateBps`, `nextSlabRidesRemaining`, `onlineSharePct`, `rollingWindowRides`, `paymentPolicy` (`standard|online_only`), `duesCaps`, `instantPayout`, `commissionSlabs`, `onlinePolicy`
-- `RiderComplianceDto`: `paymentPolicy`, `onlineSharePct`, `payablePaise`, `duesPaise`, `slabOverrideRateBps`, `onlineOnlyOverride`, `duesCaps`, `reason`, `updatedAt`
+- `RiderFinanceSummaryDto`: `payablePaise`, `duesPaise`, `todayEarningsPaise`, `todayRideCount`, `todayCommissionPaise`, `slabNumber`, `rateBps`, `nextSlabRidesRemaining`, `onlineSharePct`, `rollingWindowRides`, `paymentPolicy` (`standard|online_only`; FULL label), `duesCaps`, `instantPayout`, `commissionSlabs`, `onlinePolicy`
+- `RiderComplianceDto`: `paymentPolicy`, `paymentPolicyLabel` (`FULL|ONLINE_ONLY`), `rollingPaymentPolicy`, `onlineSharePct`, `rollingWindowRides`, `payablePaise`, `duesPaise`, `slabOverrideRateBps`, `onlineOnlyOverride`, `duesCaps`, `reason`, `updatedAt`, `cooldownUntil?`, `cooldownActive?`, `cooldownReason?`
+- `RiderComplianceUpdateDto`: `slabOverrideRateBps?`, `onlineOnlyOverride?`, `clearOverrides?`, `cooldownUntil?`, `clearCooldown?`, required `reason` (5..500)
 
 ### Zone / rate card / settlement
 

@@ -349,4 +349,70 @@ describe('RideDispatchService wave offers (Phase 2.3)', () => {
       data: expect.objectContaining({ from: 'searching_driver', to: 'no_driver_found' }),
     });
   });
+
+  it('applies compliance overrides, cooldown and slab preview override at offer time (Phase 3.4)', async () => {
+    // ONLINE_ONLY override blocks cash offers even when stored policy is standard/FULL.
+    const overrideCash = buildHarness();
+    seedDriver(overrideCash, 'rider_1', {
+      compliance: { paymentPolicy: 'standard', onlineOnlyOverride: true, duesPaise: 0 },
+    });
+    const blocked = await overrideCash.service.startDispatch({
+      ride: rideDoc({ paymentMode: 'cash' }),
+      companyId: 'comp_a',
+      now: NOW,
+      env: { RIDES_CASH_MODE_ENABLED: 'true' },
+    });
+    expect(blocked.dispatchedOffers).toHaveLength(0);
+    expect(blocked.excluded[0].reasonCodes).toContain('ONLINE_ONLY_CASH_BLOCKED');
+
+    // Slab/abuse override also forces ONLINE_ONLY and previews the 15% locked rate.
+    const abuseLock = buildHarness();
+    seedDriver(abuseLock, 'rider_1', {
+      compliance: { paymentPolicy: 'standard', slabOverrideRateBps: 1500, duesPaise: 0 },
+    });
+    const abuseCash = await abuseLock.service.startDispatch({
+      ride: rideDoc({ paymentMode: 'cash' }),
+      companyId: 'comp_a',
+      now: NOW,
+      env: { RIDES_CASH_MODE_ENABLED: 'true' },
+    });
+    expect(abuseCash.dispatchedOffers).toHaveLength(0);
+    expect(abuseCash.excluded[0].reasonCodes).toContain('ONLINE_ONLY_CASH_BLOCKED');
+
+    const overriddenOffer = await abuseLock.service.startDispatch({
+      ride: rideDoc({ paymentMode: 'online' }),
+      companyId: 'comp_a',
+      now: NOW,
+      env: {},
+    });
+    expect(overriddenOffer.dispatchedOffers).toHaveLength(1);
+    expect(overriddenOffer.dispatchedOffers[0].offerSnapshot).toMatchObject({
+      commissionPaise: 990,
+      netEarningsPaise: 5610,
+      slabPreview: {
+        rateBps: 1500,
+        slabOverrideApplied: true,
+        slabLabel: 'override_1500bps',
+      },
+    });
+
+    // Active compliance cooldown excludes the driver from offers.
+    const cooled = buildHarness();
+    seedDriver(cooled, 'rider_1', {
+      compliance: {
+        paymentPolicy: 'standard',
+        duesPaise: 0,
+        cooldownUntil: new Date(NOW.getTime() + 60_000),
+        cooldownReason: 'abuse',
+      },
+    });
+    const cooling = await cooled.service.startDispatch({
+      ride: rideDoc({ paymentMode: 'online' }),
+      companyId: 'comp_a',
+      now: NOW,
+      env: {},
+    });
+    expect(cooling.dispatchedOffers).toHaveLength(0);
+    expect(cooling.excluded[0].reasonCodes).toContain('COOLDOWN_ACTIVE');
+  });
 });

@@ -144,6 +144,10 @@ export class RiderComplianceDto {
   @ApiProperty() @IsString() riderId: string;
   @ApiProperty({ enum: ['standard', 'online_only'] })
   @IsString() @IsIn(['standard', 'online_only']) paymentPolicy: string;
+  @ApiPropertyOptional({ enum: ['FULL', 'ONLINE_ONLY'] })
+  @IsOptional() @IsString() @IsIn(['FULL', 'ONLINE_ONLY']) paymentPolicyLabel?: string;
+  @ApiPropertyOptional({ enum: ['standard', 'online_only'] })
+  @IsOptional() @IsString() @IsIn(['standard', 'online_only']) rollingPaymentPolicy?: string;
   @ApiPropertyOptional({ minimum: 0, maximum: 100 })
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(100) onlineSharePct?: number;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) rollingWindowRides?: number;
@@ -154,6 +158,9 @@ export class RiderComplianceDto {
   @ApiPropertyOptional() @IsOptional() @IsObject() duesCaps?: Record<string, any>;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) reason?: string;
   @ApiPropertyOptional() @IsOptional() @IsDateString() updatedAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() cooldownUntil?: string;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() cooldownActive?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsString() cooldownReason?: string;
 }
 
 export class RiderComplianceUpdateDto {
@@ -161,6 +168,8 @@ export class RiderComplianceUpdateDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(10000) slabOverrideRateBps?: number;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() onlineOnlyOverride?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() clearOverrides?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() cooldownUntil?: string;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() clearCooldown?: boolean;
   @ApiProperty({ minLength: 5, maxLength: 500 })
   @IsString() @Length(5, 500) reason: string;
 }

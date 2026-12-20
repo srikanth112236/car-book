@@ -31,6 +31,7 @@ import {
 } from '../rides/ride-store.utils';
 import { MobilityLedgerService } from './mobility-ledger.service';
 import { RideFinancialService } from './ride-financial.service';
+import { isOnlineOnlyPolicy } from '../compliance/rider-compliance.rules';
 import {
   assertRideCashModeEnabled,
   assertRidePaymentModeAllowed,
@@ -547,7 +548,7 @@ export class RidePaymentService {
         const balance = await this.ledger.getBalance(companyId, riderId);
         const eligibility = evaluateRideCashPaymentEligibility({
           currentDuesPaise: Number(balance.duesPaise) || 0,
-          paymentPolicy: compliance.paymentPolicy ?? 'standard',
+          paymentPolicy: isOnlineOnlyPolicy(compliance) ? 'online_only' : 'standard',
           onlineOnlyOverride: compliance.onlineOnlyOverride === true,
           vehicleClass: ride.vehicleClass,
           commissionPaise: preview.commissionPaise,

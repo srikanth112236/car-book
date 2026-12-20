@@ -7,6 +7,8 @@ import { RideCustomerController } from './ride-customer.controller';
 import { RideRiderController } from './ride-rider.controller';
 import { RideAdminOpsController } from './ride-admin-ops.controller';
 import { RideLifecycleModule } from './ride-lifecycle.module';
+import { RideComplianceAdminController } from '../compliance/ride-compliance.admin.controller';
+import { RideComplianceModule } from '../compliance/ride-compliance.module';
 import { RideCustomerBearerGuard } from '../security/ride-customer-auth';
 import { RideRiderBearerGuard } from '../security/ride-rider-auth';
 import { RideLifecycleTickerService } from '../dispatch/ride-lifecycle.ticker';
@@ -91,5 +93,16 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
 
   it('registers the lifecycle module', () => {
     expect(RideLifecycleModule).toBeDefined();
+  });
+
+  it('wires admin rider compliance controller with rides.compliance.manage + rides flag (Phase 3.4)', () => {
+    expect(Reflect.getMetadata(PATH_METADATA, RideComplianceAdminController)).toBe('admin/rides/riders');
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, RideComplianceAdminController)).toEqual(['rides.compliance.manage']);
+    expect(Reflect.getMetadata(RIDE_FEATURE_FLAG_KEY, RideComplianceAdminController)).toBe(
+      RIDES_FEATURE_FLAGS.ridesEnabled,
+    );
+    expect(typeof RideComplianceAdminController.prototype.getCompliance).toBe('function');
+    expect(typeof RideComplianceAdminController.prototype.updateCompliance).toBe('function');
+    expect(RideComplianceModule).toBeDefined();
   });
 });

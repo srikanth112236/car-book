@@ -4,6 +4,7 @@ import {
   commissionSlabForRideNumber,
   computeCommissionPaise,
 } from '../contracts/ride-money.rules';
+import { normalizeSlabOverrideRateBps } from '../compliance/rider-compliance.rules';
 import { RIDE_VEHICLE_CLASSES, type RideVehicleClass } from '../contracts/ride-domain';
 import {
   applyScorePenalty,
@@ -126,6 +127,8 @@ export interface RideOfferSnapshotInput {
   pickupCompensationPaise?: number | null;
   approximate?: boolean;
   todayRideNumber?: number | null;
+  /** Rider compliance slab/abuse override rate (bps, e.g. 1500 = 15%). */
+  commissionRateOverrideBps?: number | null;
 }
 
 export interface RideOfferSlabPreview {
@@ -133,6 +136,7 @@ export interface RideOfferSlabPreview {
   rateBps: number;
   commissionPaise: number;
   slabLabel: string;
+  slabOverrideApplied?: boolean;
   slabs: Array<{ fromRide: number; toRide: number | null; rateBps: number; label: string }>;
 }
 
@@ -186,10 +190,12 @@ export function buildRideOfferSnapshot(input: RideOfferSnapshotInput): RideOffer
   const pickupCompensationPaise = nonNegativeInt(input.pickupCompensationPaise, 0);
   const rideNumberToday = Math.max(1, Math.trunc(Number(input.todayRideNumber ?? 1) || 1));
   const slab = commissionSlabForRideNumber(rideNumberToday);
+  const overrideRateBps = normalizeSlabOverrideRateBps(input.commissionRateOverrideBps);
+  const effectiveRateBps = overrideRateBps !== undefined ? overrideRateBps : slab.rateBps;
   // Preview commission on the driver fare subtotal (locked commission base excludes fee/tax/tolls).
   const commissionPaise = Math.min(
     fareSubtotalPaise,
-    computeCommissionPaise(fareSubtotalPaise, slab.rateBps),
+    computeCommissionPaise(fareSubtotalPaise, effectiveRateBps),
   );
   const netEarningsPaise = Math.max(0, fareSubtotalPaise - commissionPaise);
   const pickupDistanceRaw = Number(input.pickupDistanceKm);
@@ -213,9 +219,13 @@ export function buildRideOfferSnapshot(input: RideOfferSnapshotInput): RideOffer
     netEarningsPaise,
     slabPreview: {
       rideNumberToday,
-      rateBps: slab.rateBps,
+      rateBps: effectiveRateBps,
       commissionPaise,
-      slabLabel: `slab_${slab.slab}_${slab.fromRide}-${slab.toRide ?? 'plus'}`,
+      slabLabel:
+        overrideRateBps !== undefined
+          ? `override_${effectiveRateBps}bps`
+          : `slab_${slab.slab}_${slab.fromRide}-${slab.toRide ?? 'plus'}`,
+      ...(overrideRateBps !== undefined ? { slabOverrideApplied: true } : {}),
       slabs: RIDE_COMMISSION_SLABS.map((entry) => ({
         fromRide: entry.fromRide,
         toRide: entry.toRide ?? null,

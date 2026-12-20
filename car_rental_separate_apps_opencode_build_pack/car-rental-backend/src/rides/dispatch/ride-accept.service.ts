@@ -33,6 +33,8 @@ import {
   runRideTransaction,
 } from '../rides/ride-store.utils';
 import { Ride, type RideDocument } from '../rides/schemas/ride.schema';
+import { RiderComplianceState } from '../compliance/schemas/rider-compliance-state.schema';
+import { evaluateRideCompliancePolicy } from '../compliance/rider-compliance.rules';
 import { RideOffer, type RideOfferDocument } from './schemas/ride-offer.schema';
 import { RideAssignment, type RideAssignmentDocument } from './schemas/ride-assignment.schema';
 import { RideRiderLockService } from './ride-lock.service';
@@ -136,6 +138,7 @@ export class RideAcceptService {
     @Optional() @InjectModel(RiderAvailability.name) private readonly availabilities?: Model<any>,
     @Optional() @InjectModel(Rider.name) private readonly riders?: Model<RiderDocument>,
     @Optional() @InjectModel(RiderVehicle.name) private readonly vehicles?: Model<any>,
+    @Optional() @InjectModel(RiderComplianceState.name) private readonly compliance?: Model<any>,
   ) {}
 
   private async writeAudit(entry: any): Promise<void> {
@@ -424,6 +427,53 @@ export class RideAcceptService {
         rideId,
         rideStatus: ride.status,
       });
+    }
+
+    // Accept-time compliance gate (Phase 3.4): policy/overrides, cooldown,
+    // dues caps and ONLINE_ONLY cash rule are re-evaluated on current state so
+    // an offer issued before a compliance change cannot be accepted.
+    if (this.compliance) {
+      const complianceRow = await findOneLean(
+        this.compliance,
+        { companyId, riderId },
+        session,
+      );
+      const gate = evaluateRideCompliancePolicy({
+        vehicleClass: String(ride.vehicleClass ?? ''),
+        paymentMode: String(ride.paymentMode ?? 'online'),
+        compliance: {
+          paymentPolicy: complianceRow?.paymentPolicy ?? 'standard',
+          ...(complianceRow?.rollingPaymentPolicy
+            ? { rollingPaymentPolicy: complianceRow.rollingPaymentPolicy }
+            : {}),
+          onlineOnlyOverride: complianceRow?.onlineOnlyOverride === true,
+          ...(complianceRow?.slabOverrideRateBps !== undefined && complianceRow?.slabOverrideRateBps !== null
+            ? { slabOverrideRateBps: complianceRow.slabOverrideRateBps }
+            : {}),
+          duesPaise: Number(complianceRow?.duesPaise ?? 0),
+          blocked: complianceRow?.blocked === true,
+          ...(complianceRow?.blockReason ? { blockReason: complianceRow.blockReason } : {}),
+          ...(complianceRow?.cooldownUntil ? { cooldownUntil: complianceRow.cooldownUntil } : {}),
+          ...(complianceRow?.cooldownReason ? { cooldownReason: complianceRow.cooldownReason } : {}),
+          ...(complianceRow?.duesCaps ? { caps: complianceRow.duesCaps } : {}),
+        },
+        now,
+      });
+      if (!gate.allowed) {
+        const reasonCodes = gate.blockers.map((blocker) => blocker.code);
+        throw new UnprocessableEntityException({
+          code: 'RIDE_RIDER_NOT_ELIGIBLE',
+          reasonCode: gate.blockers[0]?.code ?? 'COMPLIANCE_BLOCKED',
+          reasonCodes,
+          message: gate.blockers[0]?.message ?? 'Rider is not eligible to accept this ride offer',
+          offerId,
+          rideId,
+          riderId,
+          blockers: gate.blockers,
+          paymentPolicy: gate.effectivePaymentPolicy,
+          paymentPolicyLabel: gate.paymentPolicyLabel,
+        });
+      }
     }
 
     const activeRideAssignment = await findOneLean(

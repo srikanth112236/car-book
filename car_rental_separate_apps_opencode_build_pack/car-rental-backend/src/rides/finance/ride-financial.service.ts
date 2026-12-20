@@ -11,6 +11,8 @@ import { AuditLogService } from '../../common/audit/audit-log.service';
 import { istDayKey } from '../contracts/ride-money.rules';
 import { RiderAvailability } from '../../delivery/riders/schemas/rider-availability.schema';
 import { RideAssignment, type RideAssignmentDocument } from '../dispatch/schemas/ride-assignment.schema';
+import { RideComplianceService } from '../compliance/ride-compliance.service';
+import { normalizeSlabOverrideRateBps } from '../compliance/rider-compliance.rules';
 import { Ride, type RideDocument } from '../rides/schemas/ride.schema';
 import { buildRideTransitionSet, planRideTransition, type RideActorInput } from '../rides/ride-state';
 import {
@@ -64,6 +66,8 @@ export interface RecordRideCompletionInput {
   paymentMode?: string;
   paymentStatus?: string;
   env?: NodeJS.ProcessEnv;
+  /** Explicit override rate (tests/tools); otherwise taken from compliance state. */
+  commissionRateOverrideBps?: number | null;
   session?: any;
 }
 
@@ -114,6 +118,7 @@ export class RideFinancialService {
     private readonly assignments?: Model<RideAssignmentDocument>,
     @Optional() @InjectModel(RiderAvailability.name) private readonly availabilities?: Model<any>,
     @Optional() private readonly audit?: AuditLogService,
+    @Optional() private readonly compliance?: RideComplianceService,
   ) {}
 
   private async writeAudit(entry: any): Promise<void> {
@@ -241,6 +246,10 @@ export class RideFinancialService {
     const dayKey = istDayKey(completedAt);
     const counter = await findOneLean(this.counters, { riderId, istDayKey: dayKey });
     const rideNumberToday = Math.max(1, Math.trunc(Number(counter?.completedRides ?? 0) || 0) + 1);
+    const complianceState = this.compliance
+      ? await this.compliance.getState(ride.companyId, riderId)
+      : null;
+    const commissionRateOverrideBps = normalizeSlabOverrideRateBps(complianceState?.slabOverrideRateBps);
     return buildRideFinancialSnapshot({
       ride,
       rideNumberToday,
@@ -250,6 +259,7 @@ export class RideFinancialService {
       riderId,
       ...(options.paymentMode ? { paymentMode: options.paymentMode } : {}),
       ...(options.paymentStatus ? { paymentStatus: options.paymentStatus } : {}),
+      ...(commissionRateOverrideBps !== undefined ? { commissionRateOverrideBps } : {}),
     });
   }
 
@@ -296,6 +306,14 @@ export class RideFinancialService {
         session,
       });
       const rideNumberToday = Math.max(1, Math.trunc(Number(counter?.completedRides) || 0));
+      const complianceState = this.compliance
+        ? await this.compliance.getState(companyId, riderId, session)
+        : null;
+      const complianceOverrideRate = normalizeSlabOverrideRateBps(complianceState?.slabOverrideRateBps);
+      const commissionRateOverrideBps =
+        input.commissionRateOverrideBps !== undefined && input.commissionRateOverrideBps !== null
+          ? input.commissionRateOverrideBps
+          : complianceOverrideRate;
       const snapshot = buildRideFinancialSnapshot({
         ride,
         rideNumberToday,
@@ -306,11 +324,15 @@ export class RideFinancialService {
         vehicleId: input.vehicleId,
         paymentMode,
         paymentStatus: input.paymentStatus,
+        commissionRateOverrideBps,
+        ...(complianceOverrideRate !== undefined
+          ? { commissionOverrideReason: complianceState?.overrideReason ?? 'compliance_slab_override' }
+          : {}),
       });
       const { commissionResult: _commissionResult, ...doc } = snapshot;
+      let created: any;
       try {
-        const created = await createDoc(this.financials, doc, session);
-        return { financial: created, replayed: false, counter };
+        created = await createDoc(this.financials, doc, session);
       } catch (error) {
         if (isDuplicateKey(error)) {
           if (session) throw new DuplicateRideFinancialError('duplicate ride financial');
@@ -322,6 +344,16 @@ export class RideFinancialService {
         }
         throw error;
       }
+      if (this.compliance) {
+        await this.compliance.recomputeAfterCompletion({
+          companyId,
+          riderId,
+          now: input.now ?? completedAt,
+          env: input.env,
+          ...(session ? { session } : {}),
+        });
+      }
+      return { financial: created, replayed: false, counter };
     };
 
     try {
@@ -341,6 +373,10 @@ export class RideFinancialService {
             rideNumberToday: outcome.financial.rideNumberToday,
             slabNumber: outcome.financial.slabNumber,
             rateBps: outcome.financial.rateBps,
+            slabOverrideApplied: outcome.financial.slabOverrideApplied === true,
+            ...(outcome.financial.slabOverrideRateBps !== undefined
+              ? { slabOverrideRateBps: outcome.financial.slabOverrideRateBps }
+              : {}),
             commissionBasePaise: outcome.financial.commissionBasePaise,
             commissionPaise: outcome.financial.commissionPaise,
             riderFareNetPaise: outcome.financial.riderFareNetPaise,

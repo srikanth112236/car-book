@@ -11,6 +11,7 @@ import { RiderVehicle } from '../../delivery/riders/schemas/rider-vehicle.schema
 import { RiderDocumentRecord } from '../../delivery/riders/schemas/rider-document.schema';
 import { RiderSubscription } from '../../delivery/riders/schemas/rider-subscription.schema';
 import { RiderComplianceState } from '../compliance/schemas/rider-compliance-state.schema';
+import { normalizeSlabOverrideRateBps } from '../compliance/rider-compliance.rules';
 import { evaluateRideRiderEligibility, type RideEligibilityCandidate, type RideEligibilityResult } from './ride-eligibility';
 import type { RideVehicleClass } from '../contracts/ride-domain';
 import { buildRideTransitionSet, planRideTransition } from '../rides/ride-state';
@@ -86,6 +87,8 @@ export interface RideEligibleCandidate {
   scoreBreakdown: RideScoreResult;
   eligibility: RideEligibilityResult;
   candidate: RideEligibilityCandidate;
+  /** Effective compliance slab/abuse override (bps) applied to offer preview. */
+  commissionRateOverrideBps?: number;
 }
 
 export interface RideCandidatePreview {
@@ -496,6 +499,9 @@ export class RideDispatchService {
         pickupCompensationPaise: Number(ride.fareSnapshot?.pickupCompensationPaise ?? 0),
         approximate: ride.approximate === true,
         todayRideNumber: 1,
+        ...(entry.commissionRateOverrideBps !== undefined
+          ? { commissionRateOverrideBps: entry.commissionRateOverrideBps }
+          : {}),
       });
       const offerDoc = {
         offerId,
@@ -1314,9 +1320,18 @@ export class RideDispatchService {
         commissionModeActive: rider.commissionModeActive !== false,
         compliance: {
           paymentPolicy: complianceRow?.paymentPolicy ?? 'standard',
+          ...(complianceRow?.rollingPaymentPolicy ? { rollingPaymentPolicy: complianceRow.rollingPaymentPolicy } : {}),
+          onlineOnlyOverride: complianceRow?.onlineOnlyOverride === true,
+          ...(normalizeSlabOverrideRateBps(complianceRow?.slabOverrideRateBps) !== undefined
+            ? { slabOverrideRateBps: normalizeSlabOverrideRateBps(complianceRow?.slabOverrideRateBps) }
+            : {}),
+          onlineSharePct: Number(complianceRow?.onlineSharePct ?? 0),
+          rollingWindowRides: Number(complianceRow?.rollingWindowRides ?? 0),
           duesPaise: Number(complianceRow?.duesPaise ?? 0),
           blocked: complianceRow?.blocked === true,
           ...(complianceRow?.blockReason ? { blockReason: complianceRow.blockReason } : {}),
+          ...(complianceRow?.cooldownUntil ? { cooldownUntil: complianceRow.cooldownUntil } : {}),
+          ...(complianceRow?.cooldownReason ? { cooldownReason: complianceRow.cooldownReason } : {}),
           ...(complianceRow?.duesCaps ? { caps: complianceRow.duesCaps } : {}),
         },
         activeRideCount:
@@ -1378,6 +1393,9 @@ export class RideDispatchService {
         scoreBreakdown,
         eligibility,
         candidate,
+        ...(normalizeSlabOverrideRateBps(complianceRow?.slabOverrideRateBps) !== undefined
+          ? { commissionRateOverrideBps: normalizeSlabOverrideRateBps(complianceRow?.slabOverrideRateBps) }
+          : {}),
       });
     }
 

@@ -38,6 +38,9 @@ export class RideFinancial {
   @Prop({ required: true, min: 0, max: 10000 }) rateBps: number;
   @Prop({ min: 0, max: 100 }) ratePercent: number;
   @Prop({ default: true }) rateLocked: boolean;
+  /** True when a rider compliance slab/abuse override locked the rate. */
+  @Prop({ default: false }) slabOverrideApplied: boolean;
+  @Prop({ min: 0, max: 10000 }) slabOverrideRateBps?: number;
   @Prop({ type: Object, default: {} }) commissionSlab: Record<string, any>;
 
   // Driver fare components (integer paise)

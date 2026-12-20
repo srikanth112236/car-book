@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
-import { RIDE_DUES_CAPS_PAISE } from '../contracts/ride-money.rules';
 import { RIDE_VEHICLE_CLASSES, type RideVehicleClass } from '../contracts/ride-domain';
+import { evaluateRideCompliancePolicy } from '../compliance/rider-compliance.rules';
 import type {
   DispatchEligibilityBlockingReason,
   DispatchEligibilityCategoryCheck,
@@ -202,10 +202,17 @@ export interface RideEligibilityCandidate {
   earningsModel?: 'plan' | 'commission' | string;
   commissionModeActive?: boolean;
   compliance?: {
-    paymentPolicy?: 'standard' | 'online_only' | string;
+    paymentPolicy?: 'standard' | 'online_only' | 'FULL' | 'ONLINE_ONLY' | string;
+    rollingPaymentPolicy?: 'standard' | 'online_only' | string;
+    onlineOnlyOverride?: boolean;
+    slabOverrideRateBps?: number | null;
+    onlineSharePct?: number;
+    rollingWindowRides?: number;
     duesPaise?: number;
     blocked?: boolean;
     blockReason?: string;
+    cooldownUntil?: Date | string | null;
+    cooldownReason?: string;
     caps?: Partial<{ softPaise: number; hardPaise: number }>;
   } | null;
   activeRideCount?: number | null;
@@ -594,34 +601,19 @@ export function evaluateRideRiderEligibility(
     }
   }
 
-  // Compliance: dues caps + ONLINE_ONLY cash rule -----------------------------
+  // Compliance: shared compliance gate (blocked, dues caps, effective payment
+  // policy incl. FULL/ONLINE_ONLY overrides + slab-abuse lock, cooldown) -------
   const compliance = candidate.compliance ?? {};
-  if (compliance.blocked === true) {
-    add('compliance', 'COMPLIANCE_BLOCKED', 'Rider compliance state is blocked', {
-      reason: compliance.blockReason ?? null,
-    });
+  const complianceEval = evaluateRideCompliancePolicy({
+    vehicleClass: klass,
+    paymentMode: context.paymentMode,
+    compliance,
+    now,
+  });
+  for (const blocker of complianceEval.blockers) {
+    add('compliance', blocker.code, blocker.message, blocker.detail);
   }
-  const classCaps = RIDE_DUES_CAPS_PAISE[klass];
-  const caps = {
-    softPaise: Number.isFinite(Number(compliance.caps?.softPaise)) ? Number(compliance.caps?.softPaise) : classCaps.softPaise,
-    hardPaise: Number.isFinite(Number(compliance.caps?.hardPaise)) ? Number(compliance.caps?.hardPaise) : classCaps.hardPaise,
-  };
-  const duesPaise = Number.isFinite(Number(compliance.duesPaise)) && Number(compliance.duesPaise) > 0 ? Number(compliance.duesPaise) : 0;
-  if (duesPaise >= caps.hardPaise) {
-    add('compliance', 'DUES_HARD_CAP_EXCEEDED', `Rider dues ${duesPaise} paise reached hard cap ${caps.hardPaise} paise`, {
-      duesPaise,
-      hardCapPaise: caps.hardPaise,
-    });
-  } else if (duesPaise >= caps.softPaise) {
-    warnings.push(`Rider dues ${duesPaise} paise reached soft cap ${caps.softPaise} paise`);
-  }
-  const paymentPolicy = String(compliance.paymentPolicy ?? 'standard');
-  if (paymentPolicy === 'online_only' && String(context.paymentMode || '') === 'cash') {
-    add('compliance', 'ONLINE_ONLY_CASH_BLOCKED', 'Rider is on ONLINE_ONLY policy; cash ride is blocked', {
-      paymentPolicy,
-      paymentMode: context.paymentMode,
-    });
-  }
+  for (const warning of complianceEval.warnings) warnings.push(warning);
 
   // Wave distance / ETA limits ------------------------------------------------
   const distanceToPickupKm = candidate.distanceToPickupKm;

@@ -7,12 +7,14 @@ import { RideDailyCounter, RideDailyCounterSchema } from './schemas/ride-daily-c
 import { RideFinancial, RideFinancialSchema } from './schemas/ride-financial.schema';
 import { MobilityLedgerEntry, MobilityLedgerEntrySchema } from './schemas/mobility-ledger-entry.schema';
 import { RiderComplianceState, RiderComplianceStateSchema } from '../compliance/schemas/rider-compliance-state.schema';
+import { RideComplianceModule } from '../compliance/ride-compliance.module';
 import { RideFinancialService } from './ride-financial.service';
 import { MobilityLedgerService } from './mobility-ledger.service';
 import { RidePaymentService } from './ride-payment.service';
 
 @Module({
   imports: [
+    RideComplianceModule,
     MongooseModule.forFeature([
       { name: RideFinancial.name, schema: RideFinancialSchema },
       { name: RideDailyCounter.name, schema: RideDailyCounterSchema },

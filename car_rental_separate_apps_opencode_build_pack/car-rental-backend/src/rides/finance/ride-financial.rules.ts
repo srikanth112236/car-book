@@ -8,6 +8,7 @@ import {
   RIDE_PLATFORM_FEE_PAISE,
   commissionSlabForRideNumber,
   computeCommissionBasePaise,
+  computeCommissionPaise,
   computeCustomerChargePaise,
   computeRideCommission,
   istDayKey,
@@ -104,6 +105,9 @@ export interface BuildRideFinancialInput {
   vehicleId?: string;
   paymentMode?: string;
   paymentStatus?: string;
+  /** Rider compliance slab/abuse override rate (bps), locks commission rate. */
+  commissionRateOverrideBps?: number | null;
+  commissionOverrideReason?: string;
 }
 
 export interface RideFinancialSnapshot {
@@ -122,6 +126,8 @@ export interface RideFinancialSnapshot {
   rateBps: number;
   ratePercent: number;
   rateLocked: true;
+  slabOverrideApplied: boolean;
+  slabOverrideRateBps?: number;
   commissionSlab: {
     number: number;
     slab: number;
@@ -278,11 +284,31 @@ export function buildRideFinancialSnapshot(input: BuildRideFinancialInput): Ride
       ? Math.trunc(Number(rateCardVersionRaw))
       : undefined;
 
-  const commissionResult = computeRideCommission({
+  const baseCommissionResult = computeRideCommission({
     rideNumberToday: input.rideNumberToday,
     commissionBasePaise,
   });
   const slab = commissionSlabForRideNumber(input.rideNumberToday);
+  let overrideRateBps: number | undefined;
+  if (input.commissionRateOverrideBps !== undefined && input.commissionRateOverrideBps !== null) {
+    const parsed = Number(input.commissionRateOverrideBps);
+    if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > 10_000) {
+      throw invalid('commissionRateOverrideBps must be an integer between 0 and 10000');
+    }
+    overrideRateBps = parsed;
+  }
+  const slabOverrideApplied = overrideRateBps !== undefined;
+  const effectiveRateBps = overrideRateBps !== undefined ? overrideRateBps : baseCommissionResult.rateBps;
+  const commissionPaise = slabOverrideApplied
+    ? computeCommissionPaise(commissionBasePaise, effectiveRateBps)
+    : baseCommissionResult.commissionPaise;
+  const commissionResult: RideCommissionResult = {
+    ...baseCommissionResult,
+    rateBps: effectiveRateBps,
+    ratePercent: effectiveRateBps / 100,
+    commissionPaise,
+    riderFareNetPaise: commissionBasePaise - commissionPaise,
+  };
 
   return {
     rideId,
@@ -302,12 +328,14 @@ export function buildRideFinancialSnapshot(input: BuildRideFinancialInput): Ride
     rateBps: commissionResult.rateBps,
     ratePercent: commissionResult.ratePercent,
     rateLocked: true,
+    slabOverrideApplied,
+    ...(slabOverrideApplied ? { slabOverrideRateBps: effectiveRateBps } : {}),
     commissionSlab: {
       number: slab.slab,
       slab: slab.slab,
       fromRide: slab.fromRide,
       toRide: slab.toRide,
-      rateBps: slab.rateBps,
+      rateBps: effectiveRateBps,
     },
     baseFarePaise: components.baseFarePaise,
     distanceFarePaise: components.distanceFarePaise,

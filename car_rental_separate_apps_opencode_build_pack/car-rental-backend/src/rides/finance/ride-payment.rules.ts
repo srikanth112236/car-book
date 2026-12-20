@@ -17,6 +17,7 @@ import {
   duesCapsForVehicleClass,
   type RideDuesCapPaise,
 } from '../contracts/ride-money.rules';
+import { isOnlineOnlyPolicy } from '../compliance/rider-compliance.rules';
 import { isRideFeatureEnabled } from '../security/rides-feature-flags';
 
 /**
@@ -379,7 +380,7 @@ export function evaluateRideCashPaymentEligibility(
     caps,
     softWarning: projectedDuesPaise >= caps.softPaise,
   };
-  if (policy === 'online_only' || input.onlineOnlyOverride === true) {
+  if (isOnlineOnlyPolicy({ paymentPolicy: policy, onlineOnlyOverride: input.onlineOnlyOverride === true })) {
     return { ...base, allowed: false, reasonCode: 'RIDE_ONLINE_ONLY_POLICY' };
   }
   if (projectedDuesPaise > caps.hardPaise) {
