@@ -70,6 +70,7 @@ export interface RideZoneSupplyThresholds {
   minOnlineRiders: number;
   minVerifiedVehicles: number;
   minRidersPerPincode: number;
+  minVerifiedVehiclesPerPincode: number;
 }
 
 export const RIDE_ZONE_DEFAULT_SCHEDULE: RideZoneScheduleWindow = {
@@ -109,6 +110,7 @@ export const RIDE_ZONE_DEFAULT_SUPPLY_THRESHOLDS: RideZoneSupplyThresholds = {
   minOnlineRiders: 0,
   minVerifiedVehicles: 0,
   minRidersPerPincode: 0,
+  minVerifiedVehiclesPerPincode: 0,
 };
 
 const SCHEDULE_KEYS = new Set(['allDay', 'start', 'end', 'timezone']);
@@ -141,7 +143,12 @@ const DRIVER_PENALTY_POLICY_KEYS = new Set([
   'appealWindowHours',
   'exemptReasonCodes',
 ]);
-const SUPPLY_KEYS = new Set(['minOnlineRiders', 'minVerifiedVehicles', 'minRidersPerPincode']);
+const SUPPLY_KEYS = new Set([
+  'minOnlineRiders',
+  'minVerifiedVehicles',
+  'minRidersPerPincode',
+  'minVerifiedVehiclesPerPincode',
+]);
 
 function isPlainObject(value: unknown): value is Record<string, any> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

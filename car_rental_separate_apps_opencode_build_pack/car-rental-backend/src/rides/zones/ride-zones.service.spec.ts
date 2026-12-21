@@ -135,7 +135,12 @@ describe('RideZonesService (Phase 1.1)', () => {
         noShowFeePaise: 0,
       },
       commissionRuleRef: 'marginal_15_12_10_v1',
-      minimumSupply: { minOnlineRiders: 0, minVerifiedVehicles: 0, minRidersPerPincode: 0 },
+      minimumSupply: {
+        minOnlineRiders: 0,
+        minVerifiedVehicles: 0,
+        minRidersPerPincode: 0,
+        minVerifiedVehiclesPerPincode: 0,
+      },
       active: true,
     });
     expect(out.zoneId).toMatch(/^zone_/);
@@ -196,7 +201,12 @@ describe('RideZonesService (Phase 1.1)', () => {
       name: 'Hyderabad Core',
       enabledVehicleClasses: ['BIKE', 'CAB_MINI'],
       paymentMethods: ['online'],
-      minimumSupply: { minOnlineRiders: 25, minVerifiedVehicles: 20, minRidersPerPincode: 2 },
+      minimumSupply: {
+        minOnlineRiders: 25,
+        minVerifiedVehicles: 20,
+        minRidersPerPincode: 2,
+        minVerifiedVehiclesPerPincode: 2,
+      },
       permitFlags: { bikeTaxi: true },
     });
     expect(updated).toMatchObject({
@@ -204,7 +214,12 @@ describe('RideZonesService (Phase 1.1)', () => {
       name: 'Hyderabad Core',
       enabledVehicleClasses: ['BIKE', 'CAB_MINI'],
       paymentMethods: ['online'],
-      minimumSupply: { minOnlineRiders: 25, minVerifiedVehicles: 20, minRidersPerPincode: 2 },
+      minimumSupply: {
+        minOnlineRiders: 25,
+        minVerifiedVehicles: 20,
+        minRidersPerPincode: 2,
+        minVerifiedVehiclesPerPincode: 2,
+      },
       permitFlags: { bikeTaxi: true },
       active: true,
     });

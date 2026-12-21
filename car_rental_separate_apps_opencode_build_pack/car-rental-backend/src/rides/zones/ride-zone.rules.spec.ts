@@ -141,8 +141,18 @@ describe('local rides zone rules (Phase 1.1)', () => {
 
     expect(normalizeRideZoneSupplyThresholds(undefined)).toEqual(RIDE_ZONE_DEFAULT_SUPPLY_THRESHOLDS);
     expect(
-      normalizeRideZoneSupplyThresholds({ minOnlineRiders: 25, minVerifiedVehicles: 20, minRidersPerPincode: 2 }),
-    ).toEqual({ minOnlineRiders: 25, minVerifiedVehicles: 20, minRidersPerPincode: 2 });
+      normalizeRideZoneSupplyThresholds({
+        minOnlineRiders: 25,
+        minVerifiedVehicles: 20,
+        minRidersPerPincode: 2,
+        minVerifiedVehiclesPerPincode: 3,
+      }),
+    ).toEqual({
+      minOnlineRiders: 25,
+      minVerifiedVehicles: 20,
+      minRidersPerPincode: 2,
+      minVerifiedVehiclesPerPincode: 3,
+    });
     expect(() => normalizeRideZoneSupplyThresholds({ minOnlineRiders: -1 })).toThrow(BadRequestException);
     expect(() => normalizeRideZoneSupplyThresholds({ minOnlineRiders: 1.5 })).toThrow(BadRequestException);
     expect(() => normalizeRideZoneSupplyThresholds({ extra: 1 })).toThrow(BadRequestException);
