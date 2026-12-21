@@ -138,6 +138,12 @@ export function PublicLayout() {
               description:
                 'Job-scoped tracking links and booking status lookup for WheelHouse local delivery parcels.',
             }
+        : location.pathname.startsWith('/rides/track/')
+          ? {
+              title: 'Shared ride tracking | WheelHouse Local Rides',
+              description:
+                'Follow a shared WheelHouse local ride with status, ETA and driver details from the server. No app needed; fare and OTP stay private.',
+            }
         : location.pathname.startsWith('/fleet/')
           ? {
               title: 'Fleet details | WheelHouse Mobility',

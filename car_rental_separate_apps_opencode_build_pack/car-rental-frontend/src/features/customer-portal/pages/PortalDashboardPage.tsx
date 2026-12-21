@@ -151,11 +151,16 @@ export function PortalDashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line/80 bg-surface p-4 shadow-card">
         <div>
           <h4 className="text-sm font-bold text-ink">Need a new ride or custom quote?</h4>
-          <p className="text-xs text-ink-soft">Calculate rates, select vehicle categories, and reserve instantly.</p>
+          <p className="text-xs text-ink-soft">Book a local ride with upfront fares, or calculate rates for a rental.</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Link to="/customer/quote">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to="/customer/rides" data-testid="portal-dashboard-local-rides">
             <Button size="sm" className="font-bold shadow-xs">
+              Book Local Ride
+            </Button>
+          </Link>
+          <Link to="/customer/quote">
+            <Button variant="secondary" size="sm" className="font-bold">
               Get Instant Quote
             </Button>
           </Link>

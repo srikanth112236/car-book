@@ -157,6 +157,12 @@ const PortalPrivacyPage = lazy(() => import('@/features/customer-portal/pages/Po
 const PortalSupportPage = lazy(() => import('@/features/customer-portal/pages/PortalSupportPrivacyPages').then((m) => ({ default: m.PortalSupportPage })));
 const PortalQuotePage = lazy(() => import('@/features/customer-portal/pages/PortalQuotePage').then((m) => ({ default: m.PortalQuotePage })));
 const PortalBookPage = lazy(() => import('@/features/customer-portal/pages/PortalBookPage').then((m) => ({ default: m.PortalBookPage })));
+const CustomerRideBookPage = lazy(() =>
+  import('@/features/rides-customer/pages/CustomerRideBookPage').then((m) => ({ default: m.CustomerRideBookPage })),
+);
+const CustomerRideDetailPage = lazy(() =>
+  import('@/features/rides-customer/pages/CustomerRideDetailPage').then((m) => ({ default: m.CustomerRideDetailPage })),
+);
 const DashboardPage = lazy(() => import('@/features/dashboard/pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
 const CommandCenterPage = lazy(() => import('@/features/operations/pages/CommandCenterPage').then((m) => ({ default: m.CommandCenterPage })));
 import { PublicLayout } from '@/features/public/layouts/PublicLayout';
@@ -165,6 +171,9 @@ const PublicDeliveryBookingPage = lazy(() =>
 );
 const PublicDeliveryTrackingPage = lazy(() =>
   import('@/features/public/pages/DeliveryTrackingPage').then((m) => ({ default: m.DeliveryTrackingPage })),
+);
+const PublicRideTrackingPage = lazy(() =>
+  import('@/features/rides-customer/pages/RidePublicTrackingPage').then((m) => ({ default: m.RidePublicTrackingPage })),
 );
 const RiderJobFlowPage = lazy(() =>
   import('@/features/rider/pages/RiderJobFlowPage').then((m) => ({ default: m.RiderJobFlowPage })),
@@ -1966,6 +1975,8 @@ export const router = createBrowserRouter(
     children: [
       { index: true, element: <CustomerHomePage /> },
       { path: 'login', element: <PortalLoginPage /> },
+      { path: 'rides', element: <PortalGuard><CustomerRideBookPage /></PortalGuard> },
+      { path: 'rides/:rideId', element: <PortalGuard><CustomerRideDetailPage /></PortalGuard> },
       { path: 'quote', element: <PortalQuotePage /> },
       { path: 'book', element: <PortalGuard><PortalBookPage /></PortalGuard> },
       { path: 'dashboard', element: <PortalGuard><PortalDashboardPage /></PortalGuard> },
@@ -2034,6 +2045,7 @@ export const router = createBrowserRouter(
       { path: 'delivery', element: <PublicChunk><PublicDeliveryBookingPage /></PublicChunk> },
       { path: 't/:slug/delivery', element: <PublicChunk><PublicDeliveryBookingPage /></PublicChunk> },
       { path: 'delivery/track/:token', element: <PublicChunk><PublicDeliveryTrackingPage /></PublicChunk> },
+      { path: 'rides/track/:token', element: <PublicChunk><PublicRideTrackingPage /></PublicChunk> },
       { path: 'book', element: <PublicBookingPage /> },
       { path: 'book/recover', element: <PublicGuestRecoveryPage /> },
       { path: 'book/track/:id', element: <PublicTrackingPage /> },

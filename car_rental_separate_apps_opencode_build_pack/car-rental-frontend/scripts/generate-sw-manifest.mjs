@@ -11,7 +11,14 @@ if (!existsSync(dist)) {
 // chunks are lazy-loaded and the service worker runtime-caches them on first
 // visit, so precaching every chunk would download the whole app up front and
 // defeat route-level code splitting.
-const required = ['index.html', 'offline.html', 'favicon.svg', 'manifest.webmanifest', 'manifest-rider.webmanifest'];
+const required = [
+  'index.html',
+  'offline.html',
+  'favicon.svg',
+  'manifest.webmanifest',
+  'manifest-customer.webmanifest',
+  'manifest-rider.webmanifest',
+];
 const files = [];
 for (const name of required) {
   if (existsSync(join(dist, name))) files.push(`/${name}`);

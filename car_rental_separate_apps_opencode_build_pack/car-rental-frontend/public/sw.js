@@ -9,6 +9,7 @@ const SHELL = [
   '/offline.html',
   '/favicon.svg',
   '/manifest.webmanifest',
+  '/manifest-customer.webmanifest',
   '/manifest-rider.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',

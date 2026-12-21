@@ -100,6 +100,7 @@ export function CustomerLayout() {
       items: [
         { to: '/customer/dashboard', label: 'Dashboard', icon: 'dashboard', end: true },
         { to: '/customer/bookings', label: 'My Trips', icon: 'booking', badge: activeTripsCount > 0 ? activeTripsCount : undefined },
+        { to: '/customer/rides', label: 'Local Rides', icon: 'fleet' },
         { to: '/customer/marketplace', label: 'Marketplace Trips', icon: 'booking' },
     { to: '/customer/marketplace/analytics', label: 'Marketplace Analytics', icon: 'reports' },
     { to: '/customer/marketplace/saved-searches', label: 'Saved Searches', icon: 'search' },
@@ -325,6 +326,7 @@ export function CustomerLayout() {
             <p>© {new Date().getFullYear()} {appName} Customer Portal. Professional Chauffeured Car Rentals.</p>
             <div className="flex gap-4 font-medium">
               <Link to="/customer/bookings" className="hover:text-teal-700">My Trips</Link>
+              <Link to="/customer/rides" className="hover:text-teal-700">Local Rides</Link>
               <Link to="/customer/quote" className="hover:text-teal-700">Get Quote</Link>
               <Link to="/customer/rewards" className="hover:text-teal-700">Rewards</Link>
               <Link to="/customer/profile" className="hover:text-teal-700">Profile</Link>
