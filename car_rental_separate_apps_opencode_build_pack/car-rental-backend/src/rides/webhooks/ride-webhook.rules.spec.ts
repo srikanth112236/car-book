@@ -226,6 +226,124 @@ describe('rides payment webhook rules (Phase 4.3)', () => {
     expect(fallback.eventKind).toBe('failed');
   });
 
+  it('keeps the internal merchant payment id from notes separate from the provider payment id and normalizes QR entity amounts', () => {
+    const online = normalizeRidePaymentWebhook({
+      event: 'payment.captured',
+      payload: {
+        payment: {
+          entity: {
+            id: 'pay_provider_1',
+            order_id: 'order_provider_1',
+            amount: 7400,
+            currency: 'INR',
+            status: 'captured',
+            notes: {
+              companyId: 'comp_a',
+              rideId: 'ride_1',
+              mode: 'online',
+              paymentId: 'rpay_internal_1',
+            },
+          },
+        },
+        order: {
+          entity: {
+            id: 'order_provider_1',
+            amount: 7400,
+            currency: 'INR',
+            notes: { companyId: 'comp_a', rideId: 'ride_1', mode: 'online', paymentId: 'rpay_internal_1' },
+          },
+        },
+      },
+    });
+    expect(online).toMatchObject({
+      providerPaymentId: 'pay_provider_1',
+      paymentId: 'rpay_internal_1',
+      providerOrderId: 'order_provider_1',
+      amountPaise: 7400,
+    });
+
+    const qr = normalizeRidePaymentWebhook({
+      event: 'qr_code.credited',
+      payload: {
+        qr_code: {
+          entity: {
+            id: 'qr_1',
+            payment_amount: 7400,
+            currency: 'INR',
+            status: 'credited',
+            notes: { companyId: 'comp_a', rideId: 'ride_1', mode: 'company_qr' },
+            payments: [{ payment_id: 'pay_qr_1', amount: 7400, status: 'captured' }],
+          },
+        },
+      },
+    });
+    expect(qr).toMatchObject({
+      eventKind: 'captured',
+      companyId: 'comp_a',
+      rideId: 'ride_1',
+      qrId: 'qr_1',
+      providerPaymentId: 'pay_qr_1',
+      paymentId: 'pay_qr_1',
+      amountPaise: 7400,
+      currency: 'INR',
+      mode: 'company_qr',
+    });
+  });
+
+  it('redacts card/bank/contact PII from stored webhook payloads without mutating the input', () => {
+    const payload = {
+      event: 'payment.captured',
+      id: 'evt_pii',
+      account_id: 'acc_1',
+      payload: {
+        payment: {
+          entity: {
+            id: 'pay_1',
+            amount: 7400,
+            currency: 'INR',
+            status: 'captured',
+            email: 'rider@example.com',
+            contact: '+919999999999',
+            vpa: 'rider@upi',
+            card: { id: 'card_1', last4: '1111', network: 'Visa' },
+            bank: 'HDFC',
+            notes: { companyId: 'comp_a', rideId: 'ride_1', mode: 'online' },
+          },
+        },
+      },
+    };
+    const sanitized = sanitizeRideWebhookPayload(payload, 'hash_pii');
+    const serialized = JSON.stringify(sanitized);
+    expect(serialized).not.toContain('rider@example.com');
+    expect(serialized).not.toContain('9999999999');
+    expect(serialized).not.toContain('rider@upi');
+    expect(serialized).not.toContain('1111');
+    expect(serialized).not.toContain('HDFC');
+    expect(sanitized).toMatchObject({
+      event: 'payment.captured',
+      id: 'evt_pii',
+      account_id: '[REDACTED]',
+      payload: {
+        payment: {
+          entity: {
+            id: 'pay_1',
+            amount: 7400,
+            currency: 'INR',
+            email: '[REDACTED]',
+            contact: '[REDACTED]',
+            vpa: '[REDACTED]',
+            card: '[REDACTED]',
+            bank: '[REDACTED]',
+            notes: { companyId: 'comp_a', rideId: 'ride_1', mode: 'online' },
+          },
+        },
+      },
+    });
+    // Input object is not mutated.
+    expect((payload.payload.payment.entity as any).card.last4).toBe('1111');
+    expect((payload.payload.payment.entity as any).email).toBe('rider@example.com');
+  });
+
   it('builds scheme-scoped dedupe keys, classifies processor errors and bounds stored payloads', () => {
     expect(buildRideWebhookDedupeKey('Razorpay', ' evt_1 ')).toBe('razorpay:evt_1');
     expect(buildRideWebhookDedupeKey('rides_hmac', 'evt_1')).toBe('rides_hmac:evt_1');

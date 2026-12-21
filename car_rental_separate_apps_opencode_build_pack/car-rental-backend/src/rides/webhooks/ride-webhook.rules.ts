@@ -468,8 +468,26 @@ export function normalizeRidePaymentWebhook(
     root.provider_payment_id,
     root.paymentId,
     root.payment_id,
+    qrEntity.payment_id,
+    qrEntity.paymentId,
+    objectOf(Array.isArray(qrEntity.payments) ? qrEntity.payments[0] : undefined).payment_id,
+    objectOf(Array.isArray(qrEntity.payments) ? qrEntity.payments[0] : undefined).id,
   );
-  const paymentId = firstText(root.paymentId, root.payment_id, paymentEntity.id, refundEntity.payment_id);
+  // Internal merchant payment id (carried in Razorpay notes for ride orders)
+  // stays separate from the provider payment id. Flat dev payloads may only
+  // carry `paymentId`, so fall back to the provider id there.
+  const paymentId = firstText(
+    notes.paymentId,
+    notes.payment_id,
+    root.paymentId,
+    root.payment_id,
+    paymentEntity.id,
+    refundEntity.payment_id,
+    qrEntity.payment_id,
+    qrEntity.paymentId,
+    objectOf(Array.isArray(qrEntity.payments) ? qrEntity.payments[0] : undefined).payment_id,
+    objectOf(Array.isArray(qrEntity.payments) ? qrEntity.payments[0] : undefined).id,
+  );
   const qrId = firstText(root.qrId, root.qr_id, qrEntity.id, notes.qrId, notes.qr_id);
   const refundId = firstText(
     refundEntity.id,
@@ -481,12 +499,21 @@ export function normalizeRidePaymentWebhook(
   const rawAmount =
     eventKind === 'refunded'
       ? refundEntity.amount ?? root.refundAmountPaise ?? root.refund_amount_paise ?? root.amountPaise ?? root.amount
-      : paymentEntity.amount ?? refundEntity.amount ?? orderEntity.amount_paid ?? orderEntity.amount ?? root.amountPaise ?? root.amount;
+      : paymentEntity.amount ??
+        refundEntity.amount ??
+        orderEntity.amount_paid ??
+        orderEntity.amount ??
+        qrEntity.payment_amount ??
+        qrEntity.payments_amount_received ??
+        qrEntity.amount ??
+        root.amountPaise ??
+        root.amount;
   const amountPaise = parseAmountPaise(rawAmount);
   const currency = firstText(
     refundEntity.currency,
     paymentEntity.currency,
     orderEntity.currency,
+    qrEntity.currency,
     root.currency,
   ).toUpperCase();
   const failureReason = firstText(
@@ -503,6 +530,7 @@ export function normalizeRidePaymentWebhook(
     paymentEntity.status,
     refundEntity.status,
     orderEntity.status,
+    qrEntity.status,
   ).toLowerCase();
   return {
     eventId,
@@ -590,7 +618,38 @@ export function classifyRideWebhookProcessingError(error: any): RideWebhookError
   };
 }
 
-/** Keep stored payloads bounded; never persist secrets or oversized bodies. */
+/**
+ * Key pattern for sensitive card/bank/PII fields in provider webhook payloads.
+ * Stored events keep only normalized safe facts; any matching field is
+ * redacted before persistence so card/bank identifiers and contact PII are
+ * never stored in the rides database.
+ */
+const RIDE_WEBHOOK_SENSITIVE_FIELD_PATTERN =
+  /(card|bank|account|ifsc|vpa|upi|wallet|email|contact|phone|mobile|aadhaar|pan_number|token|rrn|auth_code|last4|cardholder)/i;
+
+function containsSensitiveWebhookField(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  if (Array.isArray(value)) return value.some((entry) => containsSensitiveWebhookField(entry));
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    if (RIDE_WEBHOOK_SENSITIVE_FIELD_PATTERN.test(key)) return true;
+    if (containsSensitiveWebhookField(child)) return true;
+  }
+  return false;
+}
+
+function redactWebhookPayload(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((entry) => redactWebhookPayload(entry));
+  if (!value || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    out[key] = RIDE_WEBHOOK_SENSITIVE_FIELD_PATTERN.test(key)
+      ? '[REDACTED]'
+      : redactWebhookPayload(child);
+  }
+  return out;
+}
+
+/** Keep stored payloads bounded; never persist secrets, card/bank data or PII. */
 export function sanitizeRideWebhookPayload(
   payload: Record<string, any>,
   rawBodyHash: string,
@@ -598,7 +657,11 @@ export function sanitizeRideWebhookPayload(
 ): Record<string, any> {
   try {
     const serialized = JSON.stringify(payload);
-    if (serialized.length <= maxBytes) return payload;
+    if (serialized.length <= maxBytes) {
+      return containsSensitiveWebhookField(payload)
+        ? (redactWebhookPayload(payload) as Record<string, any>)
+        : payload;
+    }
   } catch {
     /* fall through to the bounded summary */
   }

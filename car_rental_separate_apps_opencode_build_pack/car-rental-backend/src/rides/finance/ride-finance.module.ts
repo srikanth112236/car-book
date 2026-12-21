@@ -20,6 +20,7 @@ import { RidesUpiQrProviderService } from './ride-upi-qr.provider';
 import { RideRefundService } from './ride-refund.service';
 import { RideFinanceSummaryService } from './ride-finance-summary.service';
 import { RideLedgerReconciliationService } from './ride-ledger-reconciliation.service';
+import { RidePaymentReconciliationService } from './ride-payment-reconciliation.service';
 import { RideLedgerAdminController } from './ride-ledger-admin.controller';
 
 @Module({
@@ -49,6 +50,7 @@ import { RideLedgerAdminController } from './ride-ledger-admin.controller';
     RideRefundService,
     RideFinanceSummaryService,
     RideLedgerReconciliationService,
+    RidePaymentReconciliationService,
   ],
   exports: [
     RidesPaymentProviderService,
@@ -60,6 +62,7 @@ import { RideLedgerAdminController } from './ride-ledger-admin.controller';
     RideRefundService,
     RideFinanceSummaryService,
     RideLedgerReconciliationService,
+    RidePaymentReconciliationService,
     MongooseModule,
   ],
 })

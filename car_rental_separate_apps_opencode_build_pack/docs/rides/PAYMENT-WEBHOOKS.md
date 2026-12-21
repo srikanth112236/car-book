@@ -28,7 +28,7 @@ The exact raw bytes are verified before JSON parsing (`src/rides/webhooks/ride-w
 - Non-production may fall back to `DELIVERY_DEV_WEBHOOK_SECRET` / `rides-dev-webhook-secret`.
 - Production never accepts placeholder/empty secrets: missing config -> `503 RIDE_PROVIDER_NOT_CONFIGURED` (no row stored).
 - Bad/missing signature or stale timestamp -> `400 RIDE_WEBHOOK_SIGNATURE_INVALID`; non-JSON/non-object body -> `400 RIDE_WEBHOOK_PAYLOAD_INVALID`.
-- Signatures, secrets and raw card/bank data are never logged or persisted; only a SHA-256 `rawBodyHash` and a bounded safe payload (<= ~32 KB, otherwise a truncated summary) are stored.
+- Signatures, secrets and raw card/bank data are never logged or persisted; only a SHA-256 `rawBodyHash` and a bounded safe payload (<= ~32 KB, otherwise a truncated summary) are stored. Phase 4.6 hardens this further: card/bank/account/IFSC/VPA/UPI/wallet/email/contact/phone/mobile/Aadhaar/PAN/token/RRN/auth-code/last4/cardholder keys are deep-redacted to `[REDACTED]` before storage (input payload is not mutated).
 
 ## Dedupe store + durable queue
 
@@ -36,7 +36,7 @@ Collection: `ride_webhook_events` (manifest-synced, 7 indexes).
 - Unique `dedupeKey = scheme:eventId` (`ux_ride_webhook_events_dedupe_key`). A duplicate delivery returns `duplicate: true` with the stored status and never reprocesses.
 - Missing provider event id falls back deterministically to `evt_<sha256(rawBodyHash|payload)[0..32]>`.
 - Status lifecycle: `queued -> processing -> processed | ignored | deferred | failed | dead`.
-- `attempts`/`maxAttempts` (`RIDE_WEBHOOK_MAX_ATTEMPTS`, default 5, clamp 1–10), `lockedAt` claim lease (`RIDE_WEBHOOK_LOCK_TIMEOUT_MS`, default 60s, clamp 5–600s).
+- `attempts`/`maxAttempts` (`RIDE_WEBHOOK_MAX_ATTEMPTS`, default 5, clamp 1–10), `lockedAt` claim lease (`RIDE_WEBHOOK_LOCK_TIMEOUT_MS`, default 60s, clamp 5–600s). Stale `processing` rows whose `lockedAt` is older than the lock timeout are reclaimed after a worker crash (Phase 4.6).
 - Transient errors retry with exponential backoff (`RIDE_WEBHOOK_RETRY_BASE_MS`, default 2000ms, clamp 100–60000ms, capped 5 min).
 - Out-of-order errors defer on a short window (`RIDE_WEBHOOK_DEFER_MS`, default 2000ms, clamp 100–60000ms).
 
@@ -95,4 +95,6 @@ Only a verified webhook (or an explicit cash collection with drop OTP in P4.4) c
 
 ## Next
 
-Phase 4.4 cash collection flow: driver confirms cash received with drop OTP already verified, exact locked fare display, personal-QR warning, immediate durable dues recording.
+Phase 4.4 cash collection flow: driver confirms cash received with drop OTP already verified, exact locked fare display, personal-QR warning, immediate durable dues recording. (Completed.)
+
+Phase 4.6 sandbox integration, worker crash recovery, webhook PII redaction and read-only payment-vs-ledger reconciliation: see `docs/rides/SANDBOX-INTEGRATION-AND-RECONCILIATION.md`.

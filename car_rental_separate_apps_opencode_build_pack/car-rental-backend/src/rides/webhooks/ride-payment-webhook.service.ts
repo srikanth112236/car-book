@@ -229,7 +229,7 @@ export class RidePaymentWebhookService {
     const staleBefore = new Date(now.getTime() - lockTimeoutMs);
     const filter = {
       $and: [
-        { status: { $in: ['queued', 'failed', 'deferred'] } },
+        { status: { $in: ['queued', 'failed', 'deferred', 'processing'] } },
         { $or: [{ nextAttemptAt: { $exists: false } }, { nextAttemptAt: { $lte: now } }] },
         { $or: [{ lockedAt: { $exists: false } }, { lockedAt: { $lte: staleBefore } }] },
       ],
@@ -427,7 +427,7 @@ export class RidePaymentWebhookService {
           replayed: Boolean(result?.replayed),
           completed: Boolean(result?.completed),
           paymentStatus: result?.paymentStatus ?? result?.status ?? null,
-          rideStatus: result?.status ?? result?.ride?.status ?? null,
+          rideStatus: result?.ride?.status ?? result?.status ?? null,
         },
       };
     }
