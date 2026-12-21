@@ -178,7 +178,7 @@ Locked production refusal rules (to implement in Phase 4/5 readiness checks and 
 
 ## 6. Finance / CA / legal sign-off checklist (OPEN)
 
-These cannot be closed by code; record evidence refs in env before live money:
+These cannot be closed by code; record evidence refs in env before live money. Controlled collection/validation/export of real finance refs (finance/CA/GST/TDS/Route/escrow/refund/recon + optional manual payout/cash/aggregator approvals) is available via `scripts/rides-production-finance-refs.js`; see `PRODUCTION-FINANCE-REFS-WORKFLOW.md`. The workflow never invents approvals or enables live money:
 
 | # | Item | Why / locked dependency | Owner | Evidence ref | Status |
 |---|---|---|---|---|---|

@@ -63,5 +63,5 @@ Existing env refs/flags (`RIDES_CASH_MODE_ENABLED`, `RIDES_SPLIT_SETTLEMENT_ENAB
 ## Remaining open items
 
 - Real Razorpay Route staging/live E2E, credentials/activation, provider instant/same-day enablement and automated real provider-report/bank-statement ingestion remain OPEN.
-- External finance/CA/GST/TDS, escrow/refund policy, legal aggregator/permit, insurance and DPDP sign-offs remain OPEN; keep zone `launchConfig` disabled/partial until those refs are recorded. The manual batch payout path is intentionally never enabled by default and must only be used under recorded legal/finance approval (pilot/tenant-owned fleet exception).
+- External finance/CA/GST/TDS, escrow/refund policy, legal aggregator/permit, insurance and DPDP sign-offs remain OPEN; controlled production finance refs registry/capture/export workflow (`PRODUCTION-FINANCE-REFS-WORKFLOW.md`) can validate and export real refs once supplied. Keep zone `launchConfig` disabled/partial until those refs are recorded. The manual batch payout path is intentionally never enabled by default and must only be used under recorded legal/finance approval (pilot/tenant-owned fleet exception).
 - Load test at 10x projected peak and p95 webhook processing lag target remain OPEN.
