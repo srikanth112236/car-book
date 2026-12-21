@@ -1,7 +1,7 @@
 # Local Rides Security/Legal Gate, DPDP/PII Review and DPIA (Phase 8.7)
 
 Date: 21 Dec 2026
-Status: **LOCAL CONTROLS/RULES/SCAN/TESTS/GATE REPORT COMPLETE; ALL EXTERNAL SECURITY/LEGAL/DATA-PROTECTION/INSURANCE/STATE APPROVALS REMAIN OPEN.** Real third-party penetration test, DPDP/DPIA/legal sign-off, consent/terms publication approval, insurance/declared-value policy approval, state AVS/aggregator/permit approval, production secret-manager/rotation integration and production WAF/paging evidence cannot be created by code and are explicitly listed as OPEN below.
+Status: **LOCAL CONTROLS/RULES/SCAN/TESTS/GATE REPORT AND CONTROLLED EXTERNAL-APPROVAL REGISTRY/CAPTURE/EXPORT TOOLING COMPLETE; ALL EXTERNAL SECURITY/LEGAL/DATA-PROTECTION/INSURANCE/STATE APPROVALS REMAIN OPEN.** Real third-party penetration test, DPDP/DPIA/legal sign-off, consent/terms publication approval, insurance/declared-value policy approval, state AVS/aggregator/permit approval, production secret-manager/rotation integration and production WAF/paging evidence cannot be created by code and are explicitly listed as OPEN below. Controlled external legal/DPDP/insurance/state approval registry workflow: `LEGAL-DPDP-INSURANCE-STATE-APPROVALS.md`.
 
 No rides HTTP route, DTO, schema, collection, index, migration, OpenAPI or frontend change was made. Contract remains **84 routes / 73 paths / 104 schemas / 33 global error codes**; manifest remains **24 collections / 98 indexes / 122 migration ops**.
 
@@ -174,7 +174,18 @@ node scripts/rides-security-legal-gate.js --fail-on-open
 
 # supply structured evidence samples (acceptance samples, gate details, etc.)
 node scripts/rides-security-legal-gate.js --input=backups/rides-gate-input.json
+
+# controlled external legal/DPDP/insurance/state approval registry workflow
+node scripts/rides-legal-approvals.js packet --company=<tenant> --zone-id=<zone> --state-code=TG --json
+node scripts/rides-legal-approvals.js record --registry=backups/rides-legal-approvals.json \
+  --entry-file=<domain-entry.json> --confirm=external-approval-evidence-attached --json
+node scripts/rides-legal-approvals.js validate --registry=backups/rides-legal-approvals.json --json
+node scripts/rides-legal-approvals.js export-input --registry=backups/rides-legal-approvals.json \
+  --out=backups/rides-legal-gate-input.json --json
+node scripts/rides-security-legal-gate.js --input=backups/rides-legal-gate-input.json --json
 ```
+
+See `LEGAL-DPDP-INSURANCE-STATE-APPROVALS.md` for registry entry schema, domain checklists, metadata/expiry/cross-domain rules and smoke evidence. The registry tool only captures/validates human-supplied external evidence refs; it never creates or authenticates approvals. Other external gates (pen-test/secrets/etc.) remain OPEN until separately evidenced.
 
 Options/env: `--input=<json path>` (merged over env-built input), `--evidence-dir=<dir>` (default `backups`), `--json`, `--fail-on-open`. Evidence: `backups/rides-security-legal-gate-<timestamp>.json`. Exit codes: 0 report written (or all pass), 1 not ready with `--fail-on-open`, 2 error.
 
@@ -205,6 +216,8 @@ Command: `node scripts/rides-security-legal-gate.js` from `car-rental-backend` w
 
 - `src/rides/security/rides-security-legal-gate.rules.ts` - gate rules/policy/env input aggregation.
 - `src/rides/security/rides-security-legal-gate.rules.spec.ts` - gate/policy/consent/insurance/AVS/DPIA/secrets/rate-limit tests.
+- `src/rides/security/rides-legal-approval-registry.rules.ts` + `.rules.spec.ts` - controlled external legal/DPDP/insurance/state approval registry validation/cross-domain/gate-input rules and tests.
+- `scripts/rides-legal-approvals.js` - controlled packet/record/validate/export-input CLI (`LEGAL-DPDP-INSURANCE-STATE-APPROVALS.md`).
 - `src/rides/security/rides-pii-redaction.rules.ts` - PII classification/redaction + DPDP data inventory.
 - `src/rides/security/rides-pii-redaction.rules.spec.ts` - PII scan/redaction/coordinate tests.
 - `src/rides/security/rides-security-scan.rules.ts` - secret/placeholder/log-scan helpers.
