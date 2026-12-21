@@ -10,6 +10,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Public } from '../../common/decorators/auth.decorators';
 import { RIDES_FEATURE_FLAGS } from '../contracts/ride-domain';
 import { RidePenaltyAppealDto, RidePenaltyListQueryDto } from '../contracts/rider-ride.dto';
@@ -37,6 +38,7 @@ import { RidePenaltyService } from './ride-penalty.service';
 @RequireRideFlag(RIDES_FEATURE_FLAGS.ridesEnabled)
 @UseGuards(RidesFeatureGuard, RideRiderBearerGuard)
 @UseInterceptors(RideContractHeadersInterceptor)
+@Throttle({ default: { limit: 240, ttl: 60000 } })
 @Controller('rider/rides')
 export class RidePenaltyRiderController {
   constructor(private readonly penalties: RidePenaltyService) {}

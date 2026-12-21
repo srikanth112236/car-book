@@ -10,6 +10,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, type AuthUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/auth.decorators';
 import { RIDES_FEATURE_FLAGS } from '../contracts/ride-domain';
@@ -32,6 +33,7 @@ import { RideDisputeService } from './ride-dispute.service';
 @RequireRideFlag(RIDES_FEATURE_FLAGS.ridesEnabled)
 @UseGuards(RidesFeatureGuard)
 @UseInterceptors(RideContractHeadersInterceptor)
+@Throttle({ default: { limit: 120, ttl: 60000 } })
 @Controller('admin/rides/disputes')
 export class RideDisputesAdminController {
   constructor(private readonly disputes: RideDisputeService) {}
