@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   Post,
   Query,
@@ -14,6 +15,7 @@ import { RequirePermissions } from '../../common/decorators/auth.decorators';
 import { RIDES_FEATURE_FLAGS } from '../contracts/ride-domain';
 import {
   RideBankCreditImportDto,
+  RideManualPayoutBatchCreateDto,
   RideProviderSettlementReportImportDto,
   RideSettlementDailyExceptionQueryDto,
   RideSettlementDailyQueryDto,
@@ -23,6 +25,8 @@ import {
 import { RideContractHeadersInterceptor } from '../contracts/ride-contract-headers.interceptor';
 import { RideIdempotencyInterceptor } from '../idempotency/ride-idempotency.interceptor';
 import { RequireRideFlag, RidesFeatureGuard } from '../security/rides-feature-flags';
+import { RideLaunchGatingService } from './ride-launch-gating.service';
+import { RideManualPayoutService } from './ride-manual-payout.service';
 import { RideSettlementReconciliationService } from './ride-settlement-reconciliation.service';
 import { RideSettlementTransferService } from './ride-settlement-transfer.service';
 
@@ -47,6 +51,8 @@ export class RideSettlementAdminController {
   constructor(
     private readonly settlement: RideSettlementTransferService,
     private readonly reconciliation: RideSettlementReconciliationService,
+    private readonly manualPayouts: RideManualPayoutService,
+    private readonly launchGates: RideLaunchGatingService,
   ) {}
 
   @Get()
@@ -105,5 +111,28 @@ export class RideSettlementAdminController {
   @Get('daily/csv')
   dailyCsv(@CurrentUser() user: AuthUser, @Query() query: RideSettlementDailyQueryDto) {
     return this.reconciliation.exportDailyCsv(user, query);
+  }
+
+  @Get('launch-gates')
+  launchGatesList(@CurrentUser() user: AuthUser) {
+    return this.launchGates.listZoneLaunchGates(user);
+  }
+
+  @Get('manual-payout-batches')
+  listManualPayoutBatches(@CurrentUser() user: AuthUser) {
+    return this.manualPayouts.listBatches(user);
+  }
+
+  @Post('manual-payout-batches')
+  @HttpCode(201)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  createManualPayoutBatch(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: RideManualPayoutBatchCreateDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
+    return this.manualPayouts.createBatch(user, dto, {
+      ...(idempotencyKey ? { idempotencyKey } : {}),
+    });
   }
 }

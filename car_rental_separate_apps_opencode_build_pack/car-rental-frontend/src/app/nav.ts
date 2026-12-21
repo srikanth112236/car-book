@@ -94,6 +94,7 @@ export const ADMIN_NAV: NavItem[] = [
       { label: 'Delivery live ops', to: '/admin/delivery/ops', icon: 'dot', permission: 'settings.manage' },
       { label: 'Rides live ops', to: '/admin/rides/ops', icon: 'dot', permission: 'rides.ops.manage' },
       { label: 'Rides settlements', to: '/admin/rides/settlements', icon: 'finance', permission: 'rides.settlements.manage' },
+      { label: 'Rides launch gates', to: '/admin/rides/launch', icon: 'finance', permission: 'rides.settlements.manage' },
       { label: 'Delivery observability', to: '/admin/delivery/observability', icon: 'reports', permission: 'settings.manage' },
       { label: 'Rider directory', to: '/admin/riders', icon: 'crm', permission: 'settings.manage' },
       { label: 'Rider plans', to: '/admin/rider-plans', icon: 'finance', permission: 'settings.manage' },

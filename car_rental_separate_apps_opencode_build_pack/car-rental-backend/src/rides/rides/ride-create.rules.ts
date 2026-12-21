@@ -6,6 +6,10 @@ import {
   type RideZoneLike,
 } from './ride-create.types';
 import { isRideFeatureEnabled } from '../security/rides-feature-flags';
+import {
+  assertRideZonePaymentModeAllowedForCreate,
+  readPersistedRideZoneLaunchConfig,
+} from '../finance/ride-launch-gating.rules';
 import { buildRideCreationArtifacts, type RideRealtimeEvent } from './ride-state';
 
 export { RIDE_PAYMENT_MODES };
@@ -42,6 +46,7 @@ export interface RideCreateZoneSnapshot {
   enabledVehicleClasses?: string[];
   paymentMethods?: string[];
   permitFlags?: Record<string, boolean>;
+  launchConfig?: Record<string, any>;
   cancellationPolicy?: Record<string, any>;
   maxRoadKm?: number;
   tier?: string;
@@ -62,6 +67,7 @@ export interface ResolvedRideCreateContext {
     enabledVehicleClasses: string[];
     paymentMethods: string[];
     permitFlags: Record<string, boolean>;
+    launchConfig?: Record<string, any>;
     cancellationPolicy: Record<string, any>;
     maxRoadKm: number | null;
     tier: string | null;
@@ -147,10 +153,17 @@ export function resolveRideCreateContext(input: ResolveRideCreateContextInput): 
       { paymentMode },
     );
   }
+  // Phase 5.6: per-zone compliance-gated launch mode config (absent config is
+  // legacy-permissive outside production; fail-closed in production).
+  assertRideZonePaymentModeAllowedForCreate(paymentMode, zone.launchConfig, env);
   if (quote.passApplied === true && !isRideFeatureEnabled(RIDES_FEATURE_FLAGS.pass, env)) {
     throw reject('RIDE_PASS_NOT_ACTIVE', 'PASS_FEATURE_DISABLED', 'WheelHouse Pass entitlement is not active');
   }
 
+  const launchConfig =
+    zone.launchConfig !== undefined && zone.launchConfig !== null
+      ? readPersistedRideZoneLaunchConfig(zone.launchConfig)
+      : undefined;
   return {
     paymentMode: paymentMode as RidePaymentMode,
     zoneSnapshot: {
@@ -159,6 +172,7 @@ export function resolveRideCreateContext(input: ResolveRideCreateContextInput): 
       enabledVehicleClasses,
       paymentMethods: zoneModes,
       permitFlags: { ...(zone.permitFlags ?? {}) },
+      ...(launchConfig ? { launchConfig } : {}),
       cancellationPolicy: { ...(zone.cancellationPolicy ?? quote.cancellationPolicy ?? {}) },
       maxRoadKm: Number.isFinite(Number(zone.maxRoadKm)) ? Number(zone.maxRoadKm) : null,
       tier: zone.tier ? String(zone.tier) : null,

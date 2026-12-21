@@ -143,6 +143,8 @@ Per the strategy brief and Razorpay/RBI Payment Aggregator requirements, Route a
 | `route_split` | `online`, `company_qr`, then `cash` with dues offset; linked accounts; transfer on_hold until drop OTP; default settlement cycle | Instant payout unless enabled separately | Above + `RIDES_ROUTE_ELIGIBILITY_REF`, `RIDES_SPLIT_SETTLEMENT_ENABLED=true`, linked-account onboarding live, settlement webhook verified, provider live keys |
 | `route_split_instant` | Above + optional instant/same-day payout | Anything without fee policy approval | Above + `RIDES_INSTANT_PAYOUT_ENABLED=true` + provider instant enabled + finance approval of fee/free-tier policy |
 
+Phase 5.6 implementation: per-zone `launchConfig` on `ridezones` (snapshotted onto rides) gates `online`/`company_qr`/`cash` (cash/personal QR) and the `splitSettlement`/`instantPayout`/`manualBatchPayout` features behind `approvals` refs (`routePaApprovalRef`, `financeSignoffRef`, `legalApprovalRef`, etc.). Production with no stored config fails closed (`ZONE_LAUNCH_CONFIG_MISSING`); explicit config is enforced in every env. Manual batch payouts always require zone `manualBatchPayout=true` + zone legal/finance refs + global `RIDES_MANUAL_PAYOUT_LEGAL_APPROVAL_REF` + `RIDES_MANUAL_PAYOUT_FINANCE_APPROVAL_REF` and reuse the existing payout adapter. See `COMPLIANCE-GATED-LAUNCH-MODE.md`.
+
 Locked production refusal rules (to implement in Phase 4/5 readiness checks and startup/feature guard):
 
 1. `RIDES_ENABLED=true` in production with `RIDES_SETTLEMENT_MODE=disabled` -> payment routes fail closed with `RIDE_SETTLEMENT_NOT_CONFIGURED`.
@@ -222,6 +224,7 @@ Mirrors delivery provider style: refs are presence-checked evidence references; 
 | `RIDES_REFUND_POLICY_REF` | Refund/dispute policy approval ref |
 | `RIDES_CASH_PILOT_APPROVAL_REF` | Optional signed exception for cash pilot outside route_split |
 | `RIDES_LEGAL_AGGREGATOR_APPROVAL_REF` | Legal approval for state aggregator/permit compliance |
+| `RIDES_MANUAL_PAYOUT_LEGAL_APPROVAL_REF`, `RIDES_MANUAL_PAYOUT_FINANCE_APPROVAL_REF` | Explicit legal/finance approval refs required (with per-zone `manualBatchPayout=true` + zone approval refs) before the existing-adapter manual batch payout path can create a batch (Phase 5.6; default absent = blocked) |
 
 ---
 

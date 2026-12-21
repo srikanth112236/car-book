@@ -17,7 +17,7 @@ Status: **Phase 1.1 complete** - `RideZone` schema, tenant-scoped admin CRUD, pi
 | Version header interceptor | `src/rides/contracts/ride-contract-headers.interceptor.ts` |
 | Tests | `ride-zone.rules.spec.ts`, `ride-zones.service.spec.ts`, `ride-zones.wiring.spec.ts`, `rides-schema-index-sync.spec.ts`, `ride-idempotency.rules.spec.ts`, `ride-idempotency.service.spec.ts` |
 
-DTO additions (additive v1, OpenAPI regenerated): `RideZoneDto` gained `polygonGeoJson?`, `bbox?`, `createdAt?`, `updatedAt?`; `RideZoneUpsertDto` gained `polygonGeoJson?` (null/absent handling on update clears polygon + bbox); `RideServiceabilityResponseDto` gained `reasonCode?`.
+DTO additions (additive v1, OpenAPI regenerated): `RideZoneDto` gained `polygonGeoJson?`, `bbox?`, `createdAt?`, `updatedAt?`; `RideZoneUpsertDto` gained `polygonGeoJson?` (null/absent handling on update clears polygon + bbox); `RideServiceabilityResponseDto` gained `reasonCode?`. Phase 5.6 adds optional `launchConfig` on `RideZoneDto`/`RideZoneUpsertDto` (compliance-gated launch mode: launchMode, cashAndPersonalQrEnabled, settlementFeatures, approval refs, notes; validated by `normalizeRideZoneLaunchConfig`, snapshotted into new rides; see `COMPLIANCE-GATED-LAUNCH-MODE.md`).
 
 ## 2. Zone schema + validation defaults
 
@@ -36,6 +36,7 @@ DTO additions (additive v1, OpenAPI regenerated): `RideZoneDto` gained `polygonG
 | `serviceHours`, `supportCoverageWindow` | schedule object `{ allDay, start, end, timezone }`; default all-day `00:00-23:59 Asia/Kolkata`; non-allDay requires valid `HH:mm` start/end (start != end, overnight windows allowed) |
 | `fallbackDistanceAllowed` | default `false` (approximate distance only when zone explicitly allows it; P1.5 routing) |
 | `permitFlags` | object of booleans, keys `^[a-zA-Z][a-zA-Z0-9_.-]{0,39}$`, max 30 entries (e.g. `{ bikeTaxi: true, auto: true }`) |
+| `launchConfig` | optional compliance-gated launch config (Phase 5.6): `launchMode` (`disabled` default), `cashAndPersonalQrEnabled` (default false), `settlementFeatures{splitSettlement,instantPayout,manualBatchPayout}` (default false), `approvals` evidence refs (strings max 160), `notes?` max 500; unknown keys rejected 400 `RIDE_LAUNCH_CONFIG_INVALID`; absence fails closed in production (`ZONE_LAUNCH_CONFIG_MISSING`) |
 | `cancellationPolicy` | default `{ freeWindowMinutes: 3, freeIfDriverNotMovedMinutes: 3, customerFeePaise: 0, driverPenaltyPaise: 0, noShowFeePaise: 0 }`; integer bounds; unknown keys rejected |
 | `commissionRuleRef` | default `marginal_15_12_10_v1`, max 120 chars |
 | `minimumSupply` | supply readiness thresholds `{ minOnlineRiders, minVerifiedVehicles, minRidersPerPincode }`, non-negative integers, defaults 0 (used by activation readiness checks later) |

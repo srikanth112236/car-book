@@ -52,6 +52,7 @@ export const ROUTE_PERMISSIONS = {
   deliveryOpsLive: 'settings.manage',
   ridesOpsLive: 'rides.ops.manage',
   ridesSettlements: 'rides.settlements.manage',
+  ridesLaunch: 'rides.settlements.manage',
   deliveryObservability: 'settings.manage',
   riderDirectory: 'settings.manage',
   riderPlans: 'settings.manage',

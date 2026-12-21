@@ -1263,4 +1263,112 @@ describe('RideSettlementTransferService (Phase 5.3)', () => {
     ).toMatchObject({ amountPaise: -500 });
     expect((await h.ledger.getBalance('comp_a', 'rider_1')).signedBalancePaise).toBe(0);
   });
+
+  it('blocks split settlement and instant payouts from per-zone launch compliance config (Phase 5.6)', async () => {
+    // Explicit zone config with splitSettlement=false blocks the split transfer.
+    const h = setup();
+    const ride = seedRide(h, 'rd_zone_no_split', {
+      dispatch: {
+        zoneSnapshot: {
+          paymentMethods: ['online'],
+          launchConfig: {
+            launchMode: 'route_split',
+            cashAndPersonalQrEnabled: false,
+            settlementFeatures: {
+              splitSettlement: false,
+              instantPayout: false,
+              manualBatchPayout: false,
+            },
+            approvals: { routePaApprovalRef: 'route-pa-1', financeSignoffRef: 'finance-1' },
+          },
+        },
+      },
+    });
+    const blocked = await h.service.createCapturedTransfer({
+      companyId: 'comp_a',
+      rideId: 'rd_zone_no_split',
+      riderId: 'rider_1',
+      financial: buildFinancial('rd_zone_no_split'),
+      duesPaise: 0,
+      paymentMode: 'online',
+      paymentId: 'pay_rd_zone_no_split',
+      ride,
+      completionVerified: true,
+      env: ENV,
+      now: NOW,
+    });
+    expect(blocked).toMatchObject({ status: 'blocked', reason: 'ZONE_SPLIT_SETTLEMENT_DISABLED' });
+    expect(blocked.transfer).toMatchObject({
+      status: 'on_hold',
+      releaseBlockedReason: 'ZONE_SPLIT_SETTLEMENT_DISABLED',
+    });
+    expect(h.provider.createTransfer).not.toHaveBeenCalled();
+
+    // Zone route_split (not route_split_instant) blocks instant payout even if global instant env is on.
+    const h2 = setup();
+    const ride2 = seedRide(h2, 'rd_zone_no_instant', {
+      financial: bigFinancial('rd_zone_no_instant'),
+      dispatch: {
+        zoneSnapshot: {
+          paymentMethods: ['online'],
+          launchConfig: {
+            launchMode: 'route_split',
+            cashAndPersonalQrEnabled: false,
+            settlementFeatures: {
+              splitSettlement: true,
+              instantPayout: true,
+              manualBatchPayout: false,
+            },
+            approvals: { routePaApprovalRef: 'route-pa-1', financeSignoffRef: 'finance-1' },
+          },
+        },
+      },
+    });
+    const blockedInstant = await h2.service.createCapturedTransfer({
+      companyId: 'comp_a',
+      rideId: 'rd_zone_no_instant',
+      riderId: 'rider_1',
+      financial: bigFinancial('rd_zone_no_instant'),
+      duesPaise: 0,
+      paymentMode: 'online',
+      paymentId: 'pay_rd_zone_no_instant',
+      payoutSpeed: 'instant',
+      ride: ride2,
+      completionVerified: true,
+      env: INSTANT_ENV,
+      now: NOW,
+    });
+    expect(blockedInstant).toMatchObject({
+      status: 'blocked',
+      reason: 'ZONE_INSTANT_SETTLEMENT_MODE_REQUIRED',
+    });
+    expect(h2.provider.createTransfer).not.toHaveBeenCalled();
+
+    // Production with no zone launch config fails closed before provider calls.
+    const h3 = setup();
+    const ride3 = seedRide(h3, 'rd_zone_prod_missing', {
+      dispatch: { zoneSnapshot: { paymentMethods: ['online'] } },
+    });
+    const blockedProd = await h3.service.createCapturedTransfer({
+      companyId: 'comp_a',
+      rideId: 'rd_zone_prod_missing',
+      riderId: 'rider_1',
+      financial: buildFinancial('rd_zone_prod_missing'),
+      duesPaise: 0,
+      paymentMode: 'online',
+      paymentId: 'pay_rd_zone_prod_missing',
+      ride: ride3,
+      completionVerified: true,
+      env: {
+        ...ENV,
+        NODE_ENV: 'production',
+        RIDES_SETTLEMENT_MODE: 'route_split',
+        RIDES_SPLIT_SETTLEMENT_ENABLED: 'true',
+        RIDES_ROUTE_ELIGIBILITY_REF: 'route-ref-1',
+      },
+      now: NOW,
+    });
+    expect(blockedProd).toMatchObject({ status: 'blocked', reason: 'ZONE_LAUNCH_CONFIG_MISSING' });
+    expect(h3.provider.createTransfer).not.toHaveBeenCalled();
+  });
 });

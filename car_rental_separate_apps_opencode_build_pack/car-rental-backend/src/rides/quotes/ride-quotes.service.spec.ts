@@ -18,6 +18,12 @@ const ZONE = {
   fallbackDistanceAllowed: false,
   enabledVehicleClasses: ['BIKE', 'AUTO', 'CAB_MINI'],
   paymentMethods: ['online', 'cash'],
+  launchConfig: {
+    launchMode: 'route_split_instant',
+    cashAndPersonalQrEnabled: true,
+    settlementFeatures: { splitSettlement: true, instantPayout: true, manualBatchPayout: false },
+    approvals: { routePaApprovalRef: 'route-pa-ref-1', financeSignoffRef: 'finance-ref-1' },
+  },
   cancellationPolicy: { freeWindowMinutes: 3, freeIfDriverNotMovedMinutes: 3, customerFeePaise: 0 },
 };
 

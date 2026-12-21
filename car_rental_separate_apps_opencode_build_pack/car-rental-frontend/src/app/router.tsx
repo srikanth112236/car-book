@@ -74,6 +74,11 @@ const RidesSettlementsPage = lazy(() =>
     default: m.RidesSettlementsPage,
   })),
 );
+const RidesLaunchPage = lazy(() =>
+  import('@/features/rides-admin/pages/RidesLaunchPage').then((m) => ({
+    default: m.RidesLaunchPage,
+  })),
+);
 const DeliveryObservabilityPage = lazy(() =>
   import('@/features/delivery-admin/pages/DeliveryObservabilityPage').then((m) => ({
     default: m.DeliveryObservabilityPage,
@@ -1037,6 +1042,15 @@ export const router = createBrowserRouter(
           </RequirePermission>
         ),
         handle: { crumb: 'Rides settlements' },
+      },
+      {
+        path: 'rides/launch',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.ridesLaunch}>
+            <RidesLaunchPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Rides launch gates' },
       },
       {
         path: 'delivery/observability',

@@ -8,6 +8,7 @@ import {
 import { RIDE_PAYOUT_POLICY_DEFAULTS, istDayKey } from '../contracts/ride-money.rules';
 import { parseRideFlag, isRideFeatureEnabled } from '../security/rides-feature-flags';
 import { isRidePaymentProduction, resolveRideSettlementMode } from './ride-payment.rules';
+import { resolveRideZoneLaunchReadiness } from './ride-launch-gating.rules';
 
 /**
  * Pure Local Rides rider payout speed + fee policy rules (Phase 5.4).
@@ -315,8 +316,14 @@ function mergeConfig(
  * requires route_split_instant + split flag + Route eligibility ref + instant
  * flag + finance sign-off ref. Anything else fails closed to standard only.
  */
+export interface RidePayoutZoneGateInput {
+  /** Zone launch config snapshot; null/undefined = unconfigured (legacy non-prod, fail-closed prod). */
+  launchConfig?: unknown;
+}
+
 export function evaluateRidePayoutSpeedAvailability(
   env: NodeJS.ProcessEnv = process.env,
+  zoneGate?: RidePayoutZoneGateInput,
 ): RidePayoutSpeedAvailability {
   const production = isRidePaymentProduction(env);
   const settlementMode = resolveRideSettlementMode(env);
@@ -350,6 +357,17 @@ export function evaluateRidePayoutSpeedAvailability(
   } else if (settlementMode === 'prepaid_direct' || settlementMode === 'route_split') {
     blockers.push(RIDE_PAYOUT_SPEED_BLOCKERS.instantSettlementModeRequired);
   }
+  // Phase 5.6: per-zone compliance gate. Evaluated only when a zone context
+  // is supplied (settlement service always supplies it; pure env-only callers
+  // keep the global P5.4 behavior).
+  if (zoneGate) {
+    const readiness = resolveRideZoneLaunchReadiness(zoneGate.launchConfig, env);
+    if (readiness.enforced && !readiness.features.instantPayout.enabled) {
+      for (const blocker of readiness.features.instantPayout.blockers) {
+        if (!blockers.includes(blocker)) blockers.push(blocker);
+      }
+    }
+  }
   const acceleratedEnabled = blockers.length === 0;
   return {
     production,
@@ -368,10 +386,11 @@ export function evaluateRidePayoutSpeedAvailability(
 export function assertRidePayoutSpeedAvailable(
   speedInput: unknown,
   env: NodeJS.ProcessEnv = process.env,
+  zoneGate?: RidePayoutZoneGateInput,
 ): RidePayoutSpeed {
   const speed = normalizeRidePayoutSpeed(speedInput);
   if (speed === 'standard') return speed;
-  const availability = evaluateRidePayoutSpeedAvailability(env);
+  const availability = evaluateRidePayoutSpeedAvailability(env, zoneGate);
   if (!availability.acceleratedEnabled) {
     throw new ServiceUnavailableException({
       code: 'RIDE_SETTLEMENT_NOT_CONFIGURED',
@@ -466,6 +485,7 @@ export function evaluateRidePayoutSpeedQuote(input: {
   freeInstantUsedToday?: number;
   env?: NodeJS.ProcessEnv;
   config?: Partial<RidePayoutPolicyConfig> | null;
+  zoneGate?: RidePayoutZoneGateInput;
 }): RidePayoutSpeedQuote {
   if (!input || typeof input !== 'object') {
     throw invalid('payout speed quote input is required', 'INVALID_INPUT');
@@ -477,7 +497,7 @@ export function evaluateRidePayoutSpeedQuote(input: {
   const freeInstantUsedToday = validateUsedToday(input.freeInstantUsedToday ?? 0);
   const env = input.env ?? process.env;
   const config = mergeConfig(resolveRidePayoutPolicyConfig(env), input.config);
-  const availability = evaluateRidePayoutSpeedAvailability(env);
+  const availability = evaluateRidePayoutSpeedAvailability(env, input.zoneGate);
   const cycleLabel = RIDE_PAYOUT_SPEED_LABELS[payoutSpeed];
   const freeRemainingBefore = Math.max(
     0,
@@ -590,6 +610,7 @@ export function buildRidePayoutUxData(input: {
   freeInstantUsedToday?: number;
   env?: NodeJS.ProcessEnv;
   config?: Partial<RidePayoutPolicyConfig> | null;
+  zoneGate?: RidePayoutZoneGateInput;
 }): RidePayoutUxData {
   if (!input || typeof input !== 'object') {
     throw invalid('payout UX input is required', 'INVALID_INPUT');
@@ -600,7 +621,7 @@ export function buildRidePayoutUxData(input: {
   const freeInstantUsedToday = validateUsedToday(input.freeInstantUsedToday ?? 0);
   const env = input.env ?? process.env;
   const config = mergeConfig(resolveRidePayoutPolicyConfig(env), input.config);
-  const availability = evaluateRidePayoutSpeedAvailability(env);
+  const availability = evaluateRidePayoutSpeedAvailability(env, input.zoneGate);
   const freeRemaining = Math.max(0, config.freeInstantPayoutsPerDay - freeInstantUsedToday);
   const freeBlockers = freeInstantBlockersFor({
     amountPaise: payablePaise,

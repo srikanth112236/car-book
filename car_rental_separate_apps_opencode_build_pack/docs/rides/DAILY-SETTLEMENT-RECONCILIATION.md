@@ -79,5 +79,5 @@ CSV cells are RFC-4180 escaped, line endings CRLF, `exceptionTypes` semicolon-jo
 ## Remaining open items
 
 - Real Razorpay Route settlement report + bank statement integration/staging E2E and automated provider report/bank credit ingestion (scheduled job) remain OPEN.
-- Phase 5.6 compliance-gated launch mode/manual payout path and external finance/CA/GST/escrow/legal/DPDP sign-offs remain OPEN; settlement/cash flags stay off until recorded.
+- Phase 5.6 compliance-gated launch mode/manual payout path landed in `COMPLIANCE-GATED-LAUNCH-MODE.md`; external finance/CA/GST/escrow/legal/DPDP sign-offs remain OPEN and settlement/cash flags stay off until recorded.
 - Load test at 10x projected peak and p95 webhook processing lag target remain OPEN.

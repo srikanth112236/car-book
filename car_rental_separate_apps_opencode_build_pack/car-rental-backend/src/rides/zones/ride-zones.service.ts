@@ -7,6 +7,10 @@ import type { RideZoneUpsertDto } from '../contracts/admin-ride.dto';
 import { isValidObjectIdLike } from '../../delivery/admin/zone-geometry';
 import { RideZone, RideZoneDocument } from './schemas/ride-zone.schema';
 import {
+  normalizeRideZoneLaunchConfig,
+  readPersistedRideZoneLaunchConfig,
+} from '../finance/ride-launch-gating.rules';
+import {
   normalizeRideZoneCancellationPolicy,
   normalizeRideZoneClasses,
   normalizeRideZoneCommissionRuleRef,
@@ -79,6 +83,9 @@ export class RideZonesService {
       supportCoverageWindow: src.supportCoverageWindow ?? {},
       fallbackDistanceAllowed: Boolean(src.fallbackDistanceAllowed),
       permitFlags: src.permitFlags ?? {},
+      ...(src.launchConfig !== undefined && src.launchConfig !== null
+        ? { launchConfig: readPersistedRideZoneLaunchConfig(src.launchConfig) }
+        : {}),
       cancellationPolicy: src.cancellationPolicy ?? {},
       commissionRuleRef: src.commissionRuleRef,
       minimumSupply: src.minimumSupply ?? {},
@@ -97,6 +104,9 @@ export class RideZonesService {
       pincodes: dto.pincodes?.length ?? 0,
       enabledVehicleClasses: dto.enabledVehicleClasses,
       paymentMethods: dto.paymentMethods,
+      launchMode: dto.launchConfig?.launchMode,
+      cashAndPersonalQrEnabled: dto.launchConfig?.cashAndPersonalQrEnabled,
+      settlementFeatures: dto.launchConfig?.settlementFeatures,
       active: dto.active,
     };
   }
@@ -171,6 +181,10 @@ export class RideZonesService {
     const supportCoverageWindow = normalizeRideZoneSchedule(dto.supportCoverageWindow, 'supportCoverageWindow');
     const fallbackDistanceAllowed = dto.fallbackDistanceAllowed === true;
     const permitFlags = normalizeRideZonePermitFlags(dto.permitFlags);
+    const launchConfig =
+      dto.launchConfig !== undefined && dto.launchConfig !== null
+        ? normalizeRideZoneLaunchConfig(dto.launchConfig)
+        : undefined;
     const cancellationPolicy = normalizeRideZoneCancellationPolicy(dto.cancellationPolicy);
     const commissionRuleRef = normalizeRideZoneCommissionRuleRef(dto.commissionRuleRef);
     const minimumSupply = normalizeRideZoneSupplyThresholds(dto.minimumSupply);
@@ -193,6 +207,7 @@ export class RideZonesService {
       supportCoverageWindow,
       fallbackDistanceAllowed,
       permitFlags,
+      ...(launchConfig ? { launchConfig } : {}),
       cancellationPolicy,
       commissionRuleRef,
       minimumSupply,
@@ -250,6 +265,9 @@ export class RideZonesService {
     }
     if (dto.fallbackDistanceAllowed !== undefined) doc.fallbackDistanceAllowed = Boolean(dto.fallbackDistanceAllowed);
     if (dto.permitFlags !== undefined) doc.permitFlags = normalizeRideZonePermitFlags(dto.permitFlags);
+    if (dto.launchConfig !== undefined) {
+      doc.launchConfig = normalizeRideZoneLaunchConfig(dto.launchConfig);
+    }
     if (dto.cancellationPolicy !== undefined) {
       doc.cancellationPolicy = normalizeRideZoneCancellationPolicy(dto.cancellationPolicy);
     }

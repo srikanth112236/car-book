@@ -24,6 +24,7 @@ import {
   resolveRideDropOtpVerifiedAt,
   resolveRideSettlementMode,
 } from './ride-payment.rules';
+import { assertRideZoneSettlementFeature } from './ride-launch-gating.rules';
 
 /**
  * Pure Local Rides settlement transfer rules (Phase 5.3).
@@ -274,25 +275,33 @@ function resolveSettlementMode(
 export function assertRideTransferSettlementGate(
   env: NodeJS.ProcessEnv = process.env,
   overrideMode?: RideSettlementMode | string | null,
+  zoneGate?: { launchConfig?: unknown },
 ): RideSettlementMode {
   const mode = resolveSettlementMode(overrideMode, env);
-  if (!isRidePaymentProduction(env)) return mode;
-  const routeMode = mode === 'route_split' || mode === 'route_split_instant';
-  const splitEnabled = isRideFeatureEnabled(RIDES_FEATURE_FLAGS.splitSettlement, env);
-  const routeRef = clean(env?.RIDES_ROUTE_ELIGIBILITY_REF);
-  if (!routeMode || !splitEnabled || !routeRef) {
-    throw new ServiceUnavailableException({
-      code: 'RIDE_SETTLEMENT_NOT_CONFIGURED',
-      reasonCode:
-        !routeMode
-          ? 'SPLIT_SETTLEMENT_MODE_REQUIRED'
-          : !splitEnabled
-            ? 'SPLIT_SETTLEMENT_FLAG_DISABLED'
-            : 'ROUTE_ELIGIBILITY_REF_REQUIRED',
-      message:
-        'Split settlement transfers require route_split mode, RIDES_SPLIT_SETTLEMENT_ENABLED=true and RIDES_ROUTE_ELIGIBILITY_REF in production',
-      settlementMode: mode,
-    });
+  if (isRidePaymentProduction(env)) {
+    const routeMode = mode === 'route_split' || mode === 'route_split_instant';
+    const splitEnabled = isRideFeatureEnabled(RIDES_FEATURE_FLAGS.splitSettlement, env);
+    const routeRef = clean(env?.RIDES_ROUTE_ELIGIBILITY_REF);
+    if (!routeMode || !splitEnabled || !routeRef) {
+      throw new ServiceUnavailableException({
+        code: 'RIDE_SETTLEMENT_NOT_CONFIGURED',
+        reasonCode:
+          !routeMode
+            ? 'SPLIT_SETTLEMENT_MODE_REQUIRED'
+            : !splitEnabled
+              ? 'SPLIT_SETTLEMENT_FLAG_DISABLED'
+              : 'ROUTE_ELIGIBILITY_REF_REQUIRED',
+        message:
+          'Split settlement transfers require route_split mode, RIDES_SPLIT_SETTLEMENT_ENABLED=true and RIDES_ROUTE_ELIGIBILITY_REF in production',
+        settlementMode: mode,
+      });
+    }
+  }
+  // Phase 5.6: per-zone launch compliance gate (Route/PA + finance refs,
+  // splitSettlement flag). Only enforced when a zone context is supplied by
+  // the service; pure env-only rule callers keep P5.3 behavior.
+  if (zoneGate) {
+    assertRideZoneSettlementFeature(zoneGate.launchConfig, 'splitSettlement', env);
   }
   return mode;
 }

@@ -38,7 +38,7 @@ const ADMIN = `${RIDES_API_PREFIX}/admin/rides`;
 const WEBHOOK = '/webhook/rides';
 
 /**
- * Canonical local rides API contract (Phase 0 lock, 62 operations after Phase 5.5).
+ * Canonical local rides API contract (Phase 0 lock, 65 operations after Phase 5.6).
  * Phase 1+ controllers must implement these paths/methods/auth/idempotency;
  * additive fields stay in v1, breaking changes require /v2.
  *
@@ -269,7 +269,7 @@ export const RIDE_ROUTES: RideRouteContract[] = [
   },
 
   // -------------------------------------------------------------------------
-  // Admin / ops console (20)
+  // Admin / ops console (25 after Phase 5.5; +3 Phase 5.6 = 28)
   // -------------------------------------------------------------------------
   {
     method: 'GET', path: `${ADMIN}/zones`, tag: 'rides-admin', auth: 'bearerAuth',
@@ -372,6 +372,25 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     queryDto: 'RideSettlementDailyQueryDto', responseDto: 'RideSettlementDailyCsvDto',
     successStatus: 200, idempotency: 'none',
     notes: 'RFC-4180 line-level CSV with CRLF; column sums equal the daily report totals (provider/transfer/ledger/bank credits); audited rides.settlement.daily_csv_exported.',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/settlements/launch-gates`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminSettlementLaunchGates', summary: 'List per-zone compliance-gated launch mode readiness and blockers',
+    responseDto: 'RideLaunchGateDto[]', successStatus: 200, idempotency: 'none',
+    notes: 'Read-only tenant-scoped readiness view per zone: launchMode, cash/personal-QR flag, split/instant/manual payout feature gates, approval refs present and current blockers (production missing config fails closed).',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/settlements/manual-payout-batches`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminManualPayoutBatchesList', summary: 'List legal/finance-approved manual batch payouts',
+    responseDto: 'RideManualPayoutBatchDto[]', successStatus: 200, idempotency: 'none',
+    notes: 'Tenant-scoped; only masked destinations + approval evidence refs are stored/exposed (never raw bank/UPI data).',
+  },
+  {
+    method: 'POST', path: `${ADMIN}/settlements/manual-payout-batches`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminManualPayoutBatchCreate', summary: 'Create a manual batch payout using the existing payout adapter (explicit legal/finance approval required)',
+    requestDto: 'RideManualPayoutBatchCreateDto', responseDto: 'RideManualPayoutBatchDto',
+    successStatus: 201, idempotency: 'required',
+    notes: 'rides.settlements.manage + RIDES_ENABLED; requires zone launchConfig manualBatchPayout=true + zone legal/finance approval refs + global RIDES_MANUAL_PAYOUT_LEGAL_APPROVAL_REF/RIDES_MANUAL_PAYOUT_FINANCE_APPROVAL_REF, verified live linked account destinations, server-derived ledger payable amounts and posts one payout ledger debit per item; audited.',
   },
   {
     method: 'GET', path: `${ADMIN}/disputes`, tag: 'rides-admin', auth: 'bearerAuth',

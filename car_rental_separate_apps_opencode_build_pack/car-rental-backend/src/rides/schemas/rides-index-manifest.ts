@@ -431,6 +431,37 @@ export function buildRideCollectionSpecs(env: NodeJS.ProcessEnv = process.env): 
       ],
     },
     {
+      name: 'settlement_manual_payout_batches',
+      domain: 'settlement',
+      tenantScoped: true,
+      retention:
+        'Legal/finance-approved manual batch payout records retained 8 years for finance/tax/audit; only masked destinations + approval refs stored (never raw bank/UPI data).',
+      indexes: [
+        {
+          name: 'ux_settlement_manual_payout_batches_batch_id',
+          key: { batchId: 1 },
+          unique: true,
+          purpose: 'Manual payout batch lookup / provider idempotency',
+        },
+        {
+          name: 'ux_settlement_manual_payout_batches_idempotency',
+          key: { idempotencyKey: 1 },
+          unique: true,
+          purpose: 'Exactly-once manual payout batch per idempotency key',
+        },
+        {
+          name: 'ix_settlement_manual_payout_batches_company_status_created',
+          key: { companyId: 1, status: 1, createdAt: -1 },
+          purpose: 'Tenant manual payout batch ops listing by status',
+        },
+        {
+          name: 'ix_settlement_manual_payout_batches_company_zone_created',
+          key: { companyId: 1, zoneId: 1, createdAt: -1 },
+          purpose: 'Manual payout batches per zone (pilot/legal review reporting)',
+        },
+      ],
+    },
+    {
       name: 'ride_disputes',
       domain: 'rides',
       tenantScoped: true,

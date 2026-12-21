@@ -1,7 +1,7 @@
 # Local Rides API Contracts (Phase 0 lock)
 
 Date: 20 Dec 2026
-Status: **Phase 5.5 complete** - contract now 62 operations / 55 paths / 77 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
+Status: **Phase 5.6 complete** - contract now 65 operations / 57 paths / 81 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
 
 Sources of truth:
 
@@ -48,7 +48,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 
 ---
 
-## 3. Route inventory (62 operations / 55 paths)
+## 3. Route inventory (65 operations / 57 paths)
 
 ### Public (5)
 
@@ -104,7 +104,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | GET | `/api/v1/rider/rides/linked-account` | none | Masked payout linked-account/KYC status + fail-closed readiness blockers (missing row -> `not_onboarded`, `payoutReady:false`) |
 | POST | `/api/v1/rider/rides/linked-account` | required | Onboard bank/UPI linked account via `RIDES_PAYOUT_PROVIDER`; KYC status recorded; identifiers encrypted at rest and masked in responses/audits; prod provider failures fail closed |
 
-### Admin / ops (25)
+### Admin / ops (28)
 
 | Method | Path | Idempotency | Permission (proposed) |
 |---|---|---|---|
@@ -125,6 +125,9 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | GET | `/api/v1/admin/rides/settlements/daily` | none | `rides.settlements.manage` — daily variance report (`date=YYYY-MM-DD` IST, default today) |
 | GET | `/api/v1/admin/rides/settlements/daily/exceptions` | none | `rides.settlements.manage` — exception queue (`date` or `from`/`to`, max 31 days) |
 | GET | `/api/v1/admin/rides/settlements/daily/csv` | none | `rides.settlements.manage` — line-level CSV export (column sums equal report totals; audited) |
+| GET | `/api/v1/admin/rides/settlements/launch-gates` | none | `rides.settlements.manage` — read-only per-zone launch mode/cash/QR/settlement feature readiness + blockers |
+| GET | `/api/v1/admin/rides/settlements/manual-payout-batches` | none | `rides.settlements.manage` — list legal/finance-approved manual batch payouts (masked destinations only) |
+| POST | `/api/v1/admin/rides/settlements/manual-payout-batches` | required | `rides.settlements.manage` — create manual batch payout via existing adapter; requires explicit zone + global legal/finance approval refs; posts `payout` ledger debits; audited |
 | GET | `/api/v1/admin/rides/disputes` | none | `rides.disputes.manage` |
 | PATCH | `/api/v1/admin/rides/disputes/{id}` | required | `rides.disputes.manage` |
 | GET | `/api/v1/admin/rides/riders/{riderId}/compliance` | none | `rides.compliance.manage` |
@@ -148,18 +151,18 @@ Note: `{id}` detail route is last in the manifest so literal admin prefixes reso
 
 ## 4. Shared DTO classes and error catalogue (Phase 0.3)
 
-All 77 schemas referenced by the 62-operation manifest are real class-validator DTO classes registered in `RIDE_DTO_REGISTRY`; the OpenAPI document is generated from class-validator metadata (not a hand-written schema map). Validation is covered by `ride-dto-validation.spec.ts`.
+All 81 schemas referenced by the 65-operation manifest are real class-validator DTO classes registered in `RIDE_DTO_REGISTRY`; the OpenAPI document is generated from class-validator metadata (not a hand-written schema map). Validation is covered by `ride-dto-validation.spec.ts`.
 
 - `common.dto.ts`: `PageQueryDto`, `RideGeoPointDto`, `RideFareBreakdownDto`, `RideDriverSnapshotDto`, `RideActionAckDto`, `RideApiError`, `RideDynamicQrDto`, realtime/tracking envelopes (`RideRealtimeEnvelopeDto`, `RideTrackResumeQueryDto`, `RideTrackPollResponseDto`).
 - `ride.dto.ts`: serviceability, quote, create, `RideDto`, cancel/rate/dispute/share-link, payment order/status, `RidePaymentGuardrailsDto` / `RidePaymentModeAvailabilityDto` / `RidePaymentFailureGuidanceDto`, `RideReceiptDto` / `RideReceiptRefundDto`, pass status/subscribe, `RidePassReceiptDto`, track read model.
 - `rider-ride.dto.ts`: offer/decline/assignment, arrival, OTP verify, payment mode select, QR request, `RideCashCollectionConfirmDto` (optional note only; client amounts rejected), finance summary, ledger entry, compliance + update, ledger adjustment, linked account onboarding (`RiderLinkedAccountOnboardDto`) + masked status (`RiderLinkedAccountDto`).
-- `admin-ride.dto.ts`: zone DTO/upsert, rate card DTO/query/upsert, live ops snapshot, settlement transfer/query/exception/reconcile, daily settlement report/query/exception/DTOs, provider-report + bank-credit import DTOs + CSV DTO, ride detail, reassign, webhook DTOs + ack.
+- `admin-ride.dto.ts`: zone DTO/upsert (+ optional `launchConfig`), rate card DTO/query/upsert, live ops snapshot, settlement transfer/query/exception/reconcile, daily settlement report/query/exception/DTOs, provider-report + bank-credit import DTOs + CSV DTO, launch gate readiness DTO, manual payout batch create/response/item DTOs, ride detail, reassign, webhook DTOs + ack.
 
 Validation rules exercised by tests: required nested objects (`IsDefined` + `ValidateNested`), enum membership from code constants, pincode `^[1-9][0-9]{5}$`, OTP `^[0-9]{4,6}$`, bounded page/limit, integer paise (`@IsInt`, non-negative for charges, signed for adjustments), bank account `^[0-9]{6,18}$`, IFSC `^[A-Za-z]{4}0[A-Za-z0-9]{6}$`, UPI `^[A-Za-z0-9._-]{2,80}@[A-Za-z0-9.-]{2,80}$`, unknown fields rejected with whitelist + forbidNonWhitelisted, webhook DTOs are open raw objects verified before parsing.
 
 Errors: 33 locked codes in `RIDE_ERROR_CODES` (`ride-domain.ts`) documented in `docs/rides/ERROR-CATALOGUE.md`; `RideApiError.code` validates against the code list and the catalogue doc is checked against code/status drift by the DTO validation spec.
 
-## 4.1 Core DTO shapes (see generated OpenAPI for all 77 schemas)
+## 4.1 Core DTO shapes (see generated OpenAPI for all 81 schemas)
 
 ### Quote
 
@@ -192,7 +195,7 @@ taxPaise, passThroughPaise, totalChargePaise, currency: "INR"
 - `RidePaymentOrderDto`: `paymentId`, optional `intentId`, `rideId`, `provider`, `providerOrderId`, `amountPaise`, `currency`, `status`, optional `paymentStage` (`end_of_ride|prepaid`), `live`, `devMode`, `disclosure`, `checkout`
 - `RidePaymentStatusDto`: `rideId`, `mode`, `status` (`pending|paid|failed|refunded|partially_refunded`), `amountDuePaise`, `amountPaidPaise`, optional `lockedFarePaise` + `personalQrWarning` (exact locked fare + warning against personal QR), `paymentReference`, optional `paymentStage`, `intentId`, `qr`, optional `qrStatus` (`active|expired|paid|replaced`), `pollIntervalMs`/`pollAfterMs` (500..10000), `paidAt`, plus Phase 4.5 additive `guardrails`, `paymentModeAvailability`, optional `failureGuidance`
 - `RidePaymentGuardrailsDto`: `tipPromptPolicy:'disabled'`, `advanceTipPrompts:false`, `postBookingFeePrompts:false`, `midCheckoutPriceChanges:false`, `fareLockedAtStart`, `fareLockedAtEnd`, `showExactLockedFare:true`, `personalQrWarning`, `policyCopy`
-- `RidePaymentModeAvailabilityDto`: `mode`, `available`, optional `reasonCode` (`NOT_CONFIGURED_IN_ZONE|PROVIDER_NOT_CONFIGURED|UPI_QR_PROVIDER_NOT_CONFIGURED|CASH_MODE_DISABLED|SETTLEMENT_MODE_DISABLED|CASH_MODE_GATE_BLOCKED`), `label`
+- `RidePaymentModeAvailabilityDto`: `mode`, `available`, optional `reasonCode` (`NOT_CONFIGURED_IN_ZONE|PROVIDER_NOT_CONFIGURED|UPI_QR_PROVIDER_NOT_CONFIGURED|CASH_MODE_DISABLED|SETTLEMENT_MODE_DISABLED|CASH_MODE_GATE_BLOCKED` plus Phase 5.6 zone launch blockers such as `ZONE_LAUNCH_CONFIG_MISSING|ZONE_LAUNCH_DISABLED|ZONE_FINANCE_SIGNOFF_REF_REQUIRED|ZONE_ROUTE_PA_APPROVAL_REF_REQUIRED|ZONE_CASH_PERSONAL_QR_DISABLED|ZONE_COMPANY_QR_DISABLED|ZONE_SPLIT_SETTLEMENT_DISABLED|ZONE_INSTANT_PAYOUT_DISABLED`), `label`
 - `RidePaymentFailureGuidanceDto`: `failed`, `failedAttempts`, `retryAllowed`, `changeModeAllowed`, `recommendedActions` (`retry|change_mode`), optional `lastFailureReason`/`lastFailedAt`, `message`
 - `RideReceiptDto` / `RideReceiptRefundDto`: deterministic customer receipt with locked fare, fare breakdown, payment/provider disclosure facts, `tipPaise:0`, `tipPrompted:false`, personal-QR warning, guardrails and optional refund summary (`refundId`, `amountPaise`, `status`, `providerRefundStatus?`, `processedAt?`)
 - `RidePassReceiptDto`: deterministic pass receipt (`planId`, amount, period, `paid|pending|failed|refunded`, `live`/`devMode`/disclosure, `tipPaise:0`); `RidePassStatusDto.latestReceipt?`
@@ -207,12 +210,13 @@ taxPaise, passThroughPaise, totalChargePaise, currency: "INR"
 
 ### Zone / rate card / settlement
 
-- `RideZoneDto`: `zoneId`, `name`, `city`, `tier` (`tier_1|tier_2|tier_3`), `pincodes`, `maxRoadKm`, `enabledVehicleClasses`, `paymentMethods`, `serviceHours`, `supportCoverageWindow`, `fallbackDistanceAllowed`, `permitFlags`, `cancellationPolicy`, `commissionRuleRef`, `minimumSupply`, `active`
+- `RideZoneDto`: `zoneId`, `name`, `city`, `tier` (`tier_1|tier_2|tier_3`), `pincodes`, `maxRoadKm`, `enabledVehicleClasses`, `paymentMethods`, `serviceHours`, `supportCoverageWindow`, `fallbackDistanceAllowed`, `permitFlags`, optional Phase 5.6 `launchConfig` (`launchMode`, `cashAndPersonalQrEnabled`, `settlementFeatures{splitSettlement,instantPayout,manualBatchPayout}`, `approvals{routePaApprovalRef,financeSignoffRef,legalApprovalRef,...}`, `notes?`), `cancellationPolicy`, `commissionRuleRef`, `minimumSupply`, `active`; `RideZoneUpsertDto.launchConfig?` validated/normalized and snapshotted onto new rides
 - `RideRateCardDto`: `rateCardId`, `version`, `zoneId`, `cityTier`, `vehicleClass`, `currency`, `effectiveFrom/To`, `baseFarePaise`, `includedKm`, `perKmPaise`, `perMinPaise`, `minFarePaise`, `nightWindow`, `nightMultiplierBps`, `waitingFreeMinutes`, `waitingPerMinPaise`, `freePickupKm`, `pickupPerKmPaise`, `platformFeePaise`, `taxPct`, `active`
 - `RideSettlementTransferDto`: `transferId`, `rideId`, `riderId`, `paymentMode`, `grossChargePaise`, `commissionPaise`, `platformFeePaise`, `duesOffsetPaise`, `platformSharePaise`, `riderTransferPaise`, `settlementMode`, optional Phase 5.4 `payoutSpeed` (`standard|same_day|instant`), `payoutFeePaise`, `netPayoutPaise`, `freeInstantApplied`, `status`, `providerReference`, `createdAt`
 - `RidePaymentModeSelectDto` optional `payoutSpeed` (`standard|same_day|instant`; online/company_qr only; default `standard`); `RidePaymentStatusDto` echoes `payoutSpeed` when selected.
 - `RideSettlementReconcileResultDto`: period bounds, matched/exception counts, totals (commission, fee, dues offset, rider transfer), `ledgerDriftPaise`
 - Daily settlement reconciliation (Phase 5.5): `RideProviderSettlementReportImportDto` (`provider?`, `statementId?`, `reportDate`, `entries[]` with `providerEntryId`, `providerReference`, optional `transferId/rideId/riderId`, `grossPaise`, `feePaise?`, `netPaise?`, `currency?`, `status?`, `utr?`, `settledAt?`), `RideProviderSettlementReportImportResultDto`; `RideBankCreditImportDto` (`statementId?`, `creditDate`, `entries[]` with `bankReference`, `amountPaise`, optional `providerReference/narration/currency/creditedAt`), `RideBankCreditImportResultDto`; `RideSettlementDailyQueryDto` (`date?`), `RideSettlementDailyExceptionQueryDto` (`date?|from?|to?`), `RideSettlementVarianceDto` (`code`, `label`, `expectedPaise`, `actualPaise`, `variancePaise`, `severity`), `RideSettlementDailyReconciliationDto` (`date`, `currency`, `providerReport`, `rideFinancials`, `transfers`, `ledger`, `bankCredits`, `variances[]`, `rows[]`, `exceptions[]`, `exceptionCount`, `unexplainedVariancePaise`, `matched`), `RideSettlementDailyCsvDto` (`filename`, `contentType`, `date`, `rowCount`, `csv`, `totals`); `RideSettlementExceptionDto` additive optional `date`
+- Compliance-gated launch mode + manual batch payout (Phase 5.6): `RideLaunchGateDto` (`zoneId`, `name`, `city`, `active`, `production`, `configured`, `enforced`, `launchMode`, `cashAndPersonalQrEnabled`, `settlementFeatures`, `approvals`, `approvalFieldsPresent`, `paymentModes`, `features`, `blockers[]`, `disclosure`); `RideManualPayoutBatchCreateDto` (`zoneId`, `method: bank|upi`, `riderIds[1..200]`, `notes?`); `RideManualPayoutBatchItemDto` (`itemId`, `riderId`, `amountPaise`, `status`, `providerReference?`, `ledgerEntryId?`, `destinationMasked?`, `ledgerError?`); `RideManualPayoutBatchDto` (`batchId`, `zoneId`, `method`, `status`, `currency`, `totalAmountPaise`, `riderCount`, `provider`, `providerReference`, `live`, `devMode`, `disclosure`, `notes?`, `items[]`, `ledgerPostError?`, `createdAt?`)
 
 ---
 
@@ -235,12 +239,12 @@ From `car-rental-backend`:
 
 ```powershell
 npm run openapi:rides                     # regenerate docs/rides/openapi-rides.json
-npx jest --runInBand "src/rides"          # 64 suites / 364 tests (Phase 4.5)
+npx jest --runInBand "src/rides"          # 82 suites / 483 tests (Phase 5.6)
 npx tsc --noEmit
 npx eslint "src/rides/**/*.ts" --quiet
 ```
 
-Expected: `Wrote 62 rides contract routes (55 paths, 77 schemas)`, tests pass, zero TS/ESLint errors.
+Expected: `Wrote 65 rides contract routes (57 paths, 81 schemas)`, tests pass, zero TS/ESLint errors.
 
 ## 7. Change process
 

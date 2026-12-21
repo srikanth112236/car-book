@@ -29,6 +29,7 @@ const EXPECTED_COLLECTIONS = [
   'settlement_transfers',
   'settlement_provider_report_entries',
   'settlement_bank_credits',
+  'settlement_manual_payout_batches',
   'ride_disputes',
   'rider_linked_accounts',
   'ride_idempotency_keys',

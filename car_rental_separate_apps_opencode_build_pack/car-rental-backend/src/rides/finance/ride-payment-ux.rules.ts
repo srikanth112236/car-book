@@ -14,6 +14,11 @@ import {
 } from './ride-payment.rules';
 import { resolveRideGatewayProviderSelection } from './ride-payment-provider.rules';
 import { resolveRideUpiQrProviderSelection } from './ride-upi-qr.rules';
+import {
+  evaluateRideZonePaymentModeGate,
+  resolveRideZoneLaunchConfigFromRide,
+  type RideLaunchBlockerCode,
+} from './ride-launch-gating.rules';
 
 /**
  * Pure Local Rides payment UX guardrails (Phase 4.5).
@@ -100,7 +105,8 @@ export type RidePaymentModeUnavailableReason =
   | 'UPI_QR_PROVIDER_NOT_CONFIGURED'
   | 'CASH_MODE_DISABLED'
   | 'SETTLEMENT_MODE_DISABLED'
-  | 'CASH_MODE_GATE_BLOCKED';
+  | 'CASH_MODE_GATE_BLOCKED'
+  | RideLaunchBlockerCode;
 
 export interface RidePaymentModeAvailabilityView {
   mode: RidePaymentMode;
@@ -173,10 +179,24 @@ export function evaluateRidePaymentModeAvailability(
     }
     const gateReason = settlementGateUnavailableReason('cash', env);
     if (gateReason) return { ...base, reasonCode: gateReason };
-    return { ...base, available: true };
+  } else {
+    const gateReason = settlementGateUnavailableReason(mode, env);
+    if (gateReason) return { ...base, reasonCode: gateReason };
   }
-  const gateReason = settlementGateUnavailableReason(mode, env);
-  if (gateReason) return { ...base, reasonCode: gateReason };
+  // Phase 5.6: per-zone compliance-gated launch config (production missing
+  // config fails closed; explicit config is honored in every env).
+  const zoneGate = evaluateRideZonePaymentModeGate(
+    mode,
+    resolveRideZoneLaunchConfigFromRide(input.ride),
+    env,
+  );
+  if (zoneGate.enforced && !zoneGate.allowed) {
+    return {
+      ...base,
+      reasonCode: (zoneGate.reasonCode as RidePaymentModeUnavailableReason) || 'ZONE_LAUNCH_CONFIG_MISSING',
+    };
+  }
+  if (mode === 'cash') return { ...base, available: true };
   if (mode === 'online') {
     const selection = resolveRideGatewayProviderSelection(env);
     if (!selection.ok) return { ...base, reasonCode: 'PROVIDER_NOT_CONFIGURED' };

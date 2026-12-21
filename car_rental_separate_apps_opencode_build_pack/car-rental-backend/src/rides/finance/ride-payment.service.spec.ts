@@ -14,6 +14,12 @@ const NOW = new Date('2026-12-20T07:00:00.000Z');
 const RIDER = { companyId: 'comp_a', riderId: 'rider_1' } as any;
 const CUSTOMER = { companyId: 'comp_a', customerId: 'cust_1' } as any;
 const CASH_ENV = { RIDES_CASH_MODE_ENABLED: 'true' };
+const APPROVED_LAUNCH_CONFIG = {
+  launchMode: 'route_split_instant',
+  cashAndPersonalQrEnabled: true,
+  settlementFeatures: { splitSettlement: true, instantPayout: true, manualBatchPayout: false },
+  approvals: { routePaApprovalRef: 'route-pa-ref-1', financeSignoffRef: 'finance-ref-1' },
+};
 
 function buildRide(rideId: string, overrides: Record<string, any> = {}) {
   return {
@@ -30,7 +36,10 @@ function buildRide(rideId: string, overrides: Record<string, any> = {}) {
     payment: {},
     allowedPaymentModes: ['online', 'company_qr', 'cash'],
     dispatch: {
-      zoneSnapshot: { paymentMethods: ['online', 'company_qr', 'cash'] },
+      zoneSnapshot: {
+        paymentMethods: ['online', 'company_qr', 'cash'],
+        launchConfig: APPROVED_LAUNCH_CONFIG,
+      },
     },
     rateCardId: 'rc_1',
     rateCardVersion: 2,

@@ -34,9 +34,9 @@ import {
 } from '../security/ride-rbac.matrix';
 
 describe('rides API contract manifest (Phase 0 lock)', () => {
-  it('locks 62 unique operations with unique method+path pairs', () => {
-    expect(RIDE_ROUTE_COUNT).toBe(62);
-    expect(RIDE_ROUTES).toHaveLength(62);
+  it('locks 65 unique operations with unique method+path pairs', () => {
+    expect(RIDE_ROUTE_COUNT).toBe(65);
+    expect(RIDE_ROUTES).toHaveLength(65);
     const ids = RIDE_ROUTES.map((r) => r.operationId);
     expect(new Set(ids).size).toBe(ids.length);
     const pairs = RIDE_ROUTES.map((r) => `${r.method} ${r.path}`);
@@ -99,6 +99,9 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['GET', '/api/v1/admin/rides/settlements/daily'],
       ['GET', '/api/v1/admin/rides/settlements/daily/exceptions'],
       ['GET', '/api/v1/admin/rides/settlements/daily/csv'],
+      ['GET', '/api/v1/admin/rides/settlements/launch-gates'],
+      ['GET', '/api/v1/admin/rides/settlements/manual-payout-batches'],
+      ['POST', '/api/v1/admin/rides/settlements/manual-payout-batches'],
       ['GET', '/api/v1/admin/rides/riders/{riderId}/compliance'],
       ['PATCH', '/api/v1/admin/rides/riders/{riderId}/compliance'],
       ['POST', '/api/v1/admin/rides/riders/{riderId}/ledger-adjustments'],
@@ -145,6 +148,7 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['POST', '/api/v1/admin/rides/settlements/reconcile'],
       ['POST', '/api/v1/admin/rides/settlements/provider-report'],
       ['POST', '/api/v1/admin/rides/settlements/bank-credits'],
+      ['POST', '/api/v1/admin/rides/settlements/manual-payout-batches'],
       ['PATCH', '/api/v1/admin/rides/disputes/{id}'],
       ['PATCH', '/api/v1/admin/rides/riders/{riderId}/compliance'],
       ['POST', '/api/v1/admin/rides/riders/{riderId}/ledger-adjustments'],

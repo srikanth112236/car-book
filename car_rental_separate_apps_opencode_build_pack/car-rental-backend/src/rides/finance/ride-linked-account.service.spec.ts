@@ -383,4 +383,34 @@ describe('RideLinkedAccountService (Phase 5.1)', () => {
       },
     });
   });
+
+  it('resolves the decrypted payout destination only through the payout readiness gate (Phase 5.6)', async () => {
+    const { service } = setup();
+    await service.onboard(RIDER, BANK_DTO, { env: HTTP_ENV });
+    const resolved = await service.resolveProviderPayoutDestination('comp_1', 'rider_1', {
+      env: HTTP_ENV,
+    });
+    expect(resolved).toMatchObject({
+      provider: 'http-payout',
+      providerAccountId: 'rpa_live_1',
+      method: 'bank',
+      destination: {
+        accountHolderName: 'Ravi Kumar',
+        bankAccountNumber: '123456789012',
+        ifscCode: 'HDFC0001234',
+      },
+      destinationMasked: '******9012',
+    });
+
+    const blocked = await codeOf(
+      service.resolveProviderPayoutDestination('comp_1', 'rider_1', { env: DEV_ENV }),
+    );
+    expect(blocked).toMatchObject({
+      status: 503,
+      body: {
+        code: 'RIDE_PAYOUT_PROVIDER_UNAVAILABLE',
+        reasonCode: RIDE_LINKED_ACCOUNT_BLOCKERS.providerNotLive,
+      },
+    });
+  });
 });

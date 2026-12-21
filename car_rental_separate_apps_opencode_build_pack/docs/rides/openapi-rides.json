@@ -7425,6 +7425,410 @@
         ]
       }
     },
+    "/api/v1/admin/rides/settlements/launch-gates": {
+      "get": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminSettlementLaunchGates",
+        "summary": "List per-zone compliance-gated launch mode readiness and blockers",
+        "description": "Read-only tenant-scoped readiness view per zone: launchMode, cash/personal-QR flag, split/instant/manual payout feature gates, approval refs present and current blockers (production missing config fails closed).",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "none",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RideLaunchGateDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/rides/settlements/manual-payout-batches": {
+      "get": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminManualPayoutBatchesList",
+        "summary": "List legal/finance-approved manual batch payouts",
+        "description": "Tenant-scoped; only masked destinations + approval evidence refs are stored/exposed (never raw bank/UPI data).",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "none",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RideManualPayoutBatchDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminManualPayoutBatchCreate",
+        "summary": "Create a manual batch payout using the existing payout adapter (explicit legal/finance approval required)",
+        "description": "rides.settlements.manage + RIDES_ENABLED; requires zone launchConfig manualBatchPayout=true + zone legal/finance approval refs + global RIDES_MANUAL_PAYOUT_LEGAL_APPROVAL_REF/RIDES_MANUAL_PAYOUT_FINANCE_APPROVAL_REF, verified live linked account destinations, server-derived ledger payable amounts and posts one payout ledger debit per item; audited.",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideManualPayoutBatchDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideManualPayoutBatchCreateDto"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/rides/disputes": {
       "get": {
         "tags": [
@@ -11641,6 +12045,10 @@
             "type": "object",
             "additionalProperties": true
           },
+          "launchConfig": {
+            "type": "object",
+            "additionalProperties": true
+          },
           "cancellationPolicy": {
             "type": "object",
             "additionalProperties": true
@@ -11745,6 +12153,10 @@
             "type": "boolean"
           },
           "permitFlags": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "launchConfig": {
             "type": "object",
             "additionalProperties": true
           },
@@ -12638,6 +13050,246 @@
           "rowCount",
           "csv",
           "totals"
+        ],
+        "additionalProperties": false
+      },
+      "RideLaunchGateDto": {
+        "type": "object",
+        "properties": {
+          "zoneId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "production": {
+            "type": "boolean"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "enforced": {
+            "type": "boolean"
+          },
+          "launchMode": {
+            "enum": [
+              "disabled",
+              "prepaid_direct",
+              "route_split",
+              "route_split_instant"
+            ],
+            "type": "string"
+          },
+          "cashAndPersonalQrEnabled": {
+            "type": "boolean"
+          },
+          "settlementFeatures": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "approvals": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "approvalFieldsPresent": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "paymentModes": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "features": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "blockers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "disclosure": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "zoneId",
+          "name",
+          "city",
+          "active",
+          "production",
+          "configured",
+          "enforced",
+          "launchMode",
+          "cashAndPersonalQrEnabled",
+          "settlementFeatures",
+          "approvals",
+          "approvalFieldsPresent",
+          "paymentModes",
+          "features",
+          "blockers",
+          "disclosure"
+        ],
+        "additionalProperties": false
+      },
+      "RideManualPayoutBatchCreateDto": {
+        "type": "object",
+        "properties": {
+          "zoneId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "method": {
+            "enum": [
+              "bank",
+              "upi"
+            ],
+            "type": "string"
+          },
+          "riderIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "zoneId",
+          "method",
+          "riderIds"
+        ],
+        "additionalProperties": false
+      },
+      "RideManualPayoutBatchItemDto": {
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string"
+          },
+          "riderId": {
+            "type": "string"
+          },
+          "amountPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "status": {
+            "type": "string"
+          },
+          "providerReference": {
+            "type": "string"
+          },
+          "ledgerEntryId": {
+            "type": "string"
+          },
+          "destinationMasked": {
+            "type": "string"
+          },
+          "ledgerError": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "itemId",
+          "riderId",
+          "amountPaise",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "RideManualPayoutBatchDto": {
+        "type": "object",
+        "properties": {
+          "batchId": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "bank",
+              "upi"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "currency": {
+            "enum": [
+              "INR"
+            ],
+            "type": "string"
+          },
+          "totalAmountPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "riderCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "provider": {
+            "type": "string"
+          },
+          "providerReference": {
+            "type": "string"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "devMode": {
+            "type": "boolean"
+          },
+          "disclosure": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RideManualPayoutBatchItemDto"
+            },
+            "type": "array"
+          },
+          "ledgerPostError": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "batchId",
+          "zoneId",
+          "method",
+          "status",
+          "currency",
+          "totalAmountPaise",
+          "riderCount",
+          "provider",
+          "providerReference",
+          "live",
+          "devMode",
+          "disclosure",
+          "items"
         ],
         "additionalProperties": false
       },

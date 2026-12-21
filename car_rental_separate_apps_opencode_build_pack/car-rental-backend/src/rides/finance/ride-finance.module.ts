@@ -38,6 +38,13 @@ import {
   RideSettlementBankCreditSchema,
 } from './schemas/ride-settlement-bank-credit.schema';
 import { RideSettlementReconciliationService } from './ride-settlement-reconciliation.service';
+import {
+  RideManualPayoutBatch,
+  RideManualPayoutBatchSchema,
+} from './schemas/ride-manual-payout-batch.schema';
+import { RideManualPayoutService } from './ride-manual-payout.service';
+import { RideLaunchGatingService } from './ride-launch-gating.service';
+import { RideZone, RideZoneSchema } from '../zones/schemas/ride-zone.schema';
 
 @Module({
   imports: [
@@ -57,6 +64,8 @@ import { RideSettlementReconciliationService } from './ride-settlement-reconcili
       { name: RideSettlementTransfer.name, schema: RideSettlementTransferSchema },
       { name: RideSettlementProviderEntry.name, schema: RideSettlementProviderEntrySchema },
       { name: RideSettlementBankCredit.name, schema: RideSettlementBankCreditSchema },
+      { name: RideManualPayoutBatch.name, schema: RideManualPayoutBatchSchema },
+      { name: RideZone.name, schema: RideZoneSchema },
     ]),
   ],
   controllers: [
@@ -71,6 +80,8 @@ import { RideSettlementReconciliationService } from './ride-settlement-reconcili
     RideLinkedAccountService,
     RideSettlementTransferService,
     RideSettlementReconciliationService,
+    RideManualPayoutService,
+    RideLaunchGatingService,
     RidePaymentIntentService,
     RideFinancialService,
     MobilityLedgerService,
@@ -87,6 +98,8 @@ import { RideSettlementReconciliationService } from './ride-settlement-reconcili
     RideLinkedAccountService,
     RideSettlementTransferService,
     RideSettlementReconciliationService,
+    RideManualPayoutService,
+    RideLaunchGatingService,
     RidePaymentIntentService,
     RideFinancialService,
     MobilityLedgerService,

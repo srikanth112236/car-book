@@ -15,6 +15,7 @@ import { RiderLinkedAccountSchema } from '../finance/schemas/rider-linked-accoun
 import { RideSettlementTransferSchema } from '../finance/schemas/ride-settlement-transfer.schema';
 import { RideSettlementProviderEntrySchema } from '../finance/schemas/ride-settlement-provider-entry.schema';
 import { RideSettlementBankCreditSchema } from '../finance/schemas/ride-settlement-bank-credit.schema';
+import { RideManualPayoutBatchSchema } from '../finance/schemas/ride-manual-payout-batch.schema';
 import { buildRideCollectionSpecs } from '../schemas/rides-index-manifest';
 import { RideZoneSchema } from './schemas/ride-zone.schema';
 
@@ -121,5 +122,9 @@ describe('rides mongoose schema index sync with manifest (Phase 1.1)', () => {
 
   it('RideSettlementBankCredit schema uses collection settlement_bank_credits with manifest indexes (Phase 5.5)', () => {
     assertSchemaMatchesManifest(RideSettlementBankCreditSchema, 'settlement_bank_credits');
+  });
+
+  it('RideManualPayoutBatch schema uses collection settlement_manual_payout_batches with manifest indexes (Phase 5.6)', () => {
+    assertSchemaMatchesManifest(RideManualPayoutBatchSchema, 'settlement_manual_payout_batches');
   });
 });

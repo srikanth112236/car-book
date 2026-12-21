@@ -52,6 +52,9 @@ export const RIDE_ARRAY_ITEM_OVERRIDES: Record<string, string> = {
   'RideSettlementDailyReconciliationDto.variances': 'RideSettlementVarianceDto',
   'RideSettlementDailyReconciliationDto.rows': 'object',
   'RideSettlementDailyReconciliationDto.exceptions': 'RideSettlementExceptionDto',
+  'RideLaunchGateDto.blockers': 'string',
+  'RideManualPayoutBatchCreateDto.riderIds': 'string',
+  'RideManualPayoutBatchDto.items': 'RideManualPayoutBatchItemDto',
 };
 
 /** Raw gateway payload schemas (open object by design; raw body is verified before parsing). */

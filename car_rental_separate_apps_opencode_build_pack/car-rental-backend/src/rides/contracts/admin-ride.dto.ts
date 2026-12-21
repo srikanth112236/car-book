@@ -59,6 +59,12 @@ export class RideZoneDto {
   @ApiPropertyOptional() @IsOptional() @IsObject() supportCoverageWindow?: Record<string, any>;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() fallbackDistanceAllowed?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsObject() permitFlags?: Record<string, any>;
+  @ApiPropertyOptional({
+    type: Object,
+    description:
+      'Per-zone compliance-gated launch config: launchMode, cashAndPersonalQrEnabled, settlementFeatures (splitSettlement/instantPayout/manualBatchPayout), approvals refs and notes',
+  })
+  @IsOptional() @IsObject() launchConfig?: Record<string, any>;
   @ApiPropertyOptional() @IsOptional() @IsObject() cancellationPolicy?: Record<string, any>;
   @ApiPropertyOptional() @IsOptional() @IsString() commissionRuleRef?: string;
   @ApiPropertyOptional() @IsOptional() @IsObject() minimumSupply?: Record<string, any>;
@@ -85,6 +91,12 @@ export class RideZoneUpsertDto {
   @ApiPropertyOptional() @IsOptional() @IsObject() supportCoverageWindow?: Record<string, any>;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() fallbackDistanceAllowed?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsObject() permitFlags?: Record<string, any>;
+  @ApiPropertyOptional({
+    type: Object,
+    description:
+      'Per-zone compliance-gated launch config (omitted = leave unchanged; provided object is validated/normalized and snapshotted onto new rides)',
+  })
+  @IsOptional() @IsObject() launchConfig?: Record<string, any>;
   @ApiPropertyOptional() @IsOptional() @IsObject() cancellationPolicy?: Record<string, any>;
   @ApiPropertyOptional() @IsOptional() @IsString() commissionRuleRef?: string;
   @ApiPropertyOptional() @IsOptional() @IsObject() minimumSupply?: Record<string, any>;
@@ -350,6 +362,72 @@ export class RideSettlementDailyCsvDto {
   @ApiProperty() @Type(() => Number) @IsInt() @Min(0) rowCount: number;
   @ApiProperty({ description: 'RFC-4180 CSV text (CRLF line endings)' }) @IsString() csv: string;
   @ApiProperty({ type: Object }) @IsObject() totals: Record<string, any>;
+}
+
+// ---------------------------------------------------------------------------
+// Compliance-gated launch mode + manual batch payout (Phase 5.6)
+// ---------------------------------------------------------------------------
+
+export class RideLaunchGateDto {
+  @ApiProperty() @IsString() zoneId: string;
+  @ApiProperty() @IsString() name: string;
+  @ApiProperty() @IsString() city: string;
+  @ApiProperty() @IsBoolean() active: boolean;
+  @ApiProperty() @IsBoolean() production: boolean;
+  @ApiProperty() @IsBoolean() configured: boolean;
+  @ApiProperty() @IsBoolean() enforced: boolean;
+  @ApiProperty({ enum: [...RIDE_SETTLEMENT_MODES] })
+  @IsString() @IsIn([...RIDE_SETTLEMENT_MODES]) launchMode: string;
+  @ApiProperty() @IsBoolean() cashAndPersonalQrEnabled: boolean;
+  @ApiProperty({ type: Object }) @IsObject() settlementFeatures: Record<string, any>;
+  @ApiProperty({ type: Object }) @IsObject() approvals: Record<string, any>;
+  @ApiProperty({ type: Object }) @IsObject() approvalFieldsPresent: Record<string, any>;
+  @ApiProperty({ type: Object }) @IsObject() paymentModes: Record<string, any>;
+  @ApiProperty({ type: Object }) @IsObject() features: Record<string, any>;
+  @ApiProperty({ type: [String] })
+  @IsArray() @IsString({ each: true }) blockers: string[];
+  @ApiProperty() @IsString() disclosure: string;
+}
+
+export class RideManualPayoutBatchCreateDto {
+  @ApiProperty({ maxLength: 120 }) @IsString() @Length(1, 120) zoneId: string;
+  @ApiProperty({ enum: ['bank', 'upi'] }) @IsString() @IsIn(['bank', 'upi']) method: string;
+  @ApiProperty({ type: [String], minItems: 1, maxItems: 200 })
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @IsString({ each: true }) riderIds: string[];
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional() @IsString() @MaxLength(500) notes?: string;
+}
+
+export class RideManualPayoutBatchItemDto {
+  @ApiProperty() @IsString() itemId: string;
+  @ApiProperty() @IsString() riderId: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) amountPaise: number;
+  @ApiProperty() @IsString() status: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() providerReference?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() ledgerEntryId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() destinationMasked?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() ledgerError?: string;
+}
+
+export class RideManualPayoutBatchDto {
+  @ApiProperty() @IsString() batchId: string;
+  @ApiProperty() @IsString() zoneId: string;
+  @ApiProperty({ enum: ['bank', 'upi'] }) @IsString() @IsIn(['bank', 'upi']) method: string;
+  @ApiProperty() @IsString() status: string;
+  @ApiProperty({ enum: ['INR'] }) @IsString() @IsIn(['INR']) currency: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) totalAmountPaise: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) riderCount: number;
+  @ApiProperty() @IsString() provider: string;
+  @ApiProperty() @IsString() providerReference: string;
+  @ApiProperty() @IsBoolean() live: boolean;
+  @ApiProperty() @IsBoolean() devMode: boolean;
+  @ApiProperty() @IsString() disclosure: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() notes?: string;
+  @ApiProperty({ type: [RideManualPayoutBatchItemDto] })
+  @IsArray() @ValidateNested({ each: true }) @Type(() => RideManualPayoutBatchItemDto)
+  items: RideManualPayoutBatchItemDto[];
+  @ApiPropertyOptional() @IsOptional() @IsString() ledgerPostError?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() createdAt?: string;
 }
 
 export class RideSettlementReconcileRequestDto {

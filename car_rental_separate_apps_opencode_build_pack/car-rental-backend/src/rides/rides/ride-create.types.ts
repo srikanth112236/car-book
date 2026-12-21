@@ -12,6 +12,7 @@ export interface RideZoneLike {
   enabledVehicleClasses?: string[];
   paymentMethods?: string[];
   permitFlags?: Record<string, boolean>;
+  launchConfig?: Record<string, any>;
   cancellationPolicy?: Record<string, any>;
   maxRoadKm?: number;
   tier?: string;

@@ -18,6 +18,7 @@ import { pickActiveRateCard } from '../ratecards/ride-ratecard.rules';
 import { RideRateCard, RideRateCardDocument } from '../ratecards/schemas/ride-rate-card.schema';
 import { RideZonesService } from '../zones/ride-zones.service';
 import { isRideZoneResolutionFailure } from '../zones/ride-zone.rules';
+import { assertRideZonePaymentModeAllowedForCreate } from '../finance/ride-launch-gating.rules';
 import { DeliveryDistanceService } from '../../delivery/address/delivery-distance.service';
 import { RideQuote, RideQuoteDocument } from './schemas/ride-quote.schema';
 import {
@@ -223,6 +224,9 @@ export class RideQuotesService {
         message: `Payment mode ${paymentMode} is not allowed in zone ${zoneId}`,
         allowedPaymentModes,
       });
+    }
+    if (paymentMode) {
+      assertRideZonePaymentModeAllowedForCreate(paymentMode, zone.launchConfig, env);
     }
 
     let route: any;

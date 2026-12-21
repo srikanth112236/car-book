@@ -10,7 +10,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { AuditLogService } from '../../common/audit/audit-log.service';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
-import { encryptValue } from '../../common/security/field-encryption';
+import { decryptValue, encryptValue } from '../../common/security/field-encryption';
 import { Rider } from '../../delivery/riders/schemas/rider.schema';
 import type { RiderLinkedAccountOnboardDto } from '../contracts/rider-ride.dto';
 import {
@@ -364,6 +364,104 @@ export class RideLinkedAccountService {
       ...readiness,
       ...(row?.provider ? { provider: String(row.provider) } : {}),
       ...(row?.providerAccountId ? { providerAccountId: String(row.providerAccountId) } : {}),
+    };
+  }
+
+  /**
+   * Internal-only decrypted payout destination for the approved manual batch
+   * payout path (Phase 5.6). Enforces the same fail-closed readiness gate and
+   * returns raw bank/UPI fields only to the server-side payout adapter call;
+   * callers must never log or serialize this object into APIs/audits.
+   */
+  async resolveProviderPayoutDestination(
+    companyIdInput: string,
+    riderIdInput: string,
+    options: RideLinkedAccountOptions = {},
+  ): Promise<{
+    provider: string;
+    providerAccountId: string;
+    method: 'bank' | 'upi';
+    destination: {
+      accountHolderName: string;
+      bankAccountNumber?: string;
+      ifscCode?: string;
+      upiId?: string;
+    };
+    destinationMasked?: string;
+    accountHolderNameMasked?: string;
+  }> {
+    const companyId = clean(companyIdInput, 'companyId');
+    const riderId = clean(riderIdInput, 'riderId');
+    const readiness = await this.assertPayoutReady(companyId, riderId, options);
+    const row = await findOneLean(this.accounts, { companyId, riderId });
+    if (!row) {
+      throw new ServiceUnavailableException({
+        code: 'RIDE_PAYOUT_PROVIDER_UNAVAILABLE',
+        reasonCode: 'LINKED_ACCOUNT_MISSING',
+        message: 'Rider linked payout account is missing',
+      });
+    }
+    const method = String(row.method ?? '').trim().toLowerCase();
+    if (method !== 'bank' && method !== 'upi') {
+      throw new ServiceUnavailableException({
+        code: 'RIDE_PAYOUT_PROVIDER_UNAVAILABLE',
+        reasonCode: 'PAYOUT_DESTINATION_INVALID',
+        message: 'Rider linked payout account method is invalid',
+      });
+    }
+    const accountHolderName = String(decryptValue(row.accountHolderName) ?? '').trim();
+    if (!accountHolderName) {
+      throw new ServiceUnavailableException({
+        code: 'RIDE_PAYOUT_PROVIDER_UNAVAILABLE',
+        reasonCode: 'PAYOUT_DESTINATION_MISSING',
+        message: 'Rider linked payout destination is incomplete',
+      });
+    }
+    if (method === 'bank') {
+      const bankAccountNumber = String(decryptValue(row.bankAccountNumber) ?? '').trim();
+      const ifscCode = String(decryptValue(row.ifscCode) ?? '').trim().toUpperCase();
+      if (!bankAccountNumber || !ifscCode) {
+        throw new ServiceUnavailableException({
+          code: 'RIDE_PAYOUT_PROVIDER_UNAVAILABLE',
+          reasonCode: 'PAYOUT_DESTINATION_MISSING',
+          message: 'Rider linked bank payout destination is incomplete',
+        });
+      }
+      return {
+        provider: String(readiness.provider ?? row.provider ?? ''),
+        providerAccountId: String(readiness.providerAccountId ?? row.providerAccountId ?? ''),
+        method: 'bank',
+        destination: {
+          accountHolderName,
+          bankAccountNumber,
+          ifscCode,
+        },
+        ...(row.destinationMasked ? { destinationMasked: String(row.destinationMasked) } : {}),
+        ...(row.accountHolderNameMasked
+          ? { accountHolderNameMasked: String(row.accountHolderNameMasked) }
+          : {}),
+      };
+    }
+    const upiId = String(decryptValue(row.upiId) ?? '').trim();
+    if (!upiId) {
+      throw new ServiceUnavailableException({
+        code: 'RIDE_PAYOUT_PROVIDER_UNAVAILABLE',
+        reasonCode: 'PAYOUT_DESTINATION_MISSING',
+        message: 'Rider linked UPI payout destination is incomplete',
+      });
+    }
+    return {
+      provider: String(readiness.provider ?? row.provider ?? ''),
+      providerAccountId: String(readiness.providerAccountId ?? row.providerAccountId ?? ''),
+      method: 'upi',
+      destination: {
+        accountHolderName,
+        upiId,
+      },
+      ...(row.destinationMasked ? { destinationMasked: String(row.destinationMasked) } : {}),
+      ...(row.accountHolderNameMasked
+        ? { accountHolderNameMasked: String(row.accountHolderNameMasked) }
+        : {}),
     };
   }
 

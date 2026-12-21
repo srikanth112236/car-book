@@ -40,6 +40,13 @@ const LIVE_QR_ENV = {
   RIDES_UPI_QR_TIMEOUT_MS: '5000',
 };
 
+const APPROVED_LAUNCH_CONFIG = {
+  launchMode: 'route_split_instant',
+  cashAndPersonalQrEnabled: true,
+  settlementFeatures: { splitSettlement: true, instantPayout: true, manualBatchPayout: false },
+  approvals: { routePaApprovalRef: 'route-pa-ref-1', financeSignoffRef: 'finance-ref-1' },
+};
+
 function buildRide(rideId: string, overrides: Record<string, any> = {}) {
   return {
     rideId,
@@ -54,7 +61,10 @@ function buildRide(rideId: string, overrides: Record<string, any> = {}) {
     payment: {},
     allowedPaymentModes: ['online', 'company_qr', 'cash'],
     dispatch: {
-      zoneSnapshot: { paymentMethods: ['online', 'company_qr', 'cash'] },
+      zoneSnapshot: {
+        paymentMethods: ['online', 'company_qr', 'cash'],
+        launchConfig: APPROVED_LAUNCH_CONFIG,
+      },
     },
     rateCardId: 'rc_1',
     rateCardVersion: 2,

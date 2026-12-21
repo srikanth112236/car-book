@@ -29,6 +29,12 @@ export class RideZone {
   @Prop({ type: Object, default: {} }) supportCoverageWindow: Record<string, any>;
   @Prop({ default: false }) fallbackDistanceAllowed: boolean;
   @Prop({ type: Object, default: {} }) permitFlags: Record<string, boolean>;
+  /**
+   * Compliance-gated launch mode config (Phase 5.6). Optional: absent means
+   * unconfigured (legacy non-prod dev behavior; fail-closed in production).
+   * Normalized/validated by `normalizeRideZoneLaunchConfig`.
+   */
+  @Prop({ type: Object }) launchConfig?: Record<string, any>;
   @Prop({ type: Object, default: {} }) cancellationPolicy: Record<string, any>;
   @Prop({ default: 'marginal_15_12_10_v1' }) commissionRuleRef: string;
   @Prop({ type: Object, default: {} }) minimumSupply: Record<string, any>;

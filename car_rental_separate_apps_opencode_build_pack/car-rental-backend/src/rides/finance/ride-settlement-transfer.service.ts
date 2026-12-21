@@ -43,6 +43,7 @@ import { MobilityLedgerEntry } from './schemas/mobility-ledger-entry.schema';
 import { RideLinkedAccountService } from './ride-linked-account.service';
 import { RidesPayoutProviderService, payoutProviderUnavailable } from './ride-payout-provider';
 import { resolveRideSettlementMode } from './ride-payment.rules';
+import { resolveRideZoneLaunchConfigFromRide } from './ride-launch-gating.rules';
 import {
   RIDE_PAYOUT_POLICY_INVALID,
   evaluateRidePayoutSpeedQuote,
@@ -434,6 +435,7 @@ export class RideSettlementTransferService {
     now: Date;
     env: NodeJS.ProcessEnv;
     excludeTransferId?: string;
+    zoneGate?: { launchConfig?: unknown };
   }): Promise<{
     quote: RidePayoutSpeedQuote;
     freeInstantUsedToday: number;
@@ -460,6 +462,7 @@ export class RideSettlementTransferService {
       onlineSharePct,
       freeInstantUsedToday,
       env: args.env,
+      ...(args.zoneGate ? { zoneGate: args.zoneGate } : {}),
     });
     return { quote, freeInstantUsedToday, onlineSharePct };
   }
@@ -580,8 +583,10 @@ export class RideSettlementTransferService {
     if (existing) return { status: 'replayed', transfer: existing };
 
     const riderId = clean(input.riderId || draft.riderId);
+    const zoneRideRow = input.ride ?? (await this.resolveRideForTransfer({ companyId, rideId }));
+    const zoneGate = { launchConfig: resolveRideZoneLaunchConfigFromRide(zoneRideRow) };
     const release = resolveRideTransferReleaseEvidence({
-      ride: input.ride ?? null,
+      ride: zoneRideRow ?? null,
       completionVerified: input.completionVerified === true,
       dropOtpVerifiedAt: input.dropOtpVerifiedAt,
     });
@@ -599,6 +604,7 @@ export class RideSettlementTransferService {
       payoutSpeedInput: requestedPayoutSpeed,
       now,
       env,
+      zoneGate,
     });
     const payoutQuote = payoutEvaluation.quote;
     const payoutSnapshot = this.payoutSnapshotFor({
@@ -676,7 +682,7 @@ export class RideSettlementTransferService {
 
     let readiness: any;
     try {
-      assertRideTransferSettlementGate(env, draft.settlementMode);
+      assertRideTransferSettlementGate(env, draft.settlementMode, zoneGate);
       if (!this.linkedAccounts) {
         throw payoutProviderUnavailable('LINKED_ACCOUNT_SERVICE_UNAVAILABLE');
       }
@@ -969,9 +975,10 @@ export class RideSettlementTransferService {
       }
     }
 
+    const zoneGate = { launchConfig: resolveRideZoneLaunchConfigFromRide(rideRow) };
     let readiness: any;
     try {
-      assertRideTransferSettlementGate(env, transfer.settlementMode);
+      assertRideTransferSettlementGate(env, transfer.settlementMode, zoneGate);
       if (!this.linkedAccounts) {
         throw payoutProviderUnavailable('LINKED_ACCOUNT_SERVICE_UNAVAILABLE');
       }
@@ -1024,6 +1031,7 @@ export class RideSettlementTransferService {
         now,
         env,
         excludeTransferId: String(current.transferId),
+        zoneGate,
       });
       const payoutQuote = payoutEvaluation.quote;
       const payoutSnapshot = this.payoutSnapshotFor({

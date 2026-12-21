@@ -29,7 +29,17 @@ const ZONE_RIDE = {
   amountPaidPaise: 0,
   payment: {},
   allowedPaymentModes: ['online', 'company_qr', 'cash'],
-  dispatch: { zoneSnapshot: { paymentMethods: ['online', 'company_qr', 'cash'] } },
+  dispatch: {
+    zoneSnapshot: {
+      paymentMethods: ['online', 'company_qr', 'cash'],
+      launchConfig: {
+        launchMode: 'route_split_instant',
+        cashAndPersonalQrEnabled: true,
+        settlementFeatures: { splitSettlement: true, instantPayout: true, manualBatchPayout: false },
+        approvals: { routePaApprovalRef: 'route-pa-ref-1', financeSignoffRef: 'finance-ref-1' },
+      },
+    },
+  },
   fareSnapshot: {
     baseFarePaise: 2000,
     distanceFarePaise: 3600,

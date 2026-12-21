@@ -179,6 +179,12 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RideSettlementAdminController.prototype.dailyReport).toBe('function');
     expect(typeof RideSettlementAdminController.prototype.dailyExceptions).toBe('function');
     expect(typeof RideSettlementAdminController.prototype.dailyCsv).toBe('function');
+    expect(typeof RideSettlementAdminController.prototype.launchGatesList).toBe('function');
+    expect(typeof RideSettlementAdminController.prototype.listManualPayoutBatches).toBe('function');
+    expect(typeof RideSettlementAdminController.prototype.createManualPayoutBatch).toBe('function');
+    expect(
+      Reflect.getMetadata(HTTP_CODE_METADATA, RideSettlementAdminController.prototype.createManualPayoutBatch),
+    ).toBe(201);
     expect(
       Reflect.getMetadata(HTTP_CODE_METADATA, RideSettlementAdminController.prototype.importProviderReport),
     ).toBe(200);

@@ -46,6 +46,10 @@ import {
   isRidePayoutSpeed,
   normalizeRidePayoutSpeed,
 } from './ride-payout-policy.rules';
+import {
+  assertRideZonePaymentGate,
+  resolveRideZoneLaunchConfigFromRide,
+} from './ride-launch-gating.rules';
 import { RidesPaymentProviderService } from './ride-payment-provider.service';
 import { RidesUpiQrProviderService } from './ride-upi-qr.provider';
 import { isRidePaymentQrExpired, resolveRidePaymentPollIntervalMs } from './ride-upi-qr.rules';
@@ -1186,12 +1190,21 @@ export class RidePaymentService {
    * mode gate (prod fail-closed), locked financial preview and rider
    * compliance eligibility (ONLINE_ONLY + projected dues hard cap).
    */
+  private assertPaymentComplianceGate(
+    ride: any,
+    mode: string,
+    env: NodeJS.ProcessEnv,
+  ): void {
+    assertRidePaymentSettlementGate(mode, env);
+    assertRideZonePaymentGate(mode, resolveRideZoneLaunchConfigFromRide(ride), env);
+  }
+
   private async evaluateCashCollection(
     ride: any,
     args: { companyId: string; riderId: string; now: Date; env: NodeJS.ProcessEnv },
   ): Promise<{ preview: any; eligibility: any }> {
     assertRideCashModeEnabled(args.env);
-    assertRidePaymentSettlementGate('cash', args.env);
+    this.assertPaymentComplianceGate(ride, 'cash', args.env);
     const preview = await this.financials.previewFinancialForRide(ride, {
       completedAt: args.now,
       now: args.now,
@@ -1454,7 +1467,7 @@ export class RidePaymentService {
 
       // online / company_qr -> pending state via shared PaymentProvider intent
       // (provider/credential failures fail closed before any ride update).
-      assertRidePaymentSettlementGate(mode, env);
+      this.assertPaymentComplianceGate(ride, mode, env);
       const existingPayment: Record<string, any> =
         ride.payment && typeof ride.payment === 'object' ? ride.payment : {};
       const nextPayoutSpeed =
@@ -1463,7 +1476,9 @@ export class RidePaymentService {
           ? existingPayment.payoutSpeed
           : 'standard');
       if (nextPayoutSpeed !== 'standard') {
-        assertRidePayoutSpeedAvailable(nextPayoutSpeed, env);
+        assertRidePayoutSpeedAvailable(nextPayoutSpeed, env, {
+          launchConfig: resolveRideZoneLaunchConfigFromRide(ride),
+        });
       }
       const phase: RidePaymentIntentPhase =
         existingPayment.phase === 'prepaid' || existingPayment.prepaid === true
@@ -1795,7 +1810,7 @@ export class RidePaymentService {
       }
 
       assertRidePaymentModeAllowed(ride, 'company_qr');
-      assertRidePaymentSettlementGate('company_qr', env);
+      this.assertPaymentComplianceGate(ride, 'company_qr', env);
       const existingPayment: Record<string, any> =
         ride.payment && typeof ride.payment === 'object' ? ride.payment : {};
       const existingQr: Record<string, any> | null =
@@ -2164,7 +2179,7 @@ export class RidePaymentService {
       }
 
       assertRidePaymentModeAllowed(ride, mode);
-      assertRidePaymentSettlementGate(mode, env);
+      this.assertPaymentComplianceGate(ride, mode, env);
       const existingPayment: Record<string, any> =
         ride.payment && typeof ride.payment === 'object' ? ride.payment : {};
       const phase: RidePaymentIntentPhase =
