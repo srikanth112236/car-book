@@ -24,6 +24,7 @@ import {
   shortenAddressLabel,
 } from '../lib/rides-customer-view';
 import type { RidePublicTracking, RideRealtimeEnvelope } from '../types';
+import { RidesRealtimeClient } from '@/shared/lib/rides-realtime';
 import '../../public/components/marketplace/marketplace.css';
 
 type Transport = 'connecting' | 'live' | 'polling';
@@ -127,6 +128,7 @@ export function RidePublicTrackingPage() {
   useEffect(() => {
     let cancelled = false;
     let source: EventSource | null = null;
+    let realtimeClient: RidesRealtimeClient | null = null;
     let timer: number | null = null;
 
     trackingRef.current = null;
@@ -163,6 +165,21 @@ export function RidePublicTrackingPage() {
           }
           void refreshSnapshot(true);
         };
+
+        // Primary ride WebSocket with share-token auth; resumes from lastSeq.
+        realtimeClient = new RidesRealtimeClient({
+          token: value,
+          rideId: initial.rideId,
+          onEnvelope: (envelope) => handleEnvelope(envelope as RideRealtimeEnvelope),
+          onStatus: (next) => {
+            if (cancelled) return;
+            if (next === 'live') setTransport('live');
+          },
+          onResumeTruncated: () => {
+            void refreshSnapshot(true);
+          },
+        });
+        realtimeClient.start(0);
 
         if (typeof EventSource !== 'undefined') {
           try {
@@ -223,6 +240,11 @@ export function RidePublicTrackingPage() {
       if (timer !== null) window.clearInterval(timer);
       try {
         source?.close();
+      } catch {
+        /* ignore */
+      }
+      try {
+        realtimeClient?.stop();
       } catch {
         /* ignore */
       }

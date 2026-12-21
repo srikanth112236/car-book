@@ -51,6 +51,14 @@ import {
 } from '../lib/rider-rides-view';
 import { readRiderToken } from '../lib/rider-app-view';
 import { RiderRidePaymentPanel } from '../components/RiderRidePaymentPanel';
+import { RidesOfflineQueueBanner } from '@/shared/components/feedback/RidesOfflineQueueBanner';
+import { RidesRealtimeClient, type RidesRealtimeTransport } from '@/shared/lib/rides-realtime';
+import {
+  enqueueRiderRideAction,
+  isRideOfflineNetworkFailure,
+  resolveRiderOfflineScopeFromToken,
+} from '@/shared/lib/rides-offline-actions';
+import { RIDES_OFFLINE_SYNCED_EVENT } from '@/shared/lib/rides-offline-queue';
 
 function errorMessage(error: unknown): string {
   if (error instanceof RiderApiError) return error.message;
@@ -140,6 +148,13 @@ export function RiderRideModePage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [transport, setTransport] = useState<RidesRealtimeTransport>('offline');
+  const [realtimeError, setRealtimeError] = useState<string | null>(null);
+  const [lastRealtimeSeq, setLastRealtimeSeq] = useState(0);
+  const [online, setOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+  );
+  const offlineScope = resolveRiderOfflineScopeFromToken(token);
 
   const completedRef = useRef<RidePaymentStatusView | null>(null);
   const activeRideRef = useRef<RideView | null>(null);
@@ -236,6 +251,83 @@ export function RiderRideModePage() {
     }, 4000);
     return () => window.clearInterval(timer);
   }, [token, load]);
+
+  useEffect(() => {
+    const goOnline = () => setOnline(true);
+    const goOffline = () => setOnline(false);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    setOnline(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
+
+  const activeRideId = activeRide?.rideId ?? '';
+
+  // WebSocket primary with verified snapshot polling fallback while a ride is active.
+  useEffect(() => {
+    setLastRealtimeSeq(0);
+    setRealtimeError(null);
+    if (!token || !activeRideId) {
+      setTransport('offline');
+      return;
+    }
+    let cancelled = false;
+    let client: RidesRealtimeClient | null = null;
+    setTransport('connecting');
+    client = new RidesRealtimeClient({
+      token,
+      rideId: activeRideId,
+      onEnvelope: (envelope) => {
+        setLastRealtimeSeq(envelope.seq);
+        void load(token, true);
+        void loadFinance(token);
+      },
+      onStatus: (next) => {
+        if (!cancelled) setTransport(next);
+      },
+      onError: (message) => {
+        if (!cancelled) setRealtimeError(message);
+      },
+      onResumeTruncated: () => {
+        void load(token, true);
+        void loadFinance(token);
+      },
+    });
+    client.start(0);
+    return () => {
+      cancelled = true;
+      try {
+        client?.stop();
+      } catch {
+        /* ignore */
+      }
+    };
+  }, [token, activeRideId, load, loadFinance]);
+
+  // Foreground push / replayed offline actions refresh the verified ride snapshot.
+  useEffect(() => {
+    if (!token) return;
+    const refresh = () => {
+      void load(token, true);
+      void loadFinance(token);
+    };
+    const onPush = () => refresh();
+    const onSynced = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (!detail?.scope || String(detail.scope).startsWith('rider:') || Number(detail.synced) > 0) {
+        refresh();
+      }
+    };
+    window.addEventListener('wh:ride-push-received', onPush);
+    window.addEventListener(RIDES_OFFLINE_SYNCED_EVENT, onSynced);
+    return () => {
+      window.removeEventListener('wh:ride-push-received', onPush);
+      window.removeEventListener(RIDES_OFFLINE_SYNCED_EVENT, onSynced);
+    };
+  }, [token, load, loadFinance]);
 
   const runAction = async (action: () => Promise<string | void>) => {
     if (!token || busy) return;
@@ -348,29 +440,53 @@ export function RiderRideModePage() {
         capturedAt: new Date().toISOString(),
       };
       const key = newRiderIdempotencyKey(`ride-arrive-${stage}`);
-      const ack =
-        stage === 'pickup'
-          ? await riderRidesApi.arrivePickup(token, activeRide.rideId, body, key)
-          : await riderRidesApi.arriveDrop(token, activeRide.rideId, body, key);
-      return `${ack.message || `Arrived at ${stage}`} (${geo.source}, server geofence verified).`;
+      const kind = stage === 'pickup' ? 'rider-arrive-pickup' : 'rider-arrive-drop';
+      const queueOffline = () => {
+        enqueueRiderRideAction(kind, activeRide.rideId, body, { idempotencyKey: key });
+        return `Saved offline. Arrival at ${stage} will replay automatically with the same idempotency key when online; nothing is marked arrived locally.`;
+      };
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return queueOffline();
+      try {
+        const ack =
+          stage === 'pickup'
+            ? await riderRidesApi.arrivePickup(token, activeRide.rideId, body, key)
+            : await riderRidesApi.arriveDrop(token, activeRide.rideId, body, key);
+        return `${ack.message || `Arrived at ${stage}`} (${geo.source}, server geofence verified).`;
+      } catch (err) {
+        if (isRideOfflineNetworkFailure(err)) return queueOffline();
+        throw err;
+      }
     });
 
   const onVerify = (stage: 'pickup' | 'drop') =>
     runAction(async () => {
       if (!activeRide) throw new Error('No active ride.');
       if (!validateRideOtp(otp)) throw new Error('Enter the 4-6 digit OTP.');
+      const otpValue = otp.trim();
       const key = newRiderIdempotencyKey(`ride-${stage}-verify`);
-      const result =
-        stage === 'pickup'
-          ? await riderRidesApi.pickupVerify(token, activeRide.rideId, { otp: otp.trim() }, key)
-          : await riderRidesApi.dropVerify(token, activeRide.rideId, { otp: otp.trim() }, key);
-      setOtp('');
-      setActiveRide(result);
-      if (stage === 'drop') {
-        void loadFinance(token);
-        return `Drop OTP verified - ${rideStatusLabel(result.status)}. Select the payment mode to finish the ride.`;
+      const kind = stage === 'pickup' ? 'rider-pickup-verify' : 'rider-drop-verify';
+      const queueOffline = () => {
+        enqueueRiderRideAction(kind, activeRide.rideId, { otp: otpValue }, { idempotencyKey: key });
+        setOtp('');
+        return `Saved offline. ${stage === 'pickup' ? 'Pickup' : 'Drop'} OTP verification will replay automatically with the same idempotency key when online; the ride is not marked verified locally.`;
+      };
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return queueOffline();
+      try {
+        const result =
+          stage === 'pickup'
+            ? await riderRidesApi.pickupVerify(token, activeRide.rideId, { otp: otpValue }, key)
+            : await riderRidesApi.dropVerify(token, activeRide.rideId, { otp: otpValue }, key);
+        setOtp('');
+        setActiveRide(result);
+        if (stage === 'drop') {
+          void loadFinance(token);
+          return `Drop OTP verified - ${rideStatusLabel(result.status)}. Select the payment mode to finish the ride.`;
+        }
+        return 'Pickup OTP verified - ride started. Waiting charges are now locked at pickup.';
+      } catch (err) {
+        if (isRideOfflineNetworkFailure(err)) return queueOffline();
+        throw err;
       }
-      return 'Pickup OTP verified - ride started. Waiting charges are now locked at pickup.';
     });
 
   const onCancel = () =>
@@ -379,18 +495,31 @@ export function RiderRideModePage() {
       if (!validateRideCancelReason(cancelReason)) {
         throw new Error('Enter a cancellation reason (2-64 chars).');
       }
-      const result = await riderRidesApi.cancelRide(
-        token,
-        activeRide.rideId,
-        { reasonCode: cancelReason.trim() },
-        newRiderIdempotencyKey('ride-cancel'),
-      );
-      setCancelReason('');
-      const fee = Number(result?.feePaise);
-      const refund = Number(result?.refundDuePaise);
-      const feeNote = Number.isFinite(fee) ? ` Cancellation fee: ${formatPaise(fee)}.` : '';
-      const refundNote = Number.isFinite(refund) ? ` Refund due: ${formatPaise(refund)}.` : '';
-      return `Ride cancelled.${feeNote}${refundNote}`;
+      const body = { reasonCode: cancelReason.trim() };
+      const key = newRiderIdempotencyKey('ride-cancel');
+      const queueOffline = () => {
+        enqueueRiderRideAction('rider-cancel', activeRide.rideId, body, { idempotencyKey: key });
+        setCancelReason('');
+        return 'Cancellation saved offline. It will replay automatically with the same idempotency key when online; no fee or refund is calculated locally.';
+      };
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return queueOffline();
+      try {
+        const result = await riderRidesApi.cancelRide(
+          token,
+          activeRide.rideId,
+          body,
+          key,
+        );
+        setCancelReason('');
+        const fee = Number(result?.feePaise);
+        const refund = Number(result?.refundDuePaise);
+        const feeNote = Number.isFinite(fee) ? ` Cancellation fee: ${formatPaise(fee)}.` : '';
+        const refundNote = Number.isFinite(refund) ? ` Refund due: ${formatPaise(refund)}.` : '';
+        return `Ride cancelled.${feeNote}${refundNote}`;
+      } catch (err) {
+        if (isRideOfflineNetworkFailure(err)) return queueOffline();
+        throw err;
+      }
     });
 
   const onPaymentComplete = useCallback(
@@ -581,6 +710,16 @@ export function RiderRideModePage() {
       {token && loading ? (
         <p className="text-xs font-semibold text-[#837b6f]">Loading ride offers and active ride...</p>
       ) : null}
+      {!online ? (
+        <p
+          role="status"
+          data-testid="rider-ride-offline-banner"
+          className="rounded-xl border border-[#f0d9a6] bg-[#fbf3e1] px-3 py-2 text-xs font-semibold text-[#7a5714]"
+        >
+          You are offline. Offers and verified status stay from the last server snapshot; OTP/status actions are saved
+          on this device and replay automatically when you reconnect.
+        </p>
+      ) : null}
       {error ? (
         <p
           role="alert"
@@ -599,6 +738,16 @@ export function RiderRideModePage() {
           <CheckCircle2 size={14} aria-hidden className="mt-0.5 shrink-0" /> <span>{notice}</span>
         </p>
       ) : null}
+      {realtimeError ? (
+        <p
+          role="status"
+          data-testid="rider-ride-realtime-error"
+          className="rounded-xl border border-[#e5e2dc] bg-[#faf9f6] px-3 py-2 text-[11px] text-[#6c655c]"
+        >
+          Live ride updates: {realtimeError} Verified status auto-refresh remains active.
+        </p>
+      ) : null}
+      <RidesOfflineQueueBanner scope={offlineScope} />
 
       {token && !loading && !activeRide && !visibleOffer ? (
         <p data-testid="rider-ride-empty" className="text-sm text-[#837b6f]">
@@ -804,6 +953,28 @@ export function RiderRideModePage() {
                 }`}
               >
                 {displayStatus}
+              </span>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] font-semibold text-[#6c655c]">
+              <span
+                data-testid="rider-ride-realtime"
+                data-transport={transport}
+                data-last-seq={lastRealtimeSeq}
+                className={`inline-flex rounded-full border px-2 py-0.5 ${
+                  transport === 'live'
+                    ? 'border-[#b9dfc6] bg-[#eef8f1] text-[#1f6b3a]'
+                    : transport === 'reconnecting' || transport === 'connecting'
+                      ? 'border-[#f0d9a6] bg-[#fbf3e1] text-[#7a5714]'
+                      : 'border-[#e5e2dc] bg-[#faf9f6] text-[#6c655c]'
+                }`}
+              >
+                {transport === 'live'
+                  ? `Live stream${lastRealtimeSeq > 0 ? ` · seq ${lastRealtimeSeq}` : ''}`
+                  : transport === 'reconnecting'
+                    ? 'Live stream reconnecting; resuming from last confirmed event'
+                    : transport === 'connecting'
+                      ? 'Connecting live stream'
+                      : 'Verified auto-refresh fallback'}
               </span>
             </div>
 

@@ -105,6 +105,7 @@ const SESSION_KEY_PREFIXES = [
   'wh-admin-',
   'wh-vehicle-',
   'wh-contract-',
+  'wh-rides-offline-',
 ] as const;
 
 /** Full tenant/session isolation: wipe every persisted session key, cancel in-flight queries, drop socket, reset branch store, delete IndexedDB. */

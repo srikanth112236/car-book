@@ -22,6 +22,8 @@ import {
   riderAppNavItems,
 } from '../lib/rider-app-view';
 import { RiderAuthScreen } from './RiderAuthScreen';
+import { resolveRiderOfflineScopeFromToken } from '@/shared/lib/rides-offline-actions';
+import { clearRidesOfflineQueue } from '@/shared/lib/rides-offline-queue';
 
 const NAV_ICONS: Record<string, typeof Home> = {
   '/rider': Home,
@@ -98,6 +100,8 @@ export function RiderAppShell() {
     } catch {
       /* local sign-out still clears tokens */
     } finally {
+      const scope = resolveRiderOfflineScopeFromToken(token);
+      if (scope) clearRidesOfflineQueue(scope);
       clearRiderSession();
       setToken('');
       setSigningOut(false);

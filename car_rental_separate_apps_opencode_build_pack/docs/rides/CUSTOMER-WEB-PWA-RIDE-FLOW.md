@@ -117,7 +117,7 @@ Discoverability:
 
 ## 7. Open items / next
 
-- P7.2 rider app rides mode, P7.3 admin/ops console, P7.4 offline action queue/reconnect/push deep links on rides, P7.5 accessibility/responsive/copy review and expanded Playwright matrix remain next chunks.
+- P7.2 rider app rides mode, P7.3 admin/ops console and P7.4 offline action queue/reconnect/push deep links on rides (`docs/rides/OFFLINE-RECONNECT-AND-PUSH.md`) are complete; P7.5 accessibility/responsive/copy review and expanded Playwright matrix remain next chunks.
 - P6.5 backend capabilities not in P7.1 scope (customer chat/call/SOS UI, passenger preferences UI) remain available for a later UI chunk; P7.1 only exposes the no-app share-link tracking endpoint needed by the share flow.
 - Live Razorpay/webhook E2E with staging credentials and live driver GPS feed remain backend/deployment open items; the UI never fakes paid state or driver location while those are unavailable.
 - Preferences application to matching/pricing, smooth-signal analytics/enforcement and external legal/DPDP sign-offs remain OPEN.

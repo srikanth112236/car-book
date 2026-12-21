@@ -132,7 +132,22 @@ self.addEventListener('push', (event) => {
   const data = payload && typeof payload.data === 'object' && payload.data ? payload.data : {};
   const field = (key) => (payload[key] !== undefined && payload[key] !== null ? payload[key] : data[key]);
   const title = payload.title || data.title || 'WheelHouse update';
-  const deepLink = new URL(payload.deepLink || data.deepLink || '/', self.location.origin).href;
+  const safeDeepLink = (raw) => {
+    const fallback = new URL('/', self.location.origin).href;
+    try {
+      const text = String(raw || '').trim();
+      if (!text || text.length > 1000 || /[\u0000-\u001f\u007f\\]/.test(text)) return fallback;
+      if (/^[a-z][a-z0-9+.-]*:/i.test(text) && !/^https?:\/\//i.test(text)) return fallback;
+      if (text.startsWith('//') || (text.startsWith('/') && text.includes('..'))) return fallback;
+      const parsed = new URL(text, self.location.origin);
+      if (parsed.origin !== self.location.origin) return fallback;
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return fallback;
+      return parsed.href;
+    } catch {
+      return fallback;
+    }
+  };
+  const deepLink = safeDeepLink(payload.deepLink || data.deepLink || '/');
   const notificationId = String(field('notificationId') || '');
   const eventName = String(field('event') || '');
   const eventSeq = field('eventSeq');
@@ -176,7 +191,20 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const deepLink = event.notification.data?.deepLink || new URL('/', self.location.origin).href;
+  let deepLink = new URL('/', self.location.origin).href;
+  try {
+    const raw = String(event.notification.data?.deepLink || '/').trim();
+    const parsed = new URL(raw, self.location.origin);
+    if (
+      parsed.origin === self.location.origin &&
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      !raw.startsWith('//')
+    ) {
+      deepLink = parsed.href;
+    }
+  } catch {
+    /* fall back to app root */
+  }
   event.waitUntil(
     (async () => {
       const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

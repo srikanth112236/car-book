@@ -1,7 +1,7 @@
 # Local Rides API Contracts (Phase 0 lock)
 
-Date: 20 Dec 2026
-Status: **Phase 7.3 complete** - contract now 84 operations / 73 paths / 104 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
+Date: 21 Dec 2026
+Status: **Phase 7.4 complete** - HTTP contract remains 84 operations / 73 paths / 104 schemas (route manifest + generated OpenAPI + tests green). Realtime `/rides` Socket.IO namespace and offline/push resilience are documented in `docs/rides/OFFLINE-RECONNECT-AND-PUSH.md` (no HTTP manifest change). Contract locked in Phase 0; phases 1+ implement to this manifest.
 
 Sources of truth:
 
@@ -45,6 +45,8 @@ Sources of truth:
 Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`, `/rider/documents`, `/rider/vehicles`, `/rider/availability/online|offline|pause`, `/rider/location`, `/rider/devices` (existing delivery rider namespace; Phase 2/7 decides whether ride mode shares availability state with delivery or keeps a separate ride online flag if both verticals are active on the same account).
 
 `RIDE_PRINCIPAL_MATRIX` proves `anonymous`, `customerA/B`, `riderA/B`, `tenantAdminA/B`, `tenantStaffNoOpsA` and `webhookSigner` scope isolation; cross-tenant access is always false.
+
+Realtime WebSocket (Phase 7.4, not part of the HTTP manifest): Socket.IO namespace `/rides` with the same rider/customer/staff JWT namespaces plus HMAC share tracking token; `ride:subscribe { rideId, lastSeq, resume: true }` replays persisted `ride.events` (seq > lastSeq) and resumes live updates on `ride:{rideId}`. See `docs/rides/OFFLINE-RECONNECT-AND-PUSH.md`.
 
 ---
 
@@ -265,7 +267,7 @@ From `car-rental-backend`:
 
 ```powershell
 npm run openapi:rides                     # regenerate docs/rides/openapi-rides.json
-npx jest --runInBand "src/rides"          # 99 suites / 576 tests (Phase 6.5)
+npx jest --runInBand "src/rides"          # 100 suites / 585 tests (Phase 7.4)
 npx tsc --noEmit
 npx eslint "src/rides/**/*.ts" --quiet
 ```

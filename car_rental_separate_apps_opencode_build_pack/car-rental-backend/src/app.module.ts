@@ -83,6 +83,7 @@ import { RideWebhooksModule } from './rides/webhooks/ride-webhooks.module';
 import { RidePassModule } from './rides/pass/ride-pass.module';
 import { RidePenaltiesModule } from './rides/penalties/ride-penalties.module';
 import { RideSafetyModule } from './rides/safety/ride-safety.module';
+import { RidesRealtimeModule } from './rides/realtime/rides-realtime.module';
 import { DeliveryAddressModule } from './delivery/address/delivery-address.module';
 import { DeliveryServiceabilityModule } from './delivery/serviceability/delivery-serviceability.module';
 import { DeliveryQuoteModule } from './delivery/quotes/delivery-quote.module';
@@ -218,6 +219,7 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
     RideDisputesModule,
     RidePenaltiesModule,
     RideSafetyModule,
+    RidesRealtimeModule,
     RideLifecycleModule,
     RideFinanceModule,
     RidePassModule,

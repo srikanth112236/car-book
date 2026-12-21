@@ -24,6 +24,10 @@ import { RideRatingPanel } from '../components/RideRatingPanel';
 import { RideReceiptPanel } from '../components/RideReceiptPanel';
 import { RideRouteMap } from '../components/RideRouteMap';
 import { RideProgressStepper, RideSearchingWaves } from '../components/RideStatusVisuals';
+import { RidesOfflineQueueBanner } from '@/shared/components/feedback/RidesOfflineQueueBanner';
+import { RidesRealtimeClient, type RidesRealtimeTransport } from '@/shared/lib/rides-realtime';
+import { resolveCustomerOfflineScope } from '@/shared/lib/rides-offline-actions';
+import { RIDES_OFFLINE_SYNCED_EVENT } from '@/shared/lib/rides-offline-queue';
 import {
   buildFareLines,
   buildRideSharePath,
@@ -165,6 +169,13 @@ export function CustomerRideDetailPage() {
   const [copied, setCopied] = useState(false);
 
   const [cancelResult, setCancelResult] = useState<RideCancellationResult | null>(null);
+  const [transport, setTransport] = useState<RidesRealtimeTransport>('offline');
+  const [realtimeError, setRealtimeError] = useState<string | null>(null);
+  const [lastRealtimeSeq, setLastRealtimeSeq] = useState(0);
+  const [online, setOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+  );
+  const offlineScope = resolveCustomerOfflineScope();
 
   const rideRef = useRef<RideView | null>(null);
   const inFlightRef = useRef(false);
@@ -235,7 +246,20 @@ export function CustomerRideDetailPage() {
     void loadRide(false);
   }, [loadRide]);
 
+  useEffect(() => {
+    const goOnline = () => setOnline(true);
+    const goOffline = () => setOnline(false);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    setOnline(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
+
   const status = String(ride?.status ?? '');
+  const activeForRealtime = Boolean(rideId && status && isRideActiveStatus(status));
   const ridePaymentStatus = String(ride?.paymentStatus ?? '');
   const paymentRelevant = Boolean(
     ride &&
@@ -260,6 +284,79 @@ export function CustomerRideDetailPage() {
     }, 4000);
     return () => window.clearInterval(timer);
   }, [rideId, status, loadRide]);
+
+  // WebSocket primary + verified snapshot polling fallback while ride is active.
+  useEffect(() => {
+    setLastRealtimeSeq(0);
+    setRealtimeError(null);
+    if (!activeForRealtime) {
+      setTransport('offline');
+      return;
+    }
+    let cancelled = false;
+    let client: RidesRealtimeClient | null = null;
+    setTransport('connecting');
+    ridesCustomerApi
+      .getAccessToken()
+      .then((token) => {
+        if (cancelled) return;
+        if (!token) {
+          setTransport('offline');
+          return;
+        }
+        client = new RidesRealtimeClient({
+          token,
+          rideId,
+          onEnvelope: (envelope) => {
+            setLastRealtimeSeq(envelope.seq);
+            void loadRide(true);
+          },
+          onStatus: (next) => {
+            if (!cancelled) setTransport(next);
+          },
+          onError: (message) => {
+            if (!cancelled) setRealtimeError(message);
+          },
+          onResumeTruncated: () => {
+            void loadRide(true);
+          },
+        });
+        client.start(0);
+      })
+      .catch(() => {
+        if (!cancelled) setTransport('offline');
+      });
+    return () => {
+      cancelled = true;
+      try {
+        client?.stop();
+      } catch {
+        /* ignore */
+      }
+    };
+  }, [rideId, activeForRealtime, loadRide]);
+
+  // Foreground ride push and completed offline-queue replay refresh the verified snapshot.
+  useEffect(() => {
+    if (!rideId) return;
+    const refresh = () => {
+      void loadRide(true);
+      if (paymentRelevant) void loadPayment(true);
+    };
+    const onPush = () => refresh();
+    const onSynced = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (!detail?.scope || String(detail.scope).startsWith('customer:') || Number(detail.synced) > 0) {
+        refresh();
+      }
+    };
+    window.addEventListener('wh:ride-push-received', onPush);
+    window.addEventListener(RIDES_OFFLINE_SYNCED_EVENT, onSynced);
+    return () => {
+      window.removeEventListener('wh:ride-push-received', onPush);
+      window.removeEventListener(RIDES_OFFLINE_SYNCED_EVENT, onSynced);
+    };
+  }, [rideId, loadRide, loadPayment, paymentRelevant]);
 
   // Load/poll server payment state once the ride reaches the payment stage.
   useEffect(() => {
@@ -491,6 +588,35 @@ export function CustomerRideDetailPage() {
           </span>
         </div>
       ) : null}
+      {!online ? (
+        <div
+          role="status"
+          data-testid="ride-offline-banner"
+          className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs font-semibold text-amber-900"
+        >
+          You are offline. Showing the last verified server update; live updates and saved actions resume when your
+          connection returns.
+        </div>
+      ) : null}
+      {active && transport !== 'live' ? (
+        <div
+          role="status"
+          data-testid="ride-realtime-banner"
+          data-transport={transport}
+          className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900"
+        >
+          <div className="flex items-center gap-1.5 font-bold">
+            <Radio size={13} aria-hidden />
+            {transport === 'connecting'
+              ? 'Connecting to live ride updates…'
+              : transport === 'reconnecting'
+                ? 'Live ride connection lost; reconnecting and resuming from the last confirmed event.'
+                : 'Live ride stream unavailable; verified status auto-refresh remains active.'}
+          </div>
+          {realtimeError ? <p className="mt-1 text-[11px] font-semibold">{realtimeError}</p> : null}
+        </div>
+      ) : null}
+      <RidesOfflineQueueBanner scope={offlineScope} />
 
       <header className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-brand-700 via-brand-600 to-teal-600 p-5 text-white shadow-card sm:p-6">
         <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
@@ -510,6 +636,22 @@ export function CustomerRideDetailPage() {
               {active ? (
                 <span className="rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-semibold text-white/85">
                   Auto-refreshing every 4s
+                </span>
+              ) : null}
+              {active ? (
+                <span
+                  data-testid="ride-realtime-transport"
+                  data-transport={transport}
+                  data-last-seq={lastRealtimeSeq}
+                  className="rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-semibold text-white/85"
+                >
+                  {transport === 'live'
+                    ? `Live stream${lastRealtimeSeq > 0 ? ` · seq ${lastRealtimeSeq}` : ''}`
+                    : transport === 'reconnecting'
+                      ? 'Reconnecting live stream'
+                      : transport === 'connecting'
+                        ? 'Connecting live stream'
+                        : 'Verified auto-refresh'}
                 </span>
               ) : null}
             </div>
@@ -634,7 +776,17 @@ export function CustomerRideDetailPage() {
             </section>
           ) : null}
 
-          {showCancel ? <RideCancelPanel ride={ride} onCancelled={onCancelled} /> : null}
+          {showCancel ? (
+            <RideCancelPanel
+              ride={ride}
+              onCancelled={onCancelled}
+              onQueued={() => {
+                setNotice(
+                  'Cancellation saved offline. It will replay automatically with the same idempotency key when you reconnect.',
+                );
+              }}
+            />
+          ) : null}
 
           {showPayment ? (
             payment || !paymentLoading ? (

@@ -69,4 +69,4 @@ Read-only environment-managed WheelHouse Pass plan config from `GET /admin/rides
 
 - No live driver GPS feed exists in the backend read model: map preview is an honest schematic of server pickup/drop coordinates only; real live driver markers require a future provider/GPS feed. SLA targets are client-side ops monitoring constants derived from server `statusSince`, not a contractual SLA.
 - Pass plan config is environment-managed read-only in v1 (no persisted admin override/mutation path).
-- Live Razorpay/Route/webhook/provider staging E2E, real GPS/device attestation, external finance/CA/GST/TDS/escrow/legal/insurance/DPDP sign-offs, and P7.4/P7.5 offline queue, push deep links, accessibility/responsive/copy matrix remain OPEN.
+- Live Razorpay/Route/webhook/provider staging E2E, real GPS/device attestation, server-side ride push dispatch/native push, external finance/CA/GST/TDS/escrow/legal/insurance/DPDP sign-offs, and P7.5 accessibility/responsive/copy matrix remain OPEN. P7.4 offline queue / realtime reconnect / push deep links are complete (`docs/rides/OFFLINE-RECONNECT-AND-PUSH.md`).

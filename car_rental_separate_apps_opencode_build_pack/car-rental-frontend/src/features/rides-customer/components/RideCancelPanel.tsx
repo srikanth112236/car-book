@@ -9,10 +9,16 @@ import {
   validateCancelInput,
 } from '../lib/rides-customer-view';
 import type { RideCancellationResult, RideView } from '../types';
+import type { RidesOfflineAction } from '@/shared/lib/rides-offline-queue';
+import {
+  enqueueCustomerCancelRideAction,
+  isRideOfflineNetworkFailure,
+} from '@/shared/lib/rides-offline-actions';
 
 export interface RideCancelPanelProps {
   ride: RideView;
   onCancelled: (result: RideCancellationResult) => void | Promise<void>;
+  onQueued?: (action: RidesOfflineAction) => void | Promise<void>;
 }
 
 /**
@@ -20,7 +26,7 @@ export interface RideCancelPanelProps {
  * Idempotency-Key and surfaces the exact server fee/refund snapshot; it never
  * computes a cancellation fee locally.
  */
-export function RideCancelPanel({ ride, onCancelled }: RideCancelPanelProps) {
+export function RideCancelPanel({ ride, onCancelled, onQueued }: RideCancelPanelProps) {
   const [open, setOpen] = useState(false);
   const [reasonCode, setReasonCode] = useState<string>(RIDE_CANCEL_REASONS[0].code);
   const [note, setNote] = useState('');
@@ -53,20 +59,31 @@ export function RideCancelPanel({ ride, onCancelled }: RideCancelPanelProps) {
     keyRef.current = key;
     setBusy(true);
     setError(null);
+    const body = {
+      reasonCode: reasonCode.trim(),
+      ...(note.trim() ? { note: note.trim() } : {}),
+    };
     try {
-      const result = await ridesCustomerApi.cancelRide(
-        ride.rideId,
-        {
-          reasonCode: reasonCode.trim(),
-          ...(note.trim() ? { note: note.trim() } : {}),
-        },
-        key,
-      );
+      const result = await ridesCustomerApi.cancelRide(ride.rideId, body, key);
       keyRef.current = null;
       setOpen(false);
       setNote('');
       await onCancelled(result);
     } catch (err) {
+      if (isRideOfflineNetworkFailure(err)) {
+        try {
+          const queued = enqueueCustomerCancelRideAction(ride.rideId, body, key);
+          keyRef.current = null;
+          setOpen(false);
+          setNote('');
+          setError(null);
+          await onQueued?.(queued);
+          return;
+        } catch (queueError: any) {
+          setError(String(queueError?.message || 'Cancellation could not be saved offline.'));
+          return;
+        }
+      }
       setError(rideErrorMessage(err));
       const status = Number((err as any)?.status ?? 0);
       if (status >= 400 && status < 500) keyRef.current = null;

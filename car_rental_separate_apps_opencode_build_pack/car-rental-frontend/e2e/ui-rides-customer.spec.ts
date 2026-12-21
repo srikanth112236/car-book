@@ -163,8 +163,12 @@ async function mockRidesApi(page: Page, scenario: Scenario = {}) {
     share: [],
   };
   let state: Scenario = { ...scenario };
+  let cancelFailuresRemaining = 0;
   const set = (patch: Partial<Scenario>) => {
     state = { ...state, ...patch };
+  };
+  const setCancelFailures = (count: number) => {
+    cancelFailuresRemaining = Math.max(0, Math.trunc(Number(count) || 0));
   };
 
   await page.route('**/api/v1/**', async (route) => {
@@ -330,6 +334,10 @@ async function mockRidesApi(page: Page, scenario: Scenario = {}) {
       }
       if (method === 'POST' && sub === '/cancel') {
         captured.cancel.push({ body, key: request.headers()['idempotency-key'] || '' });
+        if (cancelFailuresRemaining > 0) {
+          cancelFailuresRemaining -= 1;
+          return route.abort('failed');
+        }
         const cancelled = baseRide({
           ...(state.ride || {}),
           rideId,
@@ -393,7 +401,7 @@ async function mockRidesApi(page: Page, scenario: Scenario = {}) {
     return fulfill({});
   });
 
-  return { captured, set, getState: () => state };
+  return { captured, set, setCancelFailures, getState: () => state };
 }
 
 test.describe('customer web/PWA ride flow (Phase 7.1)', () => {
@@ -599,6 +607,50 @@ test.describe('customer web/PWA ride flow (Phase 7.1)', () => {
     await expect(page.getByTestId('ride-rating-section')).toContainText('Your rating');
     await expect(page.getByTestId('ride-rating-section')).toContainText('5/5');
     await expect(page.getByTestId('ride-rating-section')).toContainText('Smooth and safe ride');
+  });
+
+  test('offline cancellation is queued and replays with the same idempotency key on reconnect', async ({
+    page,
+  }) => {
+    await seedCustomerSession(page);
+    const api = await mockRidesApi(page, {
+      ride: baseRide({
+        rideId: 'rd_cancel_offline_1',
+        status: 'en_route_pickup',
+        assignedAt: '2026-12-21T10:01:00.000Z',
+      }),
+      payment: null,
+      receipt: null,
+    });
+    api.setCancelFailures(1);
+    await page.goto('/customer/rides/rd_cancel_offline_1', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('customer-ride-detail-page')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('ride-status')).toHaveAttribute('data-status', 'en_route_pickup');
+
+    await page.getByTestId('ride-cancel-open').click();
+    await page.getByTestId('ride-cancel-reason-changed_plan').check();
+    await page.getByTestId('ride-cancel-submit').click();
+
+    await expect(page.getByTestId('ride-detail-notice')).toContainText('Cancellation saved offline');
+    await expect(page.getByTestId('rides-offline-banner')).toHaveAttribute('data-pending', '1');
+    // No local status change or fabricated fee until the server confirms.
+    await expect(page.getByTestId('ride-status')).toHaveAttribute('data-status', 'en_route_pickup');
+    await expect(page.getByTestId('ride-cancel-result')).toHaveCount(0);
+    expect(api.captured.cancel).toHaveLength(1);
+    const queuedKey = api.captured.cancel[0].key;
+    expect(queuedKey).toMatch(/^[A-Za-z0-9._:-]{8,128}$/);
+    expect(api.captured.cancel[0].body).toEqual({ reasonCode: 'changed_plan' });
+
+    await page.getByTestId('rides-offline-sync').click();
+    await expect(page.getByTestId('ride-status')).toHaveAttribute(
+      'data-status',
+      'cancelled_by_customer',
+    );
+    await expect(page.getByTestId('ride-cancel-section')).toHaveCount(0);
+    await expect(page.getByTestId('rides-offline-banner')).toHaveCount(0);
+    expect(api.captured.cancel).toHaveLength(2);
+    expect(api.captured.cancel[1].key).toBe(queuedKey);
+    expect(api.captured.cancel[1].body).toEqual({ reasonCode: 'changed_plan' });
   });
 
   test('share live trip link -> public no-app tracking page stays privacy-safe and honest', async ({ page }) => {

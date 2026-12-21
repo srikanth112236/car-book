@@ -198,6 +198,9 @@ function mutationPath(rideId: string, suffix: string): string {
 }
 
 export const ridesCustomerApi = {
+  /** Resolve the current customer access token (memory or refresh cookie) for realtime auth. */
+  getAccessToken: () => resolveCustomerToken(),
+
   /** Real pincode/city/post-office suggestions from the public pincode directory. */
   async searchPincodes(query: string, limit = 8): Promise<RidePincodeSuggestion[]> {
     const q = String(query ?? '').trim();
