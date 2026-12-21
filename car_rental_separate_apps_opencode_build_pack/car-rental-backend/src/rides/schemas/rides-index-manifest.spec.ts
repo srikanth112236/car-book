@@ -33,6 +33,8 @@ const EXPECTED_COLLECTIONS = [
   'settlement_bank_credits',
   'settlement_manual_payout_batches',
   'ride_disputes',
+  'ride_safety_events',
+  'ride_customer_preferences',
   'rider_linked_accounts',
   'ride_idempotency_keys',
 ];

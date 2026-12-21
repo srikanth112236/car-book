@@ -524,6 +524,44 @@ export function buildRideCollectionSpecs(env: NodeJS.ProcessEnv = process.env): 
       ],
     },
     // ---------------------------------------------------------------------
+    // Safety SOS alerts + minimal customer ride preferences (Phase 6.5)
+    // ---------------------------------------------------------------------
+    {
+      name: 'ride_safety_events',
+      domain: 'rides',
+      tenantScoped: true,
+      retention:
+        'SOS safety alerts and honest location snapshots retained 8 years for safety/audit/dispute review; no raw phone numbers or provider secrets stored.',
+      indexes: [
+        { name: 'ux_ride_safety_events_event_id', key: { eventId: 1 }, unique: true, purpose: 'SOS event lookup / idempotent alert id' },
+        {
+          name: 'ix_ride_safety_events_company_type_status_created',
+          key: { companyId: 1, type: 1, status: 1, createdAt: -1 },
+          purpose: 'Tenant SOS ops queue by status and newest first',
+        },
+        {
+          name: 'ix_ride_safety_events_company_ride_created',
+          key: { companyId: 1, rideId: 1, createdAt: -1 },
+          purpose: 'All safety alerts for a ride (support/disputes)',
+        },
+      ],
+    },
+    {
+      name: 'ride_customer_preferences',
+      domain: 'customer',
+      tenantScoped: true,
+      retention:
+        'Minimal passenger ride preference profile retained while customer active + 2 years audit; stored for later and not yet applied to matching/pricing.',
+      indexes: [
+        {
+          name: 'ux_ride_customer_preferences_company_customer',
+          key: { companyId: 1, customerId: 1 },
+          unique: true,
+          purpose: 'One preferences profile per customer per tenant',
+        },
+      ],
+    },
+    // ---------------------------------------------------------------------
     // Rider payout linked accounts (bank/UPI + provider KYC status)
     // ---------------------------------------------------------------------
     {

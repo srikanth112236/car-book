@@ -118,6 +118,21 @@ export function applyUpdate(doc: any, update: Record<string, any>, options: { fo
         const current = Number(getPath(doc, path) ?? 0);
         setPath(doc, path, current + Number(delta));
       }
+    } else if (op === '$push' && payload && typeof payload === 'object') {
+      for (const [path, rawPush] of Object.entries(payload as Record<string, any>)) {
+        const existing = getPath(doc, path);
+        let list: any[] = Array.isArray(existing) ? [...existing] : [];
+        if (rawPush && typeof rawPush === 'object' && Array.isArray((rawPush as any).$each)) {
+          list.push(...cloneValue((rawPush as any).$each));
+          const slice = (rawPush as any).$slice;
+          if (Number.isInteger(slice)) {
+            list = slice < 0 ? list.slice(slice) : list.slice(0, slice);
+          }
+        } else {
+          list.push(cloneValue(rawPush));
+        }
+        setPath(doc, path, list);
+      }
     }
   }
 }

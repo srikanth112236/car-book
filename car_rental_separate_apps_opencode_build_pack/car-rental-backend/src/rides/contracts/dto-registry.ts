@@ -56,6 +56,11 @@ export const RIDE_ARRAY_ITEM_OVERRIDES: Record<string, string> = {
   'RideManualPayoutBatchCreateDto.riderIds': 'string',
   'RideManualPayoutBatchDto.items': 'RideManualPayoutBatchItemDto',
   'RideDto.lineItems': 'RideFareLineItemDto',
+  'RideDto.ratingTags': 'string',
+  'RideChatThreadDto.messages': 'RideChatMessageDto',
+  'RidePreferencesDto.tags': 'string',
+  'RidePreferencesUpdateDto.tags': 'string',
+  'RideSmoothDriverSignalRequestDto.signals': 'RideSmoothDriverSignalItemDto',
 };
 
 /** Raw gateway payload schemas (open object by design; raw body is verified before parsing). */

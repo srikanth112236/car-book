@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -333,4 +334,36 @@ export class RiderLinkedAccountDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(200) kycRejectionReason?: string;
   @ApiPropertyOptional() @IsOptional() @IsDateString() createdAt?: string;
   @ApiPropertyOptional() @IsOptional() @IsDateString() updatedAt?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Smooth-driver signal ingestion (Phase 6.5; stored only, no enforcement)
+// ---------------------------------------------------------------------------
+
+export class RideSmoothDriverSignalItemDto {
+  @ApiProperty({ enum: ['harsh_brake', 'harsh_acceleration', 'sharp_turn', 'speeding', 'smooth'] })
+  @IsString() @IsIn(['harsh_brake', 'harsh_acceleration', 'sharp_turn', 'speeding', 'smooth']) type: string;
+  @ApiProperty() @IsDateString() occurredAt: string;
+  @ApiPropertyOptional({ minimum: 0, maximum: 300 })
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(300) speedKmh?: number;
+  @ApiPropertyOptional({ minimum: 0, maximum: 100 })
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(100) magnitude?: number;
+}
+
+export class RideSmoothDriverSignalRequestDto {
+  @ApiProperty({ type: [RideSmoothDriverSignalItemDto], minItems: 1, maxItems: 50 })
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(50)
+  @ValidateNested({ each: true }) @Type(() => RideSmoothDriverSignalItemDto)
+  signals: RideSmoothDriverSignalItemDto[];
+}
+
+export class RideSmoothDriverSignalAckDto {
+  @ApiProperty() @IsBoolean() ok: boolean;
+  @ApiProperty() @IsString() rideId: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) acceptedCount: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) receivedCount: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) duplicateCount: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) storedCount: number;
+  @ApiProperty({ enum: ['none'] }) @IsString() @IsIn(['none']) enforcement: string;
+  @ApiProperty({ maxLength: 500 }) @IsString() @MaxLength(500) disclosure: string;
 }

@@ -38,7 +38,7 @@ const ADMIN = `${RIDES_API_PREFIX}/admin/rides`;
 const WEBHOOK = '/webhook/rides';
 
 /**
- * Canonical local rides API contract (Phase 0 lock, 70 operations after Phase 6.4).
+ * Canonical local rides API contract (Phase 0 lock, 83 operations after Phase 6.5).
  * Phase 1+ controllers must implement these paths/methods/auth/idempotency;
  * additive fields stay in v1, breaking changes require /v2.
  *
@@ -84,7 +84,7 @@ export const RIDE_ROUTES: RideRouteContract[] = [
   },
 
   // -------------------------------------------------------------------------
-  // Customer portal rides (10) - customer JWT only
+  // Customer portal rides (16) - customer JWT only
   // -------------------------------------------------------------------------
   {
     method: 'POST', path: CUSTOMER, tag: 'rides-customer', auth: 'customerBearer',
@@ -113,9 +113,50 @@ export const RIDE_ROUTES: RideRouteContract[] = [
   },
   {
     method: 'POST', path: `${CUSTOMER}/{id}/rate`, tag: 'rides-customer', auth: 'customerBearer',
-    operationId: 'ridesCustomerRate', summary: 'Rate a completed ride',
+    operationId: 'ridesCustomerRate', summary: 'Rate and review a completed ride (one rating per ride; updates rider aggregate)',
     requestDto: 'RideRateRequestDto', responseDto: 'RideActionAckDto',
     successStatus: 201, idempotency: 'required',
+    notes: 'Phase 6.5: rating 1..5 + optional comment/tags (up to 10 normalized tags); only completed/closed owned rides; duplicate rating -> 409 RIDE_INVALID_TRANSITION RIDE_ALREADY_RATED; audited without comment text.',
+  },
+  {
+    method: 'GET', path: `${CUSTOMER}/preferences`, tag: 'rides-customer', auth: 'customerBearer',
+    operationId: 'ridesCustomerPreferencesGet', summary: 'Get minimal passenger ride preferences profile (stored for later)',
+    responseDto: 'RidePreferencesDto', successStatus: 200, idempotency: 'none',
+    notes: 'Phase 6.5: optional quiet/AC/extra-luggage flags stored for later; not applied to matching, pricing or dispatch.',
+  },
+  {
+    method: 'PATCH', path: `${CUSTOMER}/preferences`, tag: 'rides-customer', auth: 'customerBearer',
+    operationId: 'ridesCustomerPreferencesUpdate', summary: 'Update minimal passenger ride preferences profile (audited)',
+    requestDto: 'RidePreferencesUpdateDto', responseDto: 'RidePreferencesDto',
+    successStatus: 200, idempotency: 'required',
+    notes: 'Boolean flags or normalized tags quiet|ac|extra_luggage; stored for later only (disclosure returned; no quote/dispatch effect).',
+  },
+  {
+    method: 'GET', path: `${CUSTOMER}/{id}/chat`, tag: 'rides-customer', auth: 'customerBearer',
+    operationId: 'ridesCustomerChatThreadGet', summary: 'Get masked ride chat thread (newest capped window, no raw phone numbers)',
+    responseDto: 'RideChatThreadDto', successStatus: 200, idempotency: 'none',
+    notes: 'Phase 6.5: embedded capped thread on the ride; customer owner only; drops internal sender ids/phone numbers.',
+  },
+  {
+    method: 'POST', path: `${CUSTOMER}/{id}/chat`, tag: 'rides-customer', auth: 'customerBearer',
+    operationId: 'ridesCustomerChatMessageSend', summary: 'Send a masked in-app chat message on an active ride',
+    requestDto: 'RideChatMessageRequestDto', responseDto: 'RideChatMessageDto',
+    successStatus: 201, idempotency: 'required',
+    notes: 'Phase 6.5: allowed while assigned/active (driver_assigned..payment_pending); text <=1000, quickReply <=80; capped 100 messages; 409 RIDE_INVALID_TRANSITION RIDE_CHAT_CLOSED; no phone/raw PII stored or audited.',
+  },
+  {
+    method: 'POST', path: `${CUSTOMER}/{id}/call-session`, tag: 'rides-customer', auth: 'customerBearer',
+    operationId: 'ridesCustomerCallSessionCreate', summary: 'Create a masked call session returning only a relay number (provider fail-closed)',
+    requestDto: 'RideCallSessionRequestDto', responseDto: 'RideCallSessionDto',
+    successStatus: 201, idempotency: 'required',
+    notes: 'Phase 6.5: provider via RIDES_MASKED_CALL_PROVIDER (fallback DELIVERY_MASKED_CALL_PROVIDER): none default fails closed 503 RIDE_PROVIDER_NOT_CONFIGURED; stub non-prod only returns labelled non-dialable placeholder; carrier live adapter not implemented; raw phone numbers never pass the port.',
+  },
+  {
+    method: 'POST', path: `${CUSTOMER}/{id}/sos`, tag: 'rides-customer', auth: 'customerBearer',
+    operationId: 'ridesCustomerSosRaise', summary: 'One-tap SOS for an active ride with honest location snapshot to ops',
+    requestDto: 'RideSosRequestDto', responseDto: 'RideSafetyEventDto',
+    successStatus: 201, idempotency: 'required',
+    notes: 'Phase 6.5: safety-first alert row on ride_safety_events (reported device GPS + assigned-rider server availability when available; unavailable/stale/mock labelled honestly); ops queue GET/PATCH /admin/rides/sos; audited rides.safety.sos_raised.',
   },
   {
     method: 'POST', path: `${CUSTOMER}/{id}/dispute`, tag: 'rides-customer', auth: 'customerBearer',
@@ -128,6 +169,7 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     method: 'POST', path: `${CUSTOMER}/{id}/share-link`, tag: 'rides-customer', auth: 'customerBearer',
     operationId: 'ridesCustomerShareLink', summary: 'Create an expiring live trip share link (no app needed)',
     responseDto: 'RideShareLinkDto', successStatus: 201, idempotency: 'required',
+    notes: 'Phase 6.5 security review: reused Phase 2.5 ride-scoped HMAC token (hash-only storage, expiry/revoke checks, safe public tracking read model with no fare/OTP/PII/chat/SOS access).',
   },
   {
     method: 'POST', path: `${CUSTOMER}/{id}/payment/order`, tag: 'rides-customer', auth: 'customerBearer',
@@ -179,7 +221,7 @@ export const RIDE_ROUTES: RideRouteContract[] = [
   },
 
   // -------------------------------------------------------------------------
-  // Rider workspace ride mode (16) - riderBearer only
+  // Rider workspace ride mode (23) - riderBearer only
   // -------------------------------------------------------------------------
   {
     method: 'GET', path: `${RIDER}/offers`, tag: 'rides-rider', auth: 'riderBearer',
@@ -257,6 +299,40 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     notes: 'Phase 6.3: zone driverPenaltyPolicy post_accept_cancel debit/cooldown created (unless exempt reason) and returned as driverPenalty; rider may appeal via /rider/rides/penalties/{id}/appeal.',
   },
   {
+    method: 'GET', path: `${RIDER}/{id}/chat`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderChatThreadGet', summary: 'Get masked ride chat thread for assigned driver (no raw phone numbers)',
+    responseDto: 'RideChatThreadDto', successStatus: 200, idempotency: 'none',
+    notes: 'Phase 6.5: assigned rider only; embedded capped thread on the ride; internal sender ids/phone numbers never returned.',
+  },
+  {
+    method: 'POST', path: `${RIDER}/{id}/chat`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderChatMessageSend', summary: 'Send a masked in-app chat message for an active assigned ride',
+    requestDto: 'RideChatMessageRequestDto', responseDto: 'RideChatMessageDto',
+    successStatus: 201, idempotency: 'required',
+    notes: 'Phase 6.5: assigned rider only; allowed while driver_assigned..payment_pending; text <=1000/quickReply <=80; capped 100; 409 RIDE_INVALID_TRANSITION RIDE_CHAT_CLOSED; audited without content/phones.',
+  },
+  {
+    method: 'POST', path: `${RIDER}/{id}/call-session`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderCallSessionCreate', summary: 'Create a masked call session returning only a relay number (provider fail-closed)',
+    requestDto: 'RideCallSessionRequestDto', responseDto: 'RideCallSessionDto',
+    successStatus: 201, idempotency: 'required',
+    notes: 'Phase 6.5: same masked-call provider gates as customer call session; relay number only; dev stub non-dialable; carrier live adapter not implemented; prod stub fails closed 503.',
+  },
+  {
+    method: 'POST', path: `${RIDER}/{id}/sos`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderSosRaise', summary: 'One-tap rider SOS for an active assigned ride with honest location snapshot to ops',
+    requestDto: 'RideSosRequestDto', responseDto: 'RideSafetyEventDto',
+    successStatus: 201, idempotency: 'required',
+    notes: 'Phase 6.5: reported device GPS plus actor rider availability snapshot when available; alert row on ride_safety_events; ops queue GET/PATCH /admin/rides/sos; audited without raw PII.',
+  },
+  {
+    method: 'POST', path: `${RIDER}/{id}/smooth-driver-signals`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderSmoothDriverSignalIngest', summary: 'Ingest capped smooth-driver driving signals (stored only; no enforcement yet)',
+    requestDto: 'RideSmoothDriverSignalRequestDto', responseDto: 'RideSmoothDriverSignalAckDto',
+    successStatus: 201, idempotency: 'required',
+    notes: 'Phase 6.5: assigned rider; signals harsh_brake|harsh_acceleration|sharp_turn|speeding|smooth with occurredAt/speed/magnitude; deterministic signalId dedupe; capped 100 on ride; NO penalty/rating/dispatch enforcement (enforcement:"none").',
+  },
+  {
     method: 'GET', path: `${RIDER}/finance/summary`, tag: 'rides-rider', auth: 'riderBearer',
     operationId: 'ridesRiderFinanceSummary', summary: 'Balance, dues, today earnings, slab progress, online ratio and payment policy',
     responseDto: 'RiderFinanceSummaryDto', successStatus: 200, idempotency: 'none',
@@ -296,7 +372,7 @@ export const RIDE_ROUTES: RideRouteContract[] = [
   },
 
   // -------------------------------------------------------------------------
-  // Admin / ops console (25 after Phase 5.5; +3 Phase 5.6 = 28)
+  // Admin / ops console (33 after Phase 6.5; includes literal SOS queue before {id})
   // -------------------------------------------------------------------------
   {
     method: 'GET', path: `${ADMIN}/zones`, tag: 'rides-admin', auth: 'bearerAuth',
@@ -469,6 +545,19 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     notes: 'rides.compliance.manage + RIDES_ENABLED; appealed only (409 PENALTY_NOT_APPEALED|PENALTY_APPEAL_ALREADY_RESOLVED); waive posts an append-only ledger reversal credit and releases the penalty cooldown; audit rides.penalty.resolved.',
   },
   {
+    method: 'GET', path: `${ADMIN}/sos`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminSosList', summary: 'List tenant SOS safety alerts with honest location snapshots',
+    queryDto: 'RideSosQueueQueryDto', responseDto: 'RideSafetyEventDto[]', successStatus: 200, idempotency: 'none',
+    notes: 'Phase 6.5: rides.ops.manage + RIDES_ENABLED; tenant-scoped filters status open|acknowledged|resolved and rideId; newest first; no raw phone numbers.',
+  },
+  {
+    method: 'PATCH', path: `${ADMIN}/sos/{id}`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminSosUpdate', summary: 'Acknowledge or resolve an SOS alert (audited, idempotent)',
+    requestDto: 'RideSafetyEventUpdateDto', responseDto: 'RideSafetyEventDto',
+    successStatus: 200, idempotency: 'required',
+    notes: 'Phase 6.5: rides.ops.manage + RIDES_ENABLED; open -> acknowledged|resolved, acknowledged -> resolved; resolved immutable 409 RIDE_INVALID_TRANSITION SOS_ALREADY_RESOLVED; audited rides.safety_event.acknowledged|resolved; mirrors latest status on ride.safety when matching.',
+  },
+  {
     method: 'POST', path: `${ADMIN}/{id}/reassign`, tag: 'rides-admin', auth: 'bearerAuth',
     operationId: 'ridesAdminRideReassign', summary: 'Manual reassign with lease revoke and audit reason',
     requestDto: 'RideReassignDto', responseDto: 'RideDto',
@@ -485,7 +574,7 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     method: 'GET', path: `${ADMIN}/{id}`, tag: 'rides-admin', auth: 'bearerAuth',
     operationId: 'ridesAdminRideDetail', summary: 'Ride detail: timeline, offers, financial snapshot, ledger entries, payment/settlement refs',
     responseDto: 'RideDetailDto', successStatus: 200, idempotency: 'none',
-    notes: 'Registered after literal admin paths so /zones, /rate-cards, /live, /settlements, /disputes, /penalties, /riders resolve first.',
+    notes: 'Registered after literal admin paths so /zones, /rate-cards, /live, /settlements, /disputes, /sos, /penalties, /riders resolve first.',
   },
 
   // -------------------------------------------------------------------------

@@ -9,7 +9,7 @@ Source of truth in code:
 - Money rules: `car-rental-backend/src/rides/contracts/ride-money.rules.ts` (+ `ride-money.rules.spec.ts`)
 - Domain enums / state machine / error codes / flags: `car-rental-backend/src/rides/contracts/ride-domain.ts`
 - Headers / auth namespaces: `car-rental-backend/src/rides/contracts/ride-contract-headers.ts`
-- Route manifest (70 operations after Phase 6.3): `car-rental-backend/src/rides/contracts/ride-route-manifest.ts`
+- Route manifest (83 operations after Phase 6.5): `car-rental-backend/src/rides/contracts/ride-route-manifest.ts`
 - OpenAPI builder + schemas: `car-rental-backend/src/rides/contracts/ride-openapi.ts`
 - Generated OpenAPI: `docs/rides/openapi-rides.json` (`npm run openapi:rides`)
 - RBAC matrix: `car-rental-backend/src/rides/security/ride-rbac.matrix.ts`
@@ -60,9 +60,9 @@ Source of truth in code:
 | D10 | Cash dues | Cash ride debits `cash_collected` = full cash customer charge; dues = commission + fee + tax + pass-through (zero-tax/toll case = commission + fee) | LOCKED | Finance |
 | D11 | Online rule | Rolling 10 completed rides, min sample 10; below 40% -> `online_only`; recovery at >= 45% (hysteresis) | LOCKED (config da) | Product / Ops |
 | D12 | Negative caps | Bike/Auto: soft 10000 / hard 15000 paise. Cabs: soft 25000 / hard 35000 paise. Cash blocked if projected dues > hard cap | LOCKED (config by zone later) | Finance / Ops |
-| D13 | Pass defaults | 9900 paise/month; 40 fee-waived rides; 2 free cancellations; 10000 paise rental coupon over 150000 paise; 200000 paise delivery insurance; surge cap 12000 bps. Phase 6.2 enforces fee waiver, free cancellations, rental coupon (`WHEELHOUSE_PASS_RENTAL`), delivery-insurance cover hook (`insuranceActive:false` until D8) and surge-cap hook (inactive until surge exists) per IST calendar month. Phase 6.3 finalizes per-zone cancellation fee matrix + driver penalty policy (post-accept cancel/no-show, default 0 disabled) with appeal; penalty docs `CANCELLATION-POLICY-AND-PENALTIES.md`. Phase 6.4 finalizes geofence/GPS-verified waiting + dead-mile pickup compensation into transparent fare line items and immutable dispute evidence/resolution snapshots; docs `WAITING-METER-AND-PICKUP-COMPENSATION.md` | LOCKED | Product / Finance |
+| D13 | Pass defaults | 9900 paise/month; 40 fee-waived rides; 2 free cancellations; 10000 paise rental coupon over 150000 paise; 200000 paise delivery insurance; surge cap 12000 bps. Phase 6.2 enforces fee waiver, free cancellations, rental coupon (`WHEELHOUSE_PASS_RENTAL`), delivery-insurance cover hook (`insuranceActive:false` until D8) and surge-cap hook (inactive until surge exists) per IST calendar month. Phase 6.3 finalizes per-zone cancellation fee matrix + driver penalty policy (post-accept cancel/no-show, default 0 disabled) with appeal; penalty docs `CANCELLATION-POLICY-AND-PENALTIES.md`. Phase 6.4 finalizes geofence/GPS-verified waiting + dead-mile pickup compensation into transparent fare line items and immutable dispute evidence/resolution snapshots; docs `WAITING-METER-AND-PICKUP-COMPENSATION.md`. Phase 6.5 adds no-app share-link tracking revalidation, masked chat/call sessions, SOS alerts with honest location snapshots to ops, ratings/reviews, minimal stored-only preferences and inert smooth-driver signal ingestion; docs `SAFETY-COMMUNICATION-AND-FEEDBACK.md` | LOCKED | Product / Finance |
 | D14 | Instant payout | 1 free instant/day above 30000 paise net, clean dues + >=40% online; extra instant fee 500 paise (configurable) | LOCKED default | Finance |
-| D15 | API contract | 70 operations / 62 paths / 89 schemas in manifest + generated OpenAPI (Phase 6.4); idempotency required on all money/state mutations | LOCKED | Eng |
+| D15 | API contract | 83 operations / 72 paths / 103 schemas in manifest + generated OpenAPI (Phase 6.5); idempotency required on all money/state mutations | LOCKED | Eng |
 | D16 | Auth namespaces | public `/api/v1/public/rides/*`; customer `/api/v1/portal/rides/*` + `/portal/pass*`; rider `/api/v1/rider/rides/*`; admin `/api/v1/admin/rides/*`; webhooks `/webhook/rides/*` | LOCKED | Eng / Security |
 | D17 | Feature flags | `RIDES_ENABLED`, `RIDES_CASH_MODE_ENABLED`, `RIDES_SPLIT_SETTLEMENT_ENABLED`, `RIDES_PASS_ENABLED`, `RIDES_INSTANT_PAYOUT_ENABLED` (all default off) | LOCKED | Eng / Ops |
 | D18 | Settlement modes | `disabled` (default), `prepaid_direct` (online-only pilot), `route_split`, `route_split_instant`; production refuses Route modes without eligibility + finance + GST refs | LOCKED gate rules | Eng / Finance |
@@ -203,7 +203,7 @@ External sign-off table:
 
 ## 7. API + RBAC + flags lock (D15 - D17)
 
-- 70 operations / 62 paths / 89 schemas in `docs/rides/openapi-rides.json`, generated from the route manifest (`npm run openapi:rides`).
+- 83 operations / 72 paths / 103 schemas in `docs/rides/openapi-rides.json`, generated from the route manifest (`npm run openapi:rides`).
 - Every money/state mutation requires `Idempotency-Key` (24h TTL, `^[A-Za-z0-9._:-]{8,128}$`).
 - Public tracking uses ride-scoped expiring signed token; tracking endpoints are public only by token.
 - Proposed admin permissions (`rides.zones.manage`, `rides.ratecards.manage`, `rides.ops.manage`, `rides.compliance.manage`, `rides.settlements.manage`, `rides.disputes.manage`) are in the RBAC matrix; they are **not yet registered** in the global permission catalogue. Phase 1 (first rides admin controller) must register them together with role seeds and the route-permission test.

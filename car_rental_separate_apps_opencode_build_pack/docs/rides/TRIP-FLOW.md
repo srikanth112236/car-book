@@ -64,3 +64,13 @@ All rider trip mutations require rider bearer + `RIDES_ENABLED` + `Idempotency-K
 ## 8. Next (Phase 2.6)
 
 Driver/rider app skeleton integration in staging with mocked map or dev providers; admin live rides read model (list/detail/reassign). Payments/settlement remain Phase 3+.
+
+## 9. Phase 6.5 safety addendum
+
+- **Share link (no app):** existing `POST /portal/rides/{id}/share-link` + public `/public/rides/track/{token}` (+ events/stream) revalidated: token-scoped/expiring/hash-only, safe tracking read model omits fare/OTP/chat/call/SOS/rating/phone data.
+- **Masked chat/call:** embedded capped `ride.chatMessages` (100) and `ride.callSessions` (20) with customer/rider GET/POST chat and POST call-session on active assigned rides; `RIDE_MASKED_CALL_PROVIDER` (falls back to `DELIVERY_MASKED_CALL_PROVIDER`) uses fail-closed `none` default, non-prod `stub` non-dialable placeholder, and fail-closed `carrier` until live adapter integration. No raw phones/content in responses or audits.
+- **SOS:** customer/rider `POST .../sos` creates `ride_safety_events` row with honest `locationSnapshot` (reported GPS / server availability / unavailable, with stale/mock flags), latest mirrored on `ride.safety`; ops `GET /admin/rides/sos` + `PATCH /admin/rides/sos/{id}` acknowledge/resolve (`rides.ops.manage`). `RIDES_SOS_LOCATION_SHARE_MINUTES` default 30 clamp 5..120.
+- **Ratings/review:** implements `POST /portal/rides/{id}/rate` (one per completed/closed ride, rider aggregate update, rating fields on `RideDto`).
+- **Preferences:** `GET/PATCH /portal/rides/preferences` on `ride_customer_preferences` (quiet/AC/extra luggage flags/tags stored for later only; not applied to matching/pricing/dispatch).
+- **Smooth-driver signals:** `POST /rider/rides/{id}/smooth-driver-signals` stores capped signals/summary on the ride with `enforcement:'none'` (no penalty/rating/dispatch effect).
+- Full details: `docs/rides/SAFETY-COMMUNICATION-AND-FEEDBACK.md`.

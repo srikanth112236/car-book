@@ -21,6 +21,10 @@ import { RidePenaltyAdminController } from '../penalties/ride-penalty.admin.cont
 import { RidePenaltiesModule } from '../penalties/ride-penalties.module';
 import { RideWebhookController } from '../webhooks/ride-webhook.controller';
 import { RideWebhooksModule } from '../webhooks/ride-webhooks.module';
+import { RideSafetyCustomerController } from '../safety/ride-safety-customer.controller';
+import { RideSafetyRiderController } from '../safety/ride-safety-rider.controller';
+import { RideSosAdminController } from '../safety/ride-sos.admin.controller';
+import { RideSafetyModule } from '../safety/ride-safety.module';
 import { RideCustomerBearerGuard } from '../security/ride-customer-auth';
 import { RideRiderBearerGuard } from '../security/ride-rider-auth';
 import { RideLifecycleTickerService } from '../dispatch/ride-lifecycle.ticker';
@@ -95,6 +99,64 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RidePenaltyAdminController.prototype.resolve).toBe('function');
     expect(Reflect.getMetadata(HTTP_CODE_METADATA, RidePenaltyAdminController.prototype.resolve)).toBe(200);
     expect(RidePenaltiesModule).toBeDefined();
+  });
+
+  it('wires safety customer/rider/admin controllers and safety module (Phase 6.5)', () => {
+    expect(Reflect.getMetadata(PATH_METADATA, RideSafetyCustomerController)).toBe('portal/rides');
+    expect(Reflect.getMetadata(RIDE_FEATURE_FLAG_KEY, RideSafetyCustomerController)).toBe(
+      RIDES_FEATURE_FLAGS.ridesEnabled,
+    );
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, RideSafetyCustomerController)).toBe(true);
+    expect(Reflect.getMetadata('__guards__', RideSafetyCustomerController)).toEqual([
+      expect.any(Function),
+      RideCustomerBearerGuard,
+    ]);
+    for (const method of [
+      'getPreferences',
+      'updatePreferences',
+      'rate',
+      'getChat',
+      'sendChat',
+      'createCallSession',
+      'raiseSos',
+    ]) {
+      expect(typeof (RideSafetyCustomerController.prototype as any)[method]).toBe('function');
+    }
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, RideSafetyCustomerController.prototype.rate)).toBe(201);
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, RideSafetyCustomerController.prototype.updatePreferences)).toBe(200);
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, RideSafetyCustomerController.prototype.raiseSos)).toBe(201);
+
+    expect(Reflect.getMetadata(PATH_METADATA, RideSafetyRiderController)).toBe('rider/rides');
+    expect(Reflect.getMetadata(RIDE_FEATURE_FLAG_KEY, RideSafetyRiderController)).toBe(
+      RIDES_FEATURE_FLAGS.ridesEnabled,
+    );
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, RideSafetyRiderController)).toBe(true);
+    expect(Reflect.getMetadata('__guards__', RideSafetyRiderController)).toEqual([
+      expect.any(Function),
+      RideRiderBearerGuard,
+    ]);
+    for (const method of [
+      'getChat',
+      'sendChat',
+      'createCallSession',
+      'raiseSos',
+      'ingestSmoothDriverSignals',
+    ]) {
+      expect(typeof (RideSafetyRiderController.prototype as any)[method]).toBe('function');
+    }
+    expect(
+      Reflect.getMetadata(HTTP_CODE_METADATA, RideSafetyRiderController.prototype.ingestSmoothDriverSignals),
+    ).toBe(201);
+
+    expect(Reflect.getMetadata(PATH_METADATA, RideSosAdminController)).toBe('admin/rides/sos');
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, RideSosAdminController)).toEqual(['rides.ops.manage']);
+    expect(Reflect.getMetadata(RIDE_FEATURE_FLAG_KEY, RideSosAdminController)).toBe(
+      RIDES_FEATURE_FLAGS.ridesEnabled,
+    );
+    expect(typeof RideSosAdminController.prototype.list).toBe('function');
+    expect(typeof RideSosAdminController.prototype.update).toBe('function');
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, RideSosAdminController.prototype.update)).toBe(200);
+    expect(RideSafetyModule).toBeDefined();
   });
 
   it('wires rider ride-mode controller to contract path, public + rider bearer guard and rides flag', () => {

@@ -157,6 +157,66 @@ describe('RideTrackingService share link + public tracking (Phase 2.5)', () => {
     expect(page.hasMore).toBe(true);
   });
 
+  it('keeps share-link tracking token-scoped and excludes chat, SOS, rating and phone data (Phase 6.5)', async () => {
+    const h = buildHarness();
+    await seedRide(h, {
+      assignment: {
+        assignmentId: 'asg_1',
+        riderId: 'rider_1',
+        rider: {
+          riderId: 'rider_1',
+          displayName: 'Ravi Kumar',
+          vehicleClass: 'BIKE',
+          vehicleNumber: 'TS09AB1234',
+          phone: '9876543210',
+          rating: 4.8,
+        },
+      },
+      chatMessages: [
+        { messageId: 'rmsg_1', rideId: 'rd_1', senderRole: 'customer', text: 'call me 9876543210', createdAt: NOW },
+      ],
+      callSessions: [
+        { callSessionId: 'rcall_1', rideId: 'rd_1', maskedNumber: '+910000000000', provider: 'stub-masked-call' },
+      ],
+      safety: {
+        latestSos: { eventId: 'rsos_1', status: 'open', locationAvailable: true },
+      },
+      rating: 5,
+      ratingComment: 'Great driver',
+      ratingTags: ['smooth'],
+    });
+    const { token } = await h.service.createShareLink(
+      { companyId: 'comp_a', customerId: 'cust_1' },
+      'rd_1',
+      { now: NOW, env: ENV },
+    );
+    const tracking = await h.service.getTracking(token, { now: NOW, env: ENV });
+    expect(tracking).toMatchObject({
+      rideId: 'rd_1',
+      status: 'in_progress',
+      driver: { riderId: 'rider_1', displayName: 'Ravi Kumar' },
+    });
+    const serialized = JSON.stringify(tracking);
+    for (const secret of [
+      '9876543210',
+      'rmsg_1',
+      'rcall_1',
+      'rsos_1',
+      'chatMessages',
+      'callSessions',
+      'safety',
+      'ratingComment',
+      'Great driver',
+      'smooth',
+      'hash-secret',
+      'fareSnapshot',
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+    expect(tracking.fare).toBeUndefined();
+    expect(tracking.pickupOtpHash).toBeUndefined();
+  });
+
   it('rejects tampered, expired, mismatched and revoked tracking tokens', async () => {
     const h = buildHarness();
     await seedRide(h);

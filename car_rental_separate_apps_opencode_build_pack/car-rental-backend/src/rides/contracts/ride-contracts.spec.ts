@@ -34,9 +34,9 @@ import {
 } from '../security/ride-rbac.matrix';
 
 describe('rides API contract manifest (Phase 0 lock)', () => {
-  it('locks 70 unique operations with unique method+path pairs', () => {
-    expect(RIDE_ROUTE_COUNT).toBe(70);
-    expect(RIDE_ROUTES).toHaveLength(70);
+  it('locks 83 unique operations with unique method+path pairs', () => {
+    expect(RIDE_ROUTE_COUNT).toBe(83);
+    expect(RIDE_ROUTES).toHaveLength(83);
     const ids = RIDE_ROUTES.map((r) => r.operationId);
     expect(new Set(ids).size).toBe(ids.length);
     const pairs = RIDE_ROUTES.map((r) => `${r.method} ${r.path}`);
@@ -67,6 +67,13 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['GET', '/api/v1/public/rides/track/{token}'],
       ['POST', '/api/v1/portal/rides'],
       ['POST', '/api/v1/portal/rides/{id}/cancel'],
+      ['POST', '/api/v1/portal/rides/{id}/rate'],
+      ['GET', '/api/v1/portal/rides/preferences'],
+      ['PATCH', '/api/v1/portal/rides/preferences'],
+      ['GET', '/api/v1/portal/rides/{id}/chat'],
+      ['POST', '/api/v1/portal/rides/{id}/chat'],
+      ['POST', '/api/v1/portal/rides/{id}/call-session'],
+      ['POST', '/api/v1/portal/rides/{id}/sos'],
       ['POST', '/api/v1/portal/rides/{id}/payment/order'],
       ['GET', '/api/v1/portal/rides/{id}/payment'],
       ['GET', '/api/v1/portal/rides/{id}/receipt'],
@@ -88,6 +95,11 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['GET', '/api/v1/rider/rides/ledger'],
       ['GET', '/api/v1/rider/rides/linked-account'],
       ['POST', '/api/v1/rider/rides/linked-account'],
+      ['GET', '/api/v1/rider/rides/{id}/chat'],
+      ['POST', '/api/v1/rider/rides/{id}/chat'],
+      ['POST', '/api/v1/rider/rides/{id}/call-session'],
+      ['POST', '/api/v1/rider/rides/{id}/sos'],
+      ['POST', '/api/v1/rider/rides/{id}/smooth-driver-signals'],
       ['GET', '/api/v1/rider/rides/penalties'],
       ['POST', '/api/v1/rider/rides/penalties/{id}/appeal'],
       ['GET', '/api/v1/admin/rides/zones'],
@@ -111,6 +123,8 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['GET', '/api/v1/admin/rides/riders/{riderId}/linked-account'],
       ['GET', '/api/v1/admin/rides/penalties'],
       ['POST', '/api/v1/admin/rides/penalties/{id}/resolve'],
+      ['GET', '/api/v1/admin/rides/sos'],
+      ['PATCH', '/api/v1/admin/rides/sos/{id}'],
       ['POST', '/api/v1/admin/rides/{id}/reassign'],
       ['POST', '/api/v1/admin/rides/{id}/cancel'],
       ['POST', '/webhook/rides/payment'],
@@ -130,6 +144,10 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['POST', '/api/v1/portal/rides'],
       ['POST', '/api/v1/portal/rides/{id}/cancel'],
       ['POST', '/api/v1/portal/rides/{id}/rate'],
+      ['PATCH', '/api/v1/portal/rides/preferences'],
+      ['POST', '/api/v1/portal/rides/{id}/chat'],
+      ['POST', '/api/v1/portal/rides/{id}/call-session'],
+      ['POST', '/api/v1/portal/rides/{id}/sos'],
       ['POST', '/api/v1/portal/rides/{id}/dispute'],
       ['POST', '/api/v1/portal/rides/{id}/share-link'],
       ['POST', '/api/v1/portal/rides/{id}/payment/order'],
@@ -145,6 +163,10 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['POST', '/api/v1/rider/rides/{id}/payment-qr'],
       ['POST', '/api/v1/rider/rides/{id}/cash-collected'],
       ['POST', '/api/v1/rider/rides/{id}/cancel'],
+      ['POST', '/api/v1/rider/rides/{id}/chat'],
+      ['POST', '/api/v1/rider/rides/{id}/call-session'],
+      ['POST', '/api/v1/rider/rides/{id}/sos'],
+      ['POST', '/api/v1/rider/rides/{id}/smooth-driver-signals'],
       ['POST', '/api/v1/rider/rides/linked-account'],
       ['POST', '/api/v1/rider/rides/penalties/{id}/appeal'],
       ['POST', '/api/v1/admin/rides/zones'],
@@ -159,6 +181,7 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['PATCH', '/api/v1/admin/rides/riders/{riderId}/compliance'],
       ['POST', '/api/v1/admin/rides/riders/{riderId}/ledger-adjustments'],
       ['POST', '/api/v1/admin/rides/penalties/{id}/resolve'],
+      ['PATCH', '/api/v1/admin/rides/sos/{id}'],
       ['POST', '/api/v1/admin/rides/{id}/reassign'],
       ['POST', '/api/v1/admin/rides/{id}/cancel'],
     ];

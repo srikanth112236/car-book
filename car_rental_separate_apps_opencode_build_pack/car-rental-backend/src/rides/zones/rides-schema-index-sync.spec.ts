@@ -11,6 +11,8 @@ import { RideWebhookEventSchema } from '../webhooks/schemas/ride-webhook-event.s
 import { RideDailyCounterSchema } from '../finance/schemas/ride-daily-counter.schema';
 import { MobilityLedgerEntrySchema } from '../finance/schemas/mobility-ledger-entry.schema';
 import { RideDisputeSchema } from '../disputes/schemas/ride-dispute.schema';
+import { RideSafetyEventSchema } from '../safety/schemas/ride-safety-event.schema';
+import { RideCustomerPreferenceSchema } from '../safety/schemas/ride-customer-preference.schema';
 import { RiderLinkedAccountSchema } from '../finance/schemas/rider-linked-account.schema';
 import { RideSettlementTransferSchema } from '../finance/schemas/ride-settlement-transfer.schema';
 import { RideSettlementProviderEntrySchema } from '../finance/schemas/ride-settlement-provider-entry.schema';
@@ -106,6 +108,14 @@ describe('rides mongoose schema index sync with manifest (Phase 1.1)', () => {
 
   it('RideDispute schema uses collection ride_disputes with manifest indexes', () => {
     assertSchemaMatchesManifest(RideDisputeSchema, 'ride_disputes');
+  });
+
+  it('RideSafetyEvent schema uses collection ride_safety_events with manifest indexes (Phase 6.5)', () => {
+    assertSchemaMatchesManifest(RideSafetyEventSchema, 'ride_safety_events');
+  });
+
+  it('RideCustomerPreference schema uses collection ride_customer_preferences with manifest index (Phase 6.5)', () => {
+    assertSchemaMatchesManifest(RideCustomerPreferenceSchema, 'ride_customer_preferences');
   });
 
   it('RiderLinkedAccount schema uses collection rider_linked_accounts with manifest indexes', () => {

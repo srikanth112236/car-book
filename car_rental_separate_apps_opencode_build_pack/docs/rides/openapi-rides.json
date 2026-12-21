@@ -1307,7 +1307,8 @@
           "rides-customer"
         ],
         "operationId": "ridesCustomerRate",
-        "summary": "Rate a completed ride",
+        "summary": "Rate and review a completed ride (one rating per ride; updates rider aggregate)",
+        "description": "Phase 6.5: rating 1..5 + optional comment/tags (up to 10 normalized tags); only completed/closed owned rides; duplicate rating -> 409 RIDE_INVALID_TRANSITION RIDE_ALREADY_RATED; audited without comment text.",
         "x-auth-namespace": "customerBearer",
         "x-idempotency": "required",
         "parameters": [
@@ -1450,6 +1451,880 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RideRateRequestDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/rides/preferences": {
+      "get": {
+        "tags": [
+          "rides-customer"
+        ],
+        "operationId": "ridesCustomerPreferencesGet",
+        "summary": "Get minimal passenger ride preferences profile (stored for later)",
+        "description": "Phase 6.5: optional quiet/AC/extra-luggage flags stored for later; not applied to matching, pricing or dispatch.",
+        "x-auth-namespace": "customerBearer",
+        "x-idempotency": "none",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RidePreferencesDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "rides-customer"
+        ],
+        "operationId": "ridesCustomerPreferencesUpdate",
+        "summary": "Update minimal passenger ride preferences profile (audited)",
+        "description": "Boolean flags or normalized tags quiet|ac|extra_luggage; stored for later only (disclosure returned; no quote/dispatch effect).",
+        "x-auth-namespace": "customerBearer",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RidePreferencesDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RidePreferencesUpdateDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/rides/{id}/chat": {
+      "get": {
+        "tags": [
+          "rides-customer"
+        ],
+        "operationId": "ridesCustomerChatThreadGet",
+        "summary": "Get masked ride chat thread (newest capped window, no raw phone numbers)",
+        "description": "Phase 6.5: embedded capped thread on the ride; customer owner only; drops internal sender ids/phone numbers.",
+        "x-auth-namespace": "customerBearer",
+        "x-idempotency": "none",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideChatThreadDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "rides-customer"
+        ],
+        "operationId": "ridesCustomerChatMessageSend",
+        "summary": "Send a masked in-app chat message on an active ride",
+        "description": "Phase 6.5: allowed while assigned/active (driver_assigned..payment_pending); text <=1000, quickReply <=80; capped 100 messages; 409 RIDE_INVALID_TRANSITION RIDE_CHAT_CLOSED; no phone/raw PII stored or audited.",
+        "x-auth-namespace": "customerBearer",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideChatMessageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideChatMessageRequestDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/rides/{id}/call-session": {
+      "post": {
+        "tags": [
+          "rides-customer"
+        ],
+        "operationId": "ridesCustomerCallSessionCreate",
+        "summary": "Create a masked call session returning only a relay number (provider fail-closed)",
+        "description": "Phase 6.5: provider via RIDES_MASKED_CALL_PROVIDER (fallback DELIVERY_MASKED_CALL_PROVIDER): none default fails closed 503 RIDE_PROVIDER_NOT_CONFIGURED; stub non-prod only returns labelled non-dialable placeholder; carrier live adapter not implemented; raw phone numbers never pass the port.",
+        "x-auth-namespace": "customerBearer",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideCallSessionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideCallSessionRequestDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/rides/{id}/sos": {
+      "post": {
+        "tags": [
+          "rides-customer"
+        ],
+        "operationId": "ridesCustomerSosRaise",
+        "summary": "One-tap SOS for an active ride with honest location snapshot to ops",
+        "description": "Phase 6.5: safety-first alert row on ride_safety_events (reported device GPS + assigned-rider server availability when available; unavailable/stale/mock labelled honestly); ops queue GET/PATCH /admin/rides/sos; audited rides.safety.sos_raised.",
+        "x-auth-namespace": "customerBearer",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideSafetyEventDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideSosRequestDto"
               }
             }
           }
@@ -1619,6 +2494,7 @@
         ],
         "operationId": "ridesCustomerShareLink",
         "summary": "Create an expiring live trip share link (no app needed)",
+        "description": "Phase 6.5 security review: reused Phase 2.5 ride-scoped HMAC token (hash-only storage, expiry/revoke checks, safe public tracking read model with no fare/OTP/PII/chat/SOS access).",
         "x-auth-namespace": "customerBearer",
         "x-idempotency": "required",
         "parameters": [
@@ -4520,6 +5396,764 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RideCancelRequestDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rider/rides/{id}/chat": {
+      "get": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderChatThreadGet",
+        "summary": "Get masked ride chat thread for assigned driver (no raw phone numbers)",
+        "description": "Phase 6.5: assigned rider only; embedded capped thread on the ride; internal sender ids/phone numbers never returned.",
+        "x-auth-namespace": "riderBearer",
+        "x-idempotency": "none",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideChatThreadDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderChatMessageSend",
+        "summary": "Send a masked in-app chat message for an active assigned ride",
+        "description": "Phase 6.5: assigned rider only; allowed while driver_assigned..payment_pending; text <=1000/quickReply <=80; capped 100; 409 RIDE_INVALID_TRANSITION RIDE_CHAT_CLOSED; audited without content/phones.",
+        "x-auth-namespace": "riderBearer",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideChatMessageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideChatMessageRequestDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rider/rides/{id}/call-session": {
+      "post": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderCallSessionCreate",
+        "summary": "Create a masked call session returning only a relay number (provider fail-closed)",
+        "description": "Phase 6.5: same masked-call provider gates as customer call session; relay number only; dev stub non-dialable; carrier live adapter not implemented; prod stub fails closed 503.",
+        "x-auth-namespace": "riderBearer",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideCallSessionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideCallSessionRequestDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rider/rides/{id}/sos": {
+      "post": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderSosRaise",
+        "summary": "One-tap rider SOS for an active assigned ride with honest location snapshot to ops",
+        "description": "Phase 6.5: reported device GPS plus actor rider availability snapshot when available; alert row on ride_safety_events; ops queue GET/PATCH /admin/rides/sos; audited without raw PII.",
+        "x-auth-namespace": "riderBearer",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideSafetyEventDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideSosRequestDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rider/rides/{id}/smooth-driver-signals": {
+      "post": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderSmoothDriverSignalIngest",
+        "summary": "Ingest capped smooth-driver driving signals (stored only; no enforcement yet)",
+        "description": "Phase 6.5: assigned rider; signals harsh_brake|harsh_acceleration|sharp_turn|speeding|smooth with occurredAt/speed/magnitude; deterministic signalId dedupe; capped 100 on ride; NO penalty/rating/dispatch enforcement (enforcement:\"none\").",
+        "x-auth-namespace": "riderBearer",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideSmoothDriverSignalAckDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideSmoothDriverSignalRequestDto"
               }
             }
           }
@@ -9550,6 +11184,334 @@
         }
       }
     },
+    "/api/v1/admin/rides/sos": {
+      "get": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminSosList",
+        "summary": "List tenant SOS safety alerts with honest location snapshots",
+        "description": "Phase 6.5: rides.ops.manage + RIDES_ENABLED; tenant-scoped filters status open|acknowledged|resolved and rideId; newest first; no raw phone numbers.",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "none",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "open",
+                "acknowledged",
+                "resolved"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RideSafetyEventDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/rides/sos/{id}": {
+      "patch": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminSosUpdate",
+        "summary": "Acknowledge or resolve an SOS alert (audited, idempotent)",
+        "description": "Phase 6.5: rides.ops.manage + RIDES_ENABLED; open -> acknowledged|resolved, acknowledged -> resolved; resolved immutable 409 RIDE_INVALID_TRANSITION SOS_ALREADY_RESOLVED; audited rides.safety_event.acknowledged|resolved; mirrors latest status on ride.safety when matching.",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideSafetyEventDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideSafetyEventUpdateDto"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/rides/{id}/reassign": {
       "post": {
         "tags": [
@@ -9868,7 +11830,7 @@
         ],
         "operationId": "ridesAdminRideDetail",
         "summary": "Ride detail: timeline, offers, financial snapshot, ledger entries, payment/settlement refs",
-        "description": "Registered after literal admin paths so /zones, /rate-cards, /live, /settlements, /disputes, /penalties, /riders resolve first.",
+        "description": "Registered after literal admin paths so /zones, /rate-cards, /live, /settlements, /disputes, /sos, /penalties, /riders resolve first.",
         "x-auth-namespace": "bearerAuth",
         "x-idempotency": "none",
         "parameters": [
@@ -11443,6 +13405,26 @@
           "cancelledAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "rating": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "ratedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ratingComment": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "ratingTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 10
           }
         },
         "required": [
@@ -11559,6 +13541,342 @@
         "required": [
           "rating"
         ],
+        "additionalProperties": false
+      },
+      "RideChatMessageRequestDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "quickReply": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "RideChatMessageDto": {
+        "type": "object",
+        "properties": {
+          "messageId": {
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string"
+          },
+          "senderRole": {
+            "enum": [
+              "customer",
+              "rider",
+              "support",
+              "system"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "quickReply": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "messageId",
+          "rideId",
+          "senderRole",
+          "text",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "RideChatThreadDto": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/RideChatMessageDto"
+            },
+            "type": "array",
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "additionalProperties": false
+      },
+      "RideCallSessionRequestDto": {
+        "type": "object",
+        "properties": {
+          "purpose": {
+            "enum": [
+              "pickup",
+              "drop",
+              "support"
+            ],
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideCallSessionDto": {
+        "type": "object",
+        "properties": {
+          "callSessionId": {
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string"
+          },
+          "actorRole": {
+            "enum": [
+              "customer",
+              "rider"
+            ],
+            "type": "string"
+          },
+          "purpose": {
+            "enum": [
+              "pickup",
+              "drop",
+              "support"
+            ],
+            "type": "string"
+          },
+          "maskedNumber": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "provider": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "devMode": {
+            "type": "boolean"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "disclosure": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "callSessionId",
+          "rideId",
+          "actorRole",
+          "purpose",
+          "maskedNumber",
+          "provider",
+          "devMode",
+          "live",
+          "disclosure",
+          "expiresAt",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "RideSosRequestDto": {
+        "type": "object",
+        "properties": {
+          "lat": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "lng": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "accuracyM": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 5000
+          },
+          "capturedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideSafetyEventDto": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "sos"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "acknowledged",
+              "resolved"
+            ],
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "actorRole": {
+            "enum": [
+              "customer",
+              "rider",
+              "ops",
+              "system"
+            ],
+            "type": "string"
+          },
+          "rideStatus": {
+            "type": "string"
+          },
+          "locationSnapshot": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "resolutionNote": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "acknowledgedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "acknowledgedBy": {
+            "type": "string"
+          },
+          "resolvedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolvedBy": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "eventId",
+          "rideId",
+          "type",
+          "status",
+          "priority",
+          "actorRole",
+          "locationSnapshot"
+        ],
+        "additionalProperties": false
+      },
+      "RidePreferencesDto": {
+        "type": "object",
+        "properties": {
+          "quietRide": {
+            "type": "boolean"
+          },
+          "acPreferred": {
+            "type": "boolean"
+          },
+          "extraLuggage": {
+            "type": "boolean"
+          },
+          "tags": {
+            "items": {
+              "enum": [
+                "quiet",
+                "ac",
+                "extra_luggage"
+              ],
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 3
+          },
+          "disclosure": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "quietRide",
+          "acPreferred",
+          "extraLuggage",
+          "tags",
+          "disclosure"
+        ],
+        "additionalProperties": false
+      },
+      "RidePreferencesUpdateDto": {
+        "type": "object",
+        "properties": {
+          "quietRide": {
+            "type": "boolean"
+          },
+          "acPreferred": {
+            "type": "boolean"
+          },
+          "extraLuggage": {
+            "type": "boolean"
+          },
+          "tags": {
+            "items": {
+              "enum": [
+                "quiet",
+                "ac",
+                "extra_luggage"
+              ],
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 3
+          }
+        },
         "additionalProperties": false
       },
       "RideDisputeRequestDto": {
@@ -13396,6 +15714,105 @@
         ],
         "additionalProperties": false
       },
+      "RideSmoothDriverSignalItemDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "enum": [
+              "harsh_brake",
+              "harsh_acceleration",
+              "sharp_turn",
+              "speeding",
+              "smooth"
+            ],
+            "type": "string"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "speedKmh": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 300
+          },
+          "magnitude": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "type",
+          "occurredAt"
+        ],
+        "additionalProperties": false
+      },
+      "RideSmoothDriverSignalRequestDto": {
+        "type": "object",
+        "properties": {
+          "signals": {
+            "items": {
+              "$ref": "#/components/schemas/RideSmoothDriverSignalItemDto"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1
+          }
+        },
+        "required": [
+          "signals"
+        ],
+        "additionalProperties": false
+      },
+      "RideSmoothDriverSignalAckDto": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "rideId": {
+            "type": "string"
+          },
+          "acceptedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "receivedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "duplicateCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "storedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "enforcement": {
+            "enum": [
+              "none"
+            ],
+            "type": "string"
+          },
+          "disclosure": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "ok",
+          "rideId",
+          "acceptedCount",
+          "receivedCount",
+          "duplicateCount",
+          "storedCount",
+          "enforcement",
+          "disclosure"
+        ],
+        "additionalProperties": false
+      },
       "RideZoneDto": {
         "type": "object",
         "properties": {
@@ -14819,6 +17236,20 @@
           },
           "settlement": {
             "$ref": "#/components/schemas/RideSettlementTransferDto"
+          },
+          "safety": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "smoothDriverSignals": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "smoothDriverSummary": {
+            "type": "object",
+            "additionalProperties": true
           }
         },
         "required": [
@@ -14844,6 +17275,53 @@
         },
         "required": [
           "reason"
+        ],
+        "additionalProperties": false
+      },
+      "RideSosQueueQueryDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "enum": [
+              "open",
+              "acknowledged",
+              "resolved"
+            ],
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideSafetyEventUpdateDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "enum": [
+              "acknowledged",
+              "resolved"
+            ],
+            "type": "string"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "status"
         ],
         "additionalProperties": false
       },

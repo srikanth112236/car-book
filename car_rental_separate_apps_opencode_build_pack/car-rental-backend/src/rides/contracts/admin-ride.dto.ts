@@ -467,6 +467,15 @@ export class RideDetailDto {
 
   @ApiPropertyOptional({ type: RideSettlementTransferDto })
   @IsOptional() @ValidateNested() @Type(() => RideSettlementTransferDto) settlement?: RideSettlementTransferDto;
+
+  @ApiPropertyOptional({ type: Object, description: 'Latest SOS/safety mirror snapshot (Phase 6.5)' })
+  @IsOptional() @IsObject() safety?: Record<string, any>;
+
+  @ApiPropertyOptional({ type: [Object], description: 'Stored smooth-driver signals (no enforcement yet)' })
+  @IsOptional() @IsArray() smoothDriverSignals?: Record<string, any>[];
+
+  @ApiPropertyOptional({ type: Object, description: 'Smooth-driver signal summary (no enforcement yet)' })
+  @IsOptional() @IsObject() smoothDriverSummary?: Record<string, any>;
 }
 
 export class RideReassignDto {
@@ -482,6 +491,28 @@ export class RideReassignDto {
 // ---------------------------------------------------------------------------
 
 /** Raw gateway payload; verified over raw body before parsing (schema is open object). */
+// ---------------------------------------------------------------------------
+// SOS ops queue (Phase 6.5)
+// ---------------------------------------------------------------------------
+
+export class RideSosQueueQueryDto {
+  @ApiPropertyOptional({ enum: ['open', 'acknowledged', 'resolved'] })
+  @IsOptional() @IsString() @IsIn(['open', 'acknowledged', 'resolved']) status?: string;
+  @ApiPropertyOptional({ maxLength: 120 })
+  @IsOptional() @IsString() @MaxLength(120) rideId?: string;
+  @ApiPropertyOptional({ minimum: 1 })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
+  @ApiPropertyOptional({ minimum: 1, maximum: 200 })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
+}
+
+export class RideSafetyEventUpdateDto {
+  @ApiProperty({ enum: ['acknowledged', 'resolved'] })
+  @IsString() @IsIn(['acknowledged', 'resolved']) status: string;
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional() @IsString() @MaxLength(500) note?: string;
+}
+
 export class RidePaymentWebhookDto {
   @ApiPropertyOptional() @IsOptional() @IsString() event?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() eventId?: string;

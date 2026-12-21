@@ -82,7 +82,7 @@ export class Ride {
   @Prop({ type: Object, default: {} }) fareFinalization: Record<string, any>;
   @Prop({ type: Object, default: {} }) tracking: Record<string, any>;
 
-  // Cancellation / refund / dispute / rating
+  // Cancellation / refund / dispute / rating / safety feedback (Phase 6.5)
   @Prop({ type: Object, default: {} }) cancellation: Record<string, any>;
   @Prop({ type: Object, default: {} }) refund: Record<string, any>;
   @Prop({ type: Object }) dispute?: Record<string, any>;
@@ -90,6 +90,11 @@ export class Ride {
   @Prop({ type: Date }) ratedAt?: Date;
   @Prop() ratingComment?: string;
   @Prop({ type: [String], default: [] }) ratingTags: string[];
+  @Prop({ type: [Object], default: [] }) chatMessages: Record<string, any>[];
+  @Prop({ type: [Object], default: [] }) callSessions: Record<string, any>[];
+  @Prop({ type: Object, default: {} }) safety: Record<string, any>;
+  @Prop({ type: [Object], default: [] }) smoothDriverSignals: Record<string, any>[];
+  @Prop({ type: Object, default: {} }) smoothDriverSummary: Record<string, any>;
 
   // Lifecycle evidence
   @Prop({ type: [Object], default: [] }) timeline: RideTimelineEntry[];

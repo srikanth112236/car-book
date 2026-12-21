@@ -242,6 +242,12 @@ export class RideDto {
   @ApiPropertyOptional() @IsOptional() @IsDateString() arrivedDropAt?: string;
   @ApiPropertyOptional() @IsOptional() @IsDateString() completedAt?: string;
   @ApiPropertyOptional() @IsOptional() @IsDateString() cancelledAt?: string;
+  @ApiPropertyOptional({ minimum: 1, maximum: 5, description: 'Customer rating after ride completion (Phase 6.5)' })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(5) rating?: number;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() ratedAt?: string;
+  @ApiPropertyOptional({ maxLength: 500 }) @IsOptional() @IsString() @MaxLength(500) ratingComment?: string;
+  @ApiPropertyOptional({ type: [String], description: 'Normalized rating tags' })
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) ratingTags?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -282,6 +288,107 @@ export class RideRateRequestDto {
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) tags?: string[];
   @ApiPropertyOptional({ maxLength: 500 })
   @IsOptional() @IsString() @MaxLength(500) comment?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Phase 6.5 safety: masked chat/call, SOS, preferences
+// ---------------------------------------------------------------------------
+
+export class RideChatMessageRequestDto {
+  @ApiProperty({ minLength: 1, maxLength: 1000 })
+  @IsString() @Length(1, 1000) text: string;
+  @ApiPropertyOptional({ maxLength: 80 })
+  @IsOptional() @IsString() @MaxLength(80) quickReply?: string;
+}
+
+export class RideChatMessageDto {
+  @ApiProperty() @IsString() messageId: string;
+  @ApiProperty() @IsString() rideId: string;
+  @ApiProperty({ enum: ['customer', 'rider', 'support', 'system'] })
+  @IsString() @IsIn(['customer', 'rider', 'support', 'system']) senderRole: string;
+  @ApiProperty({ maxLength: 1000 }) @IsString() @MaxLength(1000) text: string;
+  @ApiPropertyOptional({ maxLength: 80 }) @IsOptional() @IsString() @MaxLength(80) quickReply?: string;
+  @ApiProperty() @IsDateString() createdAt: string;
+}
+
+export class RideChatThreadDto {
+  @ApiProperty({ type: [RideChatMessageDto] })
+  @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => RideChatMessageDto)
+  messages: RideChatMessageDto[];
+}
+
+export class RideCallSessionRequestDto {
+  @ApiPropertyOptional({ enum: ['pickup', 'drop', 'support'], default: 'pickup' })
+  @IsOptional() @IsString() @IsIn(['pickup', 'drop', 'support']) purpose?: string;
+}
+
+export class RideCallSessionDto {
+  @ApiProperty() @IsString() callSessionId: string;
+  @ApiProperty() @IsString() rideId: string;
+  @ApiProperty({ enum: ['customer', 'rider'] })
+  @IsString() @IsIn(['customer', 'rider']) actorRole: string;
+  @ApiProperty({ enum: ['pickup', 'drop', 'support'] })
+  @IsString() @IsIn(['pickup', 'drop', 'support']) purpose: string;
+  @ApiProperty({ maxLength: 40 }) @IsString() @MaxLength(40) maskedNumber: string;
+  @ApiProperty({ maxLength: 80 }) @IsString() @MaxLength(80) provider: string;
+  @ApiProperty() @IsBoolean() devMode: boolean;
+  @ApiProperty() @IsBoolean() live: boolean;
+  @ApiProperty({ maxLength: 300 }) @IsString() @MaxLength(300) disclosure: string;
+  @ApiProperty() @IsDateString() expiresAt: string;
+  @ApiProperty() @IsDateString() createdAt: string;
+}
+
+export class RideSosRequestDto {
+  @ApiPropertyOptional({ minimum: -90, maximum: 90 })
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(-90) @Max(90) lat?: number;
+  @ApiPropertyOptional({ minimum: -180, maximum: 180 })
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(-180) @Max(180) lng?: number;
+  @ApiPropertyOptional({ minimum: 0, maximum: 5000 })
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(5000) accuracyM?: number;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() capturedAt?: string;
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional() @IsString() @MaxLength(500) note?: string;
+}
+
+export class RideSafetyEventDto {
+  @ApiProperty() @IsString() eventId: string;
+  @ApiProperty() @IsString() rideId: string;
+  @ApiProperty({ enum: ['sos'] }) @IsString() @IsIn(['sos']) type: string;
+  @ApiProperty({ enum: ['open', 'acknowledged', 'resolved'] })
+  @IsString() @IsIn(['open', 'acknowledged', 'resolved']) status: string;
+  @ApiProperty() @IsString() priority: string;
+  @ApiProperty({ enum: ['customer', 'rider', 'ops', 'system'] })
+  @IsString() @IsIn(['customer', 'rider', 'ops', 'system']) actorRole: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() rideStatus?: string;
+  @ApiProperty({ type: Object, description: 'Honest SOS location snapshot (reported/server/unavailable flags)' })
+  @IsObject() locationSnapshot: Record<string, any>;
+  @ApiPropertyOptional({ maxLength: 500 }) @IsOptional() @IsString() @MaxLength(500) note?: string;
+  @ApiPropertyOptional({ maxLength: 500 }) @IsOptional() @IsString() @MaxLength(500) resolutionNote?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() createdAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() acknowledgedAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() acknowledgedBy?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() resolvedAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() resolvedBy?: string;
+  @ApiPropertyOptional({ maxLength: 300 }) @IsOptional() @IsString() @MaxLength(300) message?: string;
+}
+
+export class RidePreferencesDto {
+  @ApiProperty() @IsBoolean() quietRide: boolean;
+  @ApiProperty() @IsBoolean() acPreferred: boolean;
+  @ApiProperty() @IsBoolean() extraLuggage: boolean;
+  @ApiProperty({ enum: ['quiet', 'ac', 'extra_luggage'], isArray: true })
+  @IsArray() @ArrayMaxSize(3) @IsIn(['quiet', 'ac', 'extra_luggage'], { each: true }) tags: string[];
+  @ApiProperty({ maxLength: 500 }) @IsString() @MaxLength(500) disclosure: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() updatedAt?: string;
+}
+
+export class RidePreferencesUpdateDto {
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() quietRide?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() acPreferred?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() extraLuggage?: boolean;
+  @ApiPropertyOptional({ enum: ['quiet', 'ac', 'extra_luggage'], isArray: true })
+  @IsOptional() @IsArray() @ArrayMaxSize(3) @IsIn(['quiet', 'ac', 'extra_luggage'], { each: true })
+  tags?: string[];
 }
 
 export class RideDisputeRequestDto {

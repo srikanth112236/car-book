@@ -238,6 +238,7 @@ export function toRideDto(rawRide: any, options: { now?: Date } = {}): Record<st
   const arrivedDropAt = iso(ride.arrivedDropAt);
   const completedAt = iso(ride.completedAt);
   const cancelledAt = iso(ride.cancelledAt);
+  const ratedAt = iso(ride.ratedAt);
   if (createdAt) dto.createdAt = createdAt;
   if (assignedAt) dto.assignedAt = assignedAt;
   if (arrivedPickupAt) dto.arrivedPickupAt = arrivedPickupAt;
@@ -245,6 +246,11 @@ export function toRideDto(rawRide: any, options: { now?: Date } = {}): Record<st
   if (arrivedDropAt) dto.arrivedDropAt = arrivedDropAt;
   if (completedAt) dto.completedAt = completedAt;
   if (cancelledAt) dto.cancelledAt = cancelledAt;
+  const rating = Number(ride.rating);
+  if (Number.isInteger(rating) && rating >= 1 && rating <= 5) dto.rating = rating;
+  if (ratedAt) dto.ratedAt = ratedAt;
+  if (ride.ratingComment) dto.ratingComment = String(ride.ratingComment);
+  if (Array.isArray(ride.ratingTags) && ride.ratingTags.length) dto.ratingTags = [...ride.ratingTags].map(String);
   return dto;
 }
 

@@ -6,13 +6,27 @@ import { validateSync, ValidationError } from 'class-validator';
 import {
   PageQueryDto,
   RideApiError,
+  RideCallSessionDto,
+  RideCallSessionRequestDto,
   RideCashCollectionConfirmDto,
+  RideChatMessageDto,
+  RideChatMessageRequestDto,
+  RideChatThreadDto,
   RideCreateRequestDto,
   RideDynamicQrDto,
   RideFareLineItemDto,
   RideGeoPointDto,
   RideOfferDto,
   RidePickupCompensationDto,
+  RidePreferencesDto,
+  RidePreferencesUpdateDto,
+  RideSafetyEventDto,
+  RideSafetyEventUpdateDto,
+  RideSmoothDriverSignalAckDto,
+  RideSmoothDriverSignalItemDto,
+  RideSmoothDriverSignalRequestDto,
+  RideSosQueueQueryDto,
+  RideSosRequestDto,
   RideWaitingMeterDto,
   RideOtpVerifyDto,
   RidePaymentFailureGuidanceDto,
@@ -592,6 +606,151 @@ describe('local rides DTO catalogue (Phase 0.3)', () => {
     expect((doc.components.schemas.RideDisputeDto as any).properties.evidenceSnapshot).toBeTruthy();
     expect((doc.components.schemas.RideDisputeDto as any).properties.evidenceSnapshotHash).toBeTruthy();
     expect((doc.components.schemas.RideDisputeDto as any).properties.resolutionSnapshot).toBeTruthy();
+  });
+
+  it('validates safety chat/call, SOS, preferences and smooth-signal DTOs (Phase 6.5)', () => {
+    expect(
+      propertyErrors(RideChatMessageRequestDto, { text: 'Hello', quickReply: 'At gate 2' }),
+    ).toEqual([]);
+    expect(
+      propertyErrors(RideChatMessageRequestDto, { text: '', quickReply: 'q'.repeat(81), extra: 1 }).sort(),
+    ).toEqual(['extra', 'quickReply', 'text'].sort());
+    const message = {
+      messageId: 'rmsg_0123456789abcdef01234567',
+      rideId: 'rd_1',
+      senderRole: 'rider',
+      text: 'Arriving now',
+      quickReply: 'On my way',
+      createdAt: new Date().toISOString(),
+    };
+    expect(propertyErrors(RideChatMessageDto, message)).toEqual([]);
+    expect(
+      propertyErrors(RideChatMessageDto, { ...message, senderRole: 'admin', createdAt: 'nope' }).sort(),
+    ).toEqual(['createdAt', 'senderRole'].sort());
+    expect(propertyErrors(RideChatThreadDto, { messages: [message] })).toEqual([]);
+    expect(propertyErrors(RideChatThreadDto, { messages: [{ ...message, senderRole: 'bad' }] })).toContain(
+      'messages.0.senderRole',
+    );
+
+    expect(propertyErrors(RideCallSessionRequestDto, { purpose: 'drop' })).toEqual([]);
+    expect(propertyErrors(RideCallSessionRequestDto, { purpose: 'other' })).toContain('purpose');
+    const call = {
+      callSessionId: 'rcall_0123456789abcdef01234567',
+      rideId: 'rd_1',
+      actorRole: 'customer',
+      purpose: 'pickup',
+      maskedNumber: '+910000000000',
+      provider: 'stub-masked-call',
+      devMode: true,
+      live: false,
+      disclosure: 'Dev masked-call stub.',
+      expiresAt: new Date(Date.now() + 900_000).toISOString(),
+      createdAt: new Date().toISOString(),
+    };
+    expect(propertyErrors(RideCallSessionDto, call)).toEqual([]);
+    expect(
+      propertyErrors(RideCallSessionDto, { ...call, actorRole: 'ops', devMode: 'yes', live: 1 }).sort(),
+    ).toEqual(['actorRole', 'devMode', 'live'].sort());
+
+    expect(
+      propertyErrors(RideSosRequestDto, {
+        lat: 17.44,
+        lng: 78.44,
+        accuracyM: 12,
+        capturedAt: new Date().toISOString(),
+        note: 'Need help',
+      }),
+    ).toEqual([]);
+    expect(propertyErrors(RideSosRequestDto, { lat: 91, lng: 78, accuracyM: 9999 }).sort()).toEqual(
+      ['accuracyM', 'lat'].sort(),
+    );
+    const safetyEvent = {
+      eventId: 'rsos_1',
+      rideId: 'rd_1',
+      type: 'sos',
+      status: 'open',
+      priority: 'critical',
+      actorRole: 'customer',
+      locationSnapshot: { available: true, source: 'reported', primary: { lat: 17.44, lng: 78.44 } },
+      createdAt: new Date().toISOString(),
+    };
+    expect(propertyErrors(RideSafetyEventDto, safetyEvent)).toEqual([]);
+    expect(
+      propertyErrors(RideSafetyEventDto, { ...safetyEvent, status: 'closed', actorRole: 'admin' }).sort(),
+    ).toEqual(['actorRole', 'status'].sort());
+    expect(propertyErrors(RideSosQueueQueryDto, { status: 'open', rideId: 'rd_1', page: 1, limit: 20 })).toEqual(
+      [],
+    );
+    expect(propertyErrors(RideSosQueueQueryDto, { status: 'bad', page: 0, limit: 500 }).sort()).toEqual(
+      ['limit', 'page', 'status'].sort(),
+    );
+    expect(propertyErrors(RideSafetyEventUpdateDto, { status: 'acknowledged', note: 'Calling customer' })).toEqual(
+      [],
+    );
+    expect(propertyErrors(RideSafetyEventUpdateDto, { status: 'open', note: 'x'.repeat(501) }).sort()).toEqual(
+      ['note', 'status'].sort(),
+    );
+
+    const preferences = {
+      quietRide: true,
+      acPreferred: false,
+      extraLuggage: true,
+      tags: ['quiet', 'extra_luggage'],
+      disclosure: 'Stored for later.',
+      updatedAt: new Date().toISOString(),
+    };
+    expect(propertyErrors(RidePreferencesDto, preferences)).toEqual([]);
+    expect(
+      propertyErrors(RidePreferencesDto, { ...preferences, quietRide: 'yes', tags: ['smoking'] }).sort(),
+    ).toEqual(['quietRide', 'tags'].sort());
+    expect(propertyErrors(RidePreferencesUpdateDto, { tags: ['quiet', 'ac'] })).toEqual([]);
+    expect(propertyErrors(RidePreferencesUpdateDto, { quietRide: 1, tags: ['ashtray'] }).sort()).toEqual(
+      ['quietRide', 'tags'].sort(),
+    );
+
+    const signal = {
+      type: 'harsh_brake',
+      occurredAt: new Date().toISOString(),
+      speedKmh: 45,
+      magnitude: 72,
+    };
+    expect(propertyErrors(RideSmoothDriverSignalItemDto, signal)).toEqual([]);
+    expect(
+      propertyErrors(RideSmoothDriverSignalItemDto, { ...signal, type: 'bogus', speedKmh: 500, magnitude: -1 }).sort(),
+    ).toEqual(['magnitude', 'speedKmh', 'type'].sort());
+    expect(propertyErrors(RideSmoothDriverSignalRequestDto, { signals: [signal] })).toEqual([]);
+    expect(propertyErrors(RideSmoothDriverSignalRequestDto, { signals: [] })).toContain('signals');
+    expect(
+      propertyErrors(RideSmoothDriverSignalRequestDto, { signals: Array(51).fill(signal) }),
+    ).toContain('signals');
+    const signalAck = {
+      ok: true,
+      rideId: 'rd_1',
+      acceptedCount: 1,
+      receivedCount: 1,
+      duplicateCount: 0,
+      storedCount: 1,
+      enforcement: 'none',
+      disclosure: 'Stored for future analysis only.',
+    };
+    expect(propertyErrors(RideSmoothDriverSignalAckDto, signalAck)).toEqual([]);
+    expect(
+      propertyErrors(RideSmoothDriverSignalAckDto, { ...signalAck, ok: 'yes', enforcement: 'penalty' }).sort(),
+    ).toEqual(['enforcement', 'ok'].sort());
+
+    const doc = buildRidesOpenApiDocument();
+    for (const schema of [
+      'RideChatThreadDto',
+      'RideChatMessageDto',
+      'RideCallSessionDto',
+      'RideSafetyEventDto',
+      'RidePreferencesDto',
+      'RideSmoothDriverSignalRequestDto',
+      'RideSmoothDriverSignalAckDto',
+    ]) {
+      expect(doc.components.schemas[schema]).toBeTruthy();
+    }
+    expect((doc.components.schemas.RideDto as any).properties.rating).toBeTruthy();
   });
 
   it('validates zone capability config, pagination and error envelope codes', () => {

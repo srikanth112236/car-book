@@ -513,6 +513,13 @@ export class RideOpsService {
       timeline: Array.isArray(ride.timeline) ? ride.timeline : [],
       events: Array.isArray(ride.events) ? ride.events : [],
       ledgerEntries: [],
+      ...(ride.safety && typeof ride.safety === 'object' ? { safety: ride.safety } : {}),
+      ...(Array.isArray(ride.smoothDriverSignals)
+        ? { smoothDriverSignals: ride.smoothDriverSignals }
+        : {}),
+      ...(ride.smoothDriverSummary && typeof ride.smoothDriverSummary === 'object'
+        ? { smoothDriverSummary: ride.smoothDriverSummary }
+        : {}),
       ...(settlement ? { settlement } : {}),
     };
   }
