@@ -16,6 +16,7 @@ import { evaluateRideRiderEligibility, type RideEligibilityCandidate, type RideE
 import { RidesPresenceService } from '../presence/rides-presence.service';
 import { buildRideEligibilityCandidateFromPresence } from '../presence/rides-presence.rules';
 import { RidesBackboneService } from '../backbone/rides-backbone.service';
+import { RidesMetricsService } from '../observability/rides-metrics.service';
 import type { RideVehicleClass } from '../contracts/ride-domain';
 import { buildRideTransitionSet, planRideTransition } from '../rides/ride-state';
 import {
@@ -341,6 +342,7 @@ export class RideDispatchService {
     @Optional() private readonly audit?: AuditLogService,
     @Optional() private readonly presence?: RidesPresenceService,
     @Optional() private readonly backbone?: RidesBackboneService,
+    @Optional() private readonly metrics?: RidesMetricsService,
   ) {}
 
   private async loadRide(input: RideDispatchInput): Promise<any | null> {
@@ -570,6 +572,20 @@ export class RideDispatchService {
         entityId: offerId,
         after: { status: 'sent', rideId, riderId: entry.riderId, wave: waveDef.wave, expiresAt: offerDoc.expiresAt.toISOString() },
       });
+    }
+    if (dispatchedOffers.length > 0) {
+      try {
+        this.metrics?.inc('rides_dispatch_offers_total', { event: 'sent' }, dispatchedOffers.length);
+        const rideCreatedAt = ride.createdAt ? new Date(String(ride.createdAt)) : null;
+        if (rideCreatedAt && Number.isFinite(rideCreatedAt.getTime())) {
+          this.metrics?.observe(
+            'rides_dispatch_time_to_first_offer_ms',
+            Math.max(0, now.getTime() - rideCreatedAt.getTime()),
+          );
+        }
+      } catch {
+        /* metrics are best-effort and never block dispatch */
+      }
     }
 
     const nextState: ParsedDispatchState = {

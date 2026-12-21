@@ -45,6 +45,7 @@ import { RideOffer, type RideOfferDocument } from './schemas/ride-offer.schema';
 import { RideAssignment, type RideAssignmentDocument } from './schemas/ride-assignment.schema';
 import { RideRiderLockService } from './ride-lock.service';
 import { RidesPresenceService } from '../presence/rides-presence.service';
+import { RidesMetricsService } from '../observability/rides-metrics.service';
 
 /**
  * Local Rides atomic offer acceptance (Phase 2.3).
@@ -148,6 +149,7 @@ export class RideAcceptService {
     @Optional() @InjectModel(RiderComplianceState.name) private readonly compliance?: Model<any>,
     @Optional() private readonly distance?: DeliveryDistanceService,
     @Optional() private readonly presence?: RidesPresenceService,
+    @Optional() private readonly metrics?: RidesMetricsService,
   ) {}
 
   private async writeAudit(entry: any): Promise<void> {
@@ -341,6 +343,19 @@ export class RideAcceptService {
 
       const result = outcome!;
       if (!result.replayed) {
+        try {
+          this.metrics?.inc('rides_dispatch_offers_total', { event: 'accepted' });
+          const createdAtRaw = result.ride?.createdAt ?? result.offer?.createdAt;
+          const createdAt = createdAtRaw ? new Date(String(createdAtRaw)) : null;
+          if (createdAt && Number.isFinite(createdAt.getTime())) {
+            this.metrics?.observe(
+              'rides_dispatch_time_to_assign_ms',
+              Math.max(0, now.getTime() - createdAt.getTime()),
+            );
+          }
+        } catch {
+          /* metrics are best-effort and never block acceptance */
+        }
         await this.writeAudit({
           companyId,
           actorId: riderId,
