@@ -25,6 +25,7 @@ import {
   RIDE_LINKED_ACCOUNT_METHODS,
   RIDE_LINKED_ACCOUNT_STATUSES,
   RIDE_PAYMENT_MODES,
+  RIDE_PAYOUT_SPEEDS,
   RIDE_VEHICLE_CLASSES,
 } from './ride-domain';
 
@@ -95,6 +96,13 @@ export class RidePaymentModeSelectDto {
 
   @ApiPropertyOptional()
   @IsOptional() @IsBoolean() confirmedCashReceived?: boolean;
+
+  @ApiPropertyOptional({
+    enum: [...RIDE_PAYOUT_SPEEDS],
+    description:
+      'Optional rider payout speed for online/company_qr: standard (gateway cycle T+1/T+2, free, default), same_day or instant (fee/free-instant policy applies; requires RIDES_INSTANT_PAYOUT_ENABLED and provider gates).',
+  })
+  @IsOptional() @IsString() @IsIn([...RIDE_PAYOUT_SPEEDS]) payoutSpeed?: string;
 }
 
 export class RidePaymentQrRequestDto {

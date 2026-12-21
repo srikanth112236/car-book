@@ -40,6 +40,12 @@ import { RideFinancialService } from './ride-financial.service';
 import { isOnlineOnlyPolicy } from '../compliance/rider-compliance.rules';
 import { RidePaymentIntentService, type RidePaymentIntentPhase } from './ride-payment-intent.service';
 import { RideSettlementTransferService } from './ride-settlement-transfer.service';
+import {
+  RIDE_PAYOUT_POLICY_INVALID,
+  assertRidePayoutSpeedAvailable,
+  isRidePayoutSpeed,
+  normalizeRidePayoutSpeed,
+} from './ride-payout-policy.rules';
 import { RidesPaymentProviderService } from './ride-payment-provider.service';
 import { RidesUpiQrProviderService } from './ride-upi-qr.provider';
 import { isRidePaymentQrExpired, resolveRidePaymentPollIntervalMs } from './ride-upi-qr.rules';
@@ -338,6 +344,8 @@ export function toRidePaymentStatusDto(
   }
   const paidAt = iso(payment.paidAt) ?? iso(ride?.paidAt) ?? iso(financial?.paidAt);
   if (paidAt) dto.paidAt = paidAt;
+  const payoutSpeedRaw = String(payment.payoutSpeed ?? '').trim().toLowerCase();
+  if (isRidePayoutSpeed(payoutSpeedRaw)) dto.payoutSpeed = payoutSpeedRaw;
   const stage = String(payment.phase ?? payment.paymentStage ?? '').trim();
   if (stage === 'prepaid' || stage === 'end_of_ride') dto.paymentStage = stage;
   else if (payment.prepaid === true) dto.paymentStage = 'prepaid';
@@ -1071,6 +1079,7 @@ export class RidePaymentService {
         duesPaise: args.duesPaise,
         paymentMode: input.mode,
         ...(paymentId ? { paymentId } : {}),
+        ...(isRidePayoutSpeed(payment.payoutSpeed) ? { payoutSpeed: payment.payoutSpeed } : {}),
         ride: result.ride,
         completionVerified: String(result.ride?.status ?? '').trim() === 'completed',
         actorId: input.actorId,
@@ -1121,6 +1130,7 @@ export class RidePaymentService {
     expectedPaise: number;
     paymentReference?: string;
     paymentId?: string;
+    payoutSpeed?: string;
     now: Date;
     env?: NodeJS.ProcessEnv;
     actorId: string;
@@ -1154,6 +1164,7 @@ export class RidePaymentService {
         duesPaise: Math.max(0, Math.trunc(Number(balance?.duesPaise) || 0)),
         paymentMode: args.mode,
         paymentId: paymentReference,
+        ...(isRidePayoutSpeed(args.payoutSpeed) ? { payoutSpeed: args.payoutSpeed } : {}),
         ride: args.ride,
         completionVerified: false,
         actorId: args.actorId,
@@ -1235,6 +1246,20 @@ export class RidePaymentService {
     const { companyId, riderId } = this.riderIdentity(rider);
     const rideId = clean(rideIdInput, 'rideId');
     const mode = normalizeRidePaymentMode(dto?.mode);
+    const requestedPayoutSpeed =
+      dto && (dto as any).payoutSpeed !== undefined && (dto as any).payoutSpeed !== null &&
+      String((dto as any).payoutSpeed).trim() !== ''
+        ? normalizeRidePayoutSpeed((dto as any).payoutSpeed)
+        : undefined;
+    if (mode === 'cash' && requestedPayoutSpeed && requestedPayoutSpeed !== 'standard') {
+      throw new BadRequestException({
+        code: RIDE_PAYOUT_POLICY_INVALID,
+        reasonCode: 'PAYOUT_SPEED_NOT_APPLICABLE_FOR_CASH',
+        message: 'Same-day/instant payout speed applies only to online or company_qr payments',
+        payoutSpeed: requestedPayoutSpeed,
+        mode,
+      });
+    }
     const now = normalizeNow(options.now);
     const env = options.env ?? process.env;
 
@@ -1432,6 +1457,14 @@ export class RidePaymentService {
       assertRidePaymentSettlementGate(mode, env);
       const existingPayment: Record<string, any> =
         ride.payment && typeof ride.payment === 'object' ? ride.payment : {};
+      const nextPayoutSpeed =
+        requestedPayoutSpeed ??
+        (existingPayment.mode === mode && isRidePayoutSpeed(existingPayment.payoutSpeed)
+          ? existingPayment.payoutSpeed
+          : 'standard');
+      if (nextPayoutSpeed !== 'standard') {
+        assertRidePayoutSpeedAvailable(nextPayoutSpeed, env);
+      }
       const phase: RidePaymentIntentPhase =
         existingPayment.phase === 'prepaid' || existingPayment.prepaid === true
           ? 'prepaid'
@@ -1451,6 +1484,10 @@ export class RidePaymentService {
       if (
         String(ride.paymentStatus ?? '').toLowerCase() === 'pending' &&
         resolvePaymentMode(ride) === mode &&
+        (existingPayment.mode !== mode ||
+          (isRidePayoutSpeed(existingPayment.payoutSpeed)
+            ? existingPayment.payoutSpeed
+            : 'standard') === nextPayoutSpeed) &&
         this.orderMatchesForReplay(existingOrder, mode, totalChargePaise, order.providerOrderId)
       ) {
         return toRidePaymentStatusDto(ride);
@@ -1460,6 +1497,7 @@ export class RidePaymentService {
         ...existingPayment,
         mode,
         status: 'pending',
+        payoutSpeed: nextPayoutSpeed,
         amountDuePaise: totalChargePaise,
         amountPaidPaise: 0,
         selectedAt:
@@ -1503,6 +1541,7 @@ export class RidePaymentService {
             riderId,
             mode,
             status: 'pending',
+            payoutSpeed: nextPayoutSpeed,
             amountDuePaise: totalChargePaise,
             paymentId: order.paymentId,
             ...(order.intentId ? { intentId: order.intentId } : {}),
@@ -2559,6 +2598,7 @@ export class RidePaymentService {
             expectedPaise: expected,
             paymentReference: storedPayment.paymentReference ?? input.providerPaymentId ?? input.paymentId,
             paymentId: storedPayment.paymentId,
+            ...(storedPayment.payoutSpeed ? { payoutSpeed: storedPayment.payoutSpeed } : {}),
             now,
             env,
             actorId,
@@ -2675,6 +2715,7 @@ export class RidePaymentService {
           expectedPaise: expected,
           paymentReference,
           paymentId: payment.paymentId,
+          ...(payment.payoutSpeed ? { payoutSpeed: payment.payoutSpeed } : {}),
           now,
           env,
           actorId,

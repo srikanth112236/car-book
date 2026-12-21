@@ -17,7 +17,6 @@ import {
   RIDE_COMMISSION_SLABS,
   RIDE_DUES_CAPS_PAISE,
   RIDE_ONLINE_POLICY,
-  RIDE_PAYOUT_POLICY_DEFAULTS,
   commissionSlabForRideNumber,
   istDayKey,
 } from '../contracts/ride-money.rules';
@@ -33,6 +32,15 @@ import { findManyLean, findOneLean } from '../rides/ride-store.utils';
 import { MobilityLedgerService } from './mobility-ledger.service';
 import { RideDailyCounter, type RideDailyCounterDocument } from './schemas/ride-daily-counter.schema';
 import { RideFinancial, type RideFinancialDocument } from './schemas/ride-financial.schema';
+import {
+  RideSettlementTransfer,
+  type RideSettlementTransferDocument,
+} from './schemas/ride-settlement-transfer.schema';
+import {
+  buildRidePayoutUxData,
+  isRideFreeInstantConsumedStatus,
+  resolveRideIstDayBounds,
+} from './ride-payout-policy.rules';
 
 /**
  * Local Rides rider finance summary + ledger feed + admin adjustments (Phase 3.6).
@@ -97,6 +105,8 @@ export class RideFinanceSummaryService {
     private readonly compliance: RideComplianceService,
     @Optional() @InjectModel(Rider.name) private readonly riders?: Model<any>,
     @Optional() private readonly audit?: AuditLogService,
+    @Optional() @InjectModel(RideSettlementTransfer.name)
+    private readonly transfers?: Model<RideSettlementTransferDocument>,
   ) {}
 
   private async writeAudit(entry: any): Promise<void> {
@@ -208,10 +218,39 @@ export class RideFinanceSummaryService {
       current: entry.slab === baseSlab.slab,
     }));
 
+    let freeInstantUsedToday = 0;
+    if (this.transfers && typeof this.transfers.find === 'function') {
+      const { start, end } = resolveRideIstDayBounds(now);
+      const transferRows = await findManyLean(
+        this.transfers,
+        {
+          companyId,
+          riderId,
+          payoutSpeed: 'instant',
+          freeInstantApplied: true,
+          createdAt: { $gte: start, $lt: end },
+        },
+        undefined,
+        { limit: 1000 },
+      );
+      freeInstantUsedToday = transferRows.filter((row: any) =>
+        isRideFreeInstantConsumedStatus(row?.status),
+      ).length;
+    }
+    const payablePaise = Math.max(0, Math.trunc(Number(balance.payablePaise) || 0));
+    const duesPaise = Math.max(0, Math.trunc(Number(balance.duesPaise) || 0));
+    const instantPayout = buildRidePayoutUxData({
+      payablePaise,
+      duesPaise,
+      onlineSharePct,
+      freeInstantUsedToday,
+      env,
+    });
+
     return {
       currency: 'INR',
-      payablePaise: Math.max(0, Math.trunc(Number(balance.payablePaise) || 0)),
-      duesPaise: Math.max(0, Math.trunc(Number(balance.duesPaise) || 0)),
+      payablePaise,
+      duesPaise,
       todayEarningsPaise,
       todayRideCount,
       todayCommissionPaise,
@@ -223,7 +262,7 @@ export class RideFinanceSummaryService {
       paymentPolicy: effectivePolicy,
       paymentPolicyLabel: ridePaymentPolicyLabel(effectivePolicy),
       duesCaps,
-      instantPayout: { ...RIDE_PAYOUT_POLICY_DEFAULTS },
+      instantPayout,
       commissionSlabs,
       onlinePolicy: {
         ...config,

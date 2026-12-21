@@ -605,6 +605,10 @@ export interface RideSettlementTransferLike {
   duesOffsetPaise?: number;
   platformSharePaise?: number;
   riderTransferPaise?: number;
+  payoutSpeed?: string;
+  payoutFeePaise?: number;
+  netPayoutPaise?: number;
+  freeInstantApplied?: boolean;
   failureReason?: string;
   releaseBlockedReason?: string;
   reversalError?: string;
@@ -705,10 +709,15 @@ export function deriveRideSettlementExceptions(input: {
     return (financialMap as Record<string, Record<string, any>>)[rideId];
   };
   const ledgerByTransfer = new Map<string, RideSettlementLedgerEntryLike>();
+  const feeLedgerByTransfer = new Map<string, RideSettlementLedgerEntryLike>();
   for (const entry of input.ledgerEntries ?? []) {
     if (!entry) continue;
-    if (entry.type !== 'settlement_payout') continue;
-    if (entry.referenceId) ledgerByTransfer.set(String(entry.referenceId), entry);
+    if (!entry.referenceId) continue;
+    if (entry.type === 'settlement_payout') {
+      ledgerByTransfer.set(String(entry.referenceId), entry);
+    } else if (entry.type === 'payout_fee') {
+      feeLedgerByTransfer.set(String(entry.referenceId), entry);
+    }
   }
   const exceptions: RideSettlementExceptionShape[] = [];
   const add = (
@@ -787,36 +796,86 @@ export function deriveRideSettlementExceptions(input: {
         { expectedPaise: paiseOf(financial.totalChargePaise), actualPaise: paiseOf(transfer.grossChargePaise) },
       );
     }
+    const expectedFee = paiseOf(transfer.payoutFeePaise);
+    const expectedNet =
+      transfer.netPayoutPaise !== undefined && transfer.netPayoutPaise !== null
+        ? paiseOf(transfer.netPayoutPaise)
+        : Math.max(0, expected - expectedFee);
+    if (expectedNet + expectedFee !== expected) {
+      add(
+        transfer,
+        'PAYOUT_AMOUNT_INCONSISTENT',
+        'high',
+        `Net payout ${expectedNet} + payout fee ${expectedFee} must equal rider transfer ${expected}`,
+        { expectedPaise: expected, actualPaise: expectedNet + expectedFee },
+      );
+    }
     if (input.ledgerEntries !== undefined) {
-      const entry = ledgerByTransfer.get(String(transfer.transferId));
-      if (status === 'paid' && expected > 0) {
-        if (!entry) {
-          add(
-            transfer,
-            'LEDGER_SETTLEMENT_PAYOUT_MISSING',
-            'high',
-            'Paid settlement transfer has no settlement_payout ledger entry',
-            { expectedPaise: expected, actualPaise: 0 },
-          );
-        } else {
-          const actual = Math.abs(Number(entry.amountPaise) || 0);
-          if (actual !== expected) {
+      const key = String(transfer.transferId);
+      const entry = ledgerByTransfer.get(key);
+      const feeEntry = feeLedgerByTransfer.get(key);
+      if (status === 'paid') {
+        if (expectedNet > 0) {
+          if (!entry) {
             add(
               transfer,
-              'LEDGER_SETTLEMENT_PAYOUT_MISMATCH',
+              'LEDGER_SETTLEMENT_PAYOUT_MISSING',
               'high',
-              `Settlement ledger debit ${actual} does not match rider transfer ${expected}`,
-              { expectedPaise: expected, actualPaise: actual },
+              'Paid settlement transfer has no settlement_payout ledger entry',
+              { expectedPaise: expectedNet, actualPaise: 0 },
             );
+          } else {
+            const actual = Math.abs(Number(entry.amountPaise) || 0);
+            if (actual !== expectedNet) {
+              add(
+                transfer,
+                'LEDGER_SETTLEMENT_PAYOUT_MISMATCH',
+                'high',
+                `Settlement ledger debit ${actual} does not match net rider payout ${expectedNet}`,
+                { expectedPaise: expectedNet, actualPaise: actual },
+              );
+            }
           }
         }
-      } else if (status !== 'paid' && entry) {
+        if (expectedFee > 0) {
+          if (!feeEntry) {
+            add(
+              transfer,
+              'LEDGER_PAYOUT_FEE_MISSING',
+              'high',
+              'Paid settlement transfer has no payout_fee ledger entry',
+              { expectedPaise: expectedFee, actualPaise: 0 },
+            );
+          } else {
+            const actualFee = Math.abs(Number(feeEntry.amountPaise) || 0);
+            if (actualFee !== expectedFee) {
+              add(
+                transfer,
+                'LEDGER_PAYOUT_FEE_MISMATCH',
+                'high',
+                `Payout fee ledger debit ${actualFee} does not match fee ${expectedFee}`,
+                { expectedPaise: expectedFee, actualPaise: actualFee },
+              );
+            }
+          }
+        } else if (feeEntry) {
+          add(
+            transfer,
+            'LEDGER_UNEXPECTED_PAYOUT_FEE',
+            'high',
+            'Paid settlement transfer has a payout_fee ledger entry when no fee applies',
+            { expectedPaise: 0, actualPaise: Math.abs(Number(feeEntry.amountPaise) || 0) },
+          );
+        }
+      } else if (entry || feeEntry) {
+        const actual =
+          Math.abs(Number(entry?.amountPaise) || 0) + Math.abs(Number(feeEntry?.amountPaise) || 0);
         add(
           transfer,
           'LEDGER_UNEXPECTED_SETTLEMENT_PAYOUT',
           'high',
-          'Non-paid settlement transfer has a settlement_payout ledger entry',
-          { expectedPaise: 0, actualPaise: Math.abs(Number(entry.amountPaise) || 0) },
+          'Non-paid settlement transfer has settlement ledger debits',
+          { expectedPaise: 0, actualPaise: actual },
         );
       }
     }
@@ -885,7 +944,13 @@ export function buildRideSettlementReconciliation(input: {
   if (input.ledgerEntries !== undefined) {
     const postedByTransfer = new Map<string, number>();
     for (const entry of input.ledgerEntries ?? []) {
-      if (!entry || entry.type !== 'settlement_payout' || !entry.referenceId) continue;
+      if (
+        !entry ||
+        (entry.type !== 'settlement_payout' && entry.type !== 'payout_fee') ||
+        !entry.referenceId
+      ) {
+        continue;
+      }
       const key = String(entry.referenceId);
       postedByTransfer.set(key, (postedByTransfer.get(key) ?? 0) + Math.abs(Number(entry.amountPaise) || 0));
     }

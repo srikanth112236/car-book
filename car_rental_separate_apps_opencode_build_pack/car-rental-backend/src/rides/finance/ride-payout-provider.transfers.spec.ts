@@ -294,6 +294,51 @@ describe('payout provider settlement transfers (Phase 5.3)', () => {
     expect(prod.body.reasonCode).toBe('PAYOUT_PROVIDER_NOT_CONFIGURED');
   });
 
+  it('passes the selected payout speed flags to provider create/release requests (Phase 5.4)', async () => {
+    const calls: Array<{ url: string; init: any }> = [];
+    const fetchImpl = jest.fn(async (url: string, init: any) => {
+      calls.push({ url, init });
+      if (url.endsWith('/release')) {
+        return response(200, { id: 'trf_1', status: 'processed', amount: 5535 });
+      }
+      return response(200, {
+        providerReference: 'trf_1',
+        status: 'created',
+        amount: 5535,
+        companyId: 'comp_a',
+        riderId: 'rider_1',
+      });
+    });
+    const service = new RidesPayoutProviderService({ fetchImpl });
+    await service.createTransfer({
+      ...transferCreateInput({ amountPaise: 5535, payoutSpeed: 'instant' }),
+    });
+    expect(calls[0].url).toBe('https://payouts.example.test/transfers');
+    expect(JSON.parse(calls[0].init.body)).toMatchObject({
+      amountPaise: 5535,
+      payoutSpeed: 'instant',
+      instant: true,
+      sameDay: false,
+      hold: true,
+    });
+    await service.releaseTransfer({
+      companyId: 'comp_a',
+      riderId: 'rider_1',
+      transferId: 'stf_123',
+      providerReference: 'trf_1',
+      idempotencyKey: 'rsplit_abc:release:1',
+      amountPaise: 5535,
+      payoutSpeed: 'instant',
+      env: HTTP_ENV,
+    });
+    expect(JSON.parse(calls[1].init.body)).toMatchObject({
+      amountPaise: 5535,
+      payoutSpeed: 'instant',
+      instant: true,
+      sameDay: false,
+    });
+  });
+
   it('dev adapter simulates transfers non-live and never reports paid', async () => {
     const adapter = new RidesDevPayoutAdapter();
     const created = await adapter.createTransfer({

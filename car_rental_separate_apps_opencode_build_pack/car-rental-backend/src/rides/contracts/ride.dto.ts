@@ -30,6 +30,7 @@ import {
 import {
   RIDE_PAYMENT_MODES,
   RIDE_PAYMENT_STATUSES,
+  RIDE_PAYOUT_SPEEDS,
   RIDE_STATUSES,
   RIDE_VEHICLE_CLASSES,
 } from './ride-domain';
@@ -405,6 +406,11 @@ export class RidePaymentStatusDto {
   @ApiPropertyOptional({ type: RideDynamicQrDto })
   @IsOptional() @ValidateNested() @Type(() => RideDynamicQrDto) qr?: RideDynamicQrDto;
   @ApiPropertyOptional() @IsOptional() @IsDateString() paidAt?: string;
+  @ApiPropertyOptional({
+    enum: [...RIDE_PAYOUT_SPEEDS],
+    description: 'Rider-selected payout speed for the ride settlement transfer (default standard).',
+  })
+  @IsOptional() @IsString() @IsIn([...RIDE_PAYOUT_SPEEDS]) payoutSpeed?: string;
   @ApiPropertyOptional({ enum: ['active', 'expired', 'paid', 'replaced'] })
   @IsOptional() @IsString() @IsIn(['active', 'expired', 'paid', 'replaced']) qrStatus?: string;
   @ApiPropertyOptional({

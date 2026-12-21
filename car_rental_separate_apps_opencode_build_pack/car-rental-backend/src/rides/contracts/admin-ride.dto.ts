@@ -24,6 +24,7 @@ import { RideDto } from './ride.dto';
 import { RiderLedgerEntryDto } from './rider-ride.dto';
 import {
   RIDE_PAYMENT_MODES,
+  RIDE_PAYOUT_SPEEDS,
   RIDE_SETTLEMENT_MODES,
   RIDE_VEHICLE_CLASSES,
 } from './ride-domain';
@@ -188,6 +189,11 @@ export class RideSettlementTransferDto {
   @ApiProperty() @Type(() => Number) @IsInt() @Min(0) riderTransferPaise: number;
   @ApiPropertyOptional({ enum: [...RIDE_SETTLEMENT_MODES] })
   @IsOptional() @IsString() @IsIn([...RIDE_SETTLEMENT_MODES]) settlementMode?: string;
+  @ApiPropertyOptional({ enum: [...RIDE_PAYOUT_SPEEDS] })
+  @IsOptional() @IsString() @IsIn([...RIDE_PAYOUT_SPEEDS]) payoutSpeed?: string;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) payoutFeePaise?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) netPayoutPaise?: number;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() freeInstantApplied?: boolean;
   @ApiProperty({ enum: [...SETTLEMENT_STATUSES] })
   @IsString() @IsIn([...SETTLEMENT_STATUSES]) status: string;
   @ApiPropertyOptional() @IsOptional() @IsString() providerReference?: string;

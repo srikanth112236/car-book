@@ -14,14 +14,21 @@ import { AuditLogService } from '../../common/audit/audit-log.service';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import {
   RIDE_PAYMENT_MODES,
+  RIDE_PAYOUT_SPEEDS,
   RIDE_SETTLEMENT_MODES,
   type RidePaymentMode,
+  type RidePayoutSpeed,
   type RideSettlementMode,
 } from '../contracts/ride-domain';
 import type {
   RideSettlementQueryDto,
   RideSettlementReconcileRequestDto,
 } from '../contracts/admin-ride.dto';
+import { RideComplianceService } from '../compliance/ride-compliance.service';
+import {
+  evaluateRideRollingOnlinePolicy,
+  resolveRideOnlinePolicyConfig,
+} from '../compliance/rider-compliance.rules';
 import { Ride } from '../rides/schemas/ride.schema';
 import {
   createDoc,
@@ -36,6 +43,15 @@ import { MobilityLedgerEntry } from './schemas/mobility-ledger-entry.schema';
 import { RideLinkedAccountService } from './ride-linked-account.service';
 import { RidesPayoutProviderService, payoutProviderUnavailable } from './ride-payout-provider';
 import { resolveRideSettlementMode } from './ride-payment.rules';
+import {
+  RIDE_PAYOUT_POLICY_INVALID,
+  evaluateRidePayoutSpeedQuote,
+  isRideFreeInstantConsumedStatus,
+  normalizeRidePayoutSpeed,
+  resolveRideIstDayBounds,
+  resolveRideProviderTransferPaise,
+  type RidePayoutSpeedQuote,
+} from './ride-payout-policy.rules';
 import {
   RIDE_SETTLEMENT_TRANSFER_INVALID,
   RIDE_SETTLEMENT_TRANSFER_NOT_FOUND,
@@ -91,6 +107,8 @@ export interface RideSettlementCaptureInput {
   duesPaise?: number;
   paymentMode?: RidePaymentMode | string;
   paymentId?: string;
+  /** Rider-selected payout speed (Phase 5.4); defaults to free `standard`. */
+  payoutSpeed?: RidePayoutSpeed | string | null;
   ride?: Record<string, any> | null;
   completionVerified?: boolean;
   dropOtpVerifiedAt?: Date | string | null;
@@ -227,6 +245,7 @@ export class RideSettlementTransferService {
     @Optional() @InjectModel(Ride.name) private readonly rides?: Model<any>,
     @Optional() @InjectModel(MobilityLedgerEntry.name) private readonly ledgerEntriesModel?: Model<any>,
     @Optional() private readonly audit?: AuditLogService,
+    @Optional() private readonly compliance?: RideComplianceService,
   ) {}
 
   private providerService(): RidesPayoutProviderService {
@@ -251,6 +270,10 @@ export class RideSettlementTransferService {
   toTransferDto(row: any): Record<string, any> {
     const mode = clean(row?.paymentMode);
     const settlementMode = clean(row?.settlementMode);
+    const payoutSpeedRaw = clean(row?.payoutSpeed).toLowerCase();
+    const payoutSpeed = (RIDE_PAYOUT_SPEEDS as readonly string[]).includes(payoutSpeedRaw)
+      ? payoutSpeedRaw
+      : 'standard';
     return {
       transferId: String(row?.transferId ?? ''),
       rideId: String(row?.rideId ?? ''),
@@ -265,9 +288,13 @@ export class RideSettlementTransferService {
       ...(settlementMode && (RIDE_SETTLEMENT_MODES as readonly string[]).includes(settlementMode)
         ? { settlementMode }
         : {}),
+      payoutSpeed,
+      payoutFeePaise: Math.max(0, Math.trunc(Number(row?.payoutFeePaise) || 0)),
+      netPayoutPaise: resolveRideProviderTransferPaise(row),
+      freeInstantApplied: row?.freeInstantApplied === true,
       status: String(row?.status ?? 'on_hold'),
       ...(row?.providerReference ? { providerReference: String(row.providerReference) } : {}),
-      ...(isoOf(row?.createdAt) ? { createdAt: isoOf(row?.createdAt) } : {}),
+      ...(isoOf(row?.createdAt) ? { createdAt: isoOf(row.createdAt) } : {}),
     };
   }
 
@@ -314,6 +341,127 @@ export class RideSettlementTransferService {
       companyId: String(transfer.companyId),
       rideId: String(transfer.rideId),
     });
+  }
+
+  private async resolveOnlineSharePct(
+    companyId: string,
+    riderId: string,
+    env: NodeJS.ProcessEnv,
+  ): Promise<number> {
+    if (this.compliance) {
+      try {
+        const state = await this.compliance.getState(companyId, riderId);
+        if (
+          state &&
+          (state.policyEvaluatedAt ||
+            Number(state.rollingWindowRides ?? 0) > 0 ||
+            Number(state.onlineSharePct ?? 0) > 0)
+        ) {
+          return Math.max(0, Math.min(100, Math.trunc(Number(state.onlineSharePct) || 0)));
+        }
+      } catch {
+        /* fall back to computing from recent immutable financials */
+      }
+    }
+    if (!this.financials || typeof this.financials.find !== 'function') return 0;
+    const config = resolveRideOnlinePolicyConfig(env);
+    const recent = await findManyLean(
+      this.financials,
+      { companyId, riderId },
+      undefined,
+      { sort: { completedAt: -1 }, limit: config.windowRides },
+    );
+    const evaluation = evaluateRideRollingOnlinePolicy({
+      recentPaymentModes: recent.map((row: any) => String(row?.paymentMode ?? '')),
+      currentlyOnlineOnly: false,
+      env,
+      config,
+    });
+    return Math.max(0, Math.min(100, Math.trunc(Number(evaluation.onlineSharePct) || 0)));
+  }
+
+  private async countFreeInstantUsedToday(
+    companyId: string,
+    riderId: string,
+    now: Date,
+    excludeTransferId?: string,
+  ): Promise<number> {
+    if (!this.transfers || typeof this.transfers.find !== 'function') return 0;
+    const { start, end } = resolveRideIstDayBounds(now);
+    const rows = await findManyLean(
+      this.transfers,
+      {
+        companyId,
+        riderId,
+        payoutSpeed: 'instant',
+        freeInstantApplied: true,
+        createdAt: { $gte: start, $lt: end },
+      },
+      undefined,
+      { limit: 1000 },
+    );
+    return rows.filter(
+      (row: any) =>
+        (!excludeTransferId || String(row?.transferId) !== String(excludeTransferId)) &&
+        isRideFreeInstantConsumedStatus(row?.status),
+    ).length;
+  }
+
+  private payoutSnapshotFor(input: {
+    quote: RidePayoutSpeedQuote;
+    duesPaise: number;
+    onlineSharePct: number;
+    freeInstantUsedToday: number;
+  }): Record<string, any> {
+    return {
+      ...input.quote.policy,
+      freeInstantUsedToday: input.freeInstantUsedToday,
+      freeInstantRemainingToday: input.quote.freeInstantRemainingToday,
+      onlineSharePct: input.onlineSharePct,
+      duesPaise: input.duesPaise,
+      freeInstantBlockers: [...input.quote.freeInstantBlockers],
+      feeReasonCode: input.quote.feeReasonCode,
+      availabilityBlockers: [...input.quote.availability.blockers],
+    };
+  }
+
+  private async evaluatePayoutQuoteForTransfer(args: {
+    companyId: string;
+    riderId: string;
+    riderTransferPaise: number;
+    duesPaise: number;
+    payoutSpeedInput: RidePayoutSpeed | string | null | undefined;
+    now: Date;
+    env: NodeJS.ProcessEnv;
+    excludeTransferId?: string;
+  }): Promise<{
+    quote: RidePayoutSpeedQuote;
+    freeInstantUsedToday: number;
+    onlineSharePct: number;
+  }> {
+    const payoutSpeed = normalizeRidePayoutSpeed(args.payoutSpeedInput ?? 'standard');
+    const freeInstantUsedToday =
+      payoutSpeed === 'instant'
+        ? await this.countFreeInstantUsedToday(
+            args.companyId,
+            args.riderId,
+            args.now,
+            args.excludeTransferId,
+          )
+        : 0;
+    const onlineSharePct =
+      payoutSpeed === 'standard'
+        ? 0
+        : await this.resolveOnlineSharePct(args.companyId, args.riderId, args.env);
+    const quote = evaluateRidePayoutSpeedQuote({
+      payoutSpeed,
+      riderTransferPaise: args.riderTransferPaise,
+      duesPaise: args.duesPaise,
+      onlineSharePct,
+      freeInstantUsedToday,
+      env: args.env,
+    });
+    return { quote, freeInstantUsedToday, onlineSharePct };
   }
 
   private async persistNewTransfer(
@@ -395,6 +543,7 @@ export class RideSettlementTransferService {
       return { status: 'not_required', reason: 'NON_ONLINE_PAYMENT_MODE' };
     }
     const actorId = clean(input.actorId) || 'settlement_service';
+    const requestedPayoutSpeed = normalizeRidePayoutSpeed(input.payoutSpeed ?? 'standard');
     let plan: ReturnType<typeof planRideSettlementTransfer>;
     try {
       plan = planRideSettlementTransfer({
@@ -442,6 +591,32 @@ export class RideSettlementTransferService {
           releaseVerifiedAt: release.verifiedAt ?? now,
         }
       : {};
+    const payoutEvaluation = await this.evaluatePayoutQuoteForTransfer({
+      companyId,
+      riderId,
+      riderTransferPaise: draft.riderTransferPaise,
+      duesPaise: draft.remainingDuesPaise,
+      payoutSpeedInput: requestedPayoutSpeed,
+      now,
+      env,
+    });
+    const payoutQuote = payoutEvaluation.quote;
+    const payoutSnapshot = this.payoutSnapshotFor({
+      quote: payoutQuote,
+      duesPaise: draft.remainingDuesPaise,
+      onlineSharePct: payoutEvaluation.onlineSharePct,
+      freeInstantUsedToday: payoutEvaluation.freeInstantUsedToday,
+    });
+    const payoutDocFields: Record<string, any> = {
+      payoutSpeed: payoutQuote.payoutSpeed,
+      payoutFeePaise: payoutQuote.allowed ? payoutQuote.feePaise : 0,
+      netPayoutPaise: payoutQuote.allowed
+        ? payoutQuote.netPayoutPaise
+        : draft.riderTransferPaise,
+      freeInstantApplied: payoutQuote.allowed && payoutQuote.freeInstantApplied,
+      payoutPolicyApplied: payoutQuote.allowed,
+      payoutPolicySnapshot: payoutSnapshot,
+    };
     const baseDoc: Record<string, any> = {
       transferId: draft.transferId,
       idempotencyKey: draft.idempotencyKey,
@@ -466,6 +641,7 @@ export class RideSettlementTransferService {
       remainingDuesPaise: draft.remainingDuesPaise,
       settlementMode: draft.settlementMode,
       status: 'on_hold',
+      ...payoutDocFields,
       live: false,
       devMode: true,
       disclosure: draft.disclosure,
@@ -479,6 +655,24 @@ export class RideSettlementTransferService {
       updatedAt: now,
       ...releaseFields,
     };
+
+    if (!payoutQuote.allowed) {
+      const blocker = payoutQuote.blockedReason || 'PAYOUT_SPEED_BLOCKED';
+      return this.persistNewTransfer(
+        {
+          ...baseDoc,
+          releaseBlockedReason: blocker,
+          payoutSpeedBlockedReason: blocker,
+          lastProviderError: blocker,
+        },
+        'rides.settlement.transfer_blocked',
+        {
+          reasonCode: blocker,
+          payoutSpeed: payoutQuote.payoutSpeed,
+          payoutBlockers: [...payoutQuote.blockers],
+        },
+      );
+    }
 
     let readiness: any;
     try {
@@ -513,10 +707,11 @@ export class RideSettlementTransferService {
         transferId: draft.transferId,
         idempotencyKey: draft.idempotencyKey,
         ...(providerAccountId ? { providerAccountId } : {}),
-        amountPaise: draft.riderTransferPaise,
+        amountPaise: payoutQuote.netPayoutPaise,
         currency: 'INR',
         rideId,
         paymentId: draft.paymentId,
+        payoutSpeed: payoutQuote.payoutSpeed,
         env,
         now,
       });
@@ -558,6 +753,10 @@ export class RideSettlementTransferService {
     };
     return this.persistNewTransfer(doc, 'rides.settlement.transfer_created', {
       providerReference: providerResult.providerReference,
+      payoutSpeed: payoutQuote.payoutSpeed,
+      payoutFeePaise: payoutQuote.feePaise,
+      netPayoutPaise: payoutQuote.netPayoutPaise,
+      freeInstantApplied: payoutQuote.freeInstantApplied,
     });
   }
 
@@ -808,18 +1007,99 @@ export class RideSettlementTransferService {
     let current: any =
       (await this.updateTransfer(
         transfer.transferId,
-        {
-          ...releaseFields,
-          ...(transfer.releaseBlockedReason ? {} : {}),
-        },
+        releaseFields,
         transfer.releaseBlockedReason ? { releaseBlockedReason: 1 } : undefined,
       )) ?? transfer;
+
+    if (current.payoutPolicyApplied === false) {
+      // A transfer blocked earlier by the payout speed/fee policy re-evaluates
+      // the quote at release time (e.g. after the instant flag/fee gate is
+      // enabled or a prior quota slot was released).
+      const payoutEvaluation = await this.evaluatePayoutQuoteForTransfer({
+        companyId,
+        riderId: String(current.riderId),
+        riderTransferPaise: Number(current.riderTransferPaise),
+        duesPaise: Number(current.remainingDuesPaise ?? 0),
+        payoutSpeedInput: current.payoutSpeed ?? 'standard',
+        now,
+        env,
+        excludeTransferId: String(current.transferId),
+      });
+      const payoutQuote = payoutEvaluation.quote;
+      const payoutSnapshot = this.payoutSnapshotFor({
+        quote: payoutQuote,
+        duesPaise: Number(current.remainingDuesPaise ?? 0),
+        onlineSharePct: payoutEvaluation.onlineSharePct,
+        freeInstantUsedToday: payoutEvaluation.freeInstantUsedToday,
+      });
+      if (!payoutQuote.allowed) {
+        const blocker = payoutQuote.blockedReason || 'PAYOUT_SPEED_BLOCKED';
+        await this.updateTransfer(current.transferId, {
+          releaseBlockedReason: blocker,
+          payoutSpeedBlockedReason: blocker,
+          payoutPolicyApplied: false,
+          payoutPolicySnapshot: payoutSnapshot,
+          lastProviderError: blocker,
+        });
+        await this.writeAudit({
+          companyId,
+          actorId,
+          action: 'rides.settlement.release_blocked',
+          entity: 'rides.settlement_transfer',
+          entityId: String(current.transferId),
+          after: {
+            reasonCode: blocker,
+            payoutSpeed: payoutQuote.payoutSpeed,
+            status: currentStatus,
+            rideId,
+          },
+        });
+        if (payoutQuote.availability.blockers.includes(blocker)) {
+          throw new ServiceUnavailableException({
+            code: 'RIDE_SETTLEMENT_NOT_CONFIGURED',
+            reasonCode: blocker,
+            message: `Payout speed ${payoutQuote.payoutSpeed} is not available: ${blocker}`,
+            payoutSpeed: payoutQuote.payoutSpeed,
+            transferId: String(current.transferId),
+            rideId,
+            blockers: payoutQuote.blockers,
+          });
+        }
+        throw new ConflictException({
+          code: RIDE_PAYOUT_POLICY_INVALID,
+          reasonCode: blocker,
+          message: `Payout speed ${payoutQuote.payoutSpeed} is not available: ${blocker}`,
+          payoutSpeed: payoutQuote.payoutSpeed,
+          transferId: String(current.transferId),
+          rideId,
+        });
+      }
+      current =
+        (await this.updateTransfer(
+          current.transferId,
+          {
+            payoutPolicyApplied: true,
+            payoutFeePaise: payoutQuote.feePaise,
+            netPayoutPaise: payoutQuote.netPayoutPaise,
+            freeInstantApplied: payoutQuote.freeInstantApplied,
+            payoutPolicySnapshot: payoutSnapshot,
+          },
+          {
+            releaseBlockedReason: 1,
+            payoutSpeedBlockedReason: 1,
+            lastProviderError: 1,
+          },
+        )) ?? current;
+    }
+    const providerAmount = resolveRideProviderTransferPaise(current);
+    const payoutSpeedForProvider = clean(current.payoutSpeed).toLowerCase() || 'standard';
 
     const priorAttempt =
       Number(transfer.releaseAttempts || 0) > 0 ||
       currentStatus === 'failed' ||
       Boolean(transfer.releaseRequestedAt) ||
-      Boolean(transfer.lastProviderError);
+      Boolean(transfer.lastProviderError) ||
+      !clean(current.providerReference);
     if (priorAttempt) {
       // Never retry blindly: query provider transfer status before any retry.
       let query: Awaited<ReturnType<RidesPayoutProviderService['queryTransferStatus']>>;
@@ -829,7 +1109,7 @@ export class RideSettlementTransferService {
           riderId: String(current.riderId),
           transferId: String(current.transferId),
           ...(current.providerReference ? { providerReference: String(current.providerReference) } : {}),
-          amountPaise: Number(current.riderTransferPaise),
+          amountPaise: providerAmount,
           env,
           now,
         });
@@ -896,7 +1176,10 @@ export class RideSettlementTransferService {
         });
         return updated ?? current;
       }
-      if (decision.action === 'recreate_after_not_found') {
+      if (
+        decision.action === 'recreate_after_not_found' ||
+        (!clean(current.providerReference) && decision.allowed)
+      ) {
         const providerAccountId = clean(readiness?.providerAccountId) || undefined;
         let recreated: Awaited<ReturnType<RidesPayoutProviderService['createTransfer']>>;
         try {
@@ -906,10 +1189,11 @@ export class RideSettlementTransferService {
             transferId: String(current.transferId),
             idempotencyKey: String(current.idempotencyKey),
             ...(providerAccountId ? { providerAccountId } : {}),
-            amountPaise: Number(current.riderTransferPaise),
+            amountPaise: providerAmount,
             currency: 'INR',
             rideId,
             paymentId: String(current.paymentId ?? ''),
+            payoutSpeed: payoutSpeedForProvider,
             env,
             now,
           });
@@ -971,7 +1255,8 @@ export class RideSettlementTransferService {
         transferId: String(current.transferId),
         providerReference: String(current.providerReference ?? ''),
         idempotencyKey: releaseKey,
-        amountPaise: Number(current.riderTransferPaise),
+        amountPaise: providerAmount,
+        payoutSpeed: payoutSpeedForProvider,
         env,
         now,
       });
@@ -1085,35 +1370,71 @@ export class RideSettlementTransferService {
   private async ensureSettlementLedger(
     transfer: any,
     args: { now: Date; actorId?: string },
-  ): Promise<{ ledgerEntryId?: string }> {
-    if (!this.ledger || !(Number(transfer.riderTransferPaise) > 0)) {
-      return transfer.ledgerEntryId ? { ledgerEntryId: String(transfer.ledgerEntryId) } : {};
+  ): Promise<{ ledgerEntryId?: string; payoutFeeLedgerEntryId?: string }> {
+    const netPayoutPaise = resolveRideProviderTransferPaise(transfer);
+    const feePaise = Math.max(0, Math.trunc(Number(transfer.payoutFeePaise) || 0));
+    const result: { ledgerEntryId?: string; payoutFeeLedgerEntryId?: string } = {
+      ...(transfer.ledgerEntryId ? { ledgerEntryId: String(transfer.ledgerEntryId) } : {}),
+      ...(transfer.payoutFeeLedgerEntryId
+        ? { payoutFeeLedgerEntryId: String(transfer.payoutFeeLedgerEntryId) }
+        : {}),
+    };
+    if (!this.ledger || (netPayoutPaise <= 0 && feePaise <= 0)) return result;
+    const metadata = {
+      transferId: String(transfer.transferId),
+      providerReference: transfer.providerReference ?? null,
+      paymentMode: transfer.paymentMode ?? null,
+      payoutSpeed: transfer.payoutSpeed ?? 'standard',
+      platformSharePaise: Number(transfer.platformSharePaise) || 0,
+      duesOffsetPaise: Number(transfer.duesOffsetPaise) || 0,
+      riderTransferPaise: Number(transfer.riderTransferPaise) || 0,
+      payoutFeePaise: feePaise,
+      netPayoutPaise,
+      freeInstantApplied: transfer.freeInstantApplied === true,
+      settlementMode: transfer.settlementMode ?? null,
+      live: transfer.live === true,
+      devMode: transfer.devMode === true,
+    };
+    if (netPayoutPaise > 0) {
+      const posted = await this.ledger.postEntry({
+        companyId: String(transfer.companyId),
+        riderId: String(transfer.riderId),
+        type: 'settlement_payout',
+        amountPaise: -netPayoutPaise,
+        referenceType: RIDE_LEDGER_REFERENCE_TYPES.settlement,
+        referenceId: String(transfer.transferId),
+        rideId: String(transfer.rideId),
+        description: 'Settlement transfer to rider (net split payout)',
+        occurredAt: args.now,
+        createdBy: args.actorId ?? 'settlement_service',
+        metadata,
+        now: args.now,
+      });
+      if (posted.entry?.entryId) result.ledgerEntryId = String(posted.entry.entryId);
     }
-    const posted = await this.ledger.postEntry({
-      companyId: String(transfer.companyId),
-      riderId: String(transfer.riderId),
-      type: 'settlement_payout',
-      amountPaise: -Number(transfer.riderTransferPaise),
-      referenceType: RIDE_LEDGER_REFERENCE_TYPES.settlement,
-      referenceId: String(transfer.transferId),
-      rideId: String(transfer.rideId),
-      description: 'Settlement transfer to rider (split payout)',
-      occurredAt: args.now,
-      createdBy: args.actorId ?? 'settlement_service',
-      metadata: {
-        transferId: String(transfer.transferId),
-        providerReference: transfer.providerReference ?? null,
-        paymentMode: transfer.paymentMode ?? null,
-        platformSharePaise: Number(transfer.platformSharePaise) || 0,
-        duesOffsetPaise: Number(transfer.duesOffsetPaise) || 0,
-        riderTransferPaise: Number(transfer.riderTransferPaise) || 0,
-        settlementMode: transfer.settlementMode ?? null,
-        live: transfer.live === true,
-        devMode: transfer.devMode === true,
-      },
-      now: args.now,
-    });
-    return { ledgerEntryId: posted.entry?.entryId ? String(posted.entry.entryId) : undefined };
+    if (feePaise > 0) {
+      const feePosted = await this.ledger.postEntry({
+        companyId: String(transfer.companyId),
+        riderId: String(transfer.riderId),
+        type: 'payout_fee',
+        amountPaise: -feePaise,
+        referenceType: RIDE_LEDGER_REFERENCE_TYPES.settlement,
+        referenceId: String(transfer.transferId),
+        rideId: String(transfer.rideId),
+        description:
+          String(transfer.payoutSpeed ?? '') === 'same_day'
+            ? 'Same-day payout fee'
+            : 'Instant payout fee',
+        occurredAt: args.now,
+        createdBy: args.actorId ?? 'settlement_service',
+        metadata,
+        now: args.now,
+      });
+      if (feePosted.entry?.entryId) {
+        result.payoutFeeLedgerEntryId = String(feePosted.entry.entryId);
+      }
+    }
+    return result;
   }
 
   private async markTransferPaid(
@@ -1131,14 +1452,24 @@ export class RideSettlementTransferService {
     let ledgerEntryId: string | undefined = transfer.ledgerEntryId
       ? String(transfer.ledgerEntryId)
       : undefined;
+    let payoutFeeLedgerEntryId: string | undefined = transfer.payoutFeeLedgerEntryId
+      ? String(transfer.payoutFeeLedgerEntryId)
+      : undefined;
     let ledgerPostError: string | undefined;
-    if (this.ledger && Number(transfer.riderTransferPaise) > 0) {
+    if (
+      this.ledger &&
+      (resolveRideProviderTransferPaise(transfer) > 0 ||
+        Number(transfer.payoutFeePaise || 0) > 0)
+    ) {
       try {
         const posted = await this.ensureSettlementLedger(transfer, {
           now: paidAt,
           actorId: args.actorId,
         });
         if (posted.ledgerEntryId) ledgerEntryId = posted.ledgerEntryId;
+        if (posted.payoutFeeLedgerEntryId) {
+          payoutFeeLedgerEntryId = posted.payoutFeeLedgerEntryId;
+        }
       } catch (error: any) {
         const info = errorInfo(error);
         ledgerPostError = info.reasonCode || info.code || 'LEDGER_POST_FAILED';
@@ -1152,6 +1483,7 @@ export class RideSettlementTransferService {
       lastProviderStatusCheckedAt: args.now,
       ...(args.providerReference ? { providerReference: args.providerReference } : {}),
       ...(ledgerEntryId ? { ledgerEntryId } : {}),
+      ...(payoutFeeLedgerEntryId ? { payoutFeeLedgerEntryId } : {}),
       ...(ledgerPostError ? { ledgerPostError } : {}),
     };
     const updated = await this.updateTransfer(transfer.transferId, set, {
@@ -1172,10 +1504,15 @@ export class RideSettlementTransferService {
         rideId: String(transfer.rideId),
         riderId: String(transfer.riderId),
         riderTransferPaise: Number(transfer.riderTransferPaise) || 0,
+        payoutSpeed: transfer.payoutSpeed ?? 'standard',
+        payoutFeePaise: Number(transfer.payoutFeePaise) || 0,
+        netPayoutPaise: resolveRideProviderTransferPaise(transfer),
+        freeInstantApplied: transfer.freeInstantApplied === true,
         platformSharePaise: Number(transfer.platformSharePaise) || 0,
         duesOffsetPaise: Number(transfer.duesOffsetPaise) || 0,
         providerReference: args.providerReference ?? transfer.providerReference ?? null,
         ledgerEntryId: ledgerEntryId ?? null,
+        payoutFeeLedgerEntryId: payoutFeeLedgerEntryId ?? null,
         ledgerPostError: ledgerPostError ?? null,
         source: args.source,
         live: transfer.live === true,
@@ -1192,28 +1529,21 @@ export class RideSettlementTransferService {
     let reversalLedgerEntryId: string | undefined = transfer.reversalLedgerEntryId
       ? String(transfer.reversalLedgerEntryId)
       : undefined;
+    let reversalPayoutFeeEntryId: string | undefined = transfer.reversalPayoutFeeEntryId
+      ? String(transfer.reversalPayoutFeeEntryId)
+      : undefined;
     let reversalError: string | undefined;
     if (this.ledger) {
-      try {
-        let original: any = null;
-        if (transfer.ledgerEntryId) {
-          original = await this.ledger.findEntryByReference({
+      for (const entryType of ['settlement_payout', 'payout_fee'] as const) {
+        try {
+          const original = await this.ledger.findEntryByReference({
             companyId: String(transfer.companyId),
             riderId: String(transfer.riderId),
             referenceType: RIDE_LEDGER_REFERENCE_TYPES.settlement,
             referenceId: String(transfer.transferId),
-            type: 'settlement_payout',
+            type: entryType,
           });
-        } else {
-          original = await this.ledger.findEntryByReference({
-            companyId: String(transfer.companyId),
-            riderId: String(transfer.riderId),
-            referenceType: RIDE_LEDGER_REFERENCE_TYPES.settlement,
-            referenceId: String(transfer.transferId),
-            type: 'settlement_payout',
-          });
-        }
-        if (original?.entryId) {
+          if (!original?.entryId) continue;
           const reversed = await this.ledger.reverseEntry({
             companyId: String(transfer.companyId),
             entryId: String(original.entryId),
@@ -1223,13 +1553,16 @@ export class RideSettlementTransferService {
             occurredAt: args.now,
             now: args.now,
           });
-          reversalLedgerEntryId = reversed.entry?.entryId
-            ? String(reversed.entry.entryId)
-            : reversalLedgerEntryId;
+          const reversalId = reversed.entry?.entryId ? String(reversed.entry.entryId) : undefined;
+          if (entryType === 'settlement_payout') {
+            if (reversalId) reversalLedgerEntryId = reversalId;
+          } else if (reversalId) {
+            reversalPayoutFeeEntryId = reversalId;
+          }
+        } catch (error: any) {
+          const info = errorInfo(error);
+          reversalError = info.reasonCode || info.code || 'LEDGER_REVERSAL_FAILED';
         }
-      } catch (error: any) {
-        const info = errorInfo(error);
-        reversalError = info.reasonCode || info.code || 'LEDGER_REVERSAL_FAILED';
       }
     }
     const updated = await this.updateTransfer(
@@ -1241,6 +1574,7 @@ export class RideSettlementTransferService {
         lastProviderStatusCheckedAt: args.now,
         ...(args.providerReference ? { providerReference: args.providerReference } : {}),
         ...(reversalLedgerEntryId ? { reversalLedgerEntryId } : {}),
+        ...(reversalPayoutFeeEntryId ? { reversalPayoutFeeEntryId } : {}),
         ...(reversalError ? { reversalError } : {}),
       },
       { releaseBlockedReason: 1, ...(reversalError ? {} : { reversalError: 1 }) },
@@ -1257,6 +1591,7 @@ export class RideSettlementTransferService {
         rideId: String(transfer.rideId),
         reason: args.reason,
         reversalLedgerEntryId: reversalLedgerEntryId ?? null,
+        reversalPayoutFeeEntryId: reversalPayoutFeeEntryId ?? null,
         reversalError: reversalError ?? null,
       },
     });
@@ -1328,18 +1663,19 @@ export class RideSettlementTransferService {
       };
     }
     const rawAmount = Number(input.amountPaise);
+    const expectedProviderAmount = resolveRideProviderTransferPaise(transfer);
     if (
       Number.isFinite(rawAmount) &&
       Number.isSafeInteger(rawAmount) &&
       rawAmount > 0 &&
-      rawAmount !== Number(transfer.riderTransferPaise)
+      rawAmount !== expectedProviderAmount
     ) {
       throw new UnprocessableEntityException({
         code: RIDE_SETTLEMENT_TRANSFER_INVALID,
         reasonCode: 'TRANSFER_AMOUNT_MISMATCH',
-        message: 'Settlement webhook amount does not match the locked rider transfer amount',
+        message: 'Settlement webhook amount does not match the locked net rider transfer amount',
         transferId: String(transfer.transferId),
-        expectedAmountPaise: Number(transfer.riderTransferPaise) || 0,
+        expectedAmountPaise: expectedProviderAmount,
         receivedAmountPaise: rawAmount,
       });
     }
@@ -1691,7 +2027,7 @@ export class RideSettlementTransferService {
             riderId: String(transfer.riderId),
             transferId: String(transfer.transferId),
             ...(transfer.providerReference ? { providerReference: String(transfer.providerReference) } : {}),
-            amountPaise: Number(transfer.riderTransferPaise),
+            amountPaise: resolveRideProviderTransferPaise(transfer),
             env,
             now,
           });
@@ -1767,7 +2103,8 @@ export class RideSettlementTransferService {
           transferId: String(transfer.transferId),
           providerReference: String(transfer.providerReference),
           idempotencyKey: `${String(transfer.idempotencyKey)}:reverse:${attempts + 1}`,
-          amountPaise: Number(transfer.riderTransferPaise),
+          amountPaise: resolveRideProviderTransferPaise(transfer),
+          payoutSpeed: clean(transfer.payoutSpeed).toLowerCase() || 'standard',
           reason: input.reason || 'ride_settlement_reversal',
           env,
           now,
@@ -2011,7 +2348,7 @@ export class RideSettlementTransferService {
     if (!model || typeof model.find !== 'function') return undefined;
     return findManyLean(
       model,
-      { companyId, type: 'settlement_payout' },
+      { companyId, type: { $in: ['settlement_payout', 'payout_fee'] } },
       undefined,
       { limit: 100_000 },
     );

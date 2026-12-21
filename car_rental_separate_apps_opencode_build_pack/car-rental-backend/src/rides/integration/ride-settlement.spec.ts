@@ -637,4 +637,143 @@ describe('rides settlement sandbox integration (Phase 5.3)', () => {
     expect(retried.status).toBe('released');
     expect((await h.settlementService.getTransferForRide('comp_a', 'rd_timeout')).status).toBe('paid');
   });
+
+  it('selects an accelerated payout speed at payment-mode time, charges the instant fee into ledger entries, and reverses both (Phase 5.4)', async () => {
+    const instantEnv: NodeJS.ProcessEnv = {
+      ...ENV,
+      RIDES_INSTANT_PAYOUT_ENABLED: 'true',
+      RIDES_SETTLEMENT_MODE: 'route_split_instant',
+      RIDES_FINANCE_SIGNOFF_REF: 'finance_signoff_1',
+    };
+    const h = buildSandbox();
+    await seedRide(h, buildRide('rd_inst'));
+    await h.linkedAccountService.onboard(
+      RIDER,
+      { method: 'upi', accountHolderName: 'Ravi Kumar', upiId: 'ravi.kumar@okaxis' },
+      { env: instantEnv, now: NOW },
+    );
+
+    // Cold/flag-off: accelerated payout speed is rejected fail-closed with no payment state change.
+    let rejected: any = null;
+    try {
+      await h.paymentService.selectPaymentMode(
+        RIDER,
+        'rd_inst',
+        { mode: 'online', payoutSpeed: 'instant' },
+        { now: NOW, env: ENV },
+      );
+    } catch (error) {
+      rejected = error;
+    }
+    expect(rejected?.getStatus?.()).toBe(503);
+    expect(rejected?.getResponse?.()).toMatchObject({
+      code: 'RIDE_SETTLEMENT_NOT_CONFIGURED',
+      reasonCode: 'INSTANT_PAYOUT_FLAG_DISABLED',
+    });
+    const untouched = h.rides.rows.find((row: any) => row.rideId === 'rd_inst');
+    expect(untouched.paymentStatus).toBe('pending');
+    expect(untouched.payment?.order).toBeUndefined();
+
+    // Enabled: rider selects online + instant; payment status echoes payoutSpeed.
+    const pending = await h.paymentService.selectPaymentMode(
+      RIDER,
+      'rd_inst',
+      { mode: 'online', payoutSpeed: 'instant' },
+      { now: NOW, env: instantEnv },
+    );
+    expect(pending).toMatchObject({ status: 'pending', payoutSpeed: 'instant', mode: 'online' });
+    const storedRide = h.rides.rows.find((row: any) => row.rideId === 'rd_inst');
+    const order = storedRide.payment.order;
+    expect(storedRide.payment.payoutSpeed).toBe('instant');
+
+    const confirmed = await h.paymentService.confirmOnlinePayment({
+      companyId: 'comp_a',
+      rideId: 'rd_inst',
+      amountPaise: 7400,
+      currency: 'INR',
+      mode: 'online',
+      providerOrderId: order.providerOrderId,
+      providerPaymentId: 'pay_inst_1',
+      paymentId: order.paymentId,
+      actorId: 'payment_webhook',
+      now: NOW,
+      env: instantEnv,
+    });
+    expect(confirmed).toMatchObject({ completed: true, replayed: false, payoutSpeed: 'instant' });
+
+    // 7400 locked charge -> F=7100, C=1065, E=6035, P=300; instant fee Rs 5 applies (below Rs 300 free threshold).
+    const transfer = await h.settlementService.getTransferForRide('comp_a', 'rd_inst');
+    expect(transfer).toMatchObject({
+      status: 'paid',
+      payoutSpeed: 'instant',
+      payoutFeePaise: 500,
+      netPayoutPaise: 5535,
+      riderTransferPaise: 6035,
+      freeInstantApplied: false,
+      payoutPolicyApplied: true,
+      providerReference: expect.stringMatching(/^trf_sandbox_/),
+    });
+    const createCall = h.payoutCalls.find(
+      (call) => call.url.endsWith('/transfers') && call.init.method === 'POST',
+    );
+    expect(JSON.parse(createCall!.init.body)).toMatchObject({
+      amountPaise: 5535,
+      payoutSpeed: 'instant',
+      instant: true,
+      sameDay: false,
+      hold: true,
+    });
+    const releaseCall = h.payoutCalls.find((call) => call.url.endsWith('/release'));
+    expect(JSON.parse(releaseCall!.init.body)).toMatchObject({
+      amountPaise: 5535,
+      payoutSpeed: 'instant',
+      instant: true,
+    });
+    const payoutEntries = h.entries.rows
+      .filter((entry: any) => entry.rideId === 'rd_inst' && ['settlement_payout', 'payout_fee'].includes(entry.type))
+      .map((entry: any) => [entry.type, entry.amountPaise])
+      .sort((a: any, b: any) => String(a[0]).localeCompare(String(b[0])));
+    expect(payoutEntries).toEqual([
+      ['payout_fee', -500],
+      ['settlement_payout', -5535],
+    ]);
+    expect((await h.ledgerService.getBalance('comp_a', 'rider_1')).signedBalancePaise).toBe(0);
+
+    const listed = await h.settlementService.listTransfers(ADMIN, {});
+    expect(listed[0]).toMatchObject({
+      rideId: 'rd_inst',
+      payoutSpeed: 'instant',
+      payoutFeePaise: 500,
+      netPayoutPaise: 5535,
+      freeInstantApplied: false,
+    });
+    const reconcile = await h.settlementService.reconcile(
+      ADMIN,
+      {
+        periodFrom: new Date(NOW.getTime() - 3600_000).toISOString(),
+        periodTo: new Date(NOW.getTime() + 3600_000).toISOString(),
+      },
+      { now: NOW },
+    );
+    expect(reconcile).toMatchObject({ matchedCount: 1, exceptionCount: 0, ledgerDriftPaise: 0 });
+
+    // Full refund reverses provider transfer and both ledger debits once.
+    const reversed = await h.settlementService.reverseForRide({
+      companyId: 'comp_a',
+      rideId: 'rd_inst',
+      refundPaise: 7400,
+      paidPaise: 7400,
+      reason: 'customer refund after instant payout',
+      actorId: 'ops_1',
+      now: NOW,
+      env: instantEnv,
+    });
+    expect(reversed.status).toBe('reversed');
+    const reversalEntries = h.entries.rows.filter(
+      (entry: any) => entry.rideId === 'rd_inst' && entry.type === 'reversal',
+    );
+    expect(reversalEntries.map((entry: any) => entry.amountPaise).sort((a: number, b: number) => a - b)).toEqual([
+      500, 5535,
+    ]);
+  });
 });

@@ -7,6 +7,7 @@ import { createInMemoryModel } from '../rides/ride-test.models';
 import { MobilityLedgerService } from './mobility-ledger.service';
 import { RideSettlementTransferService } from './ride-settlement-transfer.service';
 import { RIDE_SETTLEMENT_TRANSFER_INVALID } from './ride-settlement-transfer.rules';
+import { RIDE_PAYOUT_SPEED_BLOCKERS } from './ride-payout-policy.rules';
 
 const NOW = new Date('2026-12-21T07:00:00.000Z');
 const ADMIN = { companyId: 'comp_a', sub: 'admin_1' } as any;
@@ -34,6 +35,26 @@ function buildFinancial(rideId = 'rd_1', overrides: Record<string, any> = {}): R
     totalChargePaise: 10300,
     ...overrides,
   };
+}
+
+const INSTANT_ENV: NodeJS.ProcessEnv = {
+  NODE_ENV: 'test',
+  RIDES_INSTANT_PAYOUT_ENABLED: 'true',
+  RIDES_SETTLEMENT_MODE: 'route_split_instant',
+};
+
+function bigFinancial(rideId = 'rd_big', overrides: Record<string, any> = {}): Record<string, any> {
+  return buildFinancial(rideId, {
+    fareSubtotalPaise: 40000,
+    commissionBasePaise: 40000,
+    commissionPaise: 6000,
+    riderFareNetPaise: 34000,
+    platformFeeChargePaise: 300,
+    platformFeePaise: 300,
+    totalChargePaise: 40300,
+    paymentReference: `pay_${rideId}`,
+    ...overrides,
+  });
 }
 
 function providerResult(overrides: Record<string, any> = {}) {
@@ -989,5 +1010,257 @@ describe('RideSettlementTransferService (Phase 5.3)', () => {
     expect(h.provider.releaseTransfer).not.toHaveBeenCalled();
     const blocked = await h.service.findTransferById(created.transfer.transferId);
     expect(blocked.releaseBlockedReason).toBe('FINANCIAL_MISMATCH');
+  });
+
+  it('applies one free instant per IST day, charges the instant fee afterwards, posts separate ledger entries and reverses both', async () => {
+    const h = setup();
+    const ride1 = seedRide(h, 'rd_big1', { financial: bigFinancial('rd_big1') });
+    const ride2 = seedRide(h, 'rd_big2', { financial: bigFinancial('rd_big2') });
+    await h.ledger.postRideCompletionEntries(bigFinancial('rd_big1'), { now: NOW, actorId: 'tester' });
+    await h.ledger.postRideCompletionEntries(bigFinancial('rd_big2'), { now: NOW, actorId: 'tester' });
+
+    const first = await h.service.settleCompletion({
+      companyId: 'comp_a',
+      rideId: 'rd_big1',
+      riderId: 'rider_1',
+      financial: bigFinancial('rd_big1'),
+      duesPaise: 0,
+      paymentMode: 'online',
+      paymentId: 'pay_rd_big1',
+      payoutSpeed: 'instant',
+      ride: ride1,
+      completionVerified: true,
+      env: INSTANT_ENV,
+      now: NOW,
+    });
+    expect(first).toMatchObject({ status: 'created', released: true });
+    expect(first.transfer).toMatchObject({
+      status: 'paid',
+      payoutSpeed: 'instant',
+      payoutFeePaise: 0,
+      netPayoutPaise: 34000,
+      freeInstantApplied: true,
+      payoutPolicyApplied: true,
+      riderTransferPaise: 34000,
+    });
+    expect(h.provider.createTransfer.mock.calls[0][0]).toMatchObject({
+      amountPaise: 34000,
+      payoutSpeed: 'instant',
+    });
+    expect(h.provider.releaseTransfer.mock.calls[0][0]).toMatchObject({
+      amountPaise: 34000,
+      payoutSpeed: 'instant',
+    });
+    expect(h.entries.rows.filter((entry: any) => entry.rideId === 'rd_big1').map((entry: any) => [entry.type, entry.amountPaise])).toEqual([
+      ['ride_fare', 40000],
+      ['commission', -6000],
+      ['settlement_payout', -34000],
+    ]);
+    expect((await h.ledger.getBalance('comp_a', 'rider_1')).signedBalancePaise).toBe(34000);
+
+    // Second instant payout on the same IST day: free quota consumed -> flat fee applies.
+    const second = await h.service.settleCompletion({
+      companyId: 'comp_a',
+      rideId: 'rd_big2',
+      riderId: 'rider_1',
+      financial: bigFinancial('rd_big2'),
+      duesPaise: 0,
+      paymentMode: 'online',
+      paymentId: 'pay_rd_big2',
+      payoutSpeed: 'instant',
+      ride: ride2,
+      completionVerified: true,
+      env: INSTANT_ENV,
+      now: new Date(NOW.getTime() + 60_000),
+    });
+    expect(second).toMatchObject({ status: 'created', released: true });
+    expect(second.transfer).toMatchObject({
+      status: 'paid',
+      payoutSpeed: 'instant',
+      payoutFeePaise: 500,
+      netPayoutPaise: 33500,
+      freeInstantApplied: false,
+      riderTransferPaise: 34000,
+    });
+    expect(h.provider.createTransfer.mock.calls[1][0]).toMatchObject({
+      amountPaise: 33500,
+      payoutSpeed: 'instant',
+    });
+    const ride2Entries = h.entries.rows
+      .filter((entry: any) => entry.rideId === 'rd_big2')
+      .map((entry: any) => [entry.type, entry.amountPaise])
+      .sort((a: any, b: any) => String(a[0]).localeCompare(String(b[0])));
+    expect(ride2Entries).toEqual([
+      ['commission', -6000],
+      ['payout_fee', -500],
+      ['ride_fare', 40000],
+      ['settlement_payout', -33500],
+    ]);
+    expect((await h.ledger.getBalance('comp_a', 'rider_1')).signedBalancePaise).toBe(0);
+
+    // Webhook amounts must match the net provider payout, not the gross rider transfer.
+    await expect(
+      h.service.applyTransferWebhook({
+        transferId: second.transfer.transferId,
+        eventId: 'evt_wrong_gross',
+        eventKind: 'transfer_processed',
+        amountPaise: 34000,
+        env: INSTANT_ENV,
+        now: NOW,
+      }),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+    // Admin DTO exposes payout speed/fee/net/free flag; reconciliation is green.
+    const listed = await h.service.listTransfers(ADMIN, {});
+    const listedSecond = listed.find((row: any) => row.rideId === 'rd_big2');
+    expect(listedSecond).toMatchObject({
+      payoutSpeed: 'instant',
+      payoutFeePaise: 500,
+      netPayoutPaise: 33500,
+      freeInstantApplied: false,
+      riderTransferPaise: 34000,
+    });
+    expect(listed.find((row: any) => row.rideId === 'rd_big1')).toMatchObject({
+      payoutSpeed: 'instant',
+      payoutFeePaise: 0,
+      netPayoutPaise: 34000,
+      freeInstantApplied: true,
+    });
+    expect(await h.service.listExceptions(ADMIN, { now: NOW })).toEqual([]);
+    const reconcile = await h.service.reconcile(
+      ADMIN,
+      {
+        periodFrom: new Date(NOW.getTime() - 3600_000).toISOString(),
+        periodTo: new Date(NOW.getTime() + 3600_000).toISOString(),
+      },
+      { now: NOW },
+    );
+    expect(reconcile).toMatchObject({
+      matchedCount: 2,
+      exceptionCount: 0,
+      totalRiderTransferPaise: 68000,
+      ledgerDriftPaise: 0,
+    });
+
+    // Full refund reverses both settlement_payout and payout_fee ledger entries once.
+    const reversed = await h.service.reverseForRide({
+      companyId: 'comp_a',
+      rideId: 'rd_big2',
+      refundPaise: 40300,
+      paidPaise: 40300,
+      reason: 'full refund after instant payout',
+      actorId: 'ops_1',
+      now: new Date(NOW.getTime() + 120_000),
+      env: INSTANT_ENV,
+    });
+    expect(reversed.status).toBe('reversed');
+    expect(h.provider.reverseTransfer).toHaveBeenCalledWith(
+      expect.objectContaining({ amountPaise: 33500, payoutSpeed: 'instant' }),
+    );
+    const reversals = h.entries.rows.filter(
+      (entry: any) => entry.rideId === 'rd_big2' && entry.type === 'reversal',
+    );
+    expect(reversals.map((entry: any) => entry.amountPaise).sort((a: number, b: number) => a - b)).toEqual([
+      500, 33500,
+    ]);
+    const reversedReplay = await h.service.reverseForRide({
+      companyId: 'comp_a',
+      rideId: 'rd_big2',
+      refundPaise: 40300,
+      paidPaise: 40300,
+      reason: 'replay',
+      now: new Date(NOW.getTime() + 180_000),
+      env: INSTANT_ENV,
+    });
+    expect(reversedReplay.status).toBe('reversed');
+    expect(
+      h.entries.rows.filter((entry: any) => entry.rideId === 'rd_big2' && entry.type === 'reversal'),
+    ).toHaveLength(2);
+  });
+
+  it('applies the same-day fee and re-evaluates payout policy when releasing a previously blocked transfer', async () => {
+    const h = setup();
+    const ride = seedRide(h, 'rd_same', { financial: bigFinancial('rd_same') });
+    await h.ledger.postRideCompletionEntries(bigFinancial('rd_same'), { now: NOW, actorId: 'tester' });
+
+    const blocked = await h.service.createCapturedTransfer({
+      companyId: 'comp_a',
+      rideId: 'rd_same',
+      riderId: 'rider_1',
+      financial: bigFinancial('rd_same'),
+      duesPaise: 0,
+      paymentMode: 'online',
+      paymentId: 'pay_rd_same',
+      payoutSpeed: 'same_day',
+      ride,
+      completionVerified: false,
+      env: ENV,
+      now: NOW,
+    });
+    expect(blocked).toMatchObject({
+      status: 'blocked',
+      reason: RIDE_PAYOUT_SPEED_BLOCKERS.instantPayoutFlagDisabled,
+    });
+    expect(blocked.transfer).toMatchObject({
+      payoutSpeed: 'same_day',
+      payoutPolicyApplied: false,
+      releaseBlockedReason: RIDE_PAYOUT_SPEED_BLOCKERS.instantPayoutFlagDisabled,
+    });
+    expect(h.provider.createTransfer).not.toHaveBeenCalled();
+
+    // Releasing with the flag still off keeps it blocked (no provider call).
+    const blockedRelease = await h.service.releaseForRide({
+      companyId: 'comp_a',
+      rideId: 'rd_same',
+      ride,
+      completionVerified: true,
+      env: ENV,
+      now: NOW,
+    });
+    expect(blockedRelease.status).toBe('blocked');
+    expect(blockedRelease.reason).toBe(RIDE_PAYOUT_SPEED_BLOCKERS.instantPayoutFlagDisabled);
+    expect(h.provider.createTransfer).not.toHaveBeenCalled();
+    expect(h.provider.releaseTransfer).not.toHaveBeenCalled();
+
+    // Flag enabled -> policy re-evaluated, provider status queried before create/release.
+    h.provider.queryTransferStatus.mockResolvedValueOnce(
+      providerResult({ status: 'not_found', providerReference: '' }),
+    );
+    const released = await h.service.releaseForRide({
+      companyId: 'comp_a',
+      rideId: 'rd_same',
+      ride,
+      completionVerified: true,
+      env: INSTANT_ENV,
+      now: new Date(NOW.getTime() + 60_000),
+    });
+    expect(released.status).toBe('released');
+    expect(released.transfer).toMatchObject({
+      status: 'paid',
+      payoutSpeed: 'same_day',
+      payoutFeePaise: 500,
+      netPayoutPaise: 33500,
+      freeInstantApplied: false,
+      payoutPolicyApplied: true,
+    });
+    expect(h.provider.queryTransferStatus).toHaveBeenCalledTimes(1);
+    expect(h.provider.createTransfer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amountPaise: 33500,
+        payoutSpeed: 'same_day',
+      }),
+    );
+    expect(h.provider.releaseTransfer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amountPaise: 33500,
+        payoutSpeed: 'same_day',
+      }),
+    );
+    expect(
+      h.entries.rows.find(
+        (entry: any) => entry.rideId === 'rd_same' && entry.type === 'payout_fee',
+      ),
+    ).toMatchObject({ amountPaise: -500 });
+    expect((await h.ledger.getBalance('comp_a', 'rider_1')).signedBalancePaise).toBe(0);
   });
 });

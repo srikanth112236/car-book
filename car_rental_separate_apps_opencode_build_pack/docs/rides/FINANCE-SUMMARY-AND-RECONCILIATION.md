@@ -20,7 +20,7 @@ Both require rider-namespace bearer + `RIDES_ENABLED`; read-only (`Idempotency-K
 - Online ratio/policy: `onlineSharePct`, `rollingWindowRides`, `paymentPolicy` (`standard` = FULL | `online_only` = ONLINE_ONLY effective), optional `paymentPolicyLabel` (`FULL|ONLINE_ONLY`). Uses stored compliance state when evaluated; otherwise derives from the newest `windowRides` immutable financials with the configured 40%/45% hysteresis rule (never fabricates above sample).
 - `onlinePolicy`: `{ windowRides, minSampleRides, minOnlineSharePct, recoveryHysteresisPct, lockedDefaults, rollingWindowRides, onlineSharePct, enforced, policy, label }` from `resolveRideOnlinePolicyConfig(env)` (`RIDE_ONLINE_POLICY_*`).
 - `duesCaps`: locked per-class caps (`BIKE/AUTO` 10,000/15,000 paise; cabs 25,000/35,000) plus optional `override` from compliance state.
-- `instantPayout`: locked `RIDE_PAYOUT_POLICY_DEFAULTS` (1 free instant/day >= Rs 300, extra fee 500 paise, 40% online reference).
+- `instantPayout`: Phase 5.4 rider payout UX data (see `PAYOUT-MODES-AND-FEES.md`): locked defaults preserved (`freeInstantPayoutsPerDay`, `freeInstantMinAmountPaise`, `extraInstantFeePaise`, `minOnlineSharePctForFreeInstant`; defaults 1 free instant/day >= Rs 300, extra fee 500 paise, 40% online reference) plus resolved env config, `instantPayoutEnabled`/blockers, `settlementCycle`, `modes`/`standard`/`sameDay`/`instant` option objects (fee, estimated fee, availability, free eligibility/blockers), `freeInstantUsedToday`/`freeInstantRemainingToday` (IST-day count from `settlement_transfers`, cancelled/reversed excluded), `cleanDues`, `onlineSharePct`, `payablePaise`, `policy` and disclosure.
 
 ### Ledger feed
 

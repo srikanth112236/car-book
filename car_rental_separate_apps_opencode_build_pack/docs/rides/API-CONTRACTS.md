@@ -196,7 +196,7 @@ taxPaise, passThroughPaise, totalChargePaise, currency: "INR"
 
 - `RiderLedgerEntryDto`: `entryId`, `riderId`, `type` (10 locked types), `amountPaise` (signed: positive credit/payable, negative debit), `balanceAfterPaise`, `rideId`, `referenceType`, `referenceId`, `description`, `occurredAt`
 - `RideCancellationResultDto`: `ride`, `cancelledBy`, `feePaise`, `refundDuePaise`, `driverCompensationPaise`, `policySnapshot`, plus additive `chargeBreakdown` (cancellation/pickup/waiting/cap), `evidenceSnapshot` (movement/pickup/waiting evidence), `refund` (snapshot/status/provider dev disclosure)
-- `RiderFinanceSummaryDto`: `payablePaise`, `duesPaise`, `todayEarningsPaise`, `todayRideCount`, `todayCommissionPaise`, `slabNumber`, `rateBps`, `nextSlabRidesRemaining`, `onlineSharePct`, `rollingWindowRides`, `paymentPolicy` (`standard|online_only`; FULL label), optional `paymentPolicyLabel` (`FULL|ONLINE_ONLY`), `duesCaps`, `instantPayout`, `commissionSlabs`, `onlinePolicy`
+- `RiderFinanceSummaryDto`: `payablePaise`, `duesPaise`, `todayEarningsPaise`, `todayRideCount`, `todayCommissionPaise`, `slabNumber`, `rateBps`, `nextSlabRidesRemaining`, `onlineSharePct`, `rollingWindowRides`, `paymentPolicy` (`standard|online_only`; FULL label), optional `paymentPolicyLabel` (`FULL|ONLINE_ONLY`), `duesCaps`, `instantPayout` (Phase 5.4 payout speed/fee/free-instant UX data + legacy defaults), `commissionSlabs`, `onlinePolicy`
 - `RiderComplianceDto`: `paymentPolicy`, `paymentPolicyLabel` (`FULL|ONLINE_ONLY`), `rollingPaymentPolicy`, `onlineSharePct`, `rollingWindowRides`, `payablePaise`, `duesPaise`, `slabOverrideRateBps`, `onlineOnlyOverride`, `duesCaps`, `reason`, `updatedAt`, `cooldownUntil?`, `cooldownActive?`, `cooldownReason?`
 - `RiderComplianceUpdateDto`: `slabOverrideRateBps?`, `onlineOnlyOverride?`, `clearOverrides?`, `cooldownUntil?`, `clearCooldown?`, required `reason` (5..500)
 
@@ -204,7 +204,8 @@ taxPaise, passThroughPaise, totalChargePaise, currency: "INR"
 
 - `RideZoneDto`: `zoneId`, `name`, `city`, `tier` (`tier_1|tier_2|tier_3`), `pincodes`, `maxRoadKm`, `enabledVehicleClasses`, `paymentMethods`, `serviceHours`, `supportCoverageWindow`, `fallbackDistanceAllowed`, `permitFlags`, `cancellationPolicy`, `commissionRuleRef`, `minimumSupply`, `active`
 - `RideRateCardDto`: `rateCardId`, `version`, `zoneId`, `cityTier`, `vehicleClass`, `currency`, `effectiveFrom/To`, `baseFarePaise`, `includedKm`, `perKmPaise`, `perMinPaise`, `minFarePaise`, `nightWindow`, `nightMultiplierBps`, `waitingFreeMinutes`, `waitingPerMinPaise`, `freePickupKm`, `pickupPerKmPaise`, `platformFeePaise`, `taxPct`, `active`
-- `RideSettlementTransferDto`: `transferId`, `rideId`, `riderId`, `paymentMode`, `grossChargePaise`, `commissionPaise`, `platformFeePaise`, `duesOffsetPaise`, `platformSharePaise`, `riderTransferPaise`, `settlementMode`, `status`, `providerReference`, `createdAt`
+- `RideSettlementTransferDto`: `transferId`, `rideId`, `riderId`, `paymentMode`, `grossChargePaise`, `commissionPaise`, `platformFeePaise`, `duesOffsetPaise`, `platformSharePaise`, `riderTransferPaise`, `settlementMode`, optional Phase 5.4 `payoutSpeed` (`standard|same_day|instant`), `payoutFeePaise`, `netPayoutPaise`, `freeInstantApplied`, `status`, `providerReference`, `createdAt`
+- `RidePaymentModeSelectDto` optional `payoutSpeed` (`standard|same_day|instant`; online/company_qr only; default `standard`); `RidePaymentStatusDto` echoes `payoutSpeed` when selected.
 - `RideSettlementReconcileResultDto`: period bounds, matched/exception counts, totals (commission, fee, dues offset, rider transfer), `ledgerDriftPaise`
 
 ---

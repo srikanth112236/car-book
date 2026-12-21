@@ -1,6 +1,10 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
-import { RIDE_PAYMENT_MODES, RIDE_SETTLEMENT_MODES } from '../../contracts/ride-domain';
+import {
+  RIDE_PAYMENT_MODES,
+  RIDE_PAYOUT_SPEEDS,
+  RIDE_SETTLEMENT_MODES,
+} from '../../contracts/ride-domain';
 import { RIDE_SETTLEMENT_TRANSFER_STATUSES } from '../ride-settlement-transfer.rules';
 
 export type RideSettlementTransferDocument = HydratedDocument<RideSettlementTransfer>;
@@ -49,6 +53,15 @@ export class RideSettlementTransfer {
   @Prop({ required: true, enum: RIDE_SETTLEMENT_MODES }) settlementMode: string;
   @Prop({ required: true, enum: RIDE_SETTLEMENT_TRANSFER_STATUSES, default: 'on_hold' }) status: string;
 
+  // Payout speed + fee policy (Phase 5.4; layered after split/dues offset)
+  @Prop({ enum: RIDE_PAYOUT_SPEEDS, default: 'standard' }) payoutSpeed: string;
+  @Prop({ default: 0, min: 0 }) payoutFeePaise: number;
+  @Prop({ min: 0 }) netPayoutPaise?: number;
+  @Prop({ default: false }) freeInstantApplied: boolean;
+  @Prop({ default: true }) payoutPolicyApplied: boolean;
+  @Prop() payoutSpeedBlockedReason?: string;
+  @Prop({ type: Object, default: {} }) payoutPolicySnapshot: Record<string, any>;
+
   // Provider execution context (never raw bank/UPI data)
   @Prop() provider?: string;
   @Prop() providerReference?: string;
@@ -77,7 +90,9 @@ export class RideSettlementTransfer {
   @Prop() reversalError?: string;
   @Prop() ledgerEntryId?: string;
   @Prop() ledgerPostError?: string;
+  @Prop() payoutFeeLedgerEntryId?: string;
   @Prop() reversalLedgerEntryId?: string;
+  @Prop() reversalPayoutFeeEntryId?: string;
   @Prop({ type: [String], default: [] }) appliedEventIds: string[];
   @Prop({ default: 0 }) version: number;
 

@@ -92,6 +92,8 @@ export interface RidePayoutTransferCreateInput {
   currency?: string;
   rideId?: string;
   paymentId?: string;
+  /** Phase 5.4 payout speed: standard (gateway cycle), same_day or instant. */
+  payoutSpeed?: string;
   env?: NodeJS.ProcessEnv;
   now?: Date;
 }
@@ -113,6 +115,7 @@ export interface RidePayoutTransferActionInput {
   providerReference: string;
   idempotencyKey: string;
   amountPaise?: number;
+  payoutSpeed?: string;
   reason?: string;
   env?: NodeJS.ProcessEnv;
   now?: Date;
@@ -627,6 +630,7 @@ export class HTTPRidesPayoutAdapter implements RidePayoutAdapter {
   async createTransfer(input: RidePayoutTransferCreateInput): Promise<RidePayoutTransferResult> {
     this.assertConfigured();
     const parsed = validateTransferCreateInput(input);
+    const payoutSpeed = clean(input.payoutSpeed).toLowerCase() || 'standard';
     const body: Record<string, any> = {
       companyId: parsed.companyId,
       riderId: parsed.riderId,
@@ -634,6 +638,9 @@ export class HTTPRidesPayoutAdapter implements RidePayoutAdapter {
       amountPaise: parsed.amountPaise,
       currency: parsed.currency,
       hold: true,
+      payoutSpeed,
+      instant: payoutSpeed === 'instant',
+      sameDay: payoutSpeed === 'same_day',
       ...(clean(input.providerAccountId) ? { providerAccountId: clean(input.providerAccountId) } : {}),
       ...(clean(input.rideId) ? { rideId: clean(input.rideId) } : {}),
       ...(clean(input.paymentId) ? { paymentId: clean(input.paymentId) } : {}),
@@ -696,6 +703,9 @@ export class HTTPRidesPayoutAdapter implements RidePayoutAdapter {
         riderId: parsed.riderId,
         transferId: parsed.transferId,
         amountPaise: Number(input.amountPaise) || undefined,
+        ...(clean(input.payoutSpeed) ? { payoutSpeed: clean(input.payoutSpeed).toLowerCase() } : {}),
+        instant: clean(input.payoutSpeed).toLowerCase() === 'instant',
+        sameDay: clean(input.payoutSpeed).toLowerCase() === 'same_day',
         idempotencyKey: parsed.idempotencyKey,
       },
       parsed.idempotencyKey,

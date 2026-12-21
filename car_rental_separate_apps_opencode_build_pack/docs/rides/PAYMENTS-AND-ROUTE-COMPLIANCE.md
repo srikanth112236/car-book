@@ -9,6 +9,7 @@ Related:
 - API contract: `docs/rides/API-CONTRACTS.md`
 - Split instruction builder (Phase 5.2, pure + tested): `docs/rides/SPLIT-INSTRUCTIONS.md`
 - Settlement transfers + hold/release + transfer webhooks + reversals (Phase 5.3): `docs/rides/SETTLEMENT-TRANSFERS.md`
+- Settlement modes/payout speeds, instant fee/free-instant policy + rider payout UX (Phase 5.4): `docs/rides/PAYOUT-MODES-AND-FEES.md`
 - Money rules in code: `car-rental-backend/src/rides/contracts/ride-money.rules.ts`
 - Existing delivery payment provider pattern to reuse: `car-rental-backend/src/delivery/providers/razorpay-payment.provider.ts`, `docs/delivery/PAYMENTS-ESCROW-PAYOUTS-COD.md`
 
@@ -64,7 +65,7 @@ Phase 5.2 implements these formulas as a pure tested split instruction builder (
 | Rider had prior dues D, online payment captured | platform share from gateway = `C + P_charge + min(D, E)`; rider transfer = `E - min(D, E)`; debit `settlement_payout` actual transfer | `min(0, E - D)` (remaining dues if `D > E`) |
 | Cash ride | no transfer; dues sit on balance | negative balance = dues |
 | Rider repays dues / future online payout offsets | `settlement`/`adjustment`/`payout` per phase 5 design; dues debit reduces toward 0 | tracks remaining dues |
-| Optional instant payout chosen | `payout_fee` debit fee (e.g. 500 paise on extra instant withdrawals) | reduces payable |
+| Optional instant/same-day payout chosen | Transfer pays rider net `E - offset - fee`; ledger debits `settlement_payout` net payout + separate `payout_fee` fee (e.g. 500 paise on extra instant withdrawals; first eligible instant/day free under configurable Rs 300/clean-dues/40%-online policy) | payable reduced to `0` by net payout + fee (fee never enters dues offset/platform share) |
 | Manual batch payout (only with approved exception) | `payout` debit amount sent | reduces payable |
 | Refund/cancellation/dispute after completion | new `reversal` entries mirroring original entries (never edits); provider transfer reversal where already settled | reverses net effect |
 | Incentive / penalty / admin adjustment | `incentive` credit / `penalty` debit / `adjustment` signed | per amount |
@@ -205,6 +206,8 @@ Mirrors delivery provider style: refs are presence-checked evidence references; 
 | `RIDES_SPLIT_SETTLEMENT_ENABLED` | Enables Route split transfer release (default false) |
 | `RIDES_PASS_ENABLED` | Enables Rs 99 customer pass purchase (default false) |
 | `RIDES_INSTANT_PAYOUT_ENABLED` | Enables instant/same-day payout options (default false) |
+| `RIDE_PAYOUT_SAME_DAY_FEE_PAISE`, `RIDE_PAYOUT_INSTANT_FEE_PAISE` | Flat accelerated payout fees (default 500 paise each, clamp 0..10000; passed only to riders choosing the speed) |
+| `RIDE_PAYOUT_FREE_INSTANT_PER_DAY`, `RIDE_PAYOUT_FREE_INSTANT_MIN_AMOUNT_PAISE`, `RIDE_PAYOUT_FREE_INSTANT_MIN_ONLINE_SHARE_PCT`, `RIDE_PAYOUT_FREE_INSTANT_REQUIRE_CLEAN_DUES` | Free instant/day policy config (defaults 1/day, Rs 300 = 30000 paise, >=40% online, clean dues required) |
 | `RIDES_SETTLEMENT_MODE` | `disabled` (default) / `prepaid_direct` / `route_split` / `route_split_instant` |
 | `RIDES_GATEWAY_PROVIDER` | `dev` (non-prod only) / `razorpay` |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Shared Razorpay credentials (production requires `rzp_live_*`, non-placeholder) |

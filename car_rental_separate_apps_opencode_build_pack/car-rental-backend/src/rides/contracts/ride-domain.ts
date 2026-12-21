@@ -167,6 +167,14 @@ export const RIDES_FEATURE_FLAGS = {
 export const RIDE_SETTLEMENT_MODES = ['disabled', 'prepaid_direct', 'route_split', 'route_split_instant'] as const;
 export type RideSettlementMode = (typeof RIDE_SETTLEMENT_MODES)[number];
 
+/**
+ * Rider-selectable payout speeds (Phase 5.4): default gateway cycle is free
+ * (T+1/T+2 per account terms); same-day/instant are optional and may carry a
+ * configured fee with one free instant/day policy when eligible.
+ */
+export const RIDE_PAYOUT_SPEEDS = ['standard', 'same_day', 'instant'] as const;
+export type RidePayoutSpeed = (typeof RIDE_PAYOUT_SPEEDS)[number];
+
 export const RIDE_ERROR_CODES = {
   RIDES_DISABLED: { status: 503, message: 'Local rides are disabled for this zone/tenant' },
   RIDE_ZONE_NOT_SERVICEABLE: { status: 422, message: 'Pickup or drop is outside active ride zones' },

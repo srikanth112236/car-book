@@ -9984,6 +9984,14 @@
             "type": "string",
             "format": "date-time"
           },
+          "payoutSpeed": {
+            "enum": [
+              "standard",
+              "same_day",
+              "instant"
+            ],
+            "type": "string"
+          },
           "qrStatus": {
             "enum": [
               "active",
@@ -10354,6 +10362,14 @@
           },
           "confirmedCashReceived": {
             "type": "boolean"
+          },
+          "payoutSpeed": {
+            "enum": [
+              "standard",
+              "same_day",
+              "instant"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -11347,6 +11363,25 @@
               "route_split_instant"
             ],
             "type": "string"
+          },
+          "payoutSpeed": {
+            "enum": [
+              "standard",
+              "same_day",
+              "instant"
+            ],
+            "type": "string"
+          },
+          "payoutFeePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "netPayoutPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "freeInstantApplied": {
+            "type": "boolean"
           },
           "status": {
             "enum": [

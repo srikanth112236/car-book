@@ -35,6 +35,13 @@ function buildHarness() {
     unique: [{ fields: ['entryId'] }, { fields: ['riderId', 'referenceType', 'referenceId', 'type'] }],
   });
   const riders = createInMemoryModel({ name: 'riders', unique: [{ fields: ['riderId'] }] });
+  const transfers = createInMemoryModel({
+    name: 'settlement_transfers',
+    unique: [
+      { name: 'ux_settlement_transfers_transfer_id', fields: ['transferId'] },
+      { name: 'ux_settlement_transfers_idempotency', fields: ['idempotencyKey'] },
+    ],
+  });
   const audit = { write: jest.fn(async (_entry?: any) => undefined) };
   const ledger = new MobilityLedgerService(entries.model, states.model, audit as any);
   const compliance = new RideComplianceService(states.model, financials.model, riders.model, audit as any);
@@ -45,6 +52,7 @@ function buildHarness() {
     compliance,
     riders.model,
     audit as any,
+    transfers.model,
   );
   const reconciliation = new RideLedgerReconciliationService(
     entries.model,
@@ -52,7 +60,19 @@ function buildHarness() {
     ledger,
     audit as any,
   );
-  return { summary, reconciliation, ledger, compliance, financials, counters, states, entries, riders, audit };
+  return {
+    summary,
+    reconciliation,
+    ledger,
+    compliance,
+    financials,
+    counters,
+    states,
+    entries,
+    riders,
+    transfers,
+    audit,
+  };
 }
 
 function financialRow(rideId: string, completedAt: Date, overrides: Record<string, any> = {}) {
@@ -572,5 +592,129 @@ describe('RideFinanceSummaryService + reconciliation (Phase 3.6)', () => {
     });
     await expect(h.reconciliation.reconcileRider('', 'rider_1')).rejects.toBeInstanceOf(BadRequestException);
     await expect(h.reconciliation.reconcileRider('comp_a', '')).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('returns rider payout UX data with configured fees, free-instant eligibility/quota usage and blockers (Phase 5.4)', async () => {
+    const h = buildHarness();
+    // Balance + recent online rides -> eligible for the free instant tier threshold/online share.
+    await h.ledger.postEntry({
+      companyId: 'comp_a',
+      riderId: 'rider_1',
+      type: 'incentive',
+      amountPaise: 40000,
+      referenceType: 'adjustment',
+      referenceId: 'seed_payable',
+      description: 'seed payable',
+      now: NOW,
+    });
+    await h.financials.model.create(financialRow('rd_p1', new Date(NOW.getTime() - 60_000)));
+    await h.financials.model.create(financialRow('rd_p2', new Date(NOW.getTime() - 120_000)));
+    await h.transfers.model.create({
+      transferId: 'stf_free_1',
+      idempotencyKey: 'rsplit_free_1',
+      companyId: 'comp_a',
+      riderId: 'rider_1',
+      rideId: 'rd_p1',
+      payoutSpeed: 'instant',
+      freeInstantApplied: true,
+      status: 'paid',
+      riderTransferPaise: 6035,
+      payoutFeePaise: 0,
+      netPayoutPaise: 6035,
+      createdAt: new Date(NOW.getTime() - 60_000),
+    });
+    // Cancelled free slot does not consume the quota.
+    await h.transfers.model.create({
+      transferId: 'stf_free_cancelled',
+      idempotencyKey: 'rsplit_free_cancelled',
+      companyId: 'comp_a',
+      riderId: 'rider_1',
+      rideId: 'rd_p2',
+      payoutSpeed: 'instant',
+      freeInstantApplied: true,
+      status: 'cancelled',
+      riderTransferPaise: 6035,
+      createdAt: new Date(NOW.getTime() - 30_000),
+    });
+    // Yesterday's free instant payout is outside today's IST window.
+    await h.transfers.model.create({
+      transferId: 'stf_free_yesterday',
+      idempotencyKey: 'rsplit_free_yesterday',
+      companyId: 'comp_a',
+      riderId: 'rider_1',
+      rideId: 'rd_old',
+      payoutSpeed: 'instant',
+      freeInstantApplied: true,
+      status: 'paid',
+      riderTransferPaise: 6035,
+      createdAt: new Date(NOW.getTime() - 24 * 3600_000),
+    });
+
+    const defaultEnv: NodeJS.ProcessEnv = {};
+    const off = await h.summary.getFinanceSummary(RIDER, { now: NOW, env: defaultEnv });
+    expect(off.instantPayout).toMatchObject({
+      defaultSpeed: 'standard',
+      instantPayoutEnabled: false,
+      instantPayoutBlockers: ['INSTANT_PAYOUT_FLAG_DISABLED'],
+      freeInstantUsedToday: 1,
+      freeInstantRemainingToday: 0,
+      cleanDues: true,
+      onlineSharePct: 100,
+      payablePaise: 40000,
+      extraInstantFeePaise: 500,
+      freeInstantPayoutsPerDay: 1,
+      freeInstantMinAmountPaise: 30000,
+      minOnlineSharePctForFreeInstant: 40,
+    });
+    expect(off.instantPayout.standard).toMatchObject({ available: true, feePaise: 0 });
+    expect(off.instantPayout.instant).toMatchObject({
+      available: false,
+      freeEligible: false,
+      estimatedFeePaise: 500,
+      freeInstantBlockers: ['FREE_INSTANT_DAILY_LIMIT_REACHED'],
+    });
+
+    const instantEnv: NodeJS.ProcessEnv = {
+      NODE_ENV: 'test',
+      RIDES_INSTANT_PAYOUT_ENABLED: 'true',
+      RIDES_SETTLEMENT_MODE: 'route_split_instant',
+      RIDE_PAYOUT_FREE_INSTANT_PER_DAY: '2',
+      RIDE_PAYOUT_INSTANT_FEE_PAISE: '700',
+      RIDE_PAYOUT_SAME_DAY_FEE_PAISE: '250',
+    };
+    const on = await h.summary.getFinanceSummary(RIDER, { now: NOW, env: instantEnv });
+    expect(on.instantPayout).toMatchObject({
+      instantPayoutEnabled: true,
+      instantPayoutBlockers: [],
+      freeInstantUsedToday: 1,
+      freeInstantRemainingToday: 1,
+      extraInstantFeePaise: 700,
+      freeInstantPayoutsPerDay: 2,
+    });
+    expect(on.instantPayout.instant).toMatchObject({
+      available: true,
+      freeEligible: true,
+      feePaise: 700,
+      estimatedFeePaise: 0,
+      feeReasonCode: 'FREE_INSTANT_ELIGIBLE',
+      freeInstantRemainingToday: 1,
+      thresholdPaise: 30000,
+      minOnlineSharePct: 40,
+    });
+    expect(on.instantPayout.sameDay).toMatchObject({ available: true, feePaise: 250 });
+
+    const consumedEnv = { ...instantEnv, RIDE_PAYOUT_FREE_INSTANT_PER_DAY: '1' };
+    const consumed = await h.summary.getFinanceSummary(RIDER, { now: NOW, env: consumedEnv });
+    expect(consumed.instantPayout).toMatchObject({
+      freeInstantUsedToday: 1,
+      freeInstantRemainingToday: 0,
+    });
+    expect(consumed.instantPayout.instant).toMatchObject({
+      available: true,
+      freeEligible: false,
+      estimatedFeePaise: 700,
+      feeReasonCode: 'INSTANT_FEE',
+      freeInstantBlockers: ['FREE_INSTANT_DAILY_LIMIT_REACHED'],
+    });
   });
 });
