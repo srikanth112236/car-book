@@ -81,4 +81,4 @@ Commands from `car-rental-backend`: `npm run openapi:rides` -> `Wrote 57 rides c
 
 - Real payout-provider sandbox/live linked-account onboarding and KYC verification E2E (requires provider/Route access and credentials): OPEN.
 - Razorpay Route eligibility/activation, CA/GST/TDS notes, escrow/refund policy, legal aggregator/permit rules, insurance/liability and DPDP sign-offs: OPEN (see `PAYMENTS-AND-ROUTE-COMPLIANCE.md`).
-- Split instruction builder, capture->hold->release transfers, settlement modes and reconciliation are Phase 5.2+; cash/split settlement flags stay off until Phase 5 gate + finance/legal sign-off.
+- Split instruction builder (Phase 5.2) is complete as a pure rule module (`docs/rides/SPLIT-INSTRUCTIONS.md`); provider capture->hold->release transfers, settlement modes and reconciliation remain Phase 5.3+; cash/split settlement flags stay off until Phase 5 gate + finance/legal sign-off.

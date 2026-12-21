@@ -7,6 +7,7 @@ Related:
 
 - Decision record: `docs/rides/PHASE0-DECISIONS.md`
 - API contract: `docs/rides/API-CONTRACTS.md`
+- Split instruction builder (Phase 5.2, pure + tested): `docs/rides/SPLIT-INSTRUCTIONS.md`
 - Money rules in code: `car-rental-backend/src/rides/contracts/ride-money.rules.ts`
 - Existing delivery payment provider pattern to reuse: `car-rental-backend/src/delivery/providers/razorpay-payment.provider.ts`, `docs/delivery/PAYMENTS-ESCROW-PAYOUTS-COD.md`
 
@@ -53,6 +54,8 @@ Entry types: `ride_fare`, `commission`, `cash_collected`, `settlement_payout`, `
 | `cash` | credit `ride_fare` F; debit `commission` C; debit `cash_collected` T | `- (C + P_charge + X + R)` dues |
 
 ### Settlement / offset
+
+Phase 5.2 implements these formulas as a pure tested split instruction builder (`src/rides/finance/ride-split.rules.ts`; see `SPLIT-INSTRUCTIONS.md`). It computes instructions only: no gateway transfer, hold/release, ledger posting or payout is executed yet.
 
 | Event | Entries | Balance after |
 |---|---|---|
@@ -224,7 +227,7 @@ Mirrors delivery provider style: refs are presence-checked evidence references; 
 - [ ] Razorpay Route activated and eligibility evidence recorded (`RIDES_ROUTE_ELIGIBILITY_REF`).
 - [ ] Rider linked-account onboarding tested end-to-end with sandbox/live test rider; sensitive data encrypted/masked.
 - [ ] Payment + QR + settlement webhooks verified against real provider deliveries in staging; duplicate/out-of-order/invalid signature tests pass.
-- [ ] Split builder + dues offset property tests and 21-ride/30-ride golden tests pass.
+- [ ] Split builder + dues offset property tests and 21-ride/30-ride golden tests pass. (P5.2 pure builder, property tests and both golden checks landed in `ride-split.rules.spec.ts`; checklist remains open until the full Phase 5 gate and external evidence refs are recorded.)
 - [ ] Reconciliation run shows zero unexplained variance; exception queue and owner assigned.
 - [ ] Refund/reversal flow tested including post-settlement reversal.
 - [ ] Legal: aggregator guidelines, state permits (`permitFlags` fail closed), insurance, contractor terms, DPDP (`RIDES_LEGAL_AGGREGATOR_APPROVAL_REF`).
