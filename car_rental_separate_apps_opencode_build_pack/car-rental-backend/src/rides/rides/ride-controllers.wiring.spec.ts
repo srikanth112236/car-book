@@ -12,6 +12,7 @@ import { RideComplianceModule } from '../compliance/ride-compliance.module';
 import { RideDisputesAdminController } from '../disputes/ride-disputes.admin.controller';
 import { RideDisputesModule } from '../disputes/ride-disputes.module';
 import { RideLedgerAdminController } from '../finance/ride-ledger-admin.controller';
+import { RideLinkedAccountAdminController } from '../finance/ride-linked-account.admin.controller';
 import { RideWebhookController } from '../webhooks/ride-webhook.controller';
 import { RideWebhooksModule } from '../webhooks/ride-webhooks.module';
 import { RideCustomerBearerGuard } from '../security/ride-customer-auth';
@@ -62,6 +63,9 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(Reflect.getMetadata(HTTP_CODE_METADATA, RideRiderController.prototype.confirmCashCollected)).toBe(200);
     expect(typeof RideRiderController.prototype.financeSummary).toBe('function');
     expect(typeof RideRiderController.prototype.ledger).toBe('function');
+    expect(typeof RideRiderController.prototype.getLinkedAccount).toBe('function');
+    expect(typeof RideRiderController.prototype.onboardLinkedAccount).toBe('function');
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, RideRiderController.prototype.onboardLinkedAccount)).toBe(201);
   });
 
   it('wires public tracking controller + stream timing/cursor helpers', () => {
@@ -144,5 +148,16 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
       RIDES_FEATURE_FLAGS.ridesEnabled,
     );
     expect(typeof RideLedgerAdminController.prototype.adjust).toBe('function');
+  });
+
+  it('wires admin linked-account status controller with rides.compliance.manage + rides flag (Phase 5.1)', () => {
+    expect(Reflect.getMetadata(PATH_METADATA, RideLinkedAccountAdminController)).toBe('admin/rides/riders');
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, RideLinkedAccountAdminController)).toEqual([
+      'rides.compliance.manage',
+    ]);
+    expect(Reflect.getMetadata(RIDE_FEATURE_FLAG_KEY, RideLinkedAccountAdminController)).toBe(
+      RIDES_FEATURE_FLAGS.ridesEnabled,
+    );
+    expect(typeof RideLinkedAccountAdminController.prototype.getLinkedAccount).toBe('function');
   });
 });

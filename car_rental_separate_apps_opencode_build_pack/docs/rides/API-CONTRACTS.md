@@ -1,7 +1,7 @@
 # Local Rides API Contracts (Phase 0 lock)
 
 Date: 20 Dec 2026
-Status: **Phase 4.5 complete** - contract now 54 operations / 48 paths / 64 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
+Status: **Phase 5.1 complete** - contract now 57 operations / 50 paths / 66 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
 
 Sources of truth:
 
@@ -48,7 +48,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 
 ---
 
-## 3. Route inventory (54 operations / 48 paths)
+## 3. Route inventory (57 operations / 50 paths)
 
 ### Public (5)
 
@@ -83,7 +83,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | POST | `/api/v1/portal/pass/subscribe` | required | Purchase/renew Rs 99 pass (`RIDES_PASS_ENABLED`) |
 | POST | `/api/v1/portal/pass/cancel` | required | Cancel auto-renew at period end |
 
-### Rider ride mode (14)
+### Rider ride mode (16)
 
 | Method | Path | Idempotency | Purpose |
 |---|---|---|---|
@@ -101,8 +101,10 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | POST | `/api/v1/rider/rides/{id}/cancel` | required | Driver cancel with reason/policy snapshot |
 | GET | `/api/v1/rider/rides/finance/summary` | none | Balance, dues, today earnings, slab progress, online ratio, policy, caps |
 | GET | `/api/v1/rider/rides/ledger` | none | Append-only ledger entries (signed paise) |
+| GET | `/api/v1/rider/rides/linked-account` | none | Masked payout linked-account/KYC status + fail-closed readiness blockers (missing row -> `not_onboarded`, `payoutReady:false`) |
+| POST | `/api/v1/rider/rides/linked-account` | required | Onboard bank/UPI linked account via `RIDES_PAYOUT_PROVIDER`; KYC status recorded; identifiers encrypted at rest and masked in responses/audits; prod provider failures fail closed |
 
-### Admin / ops (19)
+### Admin / ops (20)
 
 | Method | Path | Idempotency | Permission (proposed) |
 |---|---|---|---|
@@ -123,6 +125,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | GET | `/api/v1/admin/rides/riders/{riderId}/compliance` | none | `rides.compliance.manage` |
 | PATCH | `/api/v1/admin/rides/riders/{riderId}/compliance` | required | `rides.compliance.manage` |
 | POST | `/api/v1/admin/rides/riders/{riderId}/ledger-adjustments` | required | `rides.compliance.manage` |
+| GET | `/api/v1/admin/rides/riders/{riderId}/linked-account` | none | `rides.compliance.manage` |
 | POST | `/api/v1/admin/rides/{id}/reassign` | required | `rides.ops.manage` |
 | POST | `/api/v1/admin/rides/{id}/cancel` | required | `rides.ops.manage` |
 | GET | `/api/v1/admin/rides/{id}` | none | `rides.ops.manage` |
@@ -140,18 +143,18 @@ Note: `{id}` detail route is last in the manifest so literal admin prefixes reso
 
 ## 4. Shared DTO classes and error catalogue (Phase 0.3)
 
-All 64 schemas referenced by the 54-operation manifest are real class-validator DTO classes registered in `RIDE_DTO_REGISTRY`; the OpenAPI document is generated from class-validator metadata (not a hand-written schema map). Validation is covered by `ride-dto-validation.spec.ts`.
+All 66 schemas referenced by the 57-operation manifest are real class-validator DTO classes registered in `RIDE_DTO_REGISTRY`; the OpenAPI document is generated from class-validator metadata (not a hand-written schema map). Validation is covered by `ride-dto-validation.spec.ts`.
 
 - `common.dto.ts`: `PageQueryDto`, `RideGeoPointDto`, `RideFareBreakdownDto`, `RideDriverSnapshotDto`, `RideActionAckDto`, `RideApiError`, `RideDynamicQrDto`, realtime/tracking envelopes (`RideRealtimeEnvelopeDto`, `RideTrackResumeQueryDto`, `RideTrackPollResponseDto`).
 - `ride.dto.ts`: serviceability, quote, create, `RideDto`, cancel/rate/dispute/share-link, payment order/status, `RidePaymentGuardrailsDto` / `RidePaymentModeAvailabilityDto` / `RidePaymentFailureGuidanceDto`, `RideReceiptDto` / `RideReceiptRefundDto`, pass status/subscribe, `RidePassReceiptDto`, track read model.
-- `rider-ride.dto.ts`: offer/decline/assignment, arrival, OTP verify, payment mode select, QR request, `RideCashCollectionConfirmDto` (optional note only; client amounts rejected), finance summary, ledger entry, compliance + update, ledger adjustment.
+- `rider-ride.dto.ts`: offer/decline/assignment, arrival, OTP verify, payment mode select, QR request, `RideCashCollectionConfirmDto` (optional note only; client amounts rejected), finance summary, ledger entry, compliance + update, ledger adjustment, linked account onboarding (`RiderLinkedAccountOnboardDto`) + masked status (`RiderLinkedAccountDto`).
 - `admin-ride.dto.ts`: zone DTO/upsert, rate card DTO/query/upsert, live ops snapshot, settlement transfer/query/exception/reconcile, ride detail, reassign, webhook DTOs + ack.
 
-Validation rules exercised by tests: required nested objects (`IsDefined` + `ValidateNested`), enum membership from code constants, pincode `^[1-9][0-9]{5}$`, OTP `^[0-9]{4,6}$`, bounded page/limit, integer paise (`@IsInt`, non-negative for charges, signed for adjustments), unknown fields rejected with whitelist + forbidNonWhitelisted, webhook DTOs are open raw objects verified before parsing.
+Validation rules exercised by tests: required nested objects (`IsDefined` + `ValidateNested`), enum membership from code constants, pincode `^[1-9][0-9]{5}$`, OTP `^[0-9]{4,6}$`, bounded page/limit, integer paise (`@IsInt`, non-negative for charges, signed for adjustments), bank account `^[0-9]{6,18}$`, IFSC `^[A-Za-z]{4}0[A-Za-z0-9]{6}$`, UPI `^[A-Za-z0-9._-]{2,80}@[A-Za-z0-9.-]{2,80}$`, unknown fields rejected with whitelist + forbidNonWhitelisted, webhook DTOs are open raw objects verified before parsing.
 
-Errors: 32 locked codes in `RIDE_ERROR_CODES` (`ride-domain.ts`) documented in `docs/rides/ERROR-CATALOGUE.md`; `RideApiError.code` validates against the code list and the catalogue doc is checked against code/status drift by the DTO validation spec.
+Errors: 33 locked codes in `RIDE_ERROR_CODES` (`ride-domain.ts`) documented in `docs/rides/ERROR-CATALOGUE.md`; `RideApiError.code` validates against the code list and the catalogue doc is checked against code/status drift by the DTO validation spec.
 
-## 4.1 Core DTO shapes (see generated OpenAPI for all 64 schemas)
+## 4.1 Core DTO shapes (see generated OpenAPI for all 66 schemas)
 
 ### Quote
 
@@ -230,7 +233,7 @@ npx tsc --noEmit
 npx eslint "src/rides/**/*.ts" --quiet
 ```
 
-Expected: `Wrote 54 rides contract routes (48 paths, 64 schemas)`, tests pass, zero TS/ESLint errors.
+Expected: `Wrote 57 rides contract routes (50 paths, 66 schemas)`, tests pass, zero TS/ESLint errors.
 
 ## 7. Change process
 

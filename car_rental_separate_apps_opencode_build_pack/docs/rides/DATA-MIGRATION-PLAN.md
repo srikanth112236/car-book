@@ -7,7 +7,7 @@ Source of truth: `car-rental-backend/src/rides/schemas/rides-index-manifest.ts`
 Runner: `car-rental-backend/scripts/rides-migrations.js` (`npm run rides:migrate:*`)
 Spec: `src/rides/schemas/rides-index-manifest.spec.ts`
 
-Current manifest: **16 collections / 71 indexes / 87 migration ops** (each collection + index has a matching rollback op). Phase 4.1 added `ride_payment_intents` (5 indexes); Phase 4.2 adds no collection/index (QR state is stored on the existing ride payment snapshot); Phase 4.3 added `ride_webhook_events` (7 indexes: unique `dedupeKey` for exactly-once ingestion, queue claim, tenant listing, ride lookup, provider-order correlation and DLQ sweep).
+Current manifest: **17 collections / 74 indexes / 91 migration ops** (each collection + index has a matching rollback op). Phase 4.1 added `ride_payment_intents` (5 indexes); Phase 4.2 adds no collection/index (QR state is stored on the existing ride payment snapshot); Phase 4.3 added `ride_webhook_events` (7 indexes: unique `dedupeKey` for exactly-once ingestion, queue claim, tenant listing, ride lookup, provider-order correlation and DLQ sweep); Phase 5.1 added `rider_linked_accounts` (3 indexes: unique `(companyId, riderId)`, provider account lookup, tenant KYC status review).
 
 ---
 
@@ -30,6 +30,7 @@ Current manifest: **16 collections / 71 indexes / 87 migration ops** (each colle
 | `customer_passes` | customer | unique `passId`; **unique partial** `(companyId, customerId)` where `isActive: true`; `(companyId, customerId, createdAt)`; `(companyId, status, periodEnd)` |
 | `settlement_transfers` | settlement | unique `transferId`; unique `idempotencyKey`; `(companyId, status, createdAt)`; `(companyId, riderId, createdAt)`; `(companyId, rideId)`; `(providerReference)` |
 | `ride_disputes` | rides | unique `disputeId`; `(companyId, status, createdAt)`; `(companyId, rideId)`; `(companyId, riderId)` |
+| `rider_linked_accounts` | rider | unique `(companyId, riderId)`; `(provider, providerAccountId)`; `(companyId, kycStatus, updatedAt)` — raw bank/UPI/account-holder values encrypted at rest, only masked destination persisted for display |
 | `ride_idempotency_keys` | rides | unique `(scope, keyHash)`; TTL `expiresAt` (0s -> delete at expiry, default 24h, clamp 1-168h via `RIDE_IDEMPOTENCY_TTL_HOURS`); `(createdAt)` |
 | `ridemigrations` (reference, created by runner) | rides | migration ledger (`RIDE_REFERENCE_COLLECTIONS`) |
 
@@ -56,7 +57,7 @@ Current manifest: **16 collections / 71 indexes / 87 migration ops** (each colle
 From `car-rental-backend`:
 
 ```powershell
-npm run rides:migrate:plan             # print collections/indexes/ops (15 / 64 / 79)
+npm run rides:migrate:plan             # print collections/indexes/ops (17 / 74 / 91)
 npm run rides:migrate:rollback-check   # every op has a matching rollback action
 npm run rides:migrate:dry-run          # needs MongoDB; no writes, reports conflicts
 npm run rides:migrate:up               # create collections/indexes + record in ridemigrations

@@ -38,7 +38,7 @@ const ADMIN = `${RIDES_API_PREFIX}/admin/rides`;
 const WEBHOOK = '/webhook/rides';
 
 /**
- * Canonical local rides API contract (Phase 0 lock, 54 operations).
+ * Canonical local rides API contract (Phase 0 lock, 57 operations).
  * Phase 1+ controllers must implement these paths/methods/auth/idempotency;
  * additive fields stay in v1, breaking changes require /v2.
  *
@@ -168,7 +168,7 @@ export const RIDE_ROUTES: RideRouteContract[] = [
   },
 
   // -------------------------------------------------------------------------
-  // Rider workspace ride mode (14) - riderBearer only
+  // Rider workspace ride mode (16) - riderBearer only
   // -------------------------------------------------------------------------
   {
     method: 'GET', path: `${RIDER}/offers`, tag: 'rides-rider', auth: 'riderBearer',
@@ -254,9 +254,22 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     queryDto: 'PageQueryDto', responseDto: 'RiderLedgerEntryDto[]',
     successStatus: 200, idempotency: 'none',
   },
+  {
+    method: 'GET', path: `${RIDER}/linked-account`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderLinkedAccountGet', summary: 'Get masked rider payout linked-account/KYC status and fail-closed readiness',
+    responseDto: 'RiderLinkedAccountDto', successStatus: 200, idempotency: 'none',
+    notes: 'Missing linked account returns status not_onboarded with payoutReady=false and LINKED_ACCOUNT_MISSING blocker; raw bank/UPI identifiers are never returned.',
+  },
+  {
+    method: 'POST', path: `${RIDER}/linked-account`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderLinkedAccountOnboard', summary: 'Onboard rider bank/UPI linked account via configured payout provider and record KYC status',
+    requestDto: 'RiderLinkedAccountOnboardDto', responseDto: 'RiderLinkedAccountDto',
+    successStatus: 201, idempotency: 'required', featureFlag: 'RIDES_ENABLED',
+    notes: 'Provider via RIDES_PAYOUT_PROVIDER (dev non-prod no-op / http HTTPS live; prod fail-closed 503 RIDE_PAYOUT_PROVIDER_UNAVAILABLE with no state change); sensitive identifiers encrypted at rest and masked in responses/audits; dev adapter never reports payoutReady=true.',
+  },
 
   // -------------------------------------------------------------------------
-  // Admin / ops console (19)
+  // Admin / ops console (20)
   // -------------------------------------------------------------------------
   {
     method: 'GET', path: `${ADMIN}/zones`, tag: 'rides-admin', auth: 'bearerAuth',
@@ -352,6 +365,12 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     operationId: 'ridesAdminLedgerAdjustment', summary: 'Create an audited rider ledger adjustment/incentive/penalty entry',
     requestDto: 'RiderLedgerAdjustmentDto', responseDto: 'RiderLedgerEntryDto',
     successStatus: 201, idempotency: 'required',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/riders/{riderId}/linked-account`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminRiderLinkedAccountGet', summary: 'Get masked rider payout linked-account/KYC status and fail-closed readiness blockers',
+    responseDto: 'RiderLinkedAccountDto', successStatus: 200, idempotency: 'none',
+    notes: 'rides.compliance.manage + RIDES_ENABLED; tenant-scoped, masked destination only, never raw bank/UPI/KYC identifiers; missing row returns not_onboarded with payoutReady=false.',
   },
   {
     method: 'POST', path: `${ADMIN}/{id}/reassign`, tag: 'rides-admin', auth: 'bearerAuth',

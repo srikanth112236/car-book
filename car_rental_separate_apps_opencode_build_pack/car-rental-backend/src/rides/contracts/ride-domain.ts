@@ -192,6 +192,7 @@ export const RIDE_ERROR_CODES = {
   RIDE_PAYMENT_ALREADY_PAID: { status: 409, message: 'Ride payment is already captured' },
   RIDE_SETTLEMENT_NOT_CONFIGURED: { status: 503, message: 'Split settlement provider is not configured/approved' },
   RIDE_PAYOUT_PROVIDER_UNAVAILABLE: { status: 503, message: 'Payout provider unavailable; no payout state changed' },
+  RIDE_LINKED_ACCOUNT_INVALID: { status: 400, message: 'Linked account details are invalid' },
   RIDE_REFUND_NOT_ALLOWED: { status: 422, message: 'Refund is not allowed for this ride state/policy' },
   RIDE_PASS_NOT_ACTIVE: { status: 422, message: 'WheelHouse Pass is not active' },
   RIDE_PASS_ALREADY_ACTIVE: { status: 409, message: 'WheelHouse Pass is already active' },
@@ -202,6 +203,20 @@ export const RIDE_ERROR_CODES = {
   RIDE_WEBHOOK_PAYLOAD_INVALID: { status: 400, message: 'Webhook payload is invalid' },
 } as const;
 export type RideErrorCode = keyof typeof RIDE_ERROR_CODES;
+
+export const RIDE_LINKED_ACCOUNT_METHODS = ['bank', 'upi'] as const;
+export type RideLinkedAccountMethod = (typeof RIDE_LINKED_ACCOUNT_METHODS)[number];
+
+export const RIDE_KYC_STATUSES = ['pending', 'submitted', 'verified', 'rejected'] as const;
+export type RideKycStatus = (typeof RIDE_KYC_STATUSES)[number];
+
+export const RIDE_LINKED_ACCOUNT_STATUSES = ['not_onboarded', 'pending_kyc', 'active', 'rejected'] as const;
+export type RideLinkedAccountStatus = (typeof RIDE_LINKED_ACCOUNT_STATUSES)[number];
+
+export const RIDE_LINKED_ACCOUNT_KYC_VIEW_STATUSES = [
+  'not_submitted',
+  ...RIDE_KYC_STATUSES,
+] as const;
 
 /**
  * Proposed admin permissions for rides controllers. These are NOT yet wired into

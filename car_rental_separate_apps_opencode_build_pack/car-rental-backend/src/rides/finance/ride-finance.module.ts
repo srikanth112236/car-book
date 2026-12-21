@@ -22,6 +22,10 @@ import { RideFinanceSummaryService } from './ride-finance-summary.service';
 import { RideLedgerReconciliationService } from './ride-ledger-reconciliation.service';
 import { RidePaymentReconciliationService } from './ride-payment-reconciliation.service';
 import { RideLedgerAdminController } from './ride-ledger-admin.controller';
+import { RiderLinkedAccount, RiderLinkedAccountSchema } from './schemas/rider-linked-account.schema';
+import { RidesPayoutProviderService } from './ride-payout-provider';
+import { RideLinkedAccountService } from './ride-linked-account.service';
+import { RideLinkedAccountAdminController } from './ride-linked-account.admin.controller';
 
 @Module({
   imports: [
@@ -37,12 +41,15 @@ import { RideLedgerAdminController } from './ride-ledger-admin.controller';
       { name: RideAssignment.name, schema: RideAssignmentSchema },
       { name: RiderAvailability.name, schema: RiderAvailabilitySchema },
       { name: Rider.name, schema: RiderSchema },
+      { name: RiderLinkedAccount.name, schema: RiderLinkedAccountSchema },
     ]),
   ],
-  controllers: [RideLedgerAdminController],
+  controllers: [RideLedgerAdminController, RideLinkedAccountAdminController],
   providers: [
     RidesPaymentProviderService,
     RidesUpiQrProviderService,
+    RidesPayoutProviderService,
+    RideLinkedAccountService,
     RidePaymentIntentService,
     RideFinancialService,
     MobilityLedgerService,
@@ -55,6 +62,8 @@ import { RideLedgerAdminController } from './ride-ledger-admin.controller';
   exports: [
     RidesPaymentProviderService,
     RidesUpiQrProviderService,
+    RidesPayoutProviderService,
+    RideLinkedAccountService,
     RidePaymentIntentService,
     RideFinancialService,
     MobilityLedgerService,

@@ -206,7 +206,7 @@ Mirrors delivery provider style: refs are presence-checked evidence references; 
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Shared Razorpay credentials (production requires `rzp_live_*`, non-placeholder) |
 | `RAZORPAY_API_BASE`, `RAZORPAY_TIMEOUT_MS` | Shared REST base/timeout |
 | `RIDES_UPI_QR_PROVIDER`, `RIDES_UPI_QR_BASE_URL`, `RIDES_UPI_QR_API_KEY`, `RIDES_UPI_QR_TIMEOUT_MS` | Company dynamic QR provider (HTTPS + non-placeholder in prod) |
-| `RIDES_PAYOUT_PROVIDER`, `RIDES_PAYOUT_BASE_URL`, `RIDES_PAYOUT_API_KEY`, `RIDES_PAYOUT_TIMEOUT_MS` | Payout/Route linked-account operations provider |
+| `RIDES_PAYOUT_PROVIDER`, `RIDES_PAYOUT_BASE_URL`, `RIDES_PAYOUT_API_KEY`, `RIDES_PAYOUT_TIMEOUT_MS` | Payout/Route linked-account operations provider (`dev` non-prod no-op never live/payout-ready; `http` HTTPS live with fail-closed prod config/timeouts; Phase 5.1) |
 | `RIDES_FINANCE_SIGNOFF_REF` | Finance sign-off ref (commission base, fee, payout policy) |
 | `RIDES_GST_APPROVAL_REF` | CA/GST approval ref |
 | `RIDES_ROUTE_ELIGIBILITY_REF` | Razorpay Route eligibility/activation evidence ref |

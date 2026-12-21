@@ -21,6 +21,9 @@ import { RIDE_OTP_PATTERN } from './common.dto';
 import { RideDto } from './ride.dto';
 import {
   RIDE_LEDGER_ENTRY_TYPES,
+  RIDE_LINKED_ACCOUNT_KYC_VIEW_STATUSES,
+  RIDE_LINKED_ACCOUNT_METHODS,
+  RIDE_LINKED_ACCOUNT_STATUSES,
   RIDE_PAYMENT_MODES,
   RIDE_VEHICLE_CLASSES,
 } from './ride-domain';
@@ -205,4 +208,51 @@ export class RiderLedgerAdjustmentDto {
   @ApiProperty({ minLength: 5, maxLength: 500 })
   @IsString() @Length(5, 500) reason: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) referenceId?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Rider linked account / KYC (Phase 5.1)
+// ---------------------------------------------------------------------------
+
+export class RiderLinkedAccountOnboardDto {
+  @ApiProperty({ enum: [...RIDE_LINKED_ACCOUNT_METHODS], description: 'Payout destination method' })
+  @IsString() @IsIn([...RIDE_LINKED_ACCOUNT_METHODS]) method: string;
+
+  @ApiProperty({ minLength: 2, maxLength: 120 })
+  @IsString() @Length(2, 120) accountHolderName: string;
+
+  @ApiPropertyOptional({ description: 'Bank account number (bank method only; 6-18 digits)' })
+  @IsOptional() @IsString() @Matches(/^[0-9]{6,18}$/) accountNumber?: string;
+
+  @ApiPropertyOptional({ description: 'IFSC code (bank method only)' })
+  @IsOptional() @IsString() @Matches(/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/) ifscCode?: string;
+
+  @ApiPropertyOptional({ description: 'UPI id (upi method only)' })
+  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9._-]{2,80}@[A-Za-z0-9.-]{2,80}$/) upiId?: string;
+}
+
+export class RiderLinkedAccountDto {
+  @ApiProperty() @IsString() riderId: string;
+  @ApiProperty({ enum: [...RIDE_LINKED_ACCOUNT_STATUSES] })
+  @IsString() @IsIn([...RIDE_LINKED_ACCOUNT_STATUSES]) status: string;
+  @ApiProperty({ enum: [...RIDE_LINKED_ACCOUNT_KYC_VIEW_STATUSES] })
+  @IsString() @IsIn([...RIDE_LINKED_ACCOUNT_KYC_VIEW_STATUSES]) kycStatus: string;
+  @ApiProperty({ description: 'True only when a live provider-verified linked account is ready for payouts' })
+  @IsBoolean() payoutReady: boolean;
+  @ApiProperty({ type: [String], description: 'Fail-closed payout blockers (empty only when payoutReady=true)' })
+  @IsArray() @IsString({ each: true }) blockers: string[];
+  @ApiPropertyOptional({ enum: [...RIDE_LINKED_ACCOUNT_METHODS] })
+  @IsOptional() @IsString() @IsIn([...RIDE_LINKED_ACCOUNT_METHODS]) method?: string;
+  @ApiPropertyOptional({ description: 'Masked payout destination (never raw bank/UPI details)' })
+  @IsOptional() @IsString() @MaxLength(160) destinationMasked?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(160) accountHolderNameMasked?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(80) provider?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(160) providerAccountId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() live?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() devMode?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(300) disclosure?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() kycVerifiedAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(200) kycRejectionReason?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() createdAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() updatedAt?: string;
 }

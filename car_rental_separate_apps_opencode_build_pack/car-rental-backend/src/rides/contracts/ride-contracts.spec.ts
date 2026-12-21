@@ -34,9 +34,9 @@ import {
 } from '../security/ride-rbac.matrix';
 
 describe('rides API contract manifest (Phase 0 lock)', () => {
-  it('locks 54 unique operations with unique method+path pairs', () => {
-    expect(RIDE_ROUTE_COUNT).toBe(54);
-    expect(RIDE_ROUTES).toHaveLength(54);
+  it('locks 57 unique operations with unique method+path pairs', () => {
+    expect(RIDE_ROUTE_COUNT).toBe(57);
+    expect(RIDE_ROUTES).toHaveLength(57);
     const ids = RIDE_ROUTES.map((r) => r.operationId);
     expect(new Set(ids).size).toBe(ids.length);
     const pairs = RIDE_ROUTES.map((r) => `${r.method} ${r.path}`);
@@ -85,6 +85,8 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['POST', '/api/v1/rider/rides/{id}/cash-collected'],
       ['GET', '/api/v1/rider/rides/finance/summary'],
       ['GET', '/api/v1/rider/rides/ledger'],
+      ['GET', '/api/v1/rider/rides/linked-account'],
+      ['POST', '/api/v1/rider/rides/linked-account'],
       ['GET', '/api/v1/admin/rides/zones'],
       ['POST', '/api/v1/admin/rides/zones'],
       ['GET', '/api/v1/admin/rides/rate-cards'],
@@ -94,6 +96,8 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['POST', '/api/v1/admin/rides/settlements/reconcile'],
       ['GET', '/api/v1/admin/rides/riders/{riderId}/compliance'],
       ['PATCH', '/api/v1/admin/rides/riders/{riderId}/compliance'],
+      ['POST', '/api/v1/admin/rides/riders/{riderId}/ledger-adjustments'],
+      ['GET', '/api/v1/admin/rides/riders/{riderId}/linked-account'],
       ['POST', '/api/v1/admin/rides/{id}/reassign'],
       ['POST', '/api/v1/admin/rides/{id}/cancel'],
       ['POST', '/webhook/rides/payment'],
@@ -128,6 +132,7 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['POST', '/api/v1/rider/rides/{id}/payment-qr'],
       ['POST', '/api/v1/rider/rides/{id}/cash-collected'],
       ['POST', '/api/v1/rider/rides/{id}/cancel'],
+      ['POST', '/api/v1/rider/rides/linked-account'],
       ['POST', '/api/v1/admin/rides/zones'],
       ['PATCH', '/api/v1/admin/rides/zones/{id}'],
       ['POST', '/api/v1/admin/rides/rate-cards'],
@@ -291,6 +296,8 @@ describe('rides error catalogue and OpenAPI contract', () => {
       'RideOfferDto',
       'RiderFinanceSummaryDto',
       'RiderLedgerEntryDto',
+      'RiderLinkedAccountDto',
+      'RiderLinkedAccountOnboardDto',
       'RideSettlementTransferDto',
       'RideZoneDto',
       'RideRateCardDto',

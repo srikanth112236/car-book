@@ -16,6 +16,7 @@ const SENSITIVE_KEYS = new Set([
   'bankAccountNumber',
   'ifscCode',
   'accountNumber',
+  'upiId',
   'aadhaar',
   'pan',
 ]);

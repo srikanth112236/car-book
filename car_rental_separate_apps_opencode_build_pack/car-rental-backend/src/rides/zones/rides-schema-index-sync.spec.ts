@@ -11,6 +11,7 @@ import { RideWebhookEventSchema } from '../webhooks/schemas/ride-webhook-event.s
 import { RideDailyCounterSchema } from '../finance/schemas/ride-daily-counter.schema';
 import { MobilityLedgerEntrySchema } from '../finance/schemas/mobility-ledger-entry.schema';
 import { RideDisputeSchema } from '../disputes/schemas/ride-dispute.schema';
+import { RiderLinkedAccountSchema } from '../finance/schemas/rider-linked-account.schema';
 import { buildRideCollectionSpecs } from '../schemas/rides-index-manifest';
 import { RideZoneSchema } from './schemas/ride-zone.schema';
 
@@ -98,5 +99,9 @@ describe('rides mongoose schema index sync with manifest (Phase 1.1)', () => {
 
   it('RideDispute schema uses collection ride_disputes with manifest indexes', () => {
     assertSchemaMatchesManifest(RideDisputeSchema, 'ride_disputes');
+  });
+
+  it('RiderLinkedAccount schema uses collection rider_linked_accounts with manifest indexes', () => {
+    assertSchemaMatchesManifest(RiderLinkedAccountSchema, 'rider_linked_accounts');
   });
 });

@@ -4,7 +4,7 @@ Source of truth: `car-rental-backend/src/rides/contracts/ride-domain.ts` (`RIDE_
 
 All codes follow `^RIDES?_[A-Z0-9_]+$` and are verified by `ride-dto-validation.spec.ts` and `ride-contracts.spec.ts`; adding/removing a code without updating this catalogue fails the build.
 
-Phase 4.5 added no new error codes: provider refund failures surface as `RIDE_PAYMENT_PROVIDER_UNAVAILABLE` (503), and client tips/fees are rejected with `RIDE_PAYMENT_AMOUNT_NOT_ACCEPTED` (400).
+Phase 5.1 added one error code: `RIDE_LINKED_ACCOUNT_INVALID` (400) for invalid bank/UPI linked-account details; payout provider failures/timeouts/misconfiguration surface as `RIDE_PAYOUT_PROVIDER_UNAVAILABLE` (503) with no state change.
 
 | Code | HTTP | Message | Typical trigger |
 |---|---|---|---|
@@ -31,7 +31,8 @@ Phase 4.5 added no new error codes: provider refund failures surface as `RIDE_PA
 | `RIDE_PAYMENT_AMOUNT_MISMATCH` | 422 | Payment amount does not match the locked ride charge | Webhook amount/currency/order mismatch |
 | `RIDE_PAYMENT_ALREADY_PAID` | 409 | Ride payment is already captured | Duplicate/conflicting capture |
 | `RIDE_SETTLEMENT_NOT_CONFIGURED` | 503 | Split settlement provider is not configured/approved | `route_split` mode without refs/keys |
-| `RIDE_PAYOUT_PROVIDER_UNAVAILABLE` | 503 | Payout provider unavailable; no payout state changed | Payout/Route linked-account failure |
+| `RIDE_PAYOUT_PROVIDER_UNAVAILABLE` | 503 | Payout provider unavailable; no payout state changed | Payout/Route linked-account provider failure/misconfiguration/timeout; payout readiness gate blocked |
+| `RIDE_LINKED_ACCOUNT_INVALID` | 400 | Linked account details are invalid | Invalid method, missing/extra bank or UPI fields, bad account/IFSC/UPI format |
 | `RIDE_REFUND_NOT_ALLOWED` | 422 | Refund is not allowed for this ride state/policy | Disallowed refund/dispute path |
 | `RIDE_PASS_NOT_ACTIVE` | 422 | WheelHouse Pass is not active | Entitlement check |
 | `RIDE_PASS_ALREADY_ACTIVE` | 409 | WheelHouse Pass is already active | Duplicate subscribe |
@@ -45,7 +46,7 @@ Phase 4.5 added no new error codes: provider refund failures surface as `RIDE_PA
 
 | HTTP | Codes |
 |---|---|
-| 400 | `RIDE_QUOTE_INVALID`, `RIDE_WEBHOOK_SIGNATURE_INVALID`, `RIDE_WEBHOOK_PAYLOAD_INVALID` |
+| 400 | `RIDE_QUOTE_INVALID`, `RIDE_LINKED_ACCOUNT_INVALID`, `RIDE_WEBHOOK_SIGNATURE_INVALID`, `RIDE_WEBHOOK_PAYLOAD_INVALID` |
 | 403 | `RIDE_FORBIDDEN` |
 | 404 | `RIDE_NOT_FOUND` |
 | 409 | `RIDE_QUOTE_EXPIRED`, `RIDE_QUOTE_ALREADY_USED`, `RIDE_OFFER_EXPIRED`, `RIDE_OFFER_ALREADY_TAKEN`, `RIDE_RIDER_ALREADY_ON_ACTIVE_RIDE`, `RIDE_VEHICLE_ALREADY_ASSIGNED`, `RIDE_INVALID_TRANSITION`, `RIDE_PAYMENT_ALREADY_PAID`, `RIDE_PASS_ALREADY_ACTIVE` |

@@ -27,6 +27,7 @@ import {
   RideServiceabilityRequestDto,
   RideZoneDto,
   RiderLedgerAdjustmentDto,
+  RiderLinkedAccountOnboardDto,
 } from './index';
 import { RIDE_DTO_REGISTRY, resolveRideDtoClass } from './dto-registry';
 import { RIDE_ROUTES } from './ride-route-manifest';
@@ -67,8 +68,8 @@ describe('local rides DTO catalogue (Phase 0.3)', () => {
     }
     expect(missingRegistry).toEqual([]);
     expect(missingSchema).toEqual([]);
-    expect(Object.keys(RIDE_DTO_REGISTRY).length).toBeGreaterThanOrEqual(57);
-    expect(Object.keys(doc.components.schemas).length).toBeGreaterThanOrEqual(57);
+    expect(Object.keys(RIDE_DTO_REGISTRY).length).toBeGreaterThanOrEqual(66);
+    expect(Object.keys(doc.components.schemas).length).toBeGreaterThanOrEqual(66);
     expect(doc.components.schemas.RideApiError).toBeTruthy();
   });
 
@@ -467,5 +468,46 @@ describe('local rides DTO catalogue (Phase 0.3)', () => {
         status: true,
       });
     }
+  });
+
+  it('validates rider linked-account onboarding inputs (Phase 5.1)', () => {
+    expect(
+      propertyErrors(RiderLinkedAccountOnboardDto, {
+        method: 'bank',
+        accountHolderName: 'Ravi Kumar',
+        accountNumber: '123456789012',
+        ifscCode: 'HDFC0001234',
+      }),
+    ).toEqual([]);
+    expect(
+      propertyErrors(RiderLinkedAccountOnboardDto, {
+        method: 'upi',
+        accountHolderName: 'Ravi Kumar',
+        upiId: 'ravi.kumar@okaxis',
+      }),
+    ).toEqual([]);
+    expect(
+      propertyErrors(RiderLinkedAccountOnboardDto, {
+        method: 'wallet',
+        accountHolderName: 'Ravi Kumar',
+        upiId: 'ravi@okaxis',
+      }),
+    ).toContain('method');
+    expect(
+      propertyErrors(RiderLinkedAccountOnboardDto, {
+        method: 'bank',
+        accountHolderName: 'R',
+        accountNumber: '123',
+        ifscCode: 'HDFC123',
+      }).sort(),
+    ).toEqual(['accountHolderName', 'accountNumber', 'ifscCode'].sort());
+    expect(
+      propertyErrors(RiderLinkedAccountOnboardDto, {
+        method: 'upi',
+        accountHolderName: 'Ravi Kumar',
+        upiId: 'not-upi',
+        unknown: true,
+      }).sort(),
+    ).toEqual(['unknown', 'upiId'].sort());
   });
 });

@@ -3,7 +3,7 @@
   "info": {
     "title": "WheelHouse Local Rides API (Phase 0 contract)",
     "version": "1.0",
-    "description": "Contract version 2026-12-20. Local on-demand passenger rides only (bike, auto, cab hatchback/sedan/SUV). Money convention: all amounts are integer paise (`...Paise`). Commission slabs (marginal per IST day): 1-10 @ 15%, 11-20 @ 12%, 21-+ @ 10%. Platform fee 300 paise (additive customer charge). Pass 9900 paise/month. Online rule 40% over last 10 rides (min sample 10, recovery 45%). Dues caps paise: BIKE soft 10000/hard 15000, AUTO soft 10000/hard 15000, CAB_MINI soft 25000/hard 35000, CAB_PRIME soft 25000/hard 35000, CAB_SUV soft 25000/hard 35000. Instant payout defaults: 1 free/day above 30000 paise, extra fee 500 paise. Settlement modes: disabled, prepaid_direct, route_split, route_split_instant. Razorpay Route split is gated until finance/PA approval (see docs/rides/PAYMENTS-AND-ROUTE-COMPLIANCE.md). Error codes: 32 locked RIDE_* codes in RideApiError.code. Base path: /api/v1 (webhooks at /webhook/rides/*). All money/state mutations require Idempotency-Key. Common headers: X-API-Version, X-Correlation-Id, Idempotency-Key, X-Client-Version, X-Rides-Signature, X-Rides-Timestamp, X-Rides-Event-Id, X-Razorpay-Signature, X-Razorpay-Event-Id."
+    "description": "Contract version 2026-12-20. Local on-demand passenger rides only (bike, auto, cab hatchback/sedan/SUV). Money convention: all amounts are integer paise (`...Paise`). Commission slabs (marginal per IST day): 1-10 @ 15%, 11-20 @ 12%, 21-+ @ 10%. Platform fee 300 paise (additive customer charge). Pass 9900 paise/month. Online rule 40% over last 10 rides (min sample 10, recovery 45%). Dues caps paise: BIKE soft 10000/hard 15000, AUTO soft 10000/hard 15000, CAB_MINI soft 25000/hard 35000, CAB_PRIME soft 25000/hard 35000, CAB_SUV soft 25000/hard 35000. Instant payout defaults: 1 free/day above 30000 paise, extra fee 500 paise. Settlement modes: disabled, prepaid_direct, route_split, route_split_instant. Razorpay Route split is gated until finance/PA approval (see docs/rides/PAYMENTS-AND-ROUTE-COMPLIANCE.md). Error codes: 33 locked RIDE_* codes in RideApiError.code. Base path: /api/v1 (webhooks at /webhook/rides/*). All money/state mutations require Idempotency-Key. Common headers: X-API-Version, X-Correlation-Id, Idempotency-Key, X-Client-Version, X-Rides-Signature, X-Rides-Timestamp, X-Rides-Event-Id, X-Razorpay-Signature, X-Razorpay-Event-Id."
   },
   "servers": [
     {
@@ -4664,6 +4664,279 @@
         ]
       }
     },
+    "/api/v1/rider/rides/linked-account": {
+      "get": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderLinkedAccountGet",
+        "summary": "Get masked rider payout linked-account/KYC status and fail-closed readiness",
+        "description": "Missing linked account returns status not_onboarded with payoutReady=false and LINKED_ACCOUNT_MISSING blocker; raw bank/UPI identifiers are never returned.",
+        "x-auth-namespace": "riderBearer",
+        "x-idempotency": "none",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiderLinkedAccountDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderLinkedAccountOnboard",
+        "summary": "Onboard rider bank/UPI linked account via configured payout provider and record KYC status",
+        "description": "Provider via RIDES_PAYOUT_PROVIDER (dev non-prod no-op / http HTTPS live; prod fail-closed 503 RIDE_PAYOUT_PROVIDER_UNAVAILABLE with no state change); sensitive identifiers encrypted at rest and masked in responses/audits; dev adapter never reports payoutReady=true.",
+        "x-auth-namespace": "riderBearer",
+        "x-feature-flag": "RIDES_ENABLED",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiderLinkedAccountDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RiderLinkedAccountOnboardDto"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/rides/zones": {
       "get": {
         "tags": [
@@ -7171,6 +7444,142 @@
         }
       }
     },
+    "/api/v1/admin/rides/riders/{riderId}/linked-account": {
+      "get": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminRiderLinkedAccountGet",
+        "summary": "Get masked rider payout linked-account/KYC status and fail-closed readiness blockers",
+        "description": "rides.compliance.manage + RIDES_ENABLED; tenant-scoped, masked destination only, never raw bank/UPI/KYC identifiers; missing row returns not_onboarded with payoutReady=false.",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "none",
+        "parameters": [
+          {
+            "name": "riderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiderLinkedAccountDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/rides/{id}/reassign": {
       "post": {
         "tags": [
@@ -8112,6 +8521,7 @@
               "RIDE_PAYMENT_ALREADY_PAID",
               "RIDE_SETTLEMENT_NOT_CONFIGURED",
               "RIDE_PAYOUT_PROVIDER_UNAVAILABLE",
+              "RIDE_LINKED_ACCOUNT_INVALID",
               "RIDE_REFUND_NOT_ALLOWED",
               "RIDE_PASS_NOT_ACTIVE",
               "RIDE_PASS_ALREADY_ACTIVE",
@@ -10278,6 +10688,133 @@
           "type",
           "amountPaise",
           "reason"
+        ],
+        "additionalProperties": false
+      },
+      "RiderLinkedAccountOnboardDto": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "enum": [
+              "bank",
+              "upi"
+            ],
+            "type": "string"
+          },
+          "accountHolderName": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "accountNumber": {
+            "type": "string",
+            "pattern": "^[0-9]{6,18}$"
+          },
+          "ifscCode": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{4}0[A-Za-z0-9]{6}$"
+          },
+          "upiId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{2,80}@[A-Za-z0-9.-]{2,80}$"
+          }
+        },
+        "required": [
+          "method",
+          "accountHolderName"
+        ],
+        "additionalProperties": false
+      },
+      "RiderLinkedAccountDto": {
+        "type": "object",
+        "properties": {
+          "riderId": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "not_onboarded",
+              "pending_kyc",
+              "active",
+              "rejected"
+            ],
+            "type": "string"
+          },
+          "kycStatus": {
+            "enum": [
+              "not_submitted",
+              "pending",
+              "submitted",
+              "verified",
+              "rejected"
+            ],
+            "type": "string"
+          },
+          "payoutReady": {
+            "type": "boolean"
+          },
+          "blockers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "method": {
+            "enum": [
+              "bank",
+              "upi"
+            ],
+            "type": "string"
+          },
+          "destinationMasked": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "accountHolderNameMasked": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "provider": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "providerAccountId": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "devMode": {
+            "type": "boolean"
+          },
+          "disclosure": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "kycVerifiedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "kycRejectionReason": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "riderId",
+          "status",
+          "kycStatus",
+          "payoutReady",
+          "blockers"
         ],
         "additionalProperties": false
       },

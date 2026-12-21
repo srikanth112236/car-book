@@ -375,6 +375,34 @@ export function buildRideCollectionSpecs(env: NodeJS.ProcessEnv = process.env): 
         { name: 'ix_ride_disputes_company_rider', key: { companyId: 1, riderId: 1 }, purpose: 'Disputes involving a rider' },
       ],
     },
+    // ---------------------------------------------------------------------
+    // Rider payout linked accounts (bank/UPI + provider KYC status)
+    // ---------------------------------------------------------------------
+    {
+      name: 'rider_linked_accounts',
+      domain: 'rider',
+      tenantScoped: true,
+      retention:
+        'Encrypted payout destination + provider KYC status retained while rider active + 8 years for finance/tax/audit; raw identifiers never exposed by APIs/audits.',
+      indexes: [
+        {
+          name: 'ux_rider_linked_accounts_company_rider',
+          key: { companyId: 1, riderId: 1 },
+          unique: true,
+          purpose: 'One linked payout account row per rider',
+        },
+        {
+          name: 'ix_rider_linked_accounts_provider_account',
+          key: { provider: 1, providerAccountId: 1 },
+          purpose: 'Correlate provider linked-account id to rider (webhook/settlement support)',
+        },
+        {
+          name: 'ix_rider_linked_accounts_company_kyc_updated',
+          key: { companyId: 1, kycStatus: 1, updatedAt: -1 },
+          purpose: 'Tenant KYC status review/ops listing',
+        },
+      ],
+    },
     {
       name: 'ride_idempotency_keys',
       domain: 'rides',

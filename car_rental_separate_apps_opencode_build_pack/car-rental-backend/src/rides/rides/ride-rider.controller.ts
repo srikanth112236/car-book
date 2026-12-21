@@ -21,10 +21,12 @@ import {
   RideOtpVerifyDto,
   RidePaymentModeSelectDto,
   RidePaymentQrRequestDto,
+  RiderLinkedAccountOnboardDto,
 } from '../contracts/rider-ride.dto';
 import { RideTripService } from '../trip/ride-trip.service';
 import { RidePaymentService } from '../finance/ride-payment.service';
 import { RideFinanceSummaryService } from '../finance/ride-finance-summary.service';
+import { RideLinkedAccountService } from '../finance/ride-linked-account.service';
 import { RideContractHeadersInterceptor } from '../contracts/ride-contract-headers.interceptor';
 import { RideIdempotencyInterceptor } from '../idempotency/ride-idempotency.interceptor';
 import { RequireRideFlag, RidesFeatureGuard } from '../security/rides-feature-flags';
@@ -62,6 +64,7 @@ export class RideRiderController {
     private readonly tripService: RideTripService,
     private readonly paymentService: RidePaymentService,
     private readonly financeSummaryService: RideFinanceSummaryService,
+    private readonly linkedAccountService: RideLinkedAccountService,
   ) {}
 
   @Get('offers')
@@ -112,6 +115,21 @@ export class RideRiderController {
     @Query() query: PageQueryDto,
   ) {
     return this.financeSummaryService.listLedger(rider, query);
+  }
+
+  @Get('linked-account')
+  getLinkedAccount(@CurrentRideRider() rider: RideRiderPrincipal) {
+    return this.linkedAccountService.getMyLinkedAccount(rider);
+  }
+
+  @Post('linked-account')
+  @HttpCode(201)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  onboardLinkedAccount(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Body() dto: RiderLinkedAccountOnboardDto,
+  ) {
+    return this.linkedAccountService.onboard(rider, dto);
   }
 
   @Post(':id/arrived-pickup')

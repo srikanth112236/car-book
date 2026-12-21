@@ -43,6 +43,7 @@ export const RIDE_ARRAY_ITEM_OVERRIDES: Record<string, string> = {
   'RideDetailDto.ledgerEntries': 'RiderLedgerEntryDto',
   'RideTrackResponseDto.timeline': 'object',
   'RiderFinanceSummaryDto.commissionSlabs': 'object',
+  'RiderLinkedAccountDto.blockers': 'string',
   'RideTrackPollResponseDto.events': 'RideRealtimeEnvelopeDto',
   'RidePaymentStatusDto.paymentModeAvailability': 'RidePaymentModeAvailabilityDto',
   'RidePaymentFailureGuidanceDto.recommendedActions': 'string',
