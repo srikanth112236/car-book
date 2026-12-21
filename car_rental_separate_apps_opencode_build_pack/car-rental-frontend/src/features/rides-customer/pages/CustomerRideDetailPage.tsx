@@ -680,7 +680,7 @@ export function CustomerRideDetailPage() {
       <RideProgressStepper ride={ride} />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <main className="min-w-0 space-y-5">
+        <div className="min-w-0 space-y-5">
           {String(ride.status) === 'searching_driver' ? (
             <RideSearchingWaves vehicleClass={ride.vehicleClass} />
           ) : null}
@@ -814,7 +814,7 @@ export function CustomerRideDetailPage() {
           ) : null}
 
           {ratingVisible ? <RideRatingPanel ride={ride} onRated={onRated} /> : null}
-        </main>
+        </div>
 
         <aside className="min-w-0 space-y-5">
           <section

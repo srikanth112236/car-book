@@ -385,6 +385,8 @@ export function RiderRidePaymentPanel({
   if (paid) {
     return (
       <section
+        role="status"
+        aria-live="polite"
         data-testid="rider-ride-payment-panel"
         className="space-y-3 rounded-2xl border border-[#b9dfc6] bg-[#eef8f1] p-4 text-sm"
       >
@@ -424,7 +426,7 @@ export function RiderRidePaymentPanel({
               type="button"
               data-testid="rider-payment-done"
               onClick={onChooseAnotherRide}
-              className="rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white"
+              className="inline-flex min-h-11 items-center rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white"
             >
               Done - ready for the next ride
             </button>
@@ -432,14 +434,14 @@ export function RiderRidePaymentPanel({
           <Link
             to="/rider/earnings"
             data-testid="rider-payment-earnings-link"
-            className="rounded-xl border border-[#1f6b3a] bg-white px-3 py-2 text-xs font-bold text-[#1f6b3a]"
+            className="inline-flex min-h-11 items-center rounded-xl border border-[#1f6b3a] bg-white px-3 py-2 text-xs font-bold text-[#1f6b3a]"
           >
             View earnings, slabs &amp; dues
           </Link>
           <Link
             to="/rider/support"
             data-testid="rider-dues-repayment-link"
-            className="rounded-xl border border-[#e5e2dc] bg-white px-3 py-2 text-xs font-semibold text-[#555]"
+            className="inline-flex min-h-11 items-center rounded-xl border border-[#e5e2dc] bg-white px-3 py-2 text-xs font-semibold text-[#555]"
           >
             Dues repayment help
           </Link>
@@ -533,7 +535,7 @@ export function RiderRidePaymentPanel({
               </p>
             </div>
             <div className="rounded-xl border border-[#e5e2dc] bg-[#faf9f6] p-2.5 text-[11px]">
-              <p className="font-bold uppercase tracking-wide text-[#837b6f]">Online share (40% rule)</p>
+              <p className="font-bold uppercase tracking-wide text-[#837b6f]">Online share (server policy)</p>
               <p
                 data-testid="rider-payment-online-ratio"
                 className="mt-0.5 text-sm font-extrabold text-[#1f1f1f]"
@@ -623,7 +625,7 @@ export function RiderRidePaymentPanel({
             <Link
               to="/rider/earnings"
               data-testid="rider-dues-repayment-link"
-              className="font-bold text-[#1f6b3a] underline"
+              className="inline-flex min-h-11 items-center font-bold text-[#1f6b3a] underline"
             >
               Dues repayment &amp; ledger
             </Link>
@@ -641,7 +643,7 @@ export function RiderRidePaymentPanel({
           className="space-y-2 rounded-xl border border-[#f0d9a6] bg-[#fbf3e1] p-3 text-xs text-[#7a5714]"
         >
           <p className="flex items-center gap-1.5 font-bold">
-            <Loader2 size={14} aria-hidden className="animate-spin" /> Waiting for verified online payment
+            <Loader2 size={14} aria-hidden className="animate-spin motion-reduce:animate-none" /> Waiting for verified online payment
           </p>
           <p>
             Amount due {formatPaise(amountDuePaise)}. Payment stays pending until the gateway webhook
@@ -663,7 +665,7 @@ export function RiderRidePaymentPanel({
               data-testid="rider-payment-change-mode"
               disabled={busy}
               onClick={() => void changeMode()}
-              className="rounded-xl border border-[#e5e2dc] bg-white px-3 py-1.5 text-[11px] font-bold text-[#555] disabled:opacity-45"
+              className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[#e5e2dc] bg-white px-3 py-1.5 text-[11px] font-bold text-[#555] disabled:opacity-45"
             >
               Choose another mode
             </button>
@@ -741,7 +743,7 @@ export function RiderRidePaymentPanel({
               data-testid="rider-payment-qr-regenerate"
               disabled={busy}
               onClick={() => void regenerateQr()}
-              className="inline-flex items-center gap-1 rounded-xl border border-[#1f6b3a] bg-white px-3 py-1.5 text-[11px] font-bold text-[#1f6b3a] disabled:opacity-45"
+              className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-[#1f6b3a] bg-white px-3 py-1.5 text-[11px] font-bold text-[#1f6b3a] disabled:opacity-45"
             >
               <RefreshCw size={12} aria-hidden /> Regenerate QR
             </button>
@@ -750,14 +752,14 @@ export function RiderRidePaymentPanel({
               data-testid="rider-payment-change-mode"
               disabled={busy}
               onClick={() => void changeMode()}
-              className="rounded-xl border border-[#e5e2dc] bg-white px-3 py-1.5 text-[11px] font-bold text-[#555] disabled:opacity-45"
+              className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[#e5e2dc] bg-white px-3 py-1.5 text-[11px] font-bold text-[#555] disabled:opacity-45"
             >
               Choose another mode
             </button>
             <Link
               to="/rider/earnings"
               data-testid="rider-dues-repayment-link"
-              className="rounded-xl border border-[#e5e2dc] bg-white px-3 py-1.5 text-[11px] font-bold text-[#555]"
+              className="inline-flex min-h-11 items-center rounded-xl border border-[#e5e2dc] bg-white px-3 py-1.5 text-[11px] font-bold text-[#555]"
             >
               Dues repayment &amp; ledger
             </Link>
@@ -793,7 +795,7 @@ export function RiderRidePaymentPanel({
               value={cashNote}
               onChange={(event) => setCashNote(event.target.value)}
               maxLength={300}
-              className="mt-1 block w-full rounded-xl border border-[#d9d3c7] bg-white px-3 py-1.5 text-sm text-[#1f1f1f]"
+              className="mt-1 block min-h-11 w-full rounded-xl border border-[#d9d3c7] bg-white px-3 py-2 text-sm text-[#1f1f1f]"
             />
           </label>
           <p className="text-[10px] text-[#7a5714]/90">
@@ -806,7 +808,7 @@ export function RiderRidePaymentPanel({
               data-testid="rider-payment-cash-confirm"
               disabled={busy}
               onClick={() => void confirmCash()}
-              className="rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:opacity-45"
+              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:opacity-45"
             >
               I received cash - complete ride
             </button>
@@ -815,7 +817,7 @@ export function RiderRidePaymentPanel({
               data-testid="rider-payment-change-mode"
               disabled={busy}
               onClick={() => void changeMode()}
-              className="rounded-xl border border-[#e5e2dc] bg-white px-3 py-2 text-xs font-bold text-[#555] disabled:opacity-45"
+              className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[#e5e2dc] bg-white px-3 py-2 text-xs font-bold text-[#555] disabled:opacity-45"
             >
               Choose another mode
             </button>

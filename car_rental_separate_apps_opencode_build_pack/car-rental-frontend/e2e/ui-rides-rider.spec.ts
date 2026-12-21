@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { auditRidesPage, expectHonestRidesCopy, expectReducedMotion } from './helpers/rides-a11y';
 
 test.use({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } });
 
@@ -864,5 +865,129 @@ test.describe('rider app rides mode (Phase 7.2)', () => {
     await expect(page.getByTestId('rider-payment-complete')).toContainText('145.00');
     await expect(page.getByTestId('rider-payment-chime-status')).toHaveCount(0);
     expect(await chimeEvents(page)).toEqual([]);
+  });
+});
+
+test.describe('rider local rides accessibility/responsive/copy (Phase 7.5)', () => {
+  test('offer dialog traps focus, mocked clock expires it, Escape dismisses; mobile audit and copy review', async ({
+    page,
+  }) => {
+    await seedRiderSession(page);
+    const api = await mockRiderRidesApi(page, { offers: [offerFor()] });
+    await page.clock.install();
+    await page.goto('/rider/ride', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('rider-ride-mode-page')).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId('rider-ride-go-online').click();
+    const dialog = page.getByTestId('rider-ride-offer-screen');
+    await expect(dialog).toBeVisible();
+    // Flush the focus-trap requestAnimationFrame and countdown interval under the mocked clock.
+    await page.clock.runFor(1_500);
+
+    await expect(dialog).toHaveAttribute('role', 'dialog');
+    await expect(dialog).toHaveAttribute('aria-modal', 'true');
+    await expect(dialog).toHaveAttribute('aria-labelledby', 'rider-offer-title');
+    await expect(dialog).toHaveAttribute('aria-describedby', 'rider-offer-hint');
+    await expect(page.locator('#rider-offer-title')).toBeVisible();
+    await expect(page.locator('#rider-offer-hint')).toContainText('Nothing is earned until the ride completes');
+
+    const focusInside = () =>
+      page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')));
+    await expect.poll(focusInside).toBe(true);
+    for (let index = 0; index < 12; index += 1) {
+      await page.keyboard.press('Tab');
+      expect(await focusInside(), `Tab ${index + 1} stayed inside the offer dialog`).toBe(true);
+    }
+    await page.keyboard.press('Shift+Tab');
+    expect(await focusInside(), 'Shift+Tab stayed inside the offer dialog').toBe(true);
+
+    await auditRidesPage(page, 'rider offer dialog (mobile)');
+    await expectHonestRidesCopy(page, 'rider offer dialog');
+
+    // Mocked clock passes the server offer expiry; nothing is accepted/declined client-side.
+    await page.clock.fastForward(65_000);
+    await page.clock.runFor(1_000);
+    await expect(page.getByTestId('rider-offer-countdown')).toContainText('Expired');
+    await expect(page.getByTestId('rider-offer-countdown')).toHaveAttribute(
+      'aria-label',
+      'Ride offer expired',
+    );
+    await expect(page.getByTestId('rider-ride-offer-expired')).toBeVisible();
+    await expect(page.getByTestId('rider-ride-offer-accept')).toHaveCount(0);
+    expect(api.captured.accept).toHaveLength(0);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId('rider-ride-notice')).toContainText('Offer dismissed');
+    expect(api.captured.accept).toHaveLength(0);
+    expect(api.captured.decline).toHaveLength(0);
+  });
+
+  test('active ride, payment and earnings pass responsive/touch/reduced-motion audits with mocked offline network', async ({
+    page,
+  }) => {
+    await seedRiderSession(page);
+    const api = await mockRiderRidesApi(page, {
+      offers: [],
+      ride: baseRide({ status: 'en_route_pickup', assignedAt: '2026-12-21T10:01:00.000Z' }),
+      summary: summaryBase({ onlineSharePct: 50 }),
+    });
+    await page.goto('/rider/ride', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('rider-ride-mode-page')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('rider-ride-status')).toContainText('Driver en route to pickup');
+    await expect(page.getByTestId('rider-ride-status')).toHaveAttribute('role', 'status');
+    await auditRidesPage(page, 'rider active ride (mobile)');
+    await expectHonestRidesCopy(page, 'rider active ride');
+
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await auditRidesPage(page, 'rider active ride (tablet)');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await auditRidesPage(page, 'rider active ride (desktop)');
+
+    // Mocked offline/online network transitions: last verified snapshot stays, banners announce.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.context().setOffline(true);
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await expect(page.getByTestId('rider-ride-offline-banner')).toBeVisible();
+    await expect(page.getByTestId('rider-offline-banner')).toBeVisible();
+    await expect(page.getByTestId('rider-ride-status')).toContainText('Driver en route to pickup');
+    await page.context().setOffline(false);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(page.getByTestId('rider-ride-offline-banner')).toHaveCount(0);
+
+    // Payment-pending server snapshot: selector + online wait pass audit and reduced motion.
+    api.state.ride = baseRide({
+      status: 'payment_pending',
+      paymentStatus: 'pending',
+      paymentMode: 'online',
+    });
+    await page.getByTestId('rider-ride-refresh').click();
+    await expect(page.getByTestId('rider-payment-mode-selector')).toBeVisible();
+    await expect(page.getByTestId('rider-payment-mode-cash')).toBeEnabled();
+    await auditRidesPage(page, 'rider payment selector (mobile)');
+    await page.getByTestId('rider-payment-mode-online').click();
+    await expect(page.getByTestId('rider-payment-online-wait')).toBeVisible();
+    await expect(page.getByTestId('rider-payment-online-wait')).toContainText(
+      'Payment stays pending until the gateway webhook confirms it',
+    );
+    expect(await page.locator('main .animate-spin').count()).toBeGreaterThan(0);
+    await expectReducedMotion(page, 'rider online payment wait');
+
+    // Earnings page: one visible h1 first, server-policy copy, no '40% rule', mobile/desktop audit.
+    await page.goto('/rider/earnings', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('rider-rides-earnings-panel')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('rider-earnings-page').locator('h1')).toHaveCount(1);
+    await expect(page.getByTestId('rider-earnings-page').locator('h1')).toHaveText(
+      'Earnings & ledger',
+    );
+    await expect(page.getByTestId('rider-rides-online-share')).toContainText(
+      'Online payment share (server policy)',
+    );
+    await expect(page.getByTestId('rider-rides-online-share')).toContainText('minimum 40%');
+    await expect(page.getByTestId('rider-rides-earnings-panel')).not.toContainText('40% rule');
+    await expect(page.getByTestId('rider-rides-online-share-copy')).toContainText('online');
+    await auditRidesPage(page, 'rider earnings (mobile)');
+    await expectHonestRidesCopy(page, 'rider earnings');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await auditRidesPage(page, 'rider earnings (desktop)');
   });
 });

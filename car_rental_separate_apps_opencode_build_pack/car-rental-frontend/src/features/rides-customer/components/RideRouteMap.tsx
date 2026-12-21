@@ -203,7 +203,7 @@ export function RideRouteMap({
               href={directionsUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex min-h-9 items-center rounded-lg border border-brand-500/25 bg-surface px-2.5 font-bold text-brand-700 underline decoration-brand-500/40 underline-offset-2"
+              className="inline-flex min-h-11 items-center rounded-lg border border-brand-500/25 bg-surface px-2.5 font-bold text-brand-700 underline decoration-brand-500/40 underline-offset-2"
             >
               Open in Google Maps
             </a>

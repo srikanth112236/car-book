@@ -130,7 +130,7 @@ export function RidePaymentPanel({ ride, payment, onRefresh }: RidePaymentPanelP
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span data-testid="ride-payment-status">
+          <span data-testid="ride-payment-status" role="status" aria-live="polite">
             <Badge tone={paymentTone(status)}>{paymentStatusLabel(status)}</Badge>
           </span>
           <button

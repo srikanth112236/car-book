@@ -140,6 +140,9 @@ export function CustomerRideBookPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [online, setOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+  );
 
   const [recent, setRecent] = useState<RideView[]>([]);
   const [recentLoading, setRecentLoading] = useState(true);
@@ -164,6 +167,18 @@ export function CustomerRideBookPage() {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [selectedQuote]);
+
+  useEffect(() => {
+    const goOnline = () => setOnline(true);
+    const goOffline = () => setOnline(false);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    setOnline(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
 
   const loadRecent = useCallback(async () => {
     setRecentLoading(true);
@@ -432,7 +447,7 @@ export function CustomerRideBookPage() {
           </p>
           <div className="mt-4 flex flex-wrap gap-2 text-[10px] font-bold uppercase tracking-[0.08em]">
             <span className="rounded-full bg-white/15 px-2.5 py-1">All-in upfront estimate</span>
-            <span className="rounded-full bg-white/15 px-2.5 py-1">No fake driver data</span>
+            <span className="rounded-full bg-white/15 px-2.5 py-1">No invented driver details</span>
             <span className="rounded-full bg-white/15 px-2.5 py-1">OTP at pickup</span>
             <span className="rounded-full bg-white/15 px-2.5 py-1">Customer PWA</span>
           </div>
@@ -440,6 +455,16 @@ export function CustomerRideBookPage() {
         <div className="pointer-events-none absolute -right-12 -top-16 h-56 w-56 rounded-full border border-white/15 bg-white/5" aria-hidden />
         <div className="pointer-events-none absolute -right-4 -top-8 h-36 w-36 rounded-full border border-white/10" aria-hidden />
       </header>
+
+      {!online ? (
+        <div
+          role="status"
+          data-testid="ride-book-offline-banner"
+          className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs font-semibold text-amber-900"
+        >
+          You are offline. New searches and booking need a connection; recent rides already loaded stay visible.
+        </div>
+      ) : null}
 
       {formError ? (
         <div
@@ -538,7 +563,8 @@ export function CustomerRideBookPage() {
                   {phase === 'idle' ? <ArrowRight size={15} aria-hidden /> : null}
                 </Button>
                 <p className="text-[11px] leading-relaxed text-ink-mute">
-                  No fare is invented. Serviceability, road distance and category prices are checked live by the server.
+                  No fare is invented. Serviceability, road distance and category prices are checked live by the server
+                  when you are online.
                 </p>
               </div>
             </form>
@@ -952,7 +978,7 @@ export function CustomerRideBookPage() {
               <div role="alert" data-testid="ride-recent-error" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-semibold leading-relaxed text-amber-900">
                 {recentError}
                 {recentUnauthorized ? (
-                  <Link to="/customer/login?redirect=/customer/rides" className="mt-2 inline-flex min-h-9 items-center rounded-lg bg-slate-900 px-3 font-bold text-white">
+                  <Link to="/customer/login?redirect=/customer/rides" className="mt-2 inline-flex min-h-11 items-center rounded-lg bg-slate-900 px-3 font-bold text-white">
                     Sign in
                   </Link>
                 ) : null}

@@ -296,8 +296,8 @@ export function RidePublicTrackingPage() {
                 <h1 className="mk-display text-lg font-bold text-red-900">Tracking link unavailable</h1>
                 <p className="mt-1 text-xs leading-relaxed text-red-800">{error}</p>
                 <p className="mt-2 text-[10px] leading-relaxed text-red-700/80">
-                  No ride status, driver or location is fabricated here. Ask the rider to share a fresh link if this one
-                  expired or was revoked.
+                  No ride status, driver or location is fabricated here. Ask the person who shared this link for a
+                  fresh one if it expired or was revoked.
                 </p>
               </div>
             </div>
@@ -315,6 +315,7 @@ export function RidePublicTrackingPage() {
                   <span
                     data-testid="ride-public-transport"
                     data-transport={active ? transport : 'closed'}
+                    role="status"
                     className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.07] px-3 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#bfe3d7]"
                   >
                     <Radio size={11} aria-hidden /> {active ? TRANSPORT_LABELS[transport] : 'Ride ended'}
@@ -476,7 +477,7 @@ export function RidePublicTrackingPage() {
                     </span>
                     <p className="mt-1">
                       This shared link never shows the fare, pickup OTP, phone number, chat, SOS or rating. It expires on
-                      its own; ask the rider for a fresh link if needed.
+                      its own; ask the person who shared it for a fresh link if needed.
                     </p>
                   </div>
                   <div className="rounded-2xl border border-[#e8dfcd] bg-[#fbf8f1] p-3.5 text-[11px] leading-relaxed text-[#5d6a65]">
@@ -494,7 +495,7 @@ export function RidePublicTrackingPage() {
 
             <p className="mt-6 text-center text-[11px] leading-relaxed text-[#77807b]">
               Looking for your own ride?{' '}
-              <Link to="/customer/rides" className="font-bold text-[#0f5e4f] underline underline-offset-2">
+              <Link to="/customer/rides" className="inline-flex min-h-11 items-center font-bold text-[#0f5e4f] underline underline-offset-2">
                 Open customer local rides
               </Link>
             </p>

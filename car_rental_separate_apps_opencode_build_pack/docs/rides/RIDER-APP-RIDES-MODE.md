@@ -99,5 +99,5 @@ Embedded in `/rider/earnings` and backed by `GET /rider/rides/finance/summary` +
 - Real Razorpay/gateway UPI QR provider and live paid webhook staging E2E; dev/test QR remains simulated and never marks paid by itself.
 - No rider GET payment status endpoint: current polling uses idempotent `payment-mode` replay; wiring `getRiderPaymentStatus` (`chimePending`) as a read-only route would need a backend contract/manifest update in a later chunk.
 - Real device GPS/geofence quality/attestation; background/native GPS; server-side ride push dispatch/native push and P8.3 Redis cluster WS fan-out remain OPEN. P7.4 offline action queue/reconnect/push deep links are complete (`docs/rides/OFFLINE-RECONNECT-AND-PUSH.md`).
-- Admin/ops console (P7.3), accessibility/responsive/copy matrix (P7.5), customer chat/call/SOS/preferences UI, live carrier masked-call adapter, automated ops paging/runbook.
+- Admin/ops console (P7.3) and accessibility/responsive/copy matrix (P7.5, `docs/rides/ACCESSIBILITY-RESPONSIVE-AND-COPY.md`) are complete; customer chat/call/SOS/preferences UI, live carrier masked-call adapter and automated ops paging/runbook remain OPEN.
 - External finance/CA/GST/TDS, escrow/refund policy, Razorpay Route eligibility, permit/insurance/DPDP/legal sign-offs; cash mode and accelerated payouts stay off by default.

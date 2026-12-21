@@ -112,7 +112,7 @@ export function RideReceiptPanel({ receipt }: RideReceiptPanelProps) {
             'Receipt built from the immutable locked fare snapshot and recorded payment facts.'}
         </p>
         <p className="mt-1.5">
-          Tips: {formatPaise(receipt.tipPaise)} (never prompted: {receipt.tipPrompted ? 'yes' : 'no'}).
+          Tip recorded: {formatPaise(receipt.tipPaise)} (tip prompt shown: {receipt.tipPrompted ? 'yes' : 'no'}).
           {receipt.paymentReference ? ` Payment reference ${receipt.paymentReference}.` : ''}
           {receipt.provider ? ` Provider ${receipt.provider}.` : ''}
         </p>

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { auditRidesPage, expectHonestRidesCopy, expectReducedMotion } from './helpers/rides-a11y';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -591,7 +592,7 @@ test.describe('customer web/PWA ride flow (Phase 7.1)', () => {
     await expect(page.getByTestId('ride-receipt-card')).toBeVisible();
     await expect(page.getByTestId('ride-receipt-card')).toContainText('rcpt_e2e_1');
     await expect(page.getByTestId('ride-receipt-card')).toContainText('145.00');
-    await expect(page.getByTestId('ride-receipt-card')).toContainText('Tips:');
+    await expect(page.getByTestId('ride-receipt-card')).toContainText('Tip recorded:');
 
     await page.getByTestId('ride-rating-star-5').click();
     await page.getByTestId('ride-rating-tag-safe_driving').click();
@@ -726,5 +727,146 @@ test.describe('customer web/PWA ride flow (Phase 7.1)', () => {
     await expect(recipient.getByTestId('ride-pay-online')).toHaveCount(0);
     await recipient.close();
     await recipientContext.close();
+  });
+
+  test('P7.5 booking desk: mocked clock expires quote; landmarks, touch targets and copy audit at mobile/tablet/desktop', async ({
+    page,
+  }) => {
+    await seedCustomerSession(page);
+    await mockRidesApi(page);
+    await page.clock.install();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/customer/rides', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('customer-ride-book-page')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('heading', { name: 'Book a local ride' })).toBeVisible();
+    await auditRidesPage(page, 'customer booking desk (mobile)');
+    await expectHonestRidesCopy(page, 'customer booking desk');
+
+    await page.getByTestId('ride-pickup-search').fill('500081');
+    await expect(page.getByTestId('ride-pickup-suggestion-500081')).toBeVisible();
+    await page.getByTestId('ride-pickup-suggestion-500081').click();
+    await page.getByTestId('ride-drop-search').fill('560034');
+    await expect(page.getByTestId('ride-drop-suggestion-560034')).toBeVisible();
+    await page.getByTestId('ride-drop-suggestion-560034').click();
+    await page.getByTestId('ride-search-submit').click();
+    await expect(page.getByTestId('ride-category-AUTO')).toBeVisible();
+    await page.getByTestId('ride-category-AUTO').click();
+    await expect(page.getByTestId('ride-quote-panel')).toBeVisible();
+    await expect(page.getByTestId('ride-confirm-submit')).toBeEnabled();
+    await auditRidesPage(page, 'customer booking desk quote (mobile)');
+
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await auditRidesPage(page, 'customer booking desk (tablet)');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await auditRidesPage(page, 'customer booking desk (desktop)');
+
+    // The mocked browser clock passes the 5 minute quote lock window.
+    await page.clock.fastForward(5 * 60_000 + 3_000);
+    await page.clock.runFor(1_000);
+    await expect(page.getByTestId('ride-quote-expired')).toBeVisible();
+    await expect(page.getByTestId('ride-quote-panel').getByRole('alert')).toContainText(
+      'past its lock window',
+    );
+    await expect(page.getByTestId('ride-confirm-submit')).toBeDisabled();
+    await auditRidesPage(page, 'customer booking desk expired quote');
+  });
+
+  test('P7.5 ride detail: single main/h1, cancel form focus management, mocked offline network banner and reduced motion', async ({
+    page,
+  }) => {
+    await seedCustomerSession(page);
+    const api = await mockRidesApi(page, {
+      ride: baseRide({
+        rideId: 'rd_a11y_1',
+        status: 'en_route_pickup',
+        assignedAt: '2026-12-21T10:01:00.000Z',
+        driver: {
+          riderId: 'rider_1',
+          displayName: 'Ravi Kumar',
+          vehicleClass: 'AUTO',
+          vehicleNumber: 'TS09AB1234',
+          vehicleModel: 'Bajaj RE',
+          rating: 4.8,
+        },
+      }),
+      payment: null,
+      receipt: null,
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/customer/rides/rd_a11y_1', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('customer-ride-detail-page')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('ride-status')).toHaveAttribute('data-status', 'en_route_pickup');
+    await expect(page.locator('main')).toHaveCount(1);
+    await auditRidesPage(page, 'customer ride detail (mobile)');
+    await expectHonestRidesCopy(page, 'customer ride detail');
+    expect(await page.locator('main .animate-pulse, main .animate-ping').count()).toBeGreaterThan(0);
+    await expectReducedMotion(page, 'customer ride detail');
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await auditRidesPage(page, 'customer ride detail (desktop)');
+
+    // Mocked network offline -> last verified snapshot stays, banner is announced.
+    await page.context().setOffline(true);
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await expect(page.getByTestId('ride-offline-banner')).toBeVisible();
+    await expect(page.getByTestId('ride-offline-banner')).toHaveAttribute('role', 'status');
+    await expect(page.getByTestId('ride-status')).toHaveAttribute('data-status', 'en_route_pickup');
+    await page.context().setOffline(false);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(page.getByTestId('ride-offline-banner')).toHaveCount(0);
+
+    // Cancel form focuses the first reason and restores focus to the trigger on close.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId('ride-cancel-open').click();
+    await expect(page.getByTestId('ride-cancel-reason-changed_plan')).toBeFocused();
+    await expect(page.getByTestId('ride-cancel-section')).toContainText('computed by the server');
+    await page.getByTestId('ride-cancel-close').click();
+    await expect(page.getByTestId('ride-cancel-open')).toBeFocused();
+    expect(api.getState().ride?.rideId).toBe('rd_a11y_1');
+  });
+
+  test('P7.5 public shared tracking: single main/h1, responsive touch audit, reduced-motion-safe loading and honest error state', async ({
+    page,
+  }) => {
+    const ride = baseRide({ rideId: 'rd_share_a11y', status: 'searching_driver' });
+    const api = await mockRidesApi(page, {
+      ride: null,
+      payment: null,
+      receipt: null,
+      tracking: {
+        rideId: 'rd_share_a11y',
+        status: 'searching_driver',
+        etaMin: null,
+        approximate: true,
+        pickup: ride.pickup,
+        drop: ride.drop,
+        timeline: [
+          { status: 'searching_driver', at: '2026-12-21T10:00:00.000Z', actor: { type: 'customer' } },
+        ],
+      },
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/rides/track/tok.a11y', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('ride-public-tracking-page')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('ride-public-status')).toHaveAttribute('data-status', 'searching_driver');
+    await expect(page.locator('main')).toHaveCount(1);
+    await auditRidesPage(page, 'public ride tracking (mobile)');
+    await expectHonestRidesCopy(page, 'public ride tracking');
+    await expectReducedMotion(page, 'public ride tracking');
+
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await auditRidesPage(page, 'public ride tracking (tablet)');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await auditRidesPage(page, 'public ride tracking (desktop)');
+
+    // Expired/invalid link: honest error state, no fabricated status or driver.
+    api.set({ tracking: null });
+    await page.goto('/rides/track/tok.expired', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('ride-public-tracking-error')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('ride-public-tracking-error')).toContainText(
+      'No ride status, driver or location is fabricated',
+    );
+    await expect(page.locator('main')).toHaveCount(1);
+    await auditRidesPage(page, 'public ride tracking error (desktop)');
   });
 });

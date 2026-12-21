@@ -59,6 +59,7 @@ import {
   resolveRiderOfflineScopeFromToken,
 } from '@/shared/lib/rides-offline-actions';
 import { RIDES_OFFLINE_SYNCED_EVENT } from '@/shared/lib/rides-offline-queue';
+import { useFocusTrap } from '@/shared/lib/use-focus-trap';
 
 function errorMessage(error: unknown): string {
   if (error instanceof RiderApiError) return error.message;
@@ -159,6 +160,7 @@ export function RiderRideModePage() {
   const completedRef = useRef<RidePaymentStatusView | null>(null);
   const activeRideRef = useRef<RideView | null>(null);
   const requestSeqRef = useRef(0);
+  const offerDialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     activeRideRef.current = activeRide;
@@ -552,6 +554,21 @@ export function RiderRideModePage() {
     return notDismissed.find((offer) => isRideOfferExpired(offer.expiresAt, nowMs)) ?? null;
   }, [activeRide, offers, dismissedOfferIds, nowMs]);
 
+  const dismissVisibleOffers = useCallback(() => {
+    if (!visibleOffer || busy) return;
+    setDismissedOfferIds((previous) => {
+      const next = { ...previous };
+      for (const offer of offers) next[offer.offerId] = true;
+      next[visibleOffer.offerId] = true;
+      return next;
+    });
+    setNotice('Offer dismissed. Refresh when you are ready for current ride offers.');
+  }, [visibleOffer, offers, busy]);
+
+  useFocusTrap(offerDialogRef, Boolean(visibleOffer), {
+    onEscape: dismissVisibleOffers,
+  });
+
   const offerExpired = visibleOffer ? isRideOfferExpired(visibleOffer.expiresAt, nowMs) : false;
   const offerRemaining = visibleOffer ? offerRemainingSeconds(visibleOffer.expiresAt, nowMs) : 0;
   const waiting = activeRide ? buildRideWaitingDisplay(activeRide, nowMs) : null;
@@ -588,7 +605,7 @@ export function RiderRideModePage() {
           <Link
             to="/rider/earnings"
             data-testid="rider-ride-earnings-link"
-            className="inline-flex items-center gap-1 rounded-xl border border-[#1f6b3a] px-3 py-1.5 text-xs font-bold text-[#1f6b3a]"
+            className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-[#1f6b3a] px-3 py-1.5 text-xs font-bold text-[#1f6b3a]"
           >
             <Wallet size={13} aria-hidden /> Earnings &amp; dues
           </Link>
@@ -602,7 +619,7 @@ export function RiderRideModePage() {
               void loadFinance(token);
               void loadMe(token);
             }}
-            className="inline-flex items-center gap-1 rounded-xl border border-[#e5e2dc] bg-white px-3 py-1.5 text-xs font-semibold text-[#555] disabled:opacity-45"
+            className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-[#e5e2dc] bg-white px-3 py-1.5 text-xs font-semibold text-[#555] disabled:opacity-45"
           >
             <RefreshCw size={13} aria-hidden /> Refresh
           </button>
@@ -626,11 +643,13 @@ export function RiderRideModePage() {
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#837b6f]">
+              <h2 className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#837b6f]">
                 Shift &amp; offers
-              </p>
+              </h2>
               <p
                 data-testid="rider-ride-availability-status"
+                role="status"
+                aria-live="polite"
                 className={`mt-1 inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ${
                   availabilityStatus === 'PAUSED'
                     ? 'border-[#f0d9a6] bg-[#fbf3e1] text-[#7a5714]'
@@ -654,7 +673,7 @@ export function RiderRideModePage() {
                       : undefined
                   }
                   onClick={() => void availabilityAction('online')}
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-45"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <Play size={13} aria-hidden />
                   {availabilityStatus === 'PAUSED' ? 'Resume offers' : 'Go online'}
@@ -666,7 +685,7 @@ export function RiderRideModePage() {
                   data-testid="rider-ride-pause"
                   disabled={!canPause}
                   onClick={() => void availabilityAction('pause')}
-                  className="inline-flex items-center gap-1 rounded-xl border border-[#e5e2dc] px-3 py-2 text-xs font-bold text-[#4a453d] disabled:opacity-45"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-[#e5e2dc] px-3 py-2 text-xs font-bold text-[#4a453d] disabled:opacity-45"
                 >
                   <Pause size={13} aria-hidden /> Take a break
                 </button>
@@ -677,7 +696,7 @@ export function RiderRideModePage() {
                   data-testid="rider-ride-go-offline"
                   disabled={!canOffline}
                   onClick={() => void availabilityAction('offline')}
-                  className="inline-flex items-center gap-1 rounded-xl border border-[#e5e2dc] px-3 py-2 text-xs font-bold text-[#4a453d] disabled:opacity-45"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-[#e5e2dc] px-3 py-2 text-xs font-bold text-[#4a453d] disabled:opacity-45"
                 >
                   <Power size={13} aria-hidden /> Go offline
                 </button>
@@ -708,7 +727,9 @@ export function RiderRideModePage() {
       ) : null}
 
       {token && loading ? (
-        <p className="text-xs font-semibold text-[#837b6f]">Loading ride offers and active ride...</p>
+        <p role="status" className="text-xs font-semibold text-[#837b6f]">
+          Loading ride offers and active ride...
+        </p>
       ) : null}
       {!online ? (
         <p
@@ -757,10 +778,13 @@ export function RiderRideModePage() {
 
       {visibleOffer ? (
         <div
+          ref={offerDialogRef}
+          tabIndex={-1}
           data-testid="rider-ride-offer-screen"
           role="dialog"
           aria-modal="true"
-          aria-label="New local ride offer"
+          aria-labelledby="rider-offer-title"
+          aria-describedby="rider-offer-hint"
           className="fixed inset-0 z-50 overflow-y-auto bg-[#111a14]/80 p-3 backdrop-blur-sm"
         >
           <article
@@ -773,15 +797,25 @@ export function RiderRideModePage() {
                 <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#837b6f]">
                   New ride offer - {visibleOffer.vehicleClass}
                 </p>
-                <h2 className="mt-0.5 text-lg font-extrabold">
+                <h2 id="rider-offer-title" className="mt-0.5 text-lg font-extrabold">
                   {visibleOffer.pickupAreaLabel || 'Pickup area'} &rarr;{' '}
                   {visibleOffer.dropAreaLabel || 'Drop area'}
                 </h2>
+                <p id="rider-offer-hint" className="mt-1 text-[11px] leading-relaxed text-[#6c655c]">
+                  Review the server estimate and accept or decline before the countdown ends. Nothing is
+                  earned until the ride completes.
+                </p>
               </div>
               <span
                 data-testid="rider-offer-countdown"
                 data-remaining-sec={offerRemaining}
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold ${
+                role="timer"
+                aria-label={
+                  offerExpired
+                    ? 'Ride offer expired'
+                    : `Ride offer expires in ${offerRemaining} seconds`
+                }
+                className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold ${
                   offerExpired
                     ? 'border-[#e6c9c4] bg-[#fbeeeb] text-[#8a2f25]'
                     : 'border-[#f0d9a6] bg-[#fbf3e1] text-[#7a5714]'
@@ -880,7 +914,7 @@ export function RiderRideModePage() {
                     setDismissedOfferIds((prev) => ({ ...prev, [visibleOffer.offerId]: true }));
                     if (token) void load(token, true);
                   }}
-                  className="ml-2 rounded-lg border border-[#e6c9c4] bg-white px-2 py-1 text-[11px] font-bold text-[#8a2f25]"
+                  className="ml-2 min-h-11 rounded-lg border border-[#e6c9c4] bg-white px-2 py-1 text-[11px] font-bold text-[#8a2f25]"
                 >
                   Dismiss &amp; refresh
                 </button>
@@ -893,7 +927,7 @@ export function RiderRideModePage() {
                     data-testid="rider-ride-offer-decline-reason"
                     value={declineReason}
                     onChange={(event) => setDeclineReason(event.target.value)}
-                    className="mt-1 block w-full rounded-xl border border-[#d9d3c7] bg-white px-3 py-2 text-sm"
+                    className="mt-1 block min-h-11 w-full rounded-xl border border-[#d9d3c7] bg-white px-3 py-2 text-sm"
                   >
                     <option value="too_far">Too far</option>
                     <option value="other">Other</option>
@@ -905,7 +939,7 @@ export function RiderRideModePage() {
                     data-testid="rider-ride-offer-accept"
                     disabled={busy}
                     onClick={() => onAccept(visibleOffer)}
-                    className="rounded-xl bg-[#1f6b3a] px-3 py-2.5 text-sm font-bold text-white disabled:opacity-45"
+                    className="min-h-11 rounded-xl bg-[#1f6b3a] px-3 py-2.5 text-sm font-bold text-white disabled:opacity-45"
                   >
                     Accept ride
                   </button>
@@ -914,7 +948,7 @@ export function RiderRideModePage() {
                     data-testid="rider-ride-offer-decline"
                     disabled={busy}
                     onClick={() => onDecline(visibleOffer)}
-                    className="rounded-xl border border-[#e5e2dc] px-3 py-2.5 text-sm font-bold text-[#555] disabled:opacity-45"
+                    className="min-h-11 rounded-xl border border-[#e5e2dc] px-3 py-2.5 text-sm font-bold text-[#555] disabled:opacity-45"
                   >
                     Decline
                   </button>
@@ -935,9 +969,9 @@ export function RiderRideModePage() {
           <section className="rounded-2xl border border-[#e5e2dc] bg-white p-4 shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <div className="text-[11px] font-bold uppercase tracking-wide text-[#837b6f]">
+                <h2 className="text-[11px] font-bold uppercase tracking-wide text-[#837b6f]">
                   Active ride
-                </div>
+                </h2>
                 <div className="font-bold">
                   {activeRide.rideId} - {activeRide.vehicleClass}
                 </div>
@@ -946,6 +980,8 @@ export function RiderRideModePage() {
                 data-testid="rider-ride-status"
                 data-status={activeRide.status}
                 data-paid={paidSnapshot ? 'true' : 'false'}
+                role="status"
+                aria-live="polite"
                 className={`rounded-full border px-3 py-1 text-xs font-semibold ${
                   paidSnapshot
                     ? 'border-[#b9dfc6] bg-[#eef8f1] text-[#1f6b3a]'
@@ -1063,7 +1099,7 @@ export function RiderRideModePage() {
                     href={navHandoff.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="rounded-xl bg-[#274c8a] px-3 py-2 text-xs font-bold text-white"
+                    className="inline-flex min-h-11 items-center rounded-xl bg-[#274c8a] px-3 py-2 text-xs font-bold text-white"
                   >
                     Open navigation
                   </a>
@@ -1123,7 +1159,7 @@ export function RiderRideModePage() {
                 data-testid="rider-ride-arrive-pickup"
                 disabled={busy}
                 onClick={() => void onArrive('pickup')}
-                className="mt-3 rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:opacity-45"
+                className="mt-3 min-h-11 rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:opacity-45"
               >
                 Arrive at pickup (geofence check)
               </button>
@@ -1145,8 +1181,10 @@ export function RiderRideModePage() {
                     value={otp}
                     onChange={(event) => setOtp(event.target.value)}
                     inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]*"
                     maxLength={6}
-                    className="mt-1 block w-32 rounded-xl border border-[#d9d3c7] px-3 py-1.5 text-sm"
+                    className="mt-1 block min-h-11 w-32 rounded-xl border border-[#d9d3c7] px-3 py-2 text-sm"
                   />
                 </label>
                 <button
@@ -1154,7 +1192,7 @@ export function RiderRideModePage() {
                   data-testid="rider-ride-verify-pickup"
                   disabled={busy}
                   onClick={() => void onVerify('pickup')}
-                  className="rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:opacity-45"
+                  className="min-h-11 rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:opacity-45"
                 >
                   Verify pickup OTP
                 </button>
@@ -1178,7 +1216,7 @@ export function RiderRideModePage() {
                   data-testid="rider-ride-arrive-drop"
                   disabled={busy}
                   onClick={() => void onArrive('drop')}
-                  className="mt-3 rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:opacity-45"
+                  className="mt-3 min-h-11 rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:opacity-45"
                 >
                   Arrive at drop (geofence check)
                 </button>
@@ -1192,8 +1230,10 @@ export function RiderRideModePage() {
                       value={otp}
                       onChange={(event) => setOtp(event.target.value)}
                       inputMode="numeric"
+                      autoComplete="one-time-code"
+                      pattern="[0-9]*"
                       maxLength={6}
-                      className="mt-1 block w-32 rounded-xl border border-[#d9d3c7] px-3 py-1.5 text-sm"
+                      className="mt-1 block min-h-11 w-32 rounded-xl border border-[#d9d3c7] px-3 py-2 text-sm"
                     />
                   </label>
                   <button
@@ -1201,7 +1241,7 @@ export function RiderRideModePage() {
                     data-testid="rider-ride-verify-drop"
                     disabled={busy}
                     onClick={() => void onVerify('drop')}
-                    className="rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:opacity-45"
+                    className="min-h-11 rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:opacity-45"
                   >
                     Verify drop OTP &amp; end ride
                   </button>
@@ -1247,7 +1287,7 @@ export function RiderRideModePage() {
                     value={cancelReason}
                     onChange={(event) => setCancelReason(event.target.value)}
                     maxLength={64}
-                    className="mt-1 block w-52 rounded-xl border border-[#d9d3c7] px-3 py-1.5 text-sm"
+                    className="mt-1 block min-h-11 w-full max-w-52 rounded-xl border border-[#d9d3c7] px-3 py-2 text-sm"
                   />
                 </label>
                 <button
@@ -1255,7 +1295,7 @@ export function RiderRideModePage() {
                   data-testid="rider-ride-cancel"
                   disabled={busy}
                   onClick={() => void onCancel()}
-                  className="rounded-xl border border-[#e6c9c4] px-3 py-2 text-xs font-bold text-[#8a2f25] disabled:opacity-45"
+                  className="min-h-11 rounded-xl border border-[#e6c9c4] px-3 py-2 text-xs font-bold text-[#8a2f25] disabled:opacity-45"
                 >
                   Cancel ride
                 </button>
@@ -1272,7 +1312,7 @@ export function RiderRideModePage() {
             GPS is read from your device only when needed; the server verifies geofence arrival and
             owns all ride, fare and paid state.
           </span>
-          <Link to="/rider/earnings" className="font-bold text-[#1f6b3a] underline">
+          <Link to="/rider/earnings" className="inline-flex min-h-11 items-center font-bold text-[#1f6b3a] underline">
             Earnings, slabs &amp; dues
           </Link>
         </div>

@@ -119,7 +119,7 @@ export function RiderRidesEarningsPanel({ token, vehicleClass }: RiderRidesEarni
             &amp; dues
           </h2>
           <p className="mt-0.5 text-[11px] text-[#6c655c]">
-            Today&apos;s commission slabs, rolling 40% online-payment share, balance/dues and ride
+            Today&apos;s commission slabs, rolling online-payment share policy, balance/dues and ride
             ledger from the server finance summary.
           </p>
         </div>
@@ -127,7 +127,7 @@ export function RiderRidesEarningsPanel({ token, vehicleClass }: RiderRidesEarni
           <Link
             to="/rider/ride"
             data-testid="rider-rides-go-to-mode"
-            className="rounded-xl border border-[#1f6b3a] px-2.5 py-1.5 text-[11px] font-bold text-[#1f6b3a]"
+            className="inline-flex min-h-11 items-center rounded-xl border border-[#1f6b3a] px-2.5 py-1.5 text-[11px] font-bold text-[#1f6b3a]"
           >
             Ride mode
           </Link>
@@ -136,7 +136,7 @@ export function RiderRidesEarningsPanel({ token, vehicleClass }: RiderRidesEarni
             data-testid="rider-rides-earnings-refresh"
             onClick={() => void load()}
             disabled={loading || !token}
-            className="inline-flex items-center gap-1 rounded-xl border border-[#e5e2dc] px-2.5 py-1.5 text-xs font-semibold text-[#555] disabled:opacity-45"
+            className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-[#e5e2dc] px-2.5 py-1.5 text-xs font-semibold text-[#555] disabled:opacity-45"
           >
             <RefreshCw size={13} aria-hidden /> Refresh
           </button>
@@ -163,7 +163,9 @@ export function RiderRidesEarningsPanel({ token, vehicleClass }: RiderRidesEarni
       ) : null}
 
       {loading && !summary ? (
-        <p className="text-xs font-semibold text-[#837b6f]">Loading local rides earnings...</p>
+        <p role="status" className="text-xs font-semibold text-[#837b6f]">
+          Loading local rides earnings...
+        </p>
       ) : null}
 
       {summary ? (
@@ -301,10 +303,10 @@ export function RiderRidesEarningsPanel({ token, vehicleClass }: RiderRidesEarni
           >
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h3 className="text-sm font-bold">Online payment share (40% rule)</h3>
+                <h3 className="text-sm font-bold">Online payment share (server policy)</h3>
                 <p className="mt-0.5 text-[11px] text-[#6c655c]">
                   Rolling window {onlineShare.windowRides} rides; minimum {onlineShare.minPct}% online
-                  (online + company QR), recovery at {onlineShare.recoveryPct}%.
+                  (online + company QR; default 40%), recovery at {onlineShare.recoveryPct}%.
                 </p>
               </div>
               <span
@@ -409,7 +411,7 @@ export function RiderRidesEarningsPanel({ token, vehicleClass }: RiderRidesEarni
             <Link
               to="/rider/support"
               data-testid="rider-dues-repayment-link"
-              className="mt-2 inline-flex rounded-xl border border-[#1f6b3a] px-3 py-1.5 text-[11px] font-bold text-[#1f6b3a]"
+              className="mt-2 inline-flex min-h-11 items-center rounded-xl border border-[#1f6b3a] px-3 py-1.5 text-[11px] font-bold text-[#1f6b3a]"
             >
               Dues repayment help
             </Link>
@@ -441,7 +443,7 @@ export function RiderRidesEarningsPanel({ token, vehicleClass }: RiderRidesEarni
                     >
                       <div className="min-w-0">
                         <p className="font-bold">{ledgerEntryTypeLabel(entry.type)}</p>
-                        <p className="truncate text-[11px] text-[#6c655c]">
+                        <p className="break-words text-[11px] text-[#6c655c]">
                           {entry.description || entry.rideId || entry.referenceId || entry.entryId}
                         </p>
                         <p className="text-[10px] text-[#837b6f]">

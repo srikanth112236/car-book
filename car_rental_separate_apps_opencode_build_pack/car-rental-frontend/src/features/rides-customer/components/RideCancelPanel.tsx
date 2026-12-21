@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Loader2, XCircle } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { ridesCustomerApi } from '../api/rides-customer.api';
@@ -33,6 +33,30 @@ export function RideCancelPanel({ ride, onCancelled, onQueued }: RideCancelPanel
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const keyRef = useRef<string | null>(null);
+  const openButtonRef = useRef<HTMLButtonElement | null>(null);
+  const firstReasonRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const frame =
+      typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
+        ? window.requestAnimationFrame(() => firstReasonRef.current?.focus())
+        : window.setTimeout(() => firstReasonRef.current?.focus(), 0);
+    return () => {
+      if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(frame as number);
+      } else {
+        window.clearTimeout(frame as number);
+      }
+    };
+  }, [open]);
+
+  const restoreOpenFocus = () => {
+    if (typeof window === 'undefined') return;
+    const focus = () => openButtonRef.current?.focus();
+    if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(focus);
+    else window.setTimeout(focus, 0);
+  };
 
   const openForm = () => {
     if (busy) return;
@@ -46,6 +70,7 @@ export function RideCancelPanel({ ride, onCancelled, onQueued }: RideCancelPanel
     setOpen(false);
     setError(null);
     keyRef.current = null;
+    restoreOpenFocus();
   };
 
   const submit = async () => {
@@ -68,6 +93,7 @@ export function RideCancelPanel({ ride, onCancelled, onQueued }: RideCancelPanel
       keyRef.current = null;
       setOpen(false);
       setNote('');
+      restoreOpenFocus();
       await onCancelled(result);
     } catch (err) {
       if (isRideOfflineNetworkFailure(err)) {
@@ -77,6 +103,7 @@ export function RideCancelPanel({ ride, onCancelled, onQueued }: RideCancelPanel
           setOpen(false);
           setNote('');
           setError(null);
+          restoreOpenFocus();
           await onQueued?.(queued);
           return;
         } catch (queueError: any) {
@@ -109,6 +136,7 @@ export function RideCancelPanel({ ride, onCancelled, onQueued }: RideCancelPanel
         </div>
         {!open ? (
           <Button
+            ref={openButtonRef}
             type="button"
             variant="secondary"
             size="sm"
@@ -124,6 +152,7 @@ export function RideCancelPanel({ ride, onCancelled, onQueued }: RideCancelPanel
       {open ? (
         <form
           className="mt-3 space-y-3"
+          aria-busy={busy}
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
@@ -135,7 +164,7 @@ export function RideCancelPanel({ ride, onCancelled, onQueued }: RideCancelPanel
               Cancellation reason
             </legend>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              {RIDE_CANCEL_REASONS.map((reason) => {
+              {RIDE_CANCEL_REASONS.map((reason, index) => {
                 const active = reasonCode === reason.code;
                 return (
                   <label
@@ -147,6 +176,7 @@ export function RideCancelPanel({ ride, onCancelled, onQueued }: RideCancelPanel
                     }`}
                   >
                     <input
+                      ref={index === 0 ? firstReasonRef : undefined}
                       type="radio"
                       name="ride-cancel-reason"
                       value={reason.code}

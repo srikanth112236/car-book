@@ -102,20 +102,29 @@ export function RiderEarningsPage() {
 
   return (
     <div data-testid="rider-earnings-page" className="space-y-4">
+      <header>
+        <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#837b6f]">
+          WheelHouse Rider
+        </p>
+        <h1 className="mt-0.5 text-lg font-extrabold">Earnings &amp; ledger</h1>
+        <p className="mt-0.5 text-[11px] leading-relaxed text-[#6c655c]">
+          Local rides earnings, dues, penalties and payouts from the server.
+        </p>
+      </header>
       <RiderRidesEarningsPanel token={token} />
       <section className="rounded-2xl border border-[#e5e2dc] bg-white p-4 shadow-sm">
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#837b6f]">
-              Earnings
+            <h2 className="text-sm font-bold">Earnings overview</h2>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-[#6c655c]">
+              Server finance totals only; nothing is calculated on this device.
             </p>
-            <h1 className="mt-0.5 text-lg font-extrabold">Earnings &amp; ledger</h1>
           </div>
           <button
             type="button"
             onClick={() => void load()}
             disabled={loading || busy}
-            className="inline-flex items-center gap-1 rounded-xl border border-[#e5e2dc] px-2.5 py-1.5 text-xs font-semibold text-[#555] disabled:opacity-45"
+            className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-[#e5e2dc] px-2.5 py-1.5 text-xs font-semibold text-[#555] disabled:opacity-45"
           >
             <RefreshCw size={13} aria-hidden />
             Refresh
@@ -224,7 +233,7 @@ export function RiderEarningsPage() {
                         setError(null);
                         setNotice(null);
                       }}
-                      className="mt-2 rounded-xl border border-[#1f6b3a] px-3 py-1.5 text-[11px] font-bold text-[#1f6b3a]"
+                      className="mt-2 inline-flex min-h-11 items-center rounded-xl border border-[#1f6b3a] px-3 py-1.5 text-[11px] font-bold text-[#1f6b3a]"
                     >
                       Appeal penalty
                     </button>
@@ -254,7 +263,7 @@ export function RiderEarningsPage() {
                 onChange={(event) => setAppealReason(event.target.value)}
                 rows={3}
                 maxLength={500}
-                className="mt-1 w-full rounded-xl border border-[#e5e2dc] bg-white px-3 py-2 text-sm"
+                className="mt-1 min-h-20 w-full rounded-xl border border-[#e5e2dc] bg-white px-3 py-2 text-sm"
                 placeholder="Explain what happened with job/evidence details"
               />
             </label>
@@ -264,7 +273,7 @@ export function RiderEarningsPage() {
                 aria-label="Appeal evidence references"
                 value={appealRefs}
                 onChange={(event) => setAppealRefs(event.target.value)}
-                className="mt-1 w-full rounded-xl border border-[#e5e2dc] bg-white px-3 py-2 text-sm"
+                className="mt-1 min-h-11 w-full rounded-xl border border-[#e5e2dc] bg-white px-3 py-2 text-sm"
                 placeholder="photo:1, chat:thread_1"
               />
             </label>
@@ -273,7 +282,7 @@ export function RiderEarningsPage() {
                 type="submit"
                 data-testid="rider-appeal-submit"
                 disabled={busy}
-                className="rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:opacity-45"
+                className="inline-flex min-h-11 items-center rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:opacity-45"
               >
                 Submit appeal
               </button>
@@ -281,7 +290,7 @@ export function RiderEarningsPage() {
                 type="button"
                 onClick={() => setAppealFor(null)}
                 disabled={busy}
-                className="rounded-xl border border-[#e5e2dc] bg-white px-3 py-2 text-xs font-bold text-[#555]"
+                className="inline-flex min-h-11 items-center rounded-xl border border-[#e5e2dc] bg-white px-3 py-2 text-xs font-bold text-[#555]"
               >
                 Cancel
               </button>
@@ -294,7 +303,7 @@ export function RiderEarningsPage() {
         <h2 className="text-sm font-bold">Ledger entries</h2>
         {ledger.length === 0 ? (
           <p data-testid="rider-ledger-empty" className="mt-2 text-xs text-[#6c655c]">
-            No ledger entries yet. Completed deliveries credit your net earning here.
+            No ledger entries yet. Completed rides credit your net earnings here.
           </p>
         ) : (
           <ul data-testid="rider-ledger-list" className="mt-3 divide-y divide-[#efede8]">
@@ -308,7 +317,7 @@ export function RiderEarningsPage() {
                 >
                   <div className="min-w-0">
                     <p className="font-bold">{ledgerTypeLabel(entry.type)}</p>
-                    <p className="truncate text-[11px] text-[#6c655c]">
+                    <p className="break-words text-[11px] text-[#6c655c]">
                       {entry.description || entry.jobId || entry.penaltyId || entry.payoutId || entry.entryId}
                     </p>
                     <p className="text-[10px] text-[#837b6f]">

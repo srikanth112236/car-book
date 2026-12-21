@@ -345,13 +345,13 @@ export function RideLocationInput({
               setOpen(false);
               focusInput();
             }}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-mute transition hover:bg-brand-50 hover:text-ink"
+            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-ink-mute transition hover:bg-brand-50 hover:text-ink"
           >
             <X size={15} aria-hidden />
           </button>
         ) : null}
         {searching || resolvingPin !== null ? (
-          <Loader2 size={15} aria-hidden className="shrink-0 animate-spin text-brand-600" />
+          <Loader2 size={15} aria-hidden className="shrink-0 animate-spin text-brand-600 motion-reduce:animate-none" />
         ) : null}
       </div>
 
@@ -373,7 +373,7 @@ export function RideLocationInput({
           onClick={onUseMyLocation}
           className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-brand-500/30 bg-brand-50 px-3 text-xs font-bold text-brand-700 transition hover:border-brand-500 disabled:opacity-45"
         >
-          {geoBusy ? <Loader2 size={14} aria-hidden className="animate-spin" /> : <LocateFixed size={14} aria-hidden />}
+          {geoBusy ? <Loader2 size={14} aria-hidden className="animate-spin motion-reduce:animate-none" /> : <LocateFixed size={14} aria-hidden />}
           {geoBusy ? 'Locating\u2026' : 'Use my location'}
         </button>
         {showManualPin ? (
