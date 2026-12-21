@@ -20,11 +20,30 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { RIDE_VEHICLE_CLASSES } from '../../rides/contracts/ride-domain';
 
 /** Phase 1 enables 2W + 3W in the pilot zone (D6); other classes exist in the schema. */
 export const DELIVERY_VEHICLE_CLASSES = ['2W', '3W', 'TEMPO', 'MINI_TRUCK', 'TRUCK'] as const;
 export type DeliveryVehicleClass = (typeof DELIVERY_VEHICLE_CLASSES)[number];
 export const DELIVERY_LAUNCH_VEHICLE_CLASSES: DeliveryVehicleClass[] = ['2W', '3W'];
+
+/**
+ * Shared rider vehicle registry supports both delivery vehicle classes and
+ * local passenger ride classes (Option A additive onboarding support).
+ * Delivery-specific quote/plan DTOs keep using `DELIVERY_VEHICLE_CLASSES`.
+ */
+export const RIDER_VEHICLE_CLASSES = [
+  ...DELIVERY_VEHICLE_CLASSES,
+  ...RIDE_VEHICLE_CLASSES,
+] as const;
+export type RiderVehicleClass = (typeof RIDER_VEHICLE_CLASSES)[number];
+export type PassengerRideVehicleClass = (typeof RIDE_VEHICLE_CLASSES)[number];
+
+export function isRideVehicleClass(value: unknown): value is PassengerRideVehicleClass {
+  return (RIDE_VEHICLE_CLASSES as readonly string[]).includes(
+    String(value ?? '').trim().toUpperCase(),
+  );
+}
 
 export const DELIVERY_PARCEL_CATEGORIES = [
   'documents',

@@ -92,7 +92,7 @@ node scripts/rides-pilot-launch.js check --company=<id> --zone-id=<zoneId> --req
 - `seed` is non-production only (`NODE_ENV=production` refused) and uses `$setOnInsert` for zone/riders/vehicles/documents/rate cards, so existing admin edits are kept; availability rows for its own synthetic IDs refresh heartbeat/status for idempotent reruns (no duplicates). It never modifies rides, payments, ledgers or real rider rows.
 - If the zone already exists (e.g. created by admin API), `seed` keeps the existing zone config and seeds temporary local fixture supply for its pincodes/classes/thresholds. If the zone does not exist, it inserts the limited Wave 1 anchor config with `active=false`.
 - `enable` refuses production and refuses to set `active=true` unless readiness passes; after mutation it re-evaluates with `requireActive=true` and writes evidence under `backups/rides-pilot-zone-enable-*.json` (or `*-enable-refused-*.json`).
-- Real production pilot supply must come from actual rider onboarding/KYC/vehicle/document verification and real online availability; no synthetic row can satisfy `--require-live-supply`.
+- Real production pilot supply must come from actual rider onboarding/KYC/vehicle/document verification and real online availability; no synthetic row can satisfy `--require-live-supply`. Option A adds backend onboarding support for rides vehicle classes/seats/AC/documents through the shared rider profile API; see `REAL-RIDER-ONBOARDING-AND-LIVE-SUPPLY.md`. Actual deployed supply remains OPEN.
 - `--now=<ISO date>` can pin evaluation time (support-window tests/evidence).
 
 ## 5. Staged ramp to next zones/tiers using config only

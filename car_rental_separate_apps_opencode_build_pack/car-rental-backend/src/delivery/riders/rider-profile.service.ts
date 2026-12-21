@@ -15,8 +15,9 @@ import { encryptValue } from '../../common/security/field-encryption';
 import { parseRiderPayoutDestination } from '../finance/rider-payout-destination.rules';
 import {
   DELIVERY_PHONE_PATTERN,
-  DELIVERY_VEHICLE_CLASSES,
   RIDER_DOCUMENT_TYPES,
+  RIDER_VEHICLE_CLASSES,
+  isRideVehicleClass,
 } from '../contracts/common.dto';
 import type {
   RiderDocumentUploadDto,
@@ -49,13 +50,15 @@ import {
   RiderDocumentRecordDocument,
 } from './schemas/rider-document.schema';
 import { RiderVehicle, RiderVehicleDocument } from './schemas/rider-vehicle.schema';
+import { RIDE_CLASS_MIN_SEATS } from '../../rides/dispatch/ride-eligibility';
+import type { RideVehicleClass } from '../../rides/contracts/ride-domain';
 
 export interface RiderProfileOptions {
   now?: Date;
   env?: NodeJS.ProcessEnv;
 }
 
-const DELIVERY_VEHICLE_CLASS_SET = new Set<string>(DELIVERY_VEHICLE_CLASSES);
+const RIDER_VEHICLE_CLASS_SET = new Set<string>(RIDER_VEHICLE_CLASSES);
 const DELIVERY_DOCUMENT_TYPE_SET = new Set<string>(RIDER_DOCUMENT_TYPES);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -164,14 +167,34 @@ export class RiderProfileService {
   }
 
   private vehicleDto(row: any): RiderVehicleDto {
+    const isRideClass = isRideVehicleClass(row?.vehicleClass);
+    const capacityKg = row?.capacityKg;
+    const seats = row?.seats;
+    const documentsExpireAt = iso(row?.documentsExpireAt);
+    const verifiedAt = iso(row?.verifiedAt);
     return {
       vehicleId: String(row?.vehicleId ?? ''),
       vehicleClass: String(row?.vehicleClass ?? '2W') as RiderVehicleDto['vehicleClass'],
       registrationNumber: String(row?.registrationNumber ?? ''),
-      capacityKg: Number(row?.capacityKg ?? 0),
+      ...(capacityKg !== undefined && capacityKg !== null
+        ? { capacityKg: Number(capacityKg) }
+        : {}),
       ...(row?.capacityCbm !== undefined && row?.capacityCbm !== null
         ? { capacityCbm: Number(row.capacityCbm) }
         : {}),
+      ...(seats !== undefined && seats !== null ? { seats: Number(seats) } : {}),
+      ...(isRideClass
+        ? { isAC: row?.isAC === true }
+        : typeof row?.isAC === 'boolean'
+          ? { isAC: row.isAC }
+          : {}),
+      ...(isRideClass
+        ? { documentsVerified: row?.documentsVerified === true }
+        : row?.documentsVerified === true
+          ? { documentsVerified: true }
+          : {}),
+      ...(documentsExpireAt ? { documentsExpireAt } : {}),
+      ...(verifiedAt ? { verifiedAt } : {}),
       status: String(row?.status ?? 'active'),
     };
   }
@@ -419,6 +442,26 @@ export class RiderProfileService {
         ...(Object.keys(unsetFields).length ? { $unset: unsetFields } : {}),
       },
     );
+    if (readiness.activeVehicleId) {
+      const vehicleSet: Record<string, any> = {
+        documentsVerified: readiness.vehicleDocumentsValid === true,
+      };
+      const vehicleUnset: Record<string, any> = {};
+      if (readiness.vehicleDocumentsExpireAt) {
+        vehicleSet.documentsExpireAt = new Date(readiness.vehicleDocumentsExpireAt);
+      } else {
+        vehicleUnset.documentsExpireAt = 1;
+      }
+      await this.vehicles
+        .updateOne(
+          { companyId, riderId, vehicleId: readiness.activeVehicleId },
+          {
+            $set: vehicleSet,
+            ...(Object.keys(vehicleUnset).length ? { $unset: vehicleUnset } : {}),
+          },
+        )
+        .catch(() => undefined);
+    }
   }
 
   async submitDocument(
@@ -583,20 +626,50 @@ export class RiderProfileService {
     }
     if (!dto || typeof dto !== 'object') throw new BadRequestException('Vehicle body is required');
     const vehicleClass = String(dto.vehicleClass ?? '').trim();
-    if (!DELIVERY_VEHICLE_CLASS_SET.has(vehicleClass)) {
+    if (!RIDER_VEHICLE_CLASS_SET.has(vehicleClass)) {
       throw new BadRequestException(`Unsupported vehicleClass '${vehicleClass}'`);
     }
+    const isRideClass = isRideVehicleClass(vehicleClass);
     const registrationNumber = this.normalizeRegistration(dto.registrationNumber);
-    const capacityKg = Number(dto.capacityKg);
-    if (!Number.isFinite(capacityKg) || capacityKg < 1 || capacityKg > 3000) {
-      throw new BadRequestException('capacityKg must be between 1 and 3000');
-    }
+    let capacityKg: number | undefined;
     let capacityCbm: number | undefined;
-    if (dto.capacityCbm !== undefined && dto.capacityCbm !== null) {
-      capacityCbm = Number(dto.capacityCbm);
-      if (!Number.isFinite(capacityCbm) || capacityCbm < 0 || capacityCbm > 100) {
-        throw new BadRequestException('capacityCbm must be between 0 and 100');
+    let seats: number | undefined;
+    let isAC: boolean | undefined;
+    if (isRideClass) {
+      if (dto.capacityKg !== undefined && dto.capacityKg !== null) {
+        capacityKg = Number(dto.capacityKg);
+        if (!Number.isFinite(capacityKg) || capacityKg < 1 || capacityKg > 3000) {
+          throw new BadRequestException('capacityKg must be between 1 and 3000');
+        }
       }
+      if (dto.capacityCbm !== undefined && dto.capacityCbm !== null) {
+        capacityCbm = this.parseCapacityCbm(dto.capacityCbm, false);
+      }
+      seats = Number(dto.seats);
+      const minSeats = RIDE_CLASS_MIN_SEATS[vehicleClass as RideVehicleClass];
+      if (!Number.isInteger(seats) || seats < 1 || seats > 20) {
+        throw new BadRequestException('seats must be an integer between 1 and 20');
+      }
+      if (seats < minSeats) {
+        throw new BadRequestException(
+          `seats must be at least ${minSeats} for vehicleClass ${vehicleClass}`,
+        );
+      }
+      if (dto.isAC !== undefined && typeof dto.isAC !== 'boolean') {
+        throw new BadRequestException('isAC must be a boolean');
+      }
+      isAC = dto.isAC === true;
+    } else {
+      if ((dto as any).seats !== undefined || (dto as any).isAC !== undefined) {
+        throw new BadRequestException(
+          'seats and isAC are only supported for passenger ride vehicle classes',
+        );
+      }
+      capacityKg = Number(dto.capacityKg);
+      if (!Number.isFinite(capacityKg) || capacityKg < 1 || capacityKg > 3000) {
+        throw new BadRequestException('capacityKg must be between 1 and 3000');
+      }
+      capacityCbm = this.parseCapacityCbm(dto.capacityCbm, false);
     }
     const make = dto.make !== undefined && dto.make !== null ? String(dto.make).trim() : undefined;
     const model = dto.model !== undefined && dto.model !== null ? String(dto.model).trim() : undefined;
@@ -642,8 +715,11 @@ export class RiderProfileService {
       companyId,
       vehicleClass,
       registrationNumber,
-      capacityKg,
+      ...(capacityKg !== undefined ? { capacityKg } : {}),
       ...(capacityCbm !== undefined ? { capacityCbm } : {}),
+      ...(seats !== undefined ? { seats } : {}),
+      ...(isAC !== undefined ? { isAC } : {}),
+      ...(isRideClass ? { documentsVerified: false } : {}),
       ...(make ? { make } : {}),
       ...(model ? { model } : {}),
       status: 'active',
@@ -683,11 +759,26 @@ export class RiderProfileService {
     await this.writeAudit('delivery.rider.vehicle_created', companyId, riderId, vehicleId, {
       vehicleClass,
       registrationNumber,
-      capacityKg,
+      ...(capacityKg !== undefined ? { capacityKg } : {}),
       ...(capacityCbm !== undefined ? { capacityCbm } : {}),
+      ...(seats !== undefined ? { seats, isAC } : {}),
       documentIds,
     });
     return this.vehicleDto(record);
+  }
+
+  private parseCapacityCbm(raw: unknown, required: boolean): number | undefined {
+    if (raw === undefined || raw === null) {
+      if (required) {
+        throw new BadRequestException('capacityCbm is required and must be greater than 0 and at most 100');
+      }
+      return undefined;
+    }
+    const capacityCbm = Number(raw);
+    if (!Number.isFinite(capacityCbm) || capacityCbm <= 0 || capacityCbm > 100) {
+      throw new BadRequestException('capacityCbm must be greater than 0 and at most 100');
+    }
+    return capacityCbm;
   }
 
   async listVehicles(

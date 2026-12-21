@@ -4,6 +4,8 @@ import {
   VALID_DOCUMENT_STATUSES,
 } from './rider-eligibility';
 import { evaluateShiftSelfieState } from '../safety/rider-safety.rules';
+import { RIDE_CLASS_MIN_SEATS } from '../../rides/dispatch/ride-eligibility';
+import { RIDE_VEHICLE_CLASSES, type RideVehicleClass } from '../../rides/contracts/ride-domain';
 
 export const DOCUMENT_EXPIRY_DEFAULT_WARN_DAYS = 30;
 export const DOCUMENT_EXPIRY_MIN_WARN_DAYS = 7;
@@ -37,6 +39,7 @@ export interface RiderOnboardingReadinessResult {
   blockingDetails: RiderReadinessBlocker[];
   kycDocumentsValid: boolean;
   vehicleDocumentsValid: boolean;
+  vehicleDocumentsExpireAt?: string;
   documentsVerified: boolean;
   documentsExpireAt?: string;
   activeVehicleId?: string;
@@ -216,6 +219,32 @@ export function evaluateRiderOnboardingReadiness(
         vehicleClass: selectedVehicle.vehicleClass ?? null,
       });
     }
+    const selectedClass = String(selectedVehicle.vehicleClass ?? '').trim().toUpperCase();
+    if ((RIDE_VEHICLE_CLASSES as readonly string[]).includes(selectedClass)) {
+      const minSeats = RIDE_CLASS_MIN_SEATS[selectedClass as RideVehicleClass];
+      const seatsRaw = selectedVehicle.seats;
+      const seats =
+        seatsRaw === undefined || seatsRaw === null || seatsRaw === '' ? NaN : Number(seatsRaw);
+      if (!Number.isFinite(seats)) {
+        add('VEHICLE_SEATS_MISSING', 'Selected passenger vehicle is missing seat capacity', {
+          vehicleId: selectedVehicle.vehicleId ?? null,
+          requiredSeats: minSeats,
+        });
+      } else if (!Number.isInteger(seats) || seats < minSeats) {
+        add(
+          'VEHICLE_SEATS_INSUFFICIENT',
+          `Selected vehicle seats ${seats} below required ${minSeats} for ${selectedClass}`,
+          { vehicleId: selectedVehicle.vehicleId ?? null, seats, requiredSeats: minSeats },
+        );
+      }
+    } else {
+      const capacityCbm = Number(selectedVehicle.capacityCbm);
+      if (!Number.isFinite(capacityCbm) || capacityCbm <= 0) {
+        add('VEHICLE_CAPACITY_VOLUME_MISSING', 'Selected vehicle is missing volume capacity (CBM)', {
+          vehicleId: selectedVehicle.vehicleId ?? null,
+        });
+      }
+    }
   }
 
   const checkDocs = (
@@ -288,6 +317,9 @@ export function evaluateRiderOnboardingReadiness(
   const documentsVerified =
     kyc.valid && (vehicles.length === 0 || vehicleResult.valid);
   const documentsExpireAt = allExpiries.length > 0 ? allExpiries[0].toISOString() : undefined;
+  const vehicleExpiries = [...vehicleResult.expires].sort((a, b) => a.getTime() - b.getTime());
+  const vehicleDocumentsExpireAt =
+    vehicleExpiries.length > 0 ? vehicleExpiries[0].toISOString() : undefined;
 
   const storedKyc = String(rider.kycStatus ?? 'pending');
   let effectiveKycStatus: string = storedKyc;
@@ -315,6 +347,7 @@ export function evaluateRiderOnboardingReadiness(
     blockingDetails: blockers,
     kycDocumentsValid: kyc.valid,
     vehicleDocumentsValid: vehicleResult.valid,
+    ...(vehicleDocumentsExpireAt ? { vehicleDocumentsExpireAt } : {}),
     documentsVerified,
     ...(documentsExpireAt ? { documentsExpireAt } : {}),
     ...(selectedVehicle?.vehicleId ? { activeVehicleId: String(selectedVehicle.vehicleId) } : {}),

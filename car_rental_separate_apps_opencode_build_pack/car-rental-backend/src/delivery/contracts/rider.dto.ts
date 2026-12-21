@@ -9,6 +9,7 @@ import {
   IsInt,
   IsNumber,
   IsOptional,
+  IsPositive,
   IsString,
   Length,
   Matches,
@@ -26,11 +27,13 @@ import {
   RIDER_DOCUMENT_TYPES,
   RIDER_PLAN_DURATION_TYPES,
   RIDER_PLAN_HOURS,
+  RIDER_VEHICLE_CLASSES,
 } from './common.dto';
 import type {
   DeliveryVehicleClass,
   RiderDocumentType,
   RiderPlanDurationType,
+  RiderVehicleClass,
 } from './common.dto';
 
 // ---------------------------------------------------------------------------
@@ -106,13 +109,38 @@ export class RiderDocumentUploadDto {
 }
 
 export class RiderVehicleCreateDto {
-  @ApiProperty({ enum: [...DELIVERY_VEHICLE_CLASSES] })
-  @IsIn([...DELIVERY_VEHICLE_CLASSES]) vehicleClass: DeliveryVehicleClass;
+  @ApiProperty({ enum: [...RIDER_VEHICLE_CLASSES] })
+  @IsIn([...RIDER_VEHICLE_CLASSES]) vehicleClass: RiderVehicleClass;
   @ApiProperty({ example: 'KA01AB1234' }) @IsString() @Length(4, 20) registrationNumber: string;
-  @ApiProperty({ example: 25, minimum: 1, maximum: 3000 })
-  @Type(() => Number) @IsNumber() @Min(1) @Max(3000) capacityKg: number;
-  @ApiPropertyOptional({ example: 0.2, minimum: 0, maximum: 100 })
-  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(100) capacityCbm?: number;
+  @ApiPropertyOptional({
+    example: 25,
+    minimum: 1,
+    maximum: 3000,
+    description:
+      'Delivery vehicle payload capacity in kg. Required for delivery vehicle classes; omitted for passenger ride classes.',
+  })
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(1) @Max(3000) capacityKg?: number;
+  @ApiPropertyOptional({
+    example: 0.25,
+    minimum: 0,
+    maximum: 100,
+    description:
+      'Delivery vehicle volume capacity in cubic metres (CBM). Required and greater than 0 for delivery vehicle classes; omitted for passenger ride classes.',
+  })
+  @IsOptional() @Type(() => Number) @IsNumber() @IsPositive() @Max(100) capacityCbm?: number;
+  @ApiPropertyOptional({
+    example: 4,
+    minimum: 1,
+    maximum: 20,
+    description:
+      'Passenger seat capacity. Required for passenger ride classes (BIKE/AUTO/CAB_MINI/CAB_PRIME/CAB_SUV) and must meet the class minimum.',
+  })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(20) seats?: number;
+  @ApiPropertyOptional({
+    default: false,
+    description: 'Whether the passenger vehicle has working AC (rides classes).',
+  })
+  @IsOptional() @IsBoolean() isAC?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(80) make?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(80) model?: string;
   @ApiPropertyOptional({ type: [String], maxItems: 10 })

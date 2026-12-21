@@ -2,7 +2,7 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
 import {
   DELIVERY_PHONE_PATTERN,
-  DELIVERY_VEHICLE_CLASSES,
+  RIDER_VEHICLE_CLASSES,
 } from '../../contracts/common.dto';
 
 export type RiderDocument = HydratedDocument<Rider>;
@@ -71,7 +71,7 @@ export class Rider {
   @Prop({ default: false }) documentsVerified: boolean;
   @Prop({ type: Date }) documentsExpireAt?: Date;
   @Prop() activeVehicleId?: string;
-  @Prop({ type: [String], enum: DELIVERY_VEHICLE_CLASSES, default: [] }) vehicleClasses: string[];
+  @Prop({ type: [String], enum: RIDER_VEHICLE_CLASSES, default: [] }) vehicleClasses: string[];
   @Prop({ type: [String], default: [] }) zoneIds: string[];
 
   /** Suspension / cooldown / penalty gates (Chunk 3.2 hard eligibility checks). */

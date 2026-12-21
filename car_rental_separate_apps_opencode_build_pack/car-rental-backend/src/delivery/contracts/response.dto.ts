@@ -4,18 +4,26 @@ import {
   IsBoolean,
   IsDateString,
   IsIn,
+  IsInt,
   IsNumber,
   IsObject,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
+  Min,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   DELIVERY_VEHICLE_CLASSES,
   RIDER_DOCUMENT_TYPES,
+  RIDER_VEHICLE_CLASSES,
 } from './common.dto';
-import type { DeliveryVehicleClass, RiderDocumentType } from './common.dto';
+import type {
+  DeliveryVehicleClass,
+  RiderDocumentType,
+  RiderVehicleClass,
+} from './common.dto';
 import { FRAUD_IDENTIFIER_TYPES } from '../fraud/fraud.rules';
 
 // ---------------------------------------------------------------------------
@@ -83,10 +91,15 @@ export class RiderDocumentDto {
 
 export class RiderVehicleDto {
   @ApiProperty() @IsString() vehicleId: string;
-  @ApiProperty({ enum: [...DELIVERY_VEHICLE_CLASSES] }) @IsIn([...DELIVERY_VEHICLE_CLASSES]) vehicleClass: DeliveryVehicleClass;
+  @ApiProperty({ enum: [...RIDER_VEHICLE_CLASSES] }) @IsIn([...RIDER_VEHICLE_CLASSES]) vehicleClass: RiderVehicleClass;
   @ApiProperty() @IsString() registrationNumber: string;
-  @ApiProperty() @Type(() => Number) @IsNumber() capacityKg: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(1) @Max(3000) capacityKg?: number;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() capacityCbm?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(20) seats?: number;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() isAC?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() documentsVerified?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() documentsExpireAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() verifiedAt?: string;
   @ApiProperty({ example: 'active' }) @IsString() status: string;
 }
 
