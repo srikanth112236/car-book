@@ -88,6 +88,8 @@ export class RiderAvailability {
   @Prop() activeJobId?: string;
   @Prop() activeAssignmentId?: string;
   @Prop({ default: 0, min: 0 }) version: number;
+  /** Controlled pilot ops import provenance (non-synthetic, audited). */
+  @Prop({ type: Object }) opsImport?: Record<string, any>;
 }
 
 export const RiderAvailabilitySchema = SchemaFactory.createForClass(RiderAvailability);

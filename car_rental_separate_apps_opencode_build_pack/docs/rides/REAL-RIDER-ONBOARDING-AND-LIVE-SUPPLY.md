@@ -69,7 +69,7 @@ Real rows pass because `evaluateZoneSupplyReadiness` validates actual rider/vehi
 
 ## 6. OPEN external / operational gates (not changed)
 
-- Real deployed riders/vehicles KYC-verified by the chosen live provider/ops team (or non-prod manual-entry local fixtures clearly distinguished) in the actual pilot company/zone.
+- Real deployed riders/vehicles KYC-verified by the chosen live provider/ops team (or non-prod manual-entry local fixtures clearly distinguished) in the actual pilot company/zone. Option B (`CONTROLLED-PILOT-OPS-IMPORT.md`) provides the audited offline-evidence import CLI when ops has genuinely prepared/approved a manifest; it does not fabricate approvals.
 - Real provider credentials/contracts (`DELIVERY_KYC_PROVIDER` live), document authenticity/legal validity, insurance/RC/PUC/permit compliance and state AVS/aggregator approvals.
 - Human five-role UAT sign-off, DPDP/DPIA/consent/insurance/state/security pen-test/WAF/secret-manager approvals, finance/CA/GST/TDS/escrow/Route refs, deployed staging/production E2E/backup/soak/rollback/support staffing.
 - Frontend rider app exposure of rides vehicle classes/fields (this Option A change is backend onboarding support only; concurrently dirty frontend files were intentionally untouched).

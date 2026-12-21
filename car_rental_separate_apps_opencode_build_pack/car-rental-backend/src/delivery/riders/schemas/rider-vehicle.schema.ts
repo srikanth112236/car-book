@@ -37,6 +37,8 @@ export class RiderVehicle {
   @Prop({ required: true, enum: RIDER_VEHICLE_STATUSES, default: 'active' }) status: string;
   @Prop({ type: [String], default: [] }) documentIds: string[];
   @Prop({ type: Date }) verifiedAt?: Date;
+  /** Controlled pilot ops import provenance (non-synthetic, audited). */
+  @Prop({ type: Object }) opsImport?: Record<string, any>;
 }
 
 export const RiderVehicleSchema = SchemaFactory.createForClass(RiderVehicle);

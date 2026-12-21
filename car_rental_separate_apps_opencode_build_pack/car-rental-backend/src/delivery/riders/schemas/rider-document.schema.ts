@@ -41,6 +41,8 @@ export class RiderDocumentRecord {
   /** Chunk 8.2: bounded processed webhook event ids for replay idempotency. */
   @Prop({ type: [String], default: [] }) processedWebhookEvents: string[];
   @Prop({ type: Date, default: () => new Date() }) uploadedAt: Date;
+  /** Controlled pilot ops import provenance (non-synthetic, audited). */
+  @Prop({ type: Object }) opsImport?: Record<string, any>;
 }
 
 export const RiderDocumentRecordSchema = SchemaFactory.createForClass(RiderDocumentRecord);

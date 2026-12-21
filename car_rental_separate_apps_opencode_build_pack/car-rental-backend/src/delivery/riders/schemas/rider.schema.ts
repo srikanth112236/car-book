@@ -152,6 +152,12 @@ export class Rider {
   @Prop() shiftSelfieChallengeHash?: string;
   @Prop({ type: Date }) shiftSelfieChallengeExpiresAt?: Date;
   @Prop() shiftSelfieChallengeDeviceId?: string;
+
+  /**
+   * Controlled pilot ops import provenance (non-synthetic). Present only on
+   * rows created by the audited ops import CLI; used for idempotency/audit.
+   */
+  @Prop({ type: Object }) opsImport?: Record<string, any>;
 }
 
 export const RiderSchema = SchemaFactory.createForClass(Rider);
