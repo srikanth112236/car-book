@@ -17,6 +17,8 @@ No new HTTP route, DTO, collection, index or migration was added. Contract remai
 
 This complements existing local tooling (`rides-observability-report.js`, `rides-load-soak.js`, `rides-backup-restore-drill.js`, `rides-security-legal-gate.js`, `rides-pilot-uat.js`) by providing a controlled place to record real external/deployed evidence refs and metadata; it does not replace those tools or turn local drills into deployed evidence.
 
+Read-only deployed-environment probing is provided separately by `scripts/rides-deployed-verification.js` + `src/rides/security/rides-deployed-verification.rules.ts` (see `DEPLOYED-ENVIRONMENT-VERIFICATION.md`): it probes an explicit HTTPS staging/production base URL against expected release commit/version (health/live/ready/release/SLO/metrics, public rides serviceability contract headers, unauthenticated denials and optional authenticated read-only endpoints) and writes a sanitized report. Its report can be attached as an additional ref for the `deployed_verification` domain, but it does not replace the domain's required E2E/24h soak/backup-restore/PITR/rollback/fault-injection refs, measured RTO/RPO and staffing attestations, and local-fixture mode is explicitly never counted as deployed verification. Real deployed probe evidence remains OPEN.
+
 ## 2. Registry contract (`rides-security-ops-evidence/v1`)
 
 Registry JSON (`backups/rides-security-ops-evidence.json` or chosen path):
@@ -115,5 +117,5 @@ Options: `--now=<ISO>`, `--evidence-dir=backups`, `--json`, `--replace` (revise 
 
 ## 6. OPEN external / operational gates (not claimed)
 
-- Real independent penetration test report + remediation/retest/risk acceptance; production secret manager/rotation/access audit/live credentials; actual deployed WAF/CDN/edge rate limits/shared throttler store/Prometheus-Grafana-APM dashboards/alert routing; staffed on-call rota/paging provider/paging drill; deployed staging/production E2E, 24h target-peak soak, provider-native backup/restore/PITR, rollback drill, network-level fault injection and support staffing evidence.
+- Real independent penetration test report + remediation/retest/risk acceptance; production secret manager/rotation/access audit/live credentials; actual deployed WAF/CDN/edge rate limits/shared throttler store/Prometheus-Grafana-APM dashboards/alert routing; staffed on-call rota/paging provider/paging drill; deployed staging/production E2E, 24h target-peak soak, provider-native backup/restore/PITR, rollback drill, network-level fault injection and support staffing evidence. The read-only probe CLI (`DEPLOYED-ENVIRONMENT-VERIFICATION.md`) is complete and local-fixture tested, but its real staging/production run remains OPEN (no real deployed report exists yet).
 - External legal/DPDP/insurance/state approvals, finance/CA/GST/TDS/escrow/Route refs, human five-role UAT sign-off, real live supply and deployed staging/production operations evidence remain separately OPEN.
