@@ -16,6 +16,9 @@ import { RideLinkedAccountAdminController } from '../finance/ride-linked-account
 import { RideSettlementAdminController } from '../finance/ride-settlement.admin.controller';
 import { RidePassController } from '../pass/ride-pass.controller';
 import { RidePassModule } from '../pass/ride-pass.module';
+import { RidePenaltyRiderController } from '../penalties/ride-penalty.rider.controller';
+import { RidePenaltyAdminController } from '../penalties/ride-penalty.admin.controller';
+import { RidePenaltiesModule } from '../penalties/ride-penalties.module';
 import { RideWebhookController } from '../webhooks/ride-webhook.controller';
 import { RideWebhooksModule } from '../webhooks/ride-webhooks.module';
 import { RideCustomerBearerGuard } from '../security/ride-customer-auth';
@@ -65,6 +68,33 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RidePassController.prototype.subscribe).toBe('function');
     expect(typeof RidePassController.prototype.cancel).toBe('function');
     expect(RidePassModule).toBeDefined();
+  });
+
+  it('wires rider/admin driver penalty + appeal controllers with guards, permission and flag (Phase 6.3)', () => {
+    expect(Reflect.getMetadata(PATH_METADATA, RidePenaltyRiderController)).toBe('rider/rides');
+    expect(Reflect.getMetadata(RIDE_FEATURE_FLAG_KEY, RidePenaltyRiderController)).toBe(
+      RIDES_FEATURE_FLAGS.ridesEnabled,
+    );
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, RidePenaltyRiderController)).toBe(true);
+    expect(Reflect.getMetadata('__guards__', RidePenaltyRiderController)).toEqual([
+      expect.any(Function),
+      RideRiderBearerGuard,
+    ]);
+    expect(typeof RidePenaltyRiderController.prototype.list).toBe('function');
+    expect(typeof RidePenaltyRiderController.prototype.appeal).toBe('function');
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, RidePenaltyRiderController.prototype.appeal)).toBe(200);
+
+    expect(Reflect.getMetadata(PATH_METADATA, RidePenaltyAdminController)).toBe('admin/rides');
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, RidePenaltyAdminController)).toEqual([
+      'rides.compliance.manage',
+    ]);
+    expect(Reflect.getMetadata(RIDE_FEATURE_FLAG_KEY, RidePenaltyAdminController)).toBe(
+      RIDES_FEATURE_FLAGS.ridesEnabled,
+    );
+    expect(typeof RidePenaltyAdminController.prototype.list).toBe('function');
+    expect(typeof RidePenaltyAdminController.prototype.resolve).toBe('function');
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, RidePenaltyAdminController.prototype.resolve)).toBe(200);
+    expect(RidePenaltiesModule).toBeDefined();
   });
 
   it('wires rider ride-mode controller to contract path, public + rider bearer guard and rides flag', () => {

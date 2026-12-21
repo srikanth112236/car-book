@@ -33,12 +33,37 @@ export interface RideZoneScheduleWindow {
   timezone: string;
 }
 
+export interface RideCustomerFeeMatrixVehicleOverride {
+  afterAssignBeforeArrivalPaise: number;
+  arrivedPickupNoShowPaise: number;
+}
+
+export interface RideCustomerFeeMatrix {
+  afterAssignBeforeArrivalPaise: number;
+  arrivedPickupNoShowPaise: number;
+  perVehicleClass: Partial<Record<string, RideCustomerFeeMatrixVehicleOverride>>;
+}
+
+export interface RideDriverPenaltyPolicy {
+  postAcceptCancelPenaltyPaise: number;
+  postAcceptCancelCooldownMinutes: number;
+  noShowPenaltyPaise: number;
+  noShowCooldownMinutes: number;
+  appealWindowHours: number;
+  exemptReasonCodes: string[];
+}
+
 export interface RideZoneCancellationPolicy {
   freeWindowMinutes: number;
   freeIfDriverNotMovedMinutes: number;
   customerFeePaise: number;
   driverPenaltyPaise: number;
   noShowFeePaise: number;
+  wrongWayWaiverEnabled: boolean;
+  wrongWayHeadingThresholdDegrees: number;
+  wrongWayMinSpeedKmh: number;
+  customerFeeMatrix: RideCustomerFeeMatrix;
+  driverPenaltyPolicy: RideDriverPenaltyPolicy;
 }
 
 export interface RideZoneSupplyThresholds {
@@ -54,12 +79,30 @@ export const RIDE_ZONE_DEFAULT_SCHEDULE: RideZoneScheduleWindow = {
   timezone: RIDE_ZONE_DEFAULT_TIMEZONE,
 };
 
+export const RIDE_ZONE_DEFAULT_DRIVER_PENALTY_POLICY: RideDriverPenaltyPolicy = {
+  postAcceptCancelPenaltyPaise: 0,
+  postAcceptCancelCooldownMinutes: 0,
+  noShowPenaltyPaise: 0,
+  noShowCooldownMinutes: 0,
+  appealWindowHours: 48,
+  exemptReasonCodes: [],
+};
+
 export const RIDE_ZONE_DEFAULT_CANCELLATION_POLICY: RideZoneCancellationPolicy = {
   freeWindowMinutes: 3,
   freeIfDriverNotMovedMinutes: 3,
   customerFeePaise: 0,
   driverPenaltyPaise: 0,
   noShowFeePaise: 0,
+  wrongWayWaiverEnabled: true,
+  wrongWayHeadingThresholdDegrees: 120,
+  wrongWayMinSpeedKmh: 5,
+  customerFeeMatrix: {
+    afterAssignBeforeArrivalPaise: 0,
+    arrivedPickupNoShowPaise: 0,
+    perVehicleClass: {},
+  },
+  driverPenaltyPolicy: { ...RIDE_ZONE_DEFAULT_DRIVER_PENALTY_POLICY, exemptReasonCodes: [] },
 };
 
 export const RIDE_ZONE_DEFAULT_SUPPLY_THRESHOLDS: RideZoneSupplyThresholds = {
@@ -75,6 +118,28 @@ const CANCELLATION_KEYS = new Set([
   'customerFeePaise',
   'driverPenaltyPaise',
   'noShowFeePaise',
+  'wrongWayWaiverEnabled',
+  'wrongWayHeadingThresholdDegrees',
+  'wrongWayMinSpeedKmh',
+  'customerFeeMatrix',
+  'driverPenaltyPolicy',
+]);
+const CUSTOMER_FEE_MATRIX_KEYS = new Set([
+  'afterAssignBeforeArrivalPaise',
+  'arrivedPickupNoShowPaise',
+  'perVehicleClass',
+]);
+const CUSTOMER_FEE_CLASS_KEYS = new Set([
+  'afterAssignBeforeArrivalPaise',
+  'arrivedPickupNoShowPaise',
+]);
+const DRIVER_PENALTY_POLICY_KEYS = new Set([
+  'postAcceptCancelPenaltyPaise',
+  'postAcceptCancelCooldownMinutes',
+  'noShowPenaltyPaise',
+  'noShowCooldownMinutes',
+  'appealWindowHours',
+  'exemptReasonCodes',
 ]);
 const SUPPLY_KEYS = new Set(['minOnlineRiders', 'minVerifiedVehicles', 'minRidersPerPincode']);
 
@@ -200,11 +265,201 @@ export function normalizeRideZonePermitFlags(input: unknown): Record<string, boo
   return out;
 }
 
+function normalizeRideDriverPenaltyPolicy(input: unknown): RideDriverPenaltyPolicy {
+  const out: RideDriverPenaltyPolicy = {
+    ...RIDE_ZONE_DEFAULT_DRIVER_PENALTY_POLICY,
+    exemptReasonCodes: [],
+  };
+  if (input === undefined || input === null) return out;
+  if (!isPlainObject(input)) throw new BadRequestException('cancellationPolicy.driverPenaltyPolicy must be an object');
+  rejectUnknownKeys(input, DRIVER_PENALTY_POLICY_KEYS, 'cancellationPolicy.driverPenaltyPolicy');
+  if (input.postAcceptCancelPenaltyPaise !== undefined) {
+    out.postAcceptCancelPenaltyPaise = boundedNumber(
+      input.postAcceptCancelPenaltyPaise,
+      'cancellationPolicy.driverPenaltyPolicy.postAcceptCancelPenaltyPaise',
+      0,
+      10_000_000,
+      true,
+    );
+  }
+  if (input.postAcceptCancelCooldownMinutes !== undefined) {
+    out.postAcceptCancelCooldownMinutes = boundedNumber(
+      input.postAcceptCancelCooldownMinutes,
+      'cancellationPolicy.driverPenaltyPolicy.postAcceptCancelCooldownMinutes',
+      0,
+      10_080,
+      true,
+    );
+  }
+  if (input.noShowPenaltyPaise !== undefined) {
+    out.noShowPenaltyPaise = boundedNumber(
+      input.noShowPenaltyPaise,
+      'cancellationPolicy.driverPenaltyPolicy.noShowPenaltyPaise',
+      0,
+      10_000_000,
+      true,
+    );
+  }
+  if (input.noShowCooldownMinutes !== undefined) {
+    out.noShowCooldownMinutes = boundedNumber(
+      input.noShowCooldownMinutes,
+      'cancellationPolicy.driverPenaltyPolicy.noShowCooldownMinutes',
+      0,
+      10_080,
+      true,
+    );
+  }
+  if (input.appealWindowHours !== undefined) {
+    out.appealWindowHours = boundedNumber(
+      input.appealWindowHours,
+      'cancellationPolicy.driverPenaltyPolicy.appealWindowHours',
+      1,
+      168,
+      true,
+    );
+  }
+  if (input.exemptReasonCodes !== undefined) {
+    if (!Array.isArray(input.exemptReasonCodes)) {
+      throw new BadRequestException(
+        'cancellationPolicy.driverPenaltyPolicy.exemptReasonCodes must be an array',
+      );
+    }
+    if (input.exemptReasonCodes.length > 30) {
+      throw new BadRequestException(
+        'cancellationPolicy.driverPenaltyPolicy.exemptReasonCodes cannot exceed 30 entries',
+      );
+    }
+    const seen = new Set<string>();
+    for (const raw of input.exemptReasonCodes) {
+      if (typeof raw !== 'string') {
+        throw new BadRequestException(
+          'cancellationPolicy.driverPenaltyPolicy.exemptReasonCodes must contain strings',
+        );
+      }
+      const code = raw.trim().toLowerCase();
+      if (!code || code.length > 64) {
+        throw new BadRequestException(
+          'cancellationPolicy.driverPenaltyPolicy.exemptReasonCodes entries must be 1-64 characters',
+        );
+      }
+      if (!seen.has(code)) {
+        seen.add(code);
+        out.exemptReasonCodes.push(code);
+      }
+    }
+  }
+  return out;
+}
+
+export function normalizeRideCustomerFeeMatrix(
+  input: unknown,
+  fallback: { customerFeePaise: number; noShowFeePaise: number },
+): RideCustomerFeeMatrix {
+  const legacyAfter = fallback.customerFeePaise;
+  const legacyNoShow = fallback.noShowFeePaise > 0 ? fallback.noShowFeePaise : fallback.customerFeePaise;
+  const out: RideCustomerFeeMatrix = {
+    afterAssignBeforeArrivalPaise: legacyAfter,
+    arrivedPickupNoShowPaise: legacyNoShow,
+    perVehicleClass: {},
+  };
+  if (input === undefined || input === null) return out;
+  if (!isPlainObject(input)) throw new BadRequestException('cancellationPolicy.customerFeeMatrix must be an object');
+  rejectUnknownKeys(input, CUSTOMER_FEE_MATRIX_KEYS, 'cancellationPolicy.customerFeeMatrix');
+  if (input.afterAssignBeforeArrivalPaise !== undefined) {
+    out.afterAssignBeforeArrivalPaise = boundedNumber(
+      input.afterAssignBeforeArrivalPaise,
+      'cancellationPolicy.customerFeeMatrix.afterAssignBeforeArrivalPaise',
+      0,
+      10_000_000,
+      true,
+    );
+  }
+  if (input.arrivedPickupNoShowPaise !== undefined) {
+    out.arrivedPickupNoShowPaise = boundedNumber(
+      input.arrivedPickupNoShowPaise,
+      'cancellationPolicy.customerFeeMatrix.arrivedPickupNoShowPaise',
+      0,
+      10_000_000,
+      true,
+    );
+  }
+  if (input.perVehicleClass !== undefined && input.perVehicleClass !== null) {
+    if (!isPlainObject(input.perVehicleClass)) {
+      throw new BadRequestException(
+        'cancellationPolicy.customerFeeMatrix.perVehicleClass must be an object',
+      );
+    }
+    for (const [rawClass, rawOverride] of Object.entries(input.perVehicleClass)) {
+      const vehicleClass = String(rawClass ?? '').trim().toUpperCase();
+      if (!(RIDE_VEHICLE_CLASSES as readonly string[]).includes(vehicleClass)) {
+        throw new BadRequestException(
+          `cancellationPolicy.customerFeeMatrix.perVehicleClass has unknown vehicle class '${rawClass}'`,
+        );
+      }
+      if (!isPlainObject(rawOverride)) {
+        throw new BadRequestException(
+          `cancellationPolicy.customerFeeMatrix.perVehicleClass.${vehicleClass} must be an object`,
+        );
+      }
+      rejectUnknownKeys(
+        rawOverride,
+        CUSTOMER_FEE_CLASS_KEYS,
+        `cancellationPolicy.customerFeeMatrix.perVehicleClass.${vehicleClass}`,
+      );
+      out.perVehicleClass[vehicleClass] = {
+        afterAssignBeforeArrivalPaise:
+          rawOverride.afterAssignBeforeArrivalPaise !== undefined
+            ? boundedNumber(
+                rawOverride.afterAssignBeforeArrivalPaise,
+                `cancellationPolicy.customerFeeMatrix.perVehicleClass.${vehicleClass}.afterAssignBeforeArrivalPaise`,
+                0,
+                10_000_000,
+                true,
+              )
+            : out.afterAssignBeforeArrivalPaise,
+        arrivedPickupNoShowPaise:
+          rawOverride.arrivedPickupNoShowPaise !== undefined
+            ? boundedNumber(
+                rawOverride.arrivedPickupNoShowPaise,
+                `cancellationPolicy.customerFeeMatrix.perVehicleClass.${vehicleClass}.arrivedPickupNoShowPaise`,
+                0,
+                10_000_000,
+                true,
+              )
+            : out.arrivedPickupNoShowPaise,
+      };
+    }
+  }
+  return out;
+}
+
 export function normalizeRideZoneCancellationPolicy(input: unknown): RideZoneCancellationPolicy {
-  if (input === undefined || input === null) return { ...RIDE_ZONE_DEFAULT_CANCELLATION_POLICY };
+  if (input === undefined || input === null) {
+    return {
+      ...RIDE_ZONE_DEFAULT_CANCELLATION_POLICY,
+      customerFeeMatrix: {
+        ...RIDE_ZONE_DEFAULT_CANCELLATION_POLICY.customerFeeMatrix,
+        perVehicleClass: {},
+      },
+      driverPenaltyPolicy: {
+        ...RIDE_ZONE_DEFAULT_CANCELLATION_POLICY.driverPenaltyPolicy,
+        exemptReasonCodes: [],
+      },
+    };
+  }
   if (!isPlainObject(input)) throw new BadRequestException('cancellationPolicy must be an object');
   rejectUnknownKeys(input, CANCELLATION_KEYS, 'cancellationPolicy');
-  const out: RideZoneCancellationPolicy = { ...RIDE_ZONE_DEFAULT_CANCELLATION_POLICY };
+  const out: RideZoneCancellationPolicy = {
+    ...RIDE_ZONE_DEFAULT_CANCELLATION_POLICY,
+    customerFeeMatrix: {
+      ...RIDE_ZONE_DEFAULT_CANCELLATION_POLICY.customerFeeMatrix,
+      perVehicleClass: {},
+    },
+    driverPenaltyPolicy: {
+      ...RIDE_ZONE_DEFAULT_CANCELLATION_POLICY.driverPenaltyPolicy,
+      exemptReasonCodes: [],
+    },
+  };
   if (input.freeWindowMinutes !== undefined) {
     out.freeWindowMinutes = boundedNumber(input.freeWindowMinutes, 'cancellationPolicy.freeWindowMinutes', 0, 240, true);
   }
@@ -217,7 +472,7 @@ export function normalizeRideZoneCancellationPolicy(input: unknown): RideZoneCan
       true,
     );
   }
-  const moneyFields: Array<[keyof RideZoneCancellationPolicy, string]> = [
+  const moneyFields: Array<[keyof Pick<RideZoneCancellationPolicy, 'customerFeePaise' | 'driverPenaltyPaise' | 'noShowFeePaise'>, string]> = [
     ['customerFeePaise', 'cancellationPolicy.customerFeePaise'],
     ['driverPenaltyPaise', 'cancellationPolicy.driverPenaltyPaise'],
     ['noShowFeePaise', 'cancellationPolicy.noShowFeePaise'],
@@ -227,6 +482,35 @@ export function normalizeRideZoneCancellationPolicy(input: unknown): RideZoneCan
       out[field] = boundedNumber(input[field], label, 0, 10_000_000, true);
     }
   }
+  if (input.wrongWayWaiverEnabled !== undefined) {
+    if (typeof input.wrongWayWaiverEnabled !== 'boolean') {
+      throw new BadRequestException('cancellationPolicy.wrongWayWaiverEnabled must be a boolean');
+    }
+    out.wrongWayWaiverEnabled = input.wrongWayWaiverEnabled;
+  }
+  if (input.wrongWayHeadingThresholdDegrees !== undefined) {
+    out.wrongWayHeadingThresholdDegrees = boundedNumber(
+      input.wrongWayHeadingThresholdDegrees,
+      'cancellationPolicy.wrongWayHeadingThresholdDegrees',
+      60,
+      180,
+      true,
+    );
+  }
+  if (input.wrongWayMinSpeedKmh !== undefined) {
+    out.wrongWayMinSpeedKmh = boundedNumber(
+      input.wrongWayMinSpeedKmh,
+      'cancellationPolicy.wrongWayMinSpeedKmh',
+      0,
+      200,
+      false,
+    );
+  }
+  out.customerFeeMatrix = normalizeRideCustomerFeeMatrix(input.customerFeeMatrix, {
+    customerFeePaise: out.customerFeePaise,
+    noShowFeePaise: out.noShowFeePaise,
+  });
+  out.driverPenaltyPolicy = normalizeRideDriverPenaltyPolicy(input.driverPenaltyPolicy);
   return out;
 }
 

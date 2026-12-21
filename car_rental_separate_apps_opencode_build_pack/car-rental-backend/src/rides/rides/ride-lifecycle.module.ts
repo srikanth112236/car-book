@@ -6,6 +6,7 @@ import { RideDisputesModule } from '../disputes/ride-disputes.module';
 import { RideQuotesModule } from '../quotes/ride-quotes.module';
 import { RideZonesModule } from '../zones/ride-zones.module';
 import { RidePassModule } from '../pass/ride-pass.module';
+import { RidePenaltiesModule } from '../penalties/ride-penalties.module';
 import { Rider, RiderSchema } from '../../delivery/riders/schemas/rider.schema';
 import { RiderAvailability, RiderAvailabilitySchema } from '../../delivery/riders/schemas/rider-availability.schema';
 import { RiderVehicle, RiderVehicleSchema } from '../../delivery/riders/schemas/rider-vehicle.schema';
@@ -40,6 +41,7 @@ import { RideRiderBearerGuard } from '../security/ride-rider-auth';
     RideQuotesModule,
     RideZonesModule,
     RidePassModule,
+    RidePenaltiesModule,
     MongooseModule.forFeature([
       { name: Ride.name, schema: RideSchema },
       { name: RideOffer.name, schema: RideOfferSchema },

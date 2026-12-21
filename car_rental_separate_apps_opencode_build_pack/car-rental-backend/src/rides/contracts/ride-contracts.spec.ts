@@ -34,9 +34,9 @@ import {
 } from '../security/ride-rbac.matrix';
 
 describe('rides API contract manifest (Phase 0 lock)', () => {
-  it('locks 66 unique operations with unique method+path pairs', () => {
-    expect(RIDE_ROUTE_COUNT).toBe(66);
-    expect(RIDE_ROUTES).toHaveLength(66);
+  it('locks 70 unique operations with unique method+path pairs', () => {
+    expect(RIDE_ROUTE_COUNT).toBe(70);
+    expect(RIDE_ROUTES).toHaveLength(70);
     const ids = RIDE_ROUTES.map((r) => r.operationId);
     expect(new Set(ids).size).toBe(ids.length);
     const pairs = RIDE_ROUTES.map((r) => `${r.method} ${r.path}`);
@@ -88,6 +88,8 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['GET', '/api/v1/rider/rides/ledger'],
       ['GET', '/api/v1/rider/rides/linked-account'],
       ['POST', '/api/v1/rider/rides/linked-account'],
+      ['GET', '/api/v1/rider/rides/penalties'],
+      ['POST', '/api/v1/rider/rides/penalties/{id}/appeal'],
       ['GET', '/api/v1/admin/rides/zones'],
       ['POST', '/api/v1/admin/rides/zones'],
       ['GET', '/api/v1/admin/rides/rate-cards'],
@@ -107,6 +109,8 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['PATCH', '/api/v1/admin/rides/riders/{riderId}/compliance'],
       ['POST', '/api/v1/admin/rides/riders/{riderId}/ledger-adjustments'],
       ['GET', '/api/v1/admin/rides/riders/{riderId}/linked-account'],
+      ['GET', '/api/v1/admin/rides/penalties'],
+      ['POST', '/api/v1/admin/rides/penalties/{id}/resolve'],
       ['POST', '/api/v1/admin/rides/{id}/reassign'],
       ['POST', '/api/v1/admin/rides/{id}/cancel'],
       ['POST', '/webhook/rides/payment'],
@@ -142,6 +146,7 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['POST', '/api/v1/rider/rides/{id}/cash-collected'],
       ['POST', '/api/v1/rider/rides/{id}/cancel'],
       ['POST', '/api/v1/rider/rides/linked-account'],
+      ['POST', '/api/v1/rider/rides/penalties/{id}/appeal'],
       ['POST', '/api/v1/admin/rides/zones'],
       ['PATCH', '/api/v1/admin/rides/zones/{id}'],
       ['POST', '/api/v1/admin/rides/rate-cards'],
@@ -153,6 +158,7 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['PATCH', '/api/v1/admin/rides/disputes/{id}'],
       ['PATCH', '/api/v1/admin/rides/riders/{riderId}/compliance'],
       ['POST', '/api/v1/admin/rides/riders/{riderId}/ledger-adjustments'],
+      ['POST', '/api/v1/admin/rides/penalties/{id}/resolve'],
       ['POST', '/api/v1/admin/rides/{id}/reassign'],
       ['POST', '/api/v1/admin/rides/{id}/cancel'],
     ];

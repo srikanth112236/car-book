@@ -320,6 +320,30 @@ export function buildRideCollectionSpecs(env: NodeJS.ProcessEnv = process.env): 
       ],
     },
     // ---------------------------------------------------------------------
+    // Driver penalties + appeals (Phase 6.3)
+    // ---------------------------------------------------------------------
+    {
+      name: 'ride_penalties',
+      domain: 'rider',
+      tenantScoped: true,
+      retention: 'Driver penalty + appeal records retained 8 years for finance/tax and dispute audit; ledger debits/reversals are append-only.',
+      notes: 'State machine: applied -> appealed -> upheld|waived; one penalty per (companyId, rideId, type) via unique penaltyKey.',
+      indexes: [
+        { name: 'ux_ride_penalties_penalty_id', key: { penaltyId: 1 }, unique: true, purpose: 'Penalty lookup by deterministic id' },
+        { name: 'ux_ride_penalties_dedupe_key', key: { penaltyKey: 1 }, unique: true, purpose: 'One penalty per company/ride/type (idempotent apply)' },
+        {
+          name: 'ix_ride_penalties_company_rider_status_created',
+          key: { companyId: 1, riderId: 1, status: 1, createdAt: -1 },
+          purpose: 'Rider penalty list and appeal-state lookups',
+        },
+        {
+          name: 'ix_ride_penalties_company_status_created',
+          key: { companyId: 1, status: 1, createdAt: -1 },
+          purpose: 'Admin penalty/appeal queue listing by status',
+        },
+      ],
+    },
+    // ---------------------------------------------------------------------
     // Customer pass
     // ---------------------------------------------------------------------
     {

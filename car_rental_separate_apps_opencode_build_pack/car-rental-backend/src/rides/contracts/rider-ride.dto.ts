@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -28,6 +29,11 @@ import {
   RIDE_PAYOUT_SPEEDS,
   RIDE_VEHICLE_CLASSES,
 } from './ride-domain';
+import {
+  RIDE_PENALTY_DECISIONS,
+  RIDE_PENALTY_STATUSES,
+  RIDE_PENALTY_TYPES,
+} from '../penalties/ride-penalty.rules';
 
 // ---------------------------------------------------------------------------
 // Offers / assignment
@@ -216,6 +222,70 @@ export class RiderLedgerAdjustmentDto {
   @ApiProperty({ minLength: 5, maxLength: 500 })
   @IsString() @Length(5, 500) reason: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) referenceId?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Rider driver penalties + appeal (Phase 6.3)
+// ---------------------------------------------------------------------------
+
+export class RidePenaltyDto {
+  @ApiProperty() @IsString() penaltyId: string;
+  @ApiProperty() @IsString() riderId: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) rideId?: string;
+  @ApiProperty({ enum: [...RIDE_PENALTY_TYPES] })
+  @IsString() @IsIn([...RIDE_PENALTY_TYPES]) type: string;
+  @ApiProperty({ enum: [...RIDE_PENALTY_STATUSES] })
+  @IsString() @IsIn([...RIDE_PENALTY_STATUSES]) status: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) amountPaise: number;
+  @ApiProperty({ enum: ['INR'] }) @IsString() @IsIn(['INR']) currency: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(64) reasonCode?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(64) rideStatus?: string;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) cooldownMinutes?: number;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() cooldownUntil?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() ledgerEntryId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() reversalEntryId?: string;
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) evidenceRefs?: string[];
+  @ApiPropertyOptional() @IsOptional() @IsObject() policySnapshot?: Record<string, any>;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() appealDeadlineAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) appealReason?: string;
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) appealEvidenceRefs?: string[];
+  @ApiPropertyOptional() @IsOptional() @IsDateString() appealSubmittedAt?: string;
+  @ApiPropertyOptional({ enum: [...RIDE_PENALTY_DECISIONS] })
+  @IsOptional() @IsString() @IsIn([...RIDE_PENALTY_DECISIONS]) appealDecision?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() appealResolvedAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() appealResolvedBy?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) appealResolutionNote?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() upheldAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() waivedAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() createdAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() updatedAt?: string;
+}
+
+export class RidePenaltyListQueryDto {
+  @ApiPropertyOptional({ enum: [...RIDE_PENALTY_STATUSES] })
+  @IsOptional() @IsString() @IsIn([...RIDE_PENALTY_STATUSES]) status?: string;
+  @ApiPropertyOptional({ enum: [...RIDE_PENALTY_TYPES] })
+  @IsOptional() @IsString() @IsIn([...RIDE_PENALTY_TYPES]) type?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) riderId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) rideId?: string;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
+}
+
+export class RidePenaltyAppealDto {
+  @ApiProperty({ minLength: 10, maxLength: 500 })
+  @IsString() @Length(10, 500) reason: string;
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) evidenceRefs?: string[];
+}
+
+export class RidePenaltyResolveDto {
+  @ApiProperty({ enum: [...RIDE_PENALTY_DECISIONS] })
+  @IsString() @IsIn([...RIDE_PENALTY_DECISIONS]) decision: string;
+  @ApiProperty({ minLength: 5, maxLength: 500 })
+  @IsString() @Length(5, 500) note: string;
 }
 
 // ---------------------------------------------------------------------------

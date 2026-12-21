@@ -118,6 +118,22 @@ describe('local rides zone rules (Phase 1.1)', () => {
       customerFeePaise: 2000,
       driverPenaltyPaise: 1500,
       noShowFeePaise: 5000,
+      wrongWayWaiverEnabled: true,
+      wrongWayHeadingThresholdDegrees: 120,
+      wrongWayMinSpeedKmh: 5,
+      customerFeeMatrix: {
+        afterAssignBeforeArrivalPaise: 2000,
+        arrivedPickupNoShowPaise: 5000,
+        perVehicleClass: {},
+      },
+      driverPenaltyPolicy: {
+        postAcceptCancelPenaltyPaise: 0,
+        postAcceptCancelCooldownMinutes: 0,
+        noShowPenaltyPaise: 0,
+        noShowCooldownMinutes: 0,
+        appealWindowHours: 48,
+        exemptReasonCodes: [],
+      },
     });
     expect(() => normalizeRideZoneCancellationPolicy({ customerFeePaise: -1 })).toThrow(BadRequestException);
     expect(() => normalizeRideZoneCancellationPolicy({ customerFeePaise: 10.5 })).toThrow(BadRequestException);
@@ -193,5 +209,105 @@ describe('local rides zone rules (Phase 1.1)', () => {
     expect(km).toBeLessThan(14);
     expect(haversineKm(hitech, secunderabad)).toBe(haversineKm(secunderabad, hitech));
     expect(haversineKm(hitech, hitech)).toBe(0);
+  });
+
+  it('normalizes the Phase 6.3 customer fee matrix, wrong-way evidence config and driver penalty policy', () => {
+    const policy = normalizeRideZoneCancellationPolicy({
+      freeWindowMinutes: 5,
+      customerFeePaise: 500,
+      noShowFeePaise: 700,
+      wrongWayWaiverEnabled: true,
+      wrongWayHeadingThresholdDegrees: 135,
+      wrongWayMinSpeedKmh: 8,
+      customerFeeMatrix: {
+        afterAssignBeforeArrivalPaise: 600,
+        arrivedPickupNoShowPaise: 800,
+        perVehicleClass: {
+          bike: { afterAssignBeforeArrivalPaise: 300 },
+          CAB_SUV: { arrivedPickupNoShowPaise: 1200, afterAssignBeforeArrivalPaise: 900 },
+        },
+      },
+      driverPenaltyPolicy: {
+        postAcceptCancelPenaltyPaise: 2000,
+        postAcceptCancelCooldownMinutes: 30,
+        noShowPenaltyPaise: 4000,
+        noShowCooldownMinutes: 120,
+        appealWindowHours: 72,
+        exemptReasonCodes: ['Vehicle_Breakdown', 'vehicle_breakdown', '  medical_emergency '],
+      },
+    });
+    expect(policy).toMatchObject({
+      freeWindowMinutes: 5,
+      customerFeePaise: 500,
+      noShowFeePaise: 700,
+      wrongWayWaiverEnabled: true,
+      wrongWayHeadingThresholdDegrees: 135,
+      wrongWayMinSpeedKmh: 8,
+      customerFeeMatrix: {
+        afterAssignBeforeArrivalPaise: 600,
+        arrivedPickupNoShowPaise: 800,
+        perVehicleClass: {
+          BIKE: { afterAssignBeforeArrivalPaise: 300, arrivedPickupNoShowPaise: 800 },
+          CAB_SUV: { afterAssignBeforeArrivalPaise: 900, arrivedPickupNoShowPaise: 1200 },
+        },
+      },
+      driverPenaltyPolicy: {
+        postAcceptCancelPenaltyPaise: 2000,
+        postAcceptCancelCooldownMinutes: 30,
+        noShowPenaltyPaise: 4000,
+        noShowCooldownMinutes: 120,
+        appealWindowHours: 72,
+        exemptReasonCodes: ['vehicle_breakdown', 'medical_emergency'],
+      },
+    });
+    // Legacy fields still derive the matrix when omitted.
+    expect(
+      normalizeRideZoneCancellationPolicy({ customerFeePaise: 450, noShowFeePaise: 0 }).customerFeeMatrix,
+    ).toEqual({
+      afterAssignBeforeArrivalPaise: 450,
+      arrivedPickupNoShowPaise: 450,
+      perVehicleClass: {},
+    });
+    expect(() => normalizeRideZoneCancellationPolicy({ wrongWayWaiverEnabled: 'yes' } as any)).toThrow(
+      BadRequestException,
+    );
+    expect(() =>
+      normalizeRideZoneCancellationPolicy({ wrongWayHeadingThresholdDegrees: 45 }),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      normalizeRideZoneCancellationPolicy({ customerFeeMatrix: { unknown: 1 } } as any),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      normalizeRideZoneCancellationPolicy({
+        customerFeeMatrix: { perVehicleClass: { TRUCK: { afterAssignBeforeArrivalPaise: 100 } } },
+      }),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      normalizeRideZoneCancellationPolicy({
+        customerFeeMatrix: {
+          perVehicleClass: { BIKE: { arrivedPickupNoShowPaise: -1 } },
+        },
+      }),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      normalizeRideZoneCancellationPolicy({
+        driverPenaltyPolicy: { postAcceptCancelPenaltyPaise: 10.5 },
+      }),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      normalizeRideZoneCancellationPolicy({
+        driverPenaltyPolicy: { appealWindowHours: 0 },
+      }),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      normalizeRideZoneCancellationPolicy({
+        driverPenaltyPolicy: { exemptReasonCodes: 'vehicle_breakdown' as any },
+      }),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      normalizeRideZoneCancellationPolicy({
+        driverPenaltyPolicy: { unknown: true } as any,
+      }),
+    ).toThrow(BadRequestException);
   });
 });

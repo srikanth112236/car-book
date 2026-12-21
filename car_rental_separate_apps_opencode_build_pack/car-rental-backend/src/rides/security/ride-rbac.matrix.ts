@@ -116,6 +116,7 @@ export function expectedRidePermissionForRoute(
   if (path.includes('/rate-cards')) return 'rides.ratecards.manage';
   if (path.includes('/settlements')) return 'rides.settlements.manage';
   if (path.includes('/disputes')) return 'rides.disputes.manage';
+  if (path.includes('/penalties')) return 'rides.compliance.manage';
   if (path.includes('/riders/')) return 'rides.compliance.manage';
   if (path.endsWith('/live') || path.includes('/reassign') || path.includes('/cancel') || path === '/api/v1/admin/rides/{id}') {
     return 'rides.ops.manage';

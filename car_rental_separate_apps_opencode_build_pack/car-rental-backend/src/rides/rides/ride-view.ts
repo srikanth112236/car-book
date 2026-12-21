@@ -219,6 +219,7 @@ export function toRideCancellationResultDto(input: {
   chargeBreakdown?: Record<string, any>;
   evidenceSnapshot?: Record<string, any>;
   refund?: Record<string, any>;
+  driverPenalty?: Record<string, any>;
 }): Record<string, any> {
   return {
     ride: toRideDto(input.ride),
@@ -232,5 +233,6 @@ export function toRideCancellationResultDto(input: {
     ...(input.chargeBreakdown ? { chargeBreakdown: input.chargeBreakdown } : {}),
     ...(input.evidenceSnapshot ? { evidenceSnapshot: input.evidenceSnapshot } : {}),
     ...(input.refund ? { refund: input.refund } : {}),
+    ...(input.driverPenalty ? { driverPenalty: input.driverPenalty } : {}),
   };
 }

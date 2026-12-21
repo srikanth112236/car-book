@@ -22,6 +22,10 @@ import {
   RidePassPaymentOrderDto,
   RidePassReceiptDto,
   RidePassStatusDto,
+  RidePenaltyAppealDto,
+  RidePenaltyDto,
+  RidePenaltyListQueryDto,
+  RidePenaltyResolveDto,
   RideQuoteRequestDto,
   RideRateCardUpsertDto,
   RideReceiptDto,
@@ -445,6 +449,56 @@ describe('local rides DTO catalogue (Phase 0.3)', () => {
         pendingPayment: passPendingPayment,
       }),
     ).toEqual([]);
+  });
+
+  it('validates driver penalty + appeal DTOs (Phase 6.3)', () => {
+    const penalty = {
+      penaltyId: 'rpen_0123456789abcdef01234567',
+      riderId: 'rider_1',
+      rideId: 'ride_1',
+      type: 'post_accept_cancel',
+      status: 'appealed',
+      amountPaise: 2000,
+      currency: 'INR',
+      reasonCode: 'changed_mind',
+      rideStatus: 'en_route_pickup',
+      cooldownMinutes: 30,
+      cooldownUntil: new Date().toISOString(),
+      ledgerEntryId: 'mle_0123456789abcdef01234567',
+      evidenceRefs: ['ride_1'],
+      policySnapshot: { driverPenaltyPolicy: { appealWindowHours: 48 } },
+      appealDeadlineAt: new Date(Date.now() + 3600_000).toISOString(),
+      appealReason: 'Medical emergency proof attached',
+      appealEvidenceRefs: ['note:1'],
+      appealSubmittedAt: new Date().toISOString(),
+    };
+    expect(propertyErrors(RidePenaltyDto, penalty)).toEqual([]);
+    expect(
+      propertyErrors(RidePenaltyDto, {
+        ...penalty,
+        type: 'other',
+        status: 'unknown',
+        amountPaise: 10.5,
+        currency: 'USD',
+        appealDecision: 'reject',
+      }).sort(),
+    ).toEqual(['amountPaise', 'appealDecision', 'currency', 'status', 'type'].sort());
+    expect(propertyErrors(RidePenaltyListQueryDto, { status: 'applied', type: 'no_show', page: 1, limit: 20 })).toEqual(
+      [],
+    );
+    expect(propertyErrors(RidePenaltyListQueryDto, { status: 'bad', limit: 500 }).sort()).toEqual(
+      ['limit', 'status'].sort(),
+    );
+    expect(propertyErrors(RidePenaltyAppealDto, { reason: 'Valid appeal reason text', evidenceRefs: ['a'] })).toEqual(
+      [],
+    );
+    expect(propertyErrors(RidePenaltyAppealDto, { reason: 'short', evidenceRefs: 'a' }).sort()).toEqual(
+      ['evidenceRefs', 'reason'].sort(),
+    );
+    expect(propertyErrors(RidePenaltyResolveDto, { decision: 'waive', note: 'Valid resolution note' })).toEqual([]);
+    expect(propertyErrors(RidePenaltyResolveDto, { decision: 'reject', note: 'x' }).sort()).toEqual(
+      ['decision', 'note'].sort(),
+    );
   });
 
   it('validates zone capability config, pagination and error envelope codes', () => {

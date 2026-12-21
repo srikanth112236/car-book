@@ -19,10 +19,13 @@ import {
   applyRidePassFreeCancellation,
   buildRideCancellationSnapshot,
   evaluateRideCancellation,
+  normalizeRideCancellationPolicy,
   type RideCancellationActor,
   type RideDriverMovementEvidence,
 } from './ride-cancel.rules';
 import { RidePassEntitlementService } from '../pass/ride-pass-entitlement.service';
+import { RidePenaltyService } from '../penalties/ride-penalty.service';
+import { RIDE_DRIVER_NO_SHOW_REASON_CODE } from '../penalties/ride-penalty.rules';
 import { buildRideDriverMovementEvidence } from './ride-charge-evidence.rules';
 import { RideRefundService } from '../finance/ride-refund.service';
 import { RideSettlementTransferService } from '../finance/ride-settlement-transfer.service';
@@ -93,6 +96,7 @@ export class RideCancelService {
     @Optional() private readonly gateway?: RidesPaymentProviderService,
     @Optional() private readonly settlement?: RideSettlementTransferService,
     @Optional() private readonly passes?: RidePassEntitlementService,
+    @Optional() private readonly penalties?: RidePenaltyService,
   ) {}
 
   async cancelByCustomer(
@@ -294,10 +298,19 @@ export class RideCancelService {
       assignedRiderId && this.availabilities
         ? await findOneLean(this.availabilities, { companyId, riderId: assignedRiderId })
         : null;
+    const policy = normalizeRideCancellationPolicy(ride.cancellationPolicy);
+    const isOpsDriverNoShow =
+      cancelledBy === 'ops' &&
+      String(reasonCode).trim().toLowerCase() === RIDE_DRIVER_NO_SHOW_REASON_CODE;
     const movementEvidence = buildRideDriverMovementEvidence({
       ride,
       availability,
       explicitMovement: args.driverMovement ?? null,
+      wrongWayPolicy: {
+        enabled: policy.wrongWayWaiverEnabled,
+        headingThresholdDegrees: policy.wrongWayHeadingThresholdDegrees,
+        minSpeedKmh: policy.wrongWayMinSpeedKmh,
+      },
       now,
       env,
     });
@@ -307,12 +320,13 @@ export class RideCancelService {
         : null;
 
     let evaluation = evaluateRideCancellation({
-      ride,
+      ride: { ...ride, vehicleClass: ride.vehicleClass },
       cancelledBy,
       now,
-      policy: ride.cancellationPolicy,
+      policy,
       reasonCode,
       driverMovement: movementEvidence as any,
+      ...(isOpsDriverNoShow ? { forceOutcome: 'driver' as const, driverNoShow: true } : {}),
       ...(requestLocation ? { requestLocation } : {}),
     });
     const amountPaidPaise = Math.max(0, Math.trunc(Number(ride.amountPaidPaise) || 0));
@@ -591,6 +605,58 @@ export class RideCancelService {
       }
     }
 
+    // Phase 6.3: zone driver penalty policy (post-accept cancel / confirmed
+    // driver no-show). Applied after the cancellation is durably recorded; a
+    // penalty failure never rolls back the cancellation.
+    let driverPenaltySummary: Record<string, any> | undefined;
+    const penaltyType: 'post_accept_cancel' | 'no_show' | undefined =
+      cancelledBy === 'driver' && evaluation.toStatus === 'cancelled_by_driver'
+        ? 'post_accept_cancel'
+        : isOpsDriverNoShow && evaluation.toStatus === 'cancelled_by_driver' && assignedRiderId
+          ? 'no_show'
+          : undefined;
+    if (penaltyType && this.penalties && assignedRiderId) {
+      try {
+        const outcome = await this.penalties.applyForRideEvent({
+          companyId,
+          riderId: assignedRiderId,
+          rideId: String(ride.rideId),
+          type: penaltyType,
+          reasonCode,
+          rideStatus: evaluation.fromStatus,
+          ridePolicy: ride.cancellationPolicy,
+          actorId,
+          now,
+        });
+        if (outcome.penalty) {
+          const p = outcome.penalty as Record<string, any>;
+          driverPenaltySummary = {
+            penaltyId: p.penaltyId,
+            riderId: p.riderId,
+            rideId: p.rideId,
+            type: p.type,
+            status: p.status,
+            amountPaise: p.amountPaise,
+            currency: p.currency,
+            applied: outcome.applied,
+            replayed: outcome.replayed,
+            ...(p.cooldownMinutes !== undefined ? { cooldownMinutes: p.cooldownMinutes } : {}),
+            ...(p.cooldownUntil ? { cooldownUntil: p.cooldownUntil } : {}),
+            ...(p.ledgerEntryId ? { ledgerEntryId: p.ledgerEntryId } : {}),
+            ...(p.appealDeadlineAt ? { appealDeadlineAt: p.appealDeadlineAt } : {}),
+          };
+          snapshot.driverPenalty = driverPenaltySummary;
+          await updateOneModel(
+            this.rides,
+            { companyId, rideId: ride.rideId },
+            { $set: { cancellation: snapshot } },
+          );
+        }
+      } catch {
+        /* penalty failure never blocks the recorded cancellation */
+      }
+    }
+
     if (this.audit) {
       try {
         await this.audit.write({
@@ -609,6 +675,7 @@ export class RideCancelService {
             waived: evaluation.waived,
             ...(evaluation.waiverReason ? { waiverReason: evaluation.waiverReason } : {}),
             ...(passCancellationWaiver ? { passWaiver: passCancellationWaiver } : {}),
+            ...(driverPenaltySummary ? { driverPenalty: driverPenaltySummary } : {}),
             chargeBreakdown: evaluation.chargeBreakdown,
             ...(evaluation.evidence?.driverMovement
               ? {
@@ -656,6 +723,7 @@ export class RideCancelService {
       chargeBreakdown: evaluation.chargeBreakdown,
       evidenceSnapshot: evaluation.evidence,
       refund: refundSnapshot,
+      ...(driverPenaltySummary ? { driverPenalty: driverPenaltySummary } : {}),
     });
   }
 }

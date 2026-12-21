@@ -4374,6 +4374,7 @@
         ],
         "operationId": "ridesRiderCancel",
         "summary": "Driver cancels an accepted ride with reason and policy snapshot",
+        "description": "Phase 6.3: zone driverPenaltyPolicy post_accept_cancel debit/cooldown created (unless exempt reason) and returned as driverPenalty; rider may appeal via /rider/rides/penalties/{id}/appeal.",
         "x-auth-namespace": "riderBearer",
         "x-idempotency": "required",
         "parameters": [
@@ -5063,6 +5064,357 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RiderLinkedAccountOnboardDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rider/rides/penalties": {
+      "get": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderPenaltiesList",
+        "summary": "List own driver penalties and appeal state",
+        "description": "Rider/tenant scoped from rider JWT; status applied -> appealed -> upheld|waived; penalty debits reversed only by append-only reversal entries on waive.",
+        "x-auth-namespace": "riderBearer",
+        "x-idempotency": "none",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "applied",
+                "appealed",
+                "upheld",
+                "waived"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "post_accept_cancel",
+                "no_show"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "riderId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RidePenaltyDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/rider/rides/penalties/{id}/appeal": {
+      "post": {
+        "tags": [
+          "rides-rider"
+        ],
+        "operationId": "ridesRiderPenaltyAppeal",
+        "summary": "File an appeal against an applied driver penalty",
+        "description": "Only applied status within the zone policy appeal window; 409 RIDE_INVALID_TRANSITION with PENALTY_APPEAL_ALREADY_FILED|PENALTY_APPEAL_ALREADY_RESOLVED|PENALTY_APPEAL_WINDOW_EXPIRED; audited rides.penalty.appealed.",
+        "x-auth-namespace": "riderBearer",
+        "x-feature-flag": "RIDES_ENABLED",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RidePenaltyDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RidePenaltyAppealDto"
               }
             }
           }
@@ -8844,6 +9196,356 @@
         ]
       }
     },
+    "/api/v1/admin/rides/penalties": {
+      "get": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminPenaltiesList",
+        "summary": "List driver penalties and appeal queue",
+        "description": "rides.compliance.manage + RIDES_ENABLED; tenant-scoped filters status/type/riderId/rideId.",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "none",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "applied",
+                "appealed",
+                "upheld",
+                "waived"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "post_accept_cancel",
+                "no_show"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "riderId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RidePenaltyDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/rides/penalties/{id}/resolve": {
+      "post": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminPenaltyResolve",
+        "summary": "Uphold or waive an appealed driver penalty (audited)",
+        "description": "rides.compliance.manage + RIDES_ENABLED; appealed only (409 PENALTY_NOT_APPEALED|PENALTY_APPEAL_ALREADY_RESOLVED); waive posts an append-only ledger reversal credit and releases the penalty cooldown; audit rides.penalty.resolved.",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RidePenaltyDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RidePenaltyResolveDto"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/rides/{id}/reassign": {
       "post": {
         "tags": [
@@ -9006,6 +9708,7 @@
         ],
         "operationId": "ridesAdminRideCancel",
         "summary": "Ops cancel a ride with reason and reversal/refund snapshot",
+        "description": "Phase 6.3: reasonCode driver_no_show confirms driver no-show (driver outcome, full customer refund, DRIVER_NO_SHOW waiver, zone no_show driver penalty + cooldown with appeal).",
         "x-auth-namespace": "bearerAuth",
         "x-idempotency": "required",
         "parameters": [
@@ -9161,7 +9864,7 @@
         ],
         "operationId": "ridesAdminRideDetail",
         "summary": "Ride detail: timeline, offers, financial snapshot, ledger entries, payment/settlement refs",
-        "description": "Registered after literal admin paths so /zones, /rate-cards, /live, /settlements, /disputes, /riders resolve first.",
+        "description": "Registered after literal admin paths so /zones, /rate-cards, /live, /settlements, /disputes, /penalties, /riders resolve first.",
         "x-auth-namespace": "bearerAuth",
         "x-idempotency": "none",
         "parameters": [
@@ -10557,6 +11260,10 @@
             "additionalProperties": true
           },
           "refund": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "driverPenalty": {
             "type": "object",
             "additionalProperties": true
           }
@@ -12069,6 +12776,224 @@
           "type",
           "amountPaise",
           "reason"
+        ],
+        "additionalProperties": false
+      },
+      "RidePenaltyDto": {
+        "type": "object",
+        "properties": {
+          "penaltyId": {
+            "type": "string"
+          },
+          "riderId": {
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "type": {
+            "enum": [
+              "post_accept_cancel",
+              "no_show"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "applied",
+              "appealed",
+              "upheld",
+              "waived"
+            ],
+            "type": "string"
+          },
+          "amountPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "currency": {
+            "enum": [
+              "INR"
+            ],
+            "type": "string"
+          },
+          "reasonCode": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "rideStatus": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "cooldownMinutes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cooldownUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ledgerEntryId": {
+            "type": "string"
+          },
+          "reversalEntryId": {
+            "type": "string"
+          },
+          "evidenceRefs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 10
+          },
+          "policySnapshot": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "appealDeadlineAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "appealReason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "appealEvidenceRefs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 10
+          },
+          "appealSubmittedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "appealDecision": {
+            "enum": [
+              "uphold",
+              "waive"
+            ],
+            "type": "string"
+          },
+          "appealResolvedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "appealResolvedBy": {
+            "type": "string"
+          },
+          "appealResolutionNote": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "upheldAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "waivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "penaltyId",
+          "riderId",
+          "type",
+          "status",
+          "amountPaise",
+          "currency"
+        ],
+        "additionalProperties": false
+      },
+      "RidePenaltyListQueryDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "enum": [
+              "applied",
+              "appealed",
+              "upheld",
+              "waived"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "post_accept_cancel",
+              "no_show"
+            ],
+            "type": "string"
+          },
+          "riderId": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "rideId": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "additionalProperties": false
+      },
+      "RidePenaltyAppealDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 500
+          },
+          "evidenceRefs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 10
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "RidePenaltyResolveDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "enum": [
+              "uphold",
+              "waive"
+            ],
+            "type": "string"
+          },
+          "note": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "decision",
+          "note"
         ],
         "additionalProperties": false
       },

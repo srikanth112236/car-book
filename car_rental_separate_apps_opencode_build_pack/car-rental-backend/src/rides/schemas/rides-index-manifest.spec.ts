@@ -25,6 +25,7 @@ const EXPECTED_COLLECTIONS = [
   'mobility_ledger_entries',
   'ride_daily_counters',
   'rider_compliance_states',
+  'ride_penalties',
   'customer_passes',
   'customer_pass_usages',
   'settlement_transfers',

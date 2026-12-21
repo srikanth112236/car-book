@@ -1,8 +1,12 @@
 import {
+  bearingDegreesBetween,
   buildPickupArrivalEvidenceSnapshot,
   buildRideDriverMovementEvidence,
   evaluateRideCancellationWaitingEvidence,
+  headingDeltaDegrees,
+  normalizeRideHeadingDegrees,
   resolveRideMovementEvidencePolicy,
+  resolveRideWrongWayEvidencePolicy,
 } from './ride-charge-evidence.rules';
 
 const NOW = new Date('2026-12-20T07:00:00.000Z');
@@ -198,6 +202,131 @@ describe('ride cancellation evidence rules (Phase 3.5)', () => {
       arrivalVerified: false,
       billablePaise: 0,
       reason: 'ARRIVAL_NOT_VERIFIED',
+    });
+  });
+
+  it('derives wrong-way GPS evidence from heading vs bearing to pickup and respects policy thresholds', () => {
+    expect(normalizeRideHeadingDegrees(-90)).toBe(270);
+    expect(normalizeRideHeadingDegrees(450)).toBe(90);
+    expect(normalizeRideHeadingDegrees('bad')).toBeNull();
+    expect(headingDeltaDegrees(90, 270)).toBe(180);
+    expect(headingDeltaDegrees(350, 10)).toBe(20);
+    expect(
+      resolveRideWrongWayEvidencePolicy({
+        enabled: false,
+        headingThresholdDegrees: 45,
+        minSpeedKmh: -5,
+      }),
+    ).toEqual({ enabled: false, headingThresholdDegrees: 60, minSpeedKmh: 0 });
+
+    // Pickup is north of current point -> bearing ~0deg. Heading 180deg is opposite.
+    const pickup = { lat: 17.5, lng: 78.44 };
+    const current = { lat: 17.44, lng: 78.44 };
+    const bearing = bearingDegreesBetween(current, pickup)!;
+    expect(bearing).toBeGreaterThanOrEqual(0);
+    expect(bearing).toBeLessThan(5);
+
+    const wrongWay = buildRideDriverMovementEvidence({
+      ride: ride({ pickup }),
+      availability: availability({
+        lat: 17.44,
+        lng: 78.44,
+        headingDegrees: 180,
+        speedKmh: 20,
+      }),
+      now: NOW,
+    });
+    expect(wrongWay).toMatchObject({
+      tracked: true,
+      wrongWay: true,
+      headingDegrees: 180,
+      speedKmh: 20,
+      sufficientEvidence: true,
+      reason: 'WRONG_WAY',
+      wrongWayWaiverEnabled: true,
+      wrongWayHeadingThresholdDegrees: 120,
+    });
+    expect(wrongWay.bearingToPickupDegrees).toBeCloseTo(bearing, 0);
+    expect(wrongWay.headingDeltaDegrees).toBeGreaterThanOrEqual(170);
+
+    // Slow/stationary driver with heading is not treated as wrong-way when not moving away.
+    const slow = buildRideDriverMovementEvidence({
+      ride: ride({ pickup }),
+      availability: availability({
+        lat: 17.44,
+        lng: 78.44,
+        headingDegrees: 180,
+        speedKmh: 1,
+      }),
+      now: NOW,
+    });
+    expect(slow.wrongWay).toBe(false);
+    expect(slow.reason).not.toBe('WRONG_WAY');
+
+    // Heading aligned toward pickup is not wrong-way.
+    const aligned = buildRideDriverMovementEvidence({
+      ride: ride({ pickup }),
+      availability: availability({
+        lat: 17.44,
+        lng: 78.44,
+        headingDegrees: 0,
+        speedKmh: 20,
+      }),
+      now: NOW,
+    });
+    expect(aligned.wrongWay).toBe(false);
+
+    // Zone threshold + disabled flag are honored.
+    const strict = buildRideDriverMovementEvidence({
+      ride: ride({ pickup }),
+      availability: availability({
+        lat: 17.44,
+        lng: 78.44,
+        headingDegrees: 100,
+        speedKmh: 20,
+      }),
+      wrongWayPolicy: { headingThresholdDegrees: 90, minSpeedKmh: 5 },
+      now: NOW,
+    });
+    expect(strict.wrongWay).toBe(true);
+    const disabled = buildRideDriverMovementEvidence({
+      ride: ride({ pickup }),
+      availability: availability({
+        lat: 17.44,
+        lng: 78.44,
+        headingDegrees: 180,
+        speedKmh: 20,
+      }),
+      wrongWayPolicy: { enabled: false },
+      now: NOW,
+    });
+    expect(disabled).toMatchObject({
+      wrongWay: false,
+      wrongWayWaiverEnabled: false,
+    });
+    expect(disabled.reason).not.toBe('WRONG_WAY');
+
+    const explicit = buildRideDriverMovementEvidence({
+      ride: ride(),
+      availability: null,
+      explicitMovement: {
+        tracked: true,
+        movingAway: false,
+        wrongWay: true,
+        headingDegrees: 270,
+        bearingToPickupDegrees: 90,
+        speedKmh: 18,
+      },
+      now: NOW,
+    });
+    expect(explicit).toMatchObject({
+      wrongWay: true,
+      sufficientEvidence: true,
+      reason: 'WRONG_WAY',
+      headingDegrees: 270,
+      bearingToPickupDegrees: 90,
+      headingDeltaDegrees: 180,
+      speedKmh: 18,
     });
   });
 });

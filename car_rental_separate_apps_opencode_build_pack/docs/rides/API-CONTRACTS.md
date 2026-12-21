@@ -1,7 +1,7 @@
 # Local Rides API Contracts (Phase 0 lock)
 
 Date: 20 Dec 2026
-Status: **Phase 6.2 complete** - contract stays 66 operations / 58 paths / 82 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
+Status: **Phase 6.3 complete** - contract now 70 operations / 62 paths / 86 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
 
 Sources of truth:
 
@@ -48,7 +48,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 
 ---
 
-## 3. Route inventory (66 operations / 58 paths)
+## 3. Route inventory (70 operations / 62 paths)
 
 ### Public (5)
 
@@ -84,7 +84,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | POST | `/api/v1/portal/pass/subscribe` | required | Purchase/renew via gateway order (`RIDES_PASS_ENABLED` + `RIDES_ENABLED`); activation only on verified webhook |
 | POST | `/api/v1/portal/pass/cancel` | required | Cancel auto-renew at period end (entitlement until periodEnd, no silent renewal charge) |
 
-### Rider ride mode (16)
+### Rider ride mode (18)
 
 | Method | Path | Idempotency | Purpose |
 |---|---|---|---|
@@ -104,8 +104,10 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | GET | `/api/v1/rider/rides/ledger` | none | Append-only ledger entries (signed paise) |
 | GET | `/api/v1/rider/rides/linked-account` | none | Masked payout linked-account/KYC status + fail-closed readiness blockers (missing row -> `not_onboarded`, `payoutReady:false`) |
 | POST | `/api/v1/rider/rides/linked-account` | required | Onboard bank/UPI linked account via `RIDES_PAYOUT_PROVIDER`; KYC status recorded; identifiers encrypted at rest and masked in responses/audits; prod provider failures fail closed |
+| GET | `/api/v1/rider/rides/penalties` | none | Own driver penalties + appeal state (`applied -> appealed -> upheld|waived`; filters status/type, paged) | 
+| POST | `/api/v1/rider/rides/penalties/{id}/appeal` | required | File an appeal on an `applied` penalty within the zone policy appeal window (reason 10..500, optional evidenceRefs; 409 `PENALTY_APPEAL_*`; audited) |
 
-### Admin / ops (28)
+### Admin / ops (31)
 
 | Method | Path | Idempotency | Permission (proposed) |
 |---|---|---|---|
@@ -135,8 +137,10 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | PATCH | `/api/v1/admin/rides/riders/{riderId}/compliance` | required | `rides.compliance.manage` |
 | POST | `/api/v1/admin/rides/riders/{riderId}/ledger-adjustments` | required | `rides.compliance.manage` |
 | GET | `/api/v1/admin/rides/riders/{riderId}/linked-account` | none | `rides.compliance.manage` |
+| GET | `/api/v1/admin/rides/penalties` | none | `rides.compliance.manage` — tenant penalty/appeal queue (status/type/riderId/rideId filters, paged) |
+| POST | `/api/v1/admin/rides/penalties/{id}/resolve` | required | `rides.compliance.manage` — uphold or waive an appealed penalty; waive posts append-only ledger reversal credit + releases penalty cooldown; audited |
 | POST | `/api/v1/admin/rides/{id}/reassign` | required | `rides.ops.manage` |
-| POST | `/api/v1/admin/rides/{id}/cancel` | required | `rides.ops.manage` |
+| POST | `/api/v1/admin/rides/{id}/cancel` | required | `rides.ops.manage` — `reasonCode: driver_no_show` forces driver outcome/full refund and applies zone no-show driver penalty |
 | GET | `/api/v1/admin/rides/{id}` | none | `rides.ops.manage` |
 
 Note: `{id}` detail route is last in the manifest so literal admin prefixes resolve first.
@@ -152,18 +156,18 @@ Note: `{id}` detail route is last in the manifest so literal admin prefixes reso
 
 ## 4. Shared DTO classes and error catalogue (Phase 0.3)
 
-All 82 schemas referenced by the 66-operation manifest are real class-validator DTO classes registered in `RIDE_DTO_REGISTRY`; the OpenAPI document is generated from class-validator metadata (not a hand-written schema map). Validation is covered by `ride-dto-validation.spec.ts`.
+All 86 schemas referenced by the 70-operation manifest are real class-validator DTO classes registered in `RIDE_DTO_REGISTRY`; the OpenAPI document is generated from class-validator metadata (not a hand-written schema map). Validation is covered by `ride-dto-validation.spec.ts`.
 
 - `common.dto.ts`: `PageQueryDto`, `RideGeoPointDto`, `RideFareBreakdownDto`, `RideDriverSnapshotDto`, `RideActionAckDto`, `RideApiError`, `RideDynamicQrDto`, realtime/tracking envelopes (`RideRealtimeEnvelopeDto`, `RideTrackResumeQueryDto`, `RideTrackPollResponseDto`).
 - `ride.dto.ts`: serviceability, quote, create, `RideDto`, cancel/rate/dispute/share-link, payment order/status, `RidePaymentGuardrailsDto` / `RidePaymentModeAvailabilityDto` / `RidePaymentFailureGuidanceDto`, `RideReceiptDto` / `RideReceiptRefundDto`, pass status/subscribe, `RidePassPaymentOrderDto`, `RidePassReceiptDto`, track read model.
-- `rider-ride.dto.ts`: offer/decline/assignment, arrival, OTP verify, payment mode select, QR request, `RideCashCollectionConfirmDto` (optional note only; client amounts rejected), finance summary, ledger entry, compliance + update, ledger adjustment, linked account onboarding (`RiderLinkedAccountOnboardDto`) + masked status (`RiderLinkedAccountDto`).
+- `rider-ride.dto.ts`: offer/decline/assignment, arrival, OTP verify, payment mode select, QR request, `RideCashCollectionConfirmDto` (optional note only; client amounts rejected), finance summary, ledger entry, compliance + update, ledger adjustment, linked account onboarding (`RiderLinkedAccountOnboardDto`) + masked status (`RiderLinkedAccountDto`), driver penalties (`RidePenaltyDto`, `RidePenaltyListQueryDto`, `RidePenaltyAppealDto`, `RidePenaltyResolveDto`).
 - `admin-ride.dto.ts`: zone DTO/upsert (+ optional `launchConfig`), rate card DTO/query/upsert, live ops snapshot, settlement transfer/query/exception/reconcile, daily settlement report/query/exception/DTOs, provider-report + bank-credit import DTOs + CSV DTO, launch gate readiness DTO, manual payout batch create/response/item DTOs, ride detail, reassign, webhook DTOs + ack.
 
 Validation rules exercised by tests: required nested objects (`IsDefined` + `ValidateNested`), enum membership from code constants, pincode `^[1-9][0-9]{5}$`, OTP `^[0-9]{4,6}$`, bounded page/limit, integer paise (`@IsInt`, non-negative for charges, signed for adjustments), bank account `^[0-9]{6,18}$`, IFSC `^[A-Za-z]{4}0[A-Za-z0-9]{6}$`, UPI `^[A-Za-z0-9._-]{2,80}@[A-Za-z0-9.-]{2,80}$`, unknown fields rejected with whitelist + forbidNonWhitelisted, webhook DTOs are open raw objects verified before parsing.
 
 Errors: 33 locked codes in `RIDE_ERROR_CODES` (`ride-domain.ts`) documented in `docs/rides/ERROR-CATALOGUE.md`; `RideApiError.code` validates against the code list and the catalogue doc is checked against code/status drift by the DTO validation spec.
 
-## 4.1 Core DTO shapes (see generated OpenAPI for all 82 schemas)
+## 4.1 Core DTO shapes (see generated OpenAPI for all 86 schemas)
 
 ### Quote
 
@@ -206,14 +210,15 @@ taxPaise, passThroughPaise, totalChargePaise, currency: "INR"
 ### Rider finance / compliance
 
 - `RiderLedgerEntryDto`: `entryId`, `riderId`, `type` (10 locked types), `amountPaise` (signed: positive credit/payable, negative debit), `balanceAfterPaise`, `rideId`, `referenceType`, `referenceId`, `description`, `occurredAt`
-- `RideCancellationResultDto`: `ride`, `cancelledBy`, `feePaise`, `refundDuePaise`, `driverCompensationPaise`, `policySnapshot`, plus additive `chargeBreakdown` (cancellation/pickup/waiting/cap), `evidenceSnapshot` (movement/pickup/waiting evidence), `refund` (snapshot/status/provider dev disclosure)
+- `RideCancellationResultDto`: `ride`, `cancelledBy`, `feePaise`, `refundDuePaise`, `driverCompensationPaise`, `policySnapshot`, plus additive `chargeBreakdown` (cancellation/pickup/waiting/cap), `evidenceSnapshot` (movement incl. wrong-way heading/bearing/delta/speed + vehicle-class fee rule, pickup/waiting evidence), `refund` (snapshot/status/provider dev disclosure), Phase 6.3 additive `driverPenalty?` (penaltyId, riderId, rideId, type `post_accept_cancel|no_show`, status, amountPaise, cooldown/appeal/ledger refs, applied/replayed)
+- Rider penalties (Phase 6.3): `RidePenaltyDto` (`penaltyId`, `riderId`, `rideId?`, `type` `post_accept_cancel|no_show`, `status` `applied|appealed|upheld|waived`, `amountPaise`, `currency`, `reasonCode?`, `rideStatus?`, `cooldownMinutes?`, `cooldownUntil?`, `ledgerEntryId?`, `reversalEntryId?`, `evidenceRefs[]?`, `policySnapshot?`, `appealDeadlineAt?`, `appealReason?`, `appealEvidenceRefs[]?`, `appealSubmittedAt?`, `appealDecision?` `uphold|waive`, `appealResolvedAt?`, `appealResolvedBy?`, `appealResolutionNote?`, `upheldAt?`, `waivedAt?`, `createdAt?`, `updatedAt?`); `RidePenaltyListQueryDto` (`status?`, `type?`, `riderId?`, `rideId?`, `page?`, `limit?` <=200); `RidePenaltyAppealDto` (`reason` 10..500, `evidenceRefs?` <=10); `RidePenaltyResolveDto` (`decision: uphold|waive`, `note` 5..500)
 - `RiderFinanceSummaryDto`: `payablePaise`, `duesPaise`, `todayEarningsPaise`, `todayRideCount`, `todayCommissionPaise`, `slabNumber`, `rateBps`, `nextSlabRidesRemaining`, `onlineSharePct`, `rollingWindowRides`, `paymentPolicy` (`standard|online_only`; FULL label), optional `paymentPolicyLabel` (`FULL|ONLINE_ONLY`), `duesCaps`, `instantPayout` (Phase 5.4 payout speed/fee/free-instant UX data + legacy defaults), `commissionSlabs`, `onlinePolicy`
 - `RiderComplianceDto`: `paymentPolicy`, `paymentPolicyLabel` (`FULL|ONLINE_ONLY`), `rollingPaymentPolicy`, `onlineSharePct`, `rollingWindowRides`, `payablePaise`, `duesPaise`, `slabOverrideRateBps`, `onlineOnlyOverride`, `duesCaps`, `reason`, `updatedAt`, `cooldownUntil?`, `cooldownActive?`, `cooldownReason?`
 - `RiderComplianceUpdateDto`: `slabOverrideRateBps?`, `onlineOnlyOverride?`, `clearOverrides?`, `cooldownUntil?`, `clearCooldown?`, required `reason` (5..500)
 
 ### Zone / rate card / settlement
 
-- `RideZoneDto`: `zoneId`, `name`, `city`, `tier` (`tier_1|tier_2|tier_3`), `pincodes`, `maxRoadKm`, `enabledVehicleClasses`, `paymentMethods`, `serviceHours`, `supportCoverageWindow`, `fallbackDistanceAllowed`, `permitFlags`, optional Phase 5.6 `launchConfig` (`launchMode`, `cashAndPersonalQrEnabled`, `settlementFeatures{splitSettlement,instantPayout,manualBatchPayout}`, `approvals{routePaApprovalRef,financeSignoffRef,legalApprovalRef,...}`, `notes?`), `cancellationPolicy`, `commissionRuleRef`, `minimumSupply`, `active`; `RideZoneUpsertDto.launchConfig?` validated/normalized and snapshotted onto new rides
+- `RideZoneDto`: `zoneId`, `name`, `city`, `tier` (`tier_1|tier_2|tier_3`), `pincodes`, `maxRoadKm`, `enabledVehicleClasses`, `paymentMethods`, `serviceHours`, `supportCoverageWindow`, `fallbackDistanceAllowed`, `permitFlags`, optional Phase 5.6 `launchConfig` (`launchMode`, `cashAndPersonalQrEnabled`, `settlementFeatures{splitSettlement,instantPayout,manualBatchPayout}`, `approvals{routePaApprovalRef,financeSignoffRef,legalApprovalRef,...}`, `notes?`), `cancellationPolicy` (Phase 6.3 v2: `freeWindowMinutes`, `freeIfDriverNotMovedMinutes`, legacy `customerFeePaise`/`driverPenaltyPaise`/`noShowFeePaise`, `wrongWayWaiverEnabled`, `wrongWayHeadingThresholdDegrees`, `wrongWayMinSpeedKmh`, `customerFeeMatrix{afterAssignBeforeArrivalPaise, arrivedPickupNoShowPaise, perVehicleClass{BIKE|AUTO|CAB_MINI|CAB_PRIME|CAB_SUV}}`, `driverPenaltyPolicy{postAcceptCancelPenaltyPaise, postAcceptCancelCooldownMinutes, noShowPenaltyPaise, noShowCooldownMinutes, appealWindowHours, exemptReasonCodes[]}`), `commissionRuleRef`, `minimumSupply`, `active`; `RideZoneUpsertDto.launchConfig?` validated/normalized and snapshotted onto new rides
 - `RideRateCardDto`: `rateCardId`, `version`, `zoneId`, `cityTier`, `vehicleClass`, `currency`, `effectiveFrom/To`, `baseFarePaise`, `includedKm`, `perKmPaise`, `perMinPaise`, `minFarePaise`, `nightWindow`, `nightMultiplierBps`, `waitingFreeMinutes`, `waitingPerMinPaise`, `freePickupKm`, `pickupPerKmPaise`, `platformFeePaise`, `taxPct`, `active`
 - `RideSettlementTransferDto`: `transferId`, `rideId`, `riderId`, `paymentMode`, `grossChargePaise`, `commissionPaise`, `platformFeePaise`, `duesOffsetPaise`, `platformSharePaise`, `riderTransferPaise`, `settlementMode`, optional Phase 5.4 `payoutSpeed` (`standard|same_day|instant`), `payoutFeePaise`, `netPayoutPaise`, `freeInstantApplied`, `status`, `providerReference`, `createdAt`
 - `RidePaymentModeSelectDto` optional `payoutSpeed` (`standard|same_day|instant`; online/company_qr only; default `standard`); `RidePaymentStatusDto` echoes `payoutSpeed` when selected.
@@ -242,12 +247,12 @@ From `car-rental-backend`:
 
 ```powershell
 npm run openapi:rides                     # regenerate docs/rides/openapi-rides.json
-npx jest --runInBand "src/rides"          # 88 suites / 518 tests (Phase 6.2)
+npx jest --runInBand "src/rides"          # 91 suites / 534 tests (Phase 6.3)
 npx tsc --noEmit
 npx eslint "src/rides/**/*.ts" --quiet
 ```
 
-Expected: `Wrote 66 rides contract routes (58 paths, 82 schemas)`, tests pass, zero TS/ESLint errors.
+Expected: `Wrote 70 rides contract routes (62 paths, 86 schemas)`, tests pass, zero TS/ESLint errors.
 
 ## 7. Change process
 

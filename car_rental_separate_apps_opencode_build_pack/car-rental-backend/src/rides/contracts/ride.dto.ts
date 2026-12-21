@@ -199,6 +199,10 @@ export class RideCancellationResultDto {
   @ApiPropertyOptional() @IsOptional() @IsObject() chargeBreakdown?: Record<string, any>;
   @ApiPropertyOptional() @IsOptional() @IsObject() evidenceSnapshot?: Record<string, any>;
   @ApiPropertyOptional() @IsOptional() @IsObject() refund?: Record<string, any>;
+  @ApiPropertyOptional({
+    description: 'Driver penalty created for a post-accept cancel or confirmed driver no-show (Phase 6.3)',
+  })
+  @IsOptional() @IsObject() driverPenalty?: Record<string, any>;
 }
 
 

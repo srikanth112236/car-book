@@ -559,4 +559,50 @@ describe('RideCancelService charges, evidence snapshots and refund/reversal flow
     });
     expect(res.refund.providerRefund).toBeUndefined();
   });
+
+  it('waives the customer fee using zone-configured wrong-way heading evidence', async () => {
+    const h = buildHarness();
+    await seed(
+      h,
+      {
+        assignedAt: minutesAgo(5),
+        cancellationPolicy: {
+          ...rideDoc().cancellationPolicy,
+          freeWindowMinutes: 0,
+        },
+      },
+      {
+        lat: 17.45,
+        lng: 78.45,
+        headingDegrees: 45,
+        speedKmh: 20,
+      },
+    );
+    const res = await h.service.cancelByCustomer(
+      { companyId: 'comp_a', customerId: 'cust_1' },
+      'rd_1',
+      { reasonCode: 'driver_wrong_way' },
+      { now: NOW, env: {} },
+    );
+    expect(res).toMatchObject({
+      feePaise: 0,
+      refundDuePaise: 10000,
+      driverCompensationPaise: 0,
+      policySnapshot: { waived: true, waiverReason: 'DRIVER_WRONG_WAY' },
+      evidenceSnapshot: {
+        driverMovement: {
+          tracked: true,
+          wrongWay: true,
+          headingDegrees: 45,
+          speedKmh: 20,
+          reason: 'WRONG_WAY',
+        },
+      },
+    });
+    expect(res.evidenceSnapshot.driverMovement.headingDeltaDegrees).toBeGreaterThanOrEqual(120);
+    expect(h.rides.rows[0].cancellation).toMatchObject({
+      feePaise: 0,
+      waiverReason: 'DRIVER_WRONG_WAY',
+    });
+  });
 });

@@ -3,6 +3,7 @@ import {
   buildRideCancellationSnapshot,
   evaluateRideCancellation,
   normalizeRideCancellationPolicy,
+  resolveRideCancellationCustomerFee,
   RIDE_DEFAULT_CANCELLATION_POLICY,
 } from './ride-cancel.rules';
 
@@ -58,6 +59,22 @@ describe('ride cancellation rules v1 (Phase 2.3)', () => {
       customerFeePaise: 750,
       driverPenaltyPaise: 0,
       noShowFeePaise: 0,
+      wrongWayWaiverEnabled: true,
+      wrongWayHeadingThresholdDegrees: 120,
+      wrongWayMinSpeedKmh: 5,
+      customerFeeMatrix: {
+        afterAssignBeforeArrivalPaise: 750,
+        arrivedPickupNoShowPaise: 750,
+        perVehicleClass: {},
+      },
+      driverPenaltyPolicy: {
+        postAcceptCancelPenaltyPaise: 0,
+        postAcceptCancelCooldownMinutes: 0,
+        noShowPenaltyPaise: 0,
+        noShowCooldownMinutes: 0,
+        appealWindowHours: 48,
+        exemptReasonCodes: [],
+      },
     });
   });
 
@@ -396,6 +413,209 @@ describe('ride cancellation pickup/waiting charges + evidence snapshots (Phase 3
       feePaise: 350,
       pickupCharge: { feeType: 'pickup_no_show', chargePaise: 350 },
       waiting: { billablePaise: 0 },
+    });
+  });
+});
+
+describe('ride cancellation policy v2 (Phase 6.3)', () => {
+  const matrixPolicy = {
+    freeWindowMinutes: 3,
+    freeIfDriverNotMovedMinutes: 3,
+    customerFeePaise: 500,
+    noShowFeePaise: 700,
+    driverPenaltyPaise: 200,
+    customerFeeMatrix: {
+      afterAssignBeforeArrivalPaise: 600,
+      arrivedPickupNoShowPaise: 800,
+      perVehicleClass: {
+        BIKE: { afterAssignBeforeArrivalPaise: 300, arrivedPickupNoShowPaise: 500 },
+        CAB_SUV: { afterAssignBeforeArrivalPaise: 1000, arrivedPickupNoShowPaise: 1500 },
+      },
+    },
+    wrongWayWaiverEnabled: true,
+    wrongWayHeadingThresholdDegrees: 120,
+    wrongWayMinSpeedKmh: 5,
+  };
+
+  it('resolves the zone customer fee matrix by stage and vehicle class with legacy fallbacks', () => {
+    expect(
+      resolveRideCancellationCustomerFee(matrixPolicy, {
+        stage: 'after_assign_before_arrival',
+        vehicleClass: 'BIKE',
+      }),
+    ).toEqual({
+      stage: 'after_assign_before_arrival',
+      vehicleClass: 'BIKE',
+      feePaise: 300,
+      source: 'vehicle_class',
+    });
+    expect(
+      resolveRideCancellationCustomerFee(matrixPolicy, {
+        stage: 'arrived_pickup_no_show',
+        vehicleClass: 'CAB_SUV',
+      }),
+    ).toMatchObject({ feePaise: 1500, source: 'vehicle_class' });
+    expect(
+      resolveRideCancellationCustomerFee(matrixPolicy, {
+        stage: 'after_assign_before_arrival',
+        vehicleClass: 'AUTO',
+      }),
+    ).toMatchObject({ feePaise: 600, source: 'matrix' });
+    // Legacy fields derive the matrix when not supplied.
+    const legacy = normalizeRideCancellationPolicy({
+      customerFeePaise: 400,
+      noShowFeePaise: 0,
+    });
+    expect(legacy.customerFeeMatrix).toEqual({
+      afterAssignBeforeArrivalPaise: 400,
+      arrivedPickupNoShowPaise: 400,
+      perVehicleClass: {},
+    });
+    expect(
+      resolveRideCancellationCustomerFee(legacy, {
+        stage: 'arrived_pickup_no_show',
+        vehicleClass: 'BIKE',
+      }),
+    ).toMatchObject({ feePaise: 400, source: 'matrix' });
+
+    const bikeCharged = evaluateRideCancellation({
+      ride: ride({
+        status: 'driver_assigned',
+        vehicleClass: 'BIKE',
+        cancellationPolicy: matrixPolicy,
+      }),
+      cancelledBy: 'customer',
+      now: NOW,
+      driverMovement: { tracked: true, movedTowardPickup: true },
+    });
+    expect(bikeCharged).toMatchObject({
+      feePaise: 300,
+      refundDuePaise: 9700,
+      appliedCustomerFee: {
+        stage: 'after_assign_before_arrival',
+        vehicleClass: 'BIKE',
+        feePaise: 300,
+        source: 'vehicle_class',
+      },
+      evidence: { vehicleClass: 'BIKE' },
+    });
+
+    const suvArrived = evaluateRideCancellation({
+      ride: ride({
+        status: 'arrived_pickup',
+        vehicleClass: 'CAB_SUV',
+        assignedAt: minutesAgo(10),
+        arrivedPickupAt: minutesAgo(5),
+        arrival: { pickup: { verified: true, startedAt: minutesAgo(5) } },
+        rateCardSnapshot: { waitingFreeMinutes: 5, waitingPerMinPaise: 0 },
+        cancellationPolicy: matrixPolicy,
+      }),
+      cancelledBy: 'customer',
+      now: NOW,
+    });
+    expect(suvArrived).toMatchObject({
+      feePaise: 1500,
+      pickupCharge: { applied: true, chargePaise: 1500 },
+      appliedCustomerFee: {
+        stage: 'arrived_pickup_no_show',
+        vehicleClass: 'CAB_SUV',
+        feePaise: 1500,
+        source: 'vehicle_class',
+      },
+    });
+  });
+
+  it('waives on server/explicit wrong-way GPS evidence unless disabled by zone policy', () => {
+    const wrongWay = evaluateRideCancellation({
+      ride: ride({
+        status: 'en_route_pickup',
+        vehicleClass: 'BIKE',
+        cancellationPolicy: matrixPolicy,
+      }),
+      cancelledBy: 'customer',
+      now: NOW,
+      driverMovement: {
+        tracked: true,
+        movingAway: false,
+        movedTowardPickup: false,
+        wrongWay: true,
+        headingDegrees: 90,
+        bearingToPickupDegrees: 270,
+        headingDeltaDegrees: 180,
+        speedKmh: 25,
+        sufficientEvidence: true,
+      },
+    });
+    expect(wrongWay).toMatchObject({
+      waived: true,
+      waiverReason: 'DRIVER_WRONG_WAY',
+      feePaise: 0,
+      refundDuePaise: 10000,
+      driverCompensationPaise: 0,
+      evidence: {
+        driverMovement: {
+          wrongWay: true,
+          headingDegrees: 90,
+          bearingToPickupDegrees: 270,
+          headingDeltaDegrees: 180,
+          speedKmh: 25,
+        },
+        wrongWayWaiverEnabled: true,
+        wrongWayHeadingThresholdDegrees: 120,
+      },
+    });
+
+    const disabled = evaluateRideCancellation({
+      ride: ride({
+        status: 'en_route_pickup',
+        vehicleClass: 'BIKE',
+        cancellationPolicy: { ...matrixPolicy, wrongWayWaiverEnabled: false },
+      }),
+      cancelledBy: 'customer',
+      now: NOW,
+      driverMovement: {
+        tracked: true,
+        movedTowardPickup: true,
+        wrongWay: true,
+        sufficientEvidence: true,
+      },
+    });
+    expect(disabled).toMatchObject({ waived: false, feePaise: 300 });
+    expect(disabled.waiverReason).toBeUndefined();
+
+    // Wrong-way evidence only waives pre-arrival cancellations.
+    const arrived = evaluateRideCancellation({
+      ride: ride({
+        status: 'arrived_pickup',
+        vehicleClass: 'BIKE',
+        assignedAt: minutesAgo(10),
+        arrivedPickupAt: minutesAgo(2),
+        arrival: { pickup: { verified: true, startedAt: minutesAgo(2) } },
+        cancellationPolicy: matrixPolicy,
+      }),
+      cancelledBy: 'customer',
+      now: NOW,
+      driverMovement: { tracked: true, wrongWay: true, sufficientEvidence: true },
+    });
+    expect(arrived).toMatchObject({ waived: false, feePaise: 500 });
+  });
+
+  it('gives ops driver-no-show cancellation the driver outcome with full refund and DRIVER_NO_SHOW waiver', () => {
+    const evaluation = evaluateRideCancellation({
+      ride: ride({ status: 'en_route_pickup', vehicleClass: 'BIKE', cancellationPolicy: matrixPolicy }),
+      cancelledBy: 'ops',
+      now: NOW,
+      reasonCode: 'driver_no_show',
+      forceOutcome: 'driver',
+      driverNoShow: true,
+    });
+    expect(evaluation).toMatchObject({
+      toStatus: 'cancelled_by_driver',
+      waived: true,
+      waiverReason: 'DRIVER_NO_SHOW',
+      feePaise: 0,
+      refundDuePaise: 10000,
+      driverCompensationPaise: 0,
     });
   });
 });

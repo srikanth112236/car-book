@@ -24,10 +24,24 @@ export const RIDE_MOVEMENT_EVIDENCE_MAX_AGE_DEFAULT_SEC = 300;
 export const RIDE_MOVEMENT_EVIDENCE_MAX_AGE_MIN_SEC = 30;
 export const RIDE_MOVEMENT_EVIDENCE_MAX_AGE_MAX_SEC = 1800;
 
+export const RIDE_WRONG_WAY_HEADING_THRESHOLD_DEFAULT_DEG = 120;
+export const RIDE_WRONG_WAY_HEADING_THRESHOLD_MIN_DEG = 60;
+export const RIDE_WRONG_WAY_HEADING_THRESHOLD_MAX_DEG = 180;
+export const RIDE_WRONG_WAY_MIN_SPEED_DEFAULT_KMH = 5;
+export const RIDE_WRONG_WAY_MIN_SPEED_MAX_KMH = 200;
+
+export interface RideWrongWayEvidencePolicy {
+  enabled: boolean;
+  headingThresholdDegrees: number;
+  minSpeedKmh: number;
+}
+
 export interface RideMovementEvidenceInput {
   ride: Record<string, any>;
   availability?: Record<string, any> | null;
   explicitMovement?: RideDriverMovementEvidence | null;
+  /** Zone cancellation policy wrong-way settings (defaults 120deg / 5km/h). */
+  wrongWayPolicy?: Partial<RideWrongWayEvidencePolicy> | null;
   now?: Date;
   env?: NodeJS.ProcessEnv;
 }
@@ -38,6 +52,13 @@ export interface RideDriverMovementEvidenceSnapshot {
   source: string;
   movedTowardPickup: boolean;
   movingAway: boolean;
+  wrongWay: boolean;
+  headingDegrees?: number;
+  bearingToPickupDegrees?: number;
+  headingDeltaDegrees?: number;
+  speedKmh?: number;
+  wrongWayWaiverEnabled: boolean;
+  wrongWayHeadingThresholdDegrees: number;
   stationaryMinutes: number;
   toleranceM: number;
   elapsedSinceAssignedMinutes: number;
@@ -104,6 +125,78 @@ function availabilityCoordinates(row: Record<string, any> | null | undefined): R
   return extractRideGeoPoint({ lat: row.lat, lng: row.lng });
 }
 
+/** Normalize a compass heading/bearing into [0, 360). Returns null when invalid. */
+export function normalizeRideHeadingDegrees(value: unknown): number | null {
+  if (value === undefined || value === null || value === '') return null;
+  const num = Number(value);
+  if (!Number.isFinite(num)) return null;
+  return ((num % 360) + 360) % 360;
+}
+
+/** Initial great-circle bearing from `from` to `to` in degrees [0, 360). */
+export function bearingDegreesBetween(from: RideLatLng, to: RideLatLng): number | null {
+  if (!from || !to) return null;
+  const lat1 = (Number(from.lat) * Math.PI) / 180;
+  const lat2 = (Number(to.lat) * Math.PI) / 180;
+  const dLng = ((Number(to.lng) - Number(from.lng)) * Math.PI) / 180;
+  if (![lat1, lat2, dLng].every(Number.isFinite)) return null;
+  const y = Math.sin(dLng) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+  if (Math.abs(x) < 1e-12 && Math.abs(y) < 1e-12) return null;
+  return normalizeRideHeadingDegrees((Math.atan2(y, x) * 180) / Math.PI);
+}
+
+/** Smallest absolute angle between two headings in degrees [0, 180]. */
+export function headingDeltaDegrees(a: number, b: number): number {
+  const norm = Math.abs(((a - b) % 360 + 540) % 360 - 180);
+  return Math.min(180, Math.max(0, norm));
+}
+
+export function resolveRideWrongWayEvidencePolicy(
+  input?: Partial<RideWrongWayEvidencePolicy> | null,
+  env: NodeJS.ProcessEnv = process.env,
+): RideWrongWayEvidencePolicy {
+  const src = input && typeof input === 'object' ? input : {};
+  const thresholdRaw = src.headingThresholdDegrees ?? envNumber(env, 'RIDE_WRONG_WAY_HEADING_THRESHOLD_DEG', RIDE_WRONG_WAY_HEADING_THRESHOLD_DEFAULT_DEG);
+  const minSpeedRaw = src.minSpeedKmh ?? envNumber(env, 'RIDE_WRONG_WAY_MIN_SPEED_KMH', RIDE_WRONG_WAY_MIN_SPEED_DEFAULT_KMH);
+  return {
+    enabled: src.enabled !== false,
+    headingThresholdDegrees: Math.round(
+      clamp(
+        Number.isFinite(Number(thresholdRaw)) ? Number(thresholdRaw) : RIDE_WRONG_WAY_HEADING_THRESHOLD_DEFAULT_DEG,
+        RIDE_WRONG_WAY_HEADING_THRESHOLD_MIN_DEG,
+        RIDE_WRONG_WAY_HEADING_THRESHOLD_MAX_DEG,
+      ),
+    ),
+    minSpeedKmh: clamp(
+      Number.isFinite(Number(minSpeedRaw)) ? Number(minSpeedRaw) : RIDE_WRONG_WAY_MIN_SPEED_DEFAULT_KMH,
+      0,
+      RIDE_WRONG_WAY_MIN_SPEED_MAX_KMH,
+    ),
+  };
+}
+
+function availabilityHeadingDegrees(row: Record<string, any> | null | undefined): number | null {
+  if (!row || typeof row !== 'object') return null;
+  return normalizeRideHeadingDegrees(
+    row.headingDegrees ?? row.heading ?? row.bearingDegrees ?? row.bearing,
+  );
+}
+
+function availabilitySpeedKmh(row: Record<string, any> | null | undefined): number | null {
+  if (!row || typeof row !== 'object') return null;
+  if (row.speedKmh !== undefined && row.speedKmh !== null && Number.isFinite(Number(row.speedKmh))) {
+    return Math.max(0, Number(row.speedKmh));
+  }
+  if (row.speedMps !== undefined && row.speedMps !== null && Number.isFinite(Number(row.speedMps))) {
+    return Math.max(0, Number(row.speedMps) * 3.6);
+  }
+  if (row.speed !== undefined && row.speed !== null && Number.isFinite(Number(row.speed))) {
+    return Math.max(0, Number(row.speed));
+  }
+  return null;
+}
+
 function finiteNonNegative(value: unknown): number {
   const num = Number(value);
   return Number.isFinite(num) && num >= 0 ? num : 0;
@@ -118,6 +211,7 @@ export function buildRideDriverMovementEvidence(input: RideMovementEvidenceInput
   const ride = input?.ride && typeof input.ride === 'object' ? input.ride : {};
   const now = input?.now instanceof Date && Number.isFinite(input.now.getTime()) ? input.now : new Date();
   const policy = resolveRideMovementEvidencePolicy(input?.env ?? process.env);
+  const wrongWayPolicy = resolveRideWrongWayEvidencePolicy(input?.wrongWayPolicy, input?.env ?? process.env);
   const assignedAt = asDate(ride.assignedAt);
   const elapsedSinceAssignedMinutes = assignedAt
     ? Math.max(0, (now.getTime() - assignedAt.getTime()) / 60000)
@@ -129,19 +223,61 @@ export function buildRideDriverMovementEvidence(input: RideMovementEvidenceInput
     const movedTowardPickup = explicit.movedTowardPickup === true;
     const movingAway = explicit.movingAway === true;
     const stationaryMinutes = finiteNonNegative(explicit.stationaryMinutes);
+    const headingDegrees = normalizeRideHeadingDegrees(
+      explicit.headingDegrees ?? explicit.current?.headingDegrees ?? explicit.current?.heading,
+    );
+    const bearingToPickupDegrees = normalizeRideHeadingDegrees(explicit.bearingToPickupDegrees);
+    const computedDelta =
+      headingDegrees !== null && bearingToPickupDegrees !== null
+        ? headingDeltaDegrees(headingDegrees, bearingToPickupDegrees)
+        : null;
+    const declaredDelta =
+      explicit.headingDeltaDegrees !== undefined &&
+      explicit.headingDeltaDegrees !== null &&
+      Number.isFinite(Number(explicit.headingDeltaDegrees))
+        ? Math.min(180, Math.max(0, Math.abs(Number(explicit.headingDeltaDegrees))))
+        : null;
+    const headingDeltaDeg = declaredDelta ?? computedDelta;
+    const speedRaw = explicit.speedKmh ?? explicit.current?.speedKmh;
+    const speedKmh =
+      speedRaw !== undefined && speedRaw !== null && Number.isFinite(Number(speedRaw))
+        ? Math.max(0, Number(speedRaw))
+        : undefined;
+    const wrongWay =
+      explicit.wrongWay !== undefined
+        ? explicit.wrongWay === true
+        : wrongWayPolicy.enabled &&
+          headingDeltaDeg !== null &&
+          headingDeltaDeg >= wrongWayPolicy.headingThresholdDegrees &&
+          (speedKmh === undefined || speedKmh >= wrongWayPolicy.minSpeedKmh);
     return {
       capturedAt: now.toISOString(),
       tracked,
       source: explicit.source ?? 'explicit',
       movedTowardPickup,
       movingAway,
+      wrongWay,
+      ...(headingDegrees !== null ? { headingDegrees } : {}),
+      ...(bearingToPickupDegrees !== null ? { bearingToPickupDegrees } : {}),
+      ...(headingDeltaDeg !== null ? { headingDeltaDegrees: Math.round(headingDeltaDeg * 10) / 10 } : {}),
+      ...(speedKmh !== undefined ? { speedKmh } : {}),
+      wrongWayWaiverEnabled: wrongWayPolicy.enabled,
+      wrongWayHeadingThresholdDegrees: wrongWayPolicy.headingThresholdDegrees,
       stationaryMinutes,
       toleranceM: policy.toleranceM,
       elapsedSinceAssignedMinutes,
-      sufficientEvidence: tracked || movedTowardPickup || movingAway || stationaryMinutes > 0,
+      sufficientEvidence: tracked || movedTowardPickup || movingAway || stationaryMinutes > 0 || wrongWay,
       reason:
         explicit.reason ??
-        (movingAway ? 'MOVING_AWAY' : tracked && movedTowardPickup ? 'MOVED_TOWARD_PICKUP' : tracked ? 'STATIONARY_OR_UNCHANGED' : 'EXPLICIT_EVIDENCE'),
+        (wrongWay
+          ? 'WRONG_WAY'
+          : movingAway
+            ? 'MOVING_AWAY'
+            : tracked && movedTowardPickup
+              ? 'MOVED_TOWARD_PICKUP'
+              : tracked
+                ? 'STATIONARY_OR_UNCHANGED'
+                : 'EXPLICIT_EVIDENCE'),
       ...(explicit.baselineDistanceM !== undefined && explicit.baselineDistanceM !== null
         ? { distanceDeltaM: Number(explicit.baselineDistanceM) - Number(explicit.currentDistanceM ?? explicit.baselineDistanceM) }
         : {}),
@@ -172,6 +308,9 @@ export function buildRideDriverMovementEvidence(input: RideMovementEvidenceInput
     source: 'server_evidence',
     movedTowardPickup: false,
     movingAway: false,
+    wrongWay: false,
+    wrongWayWaiverEnabled: wrongWayPolicy.enabled,
+    wrongWayHeadingThresholdDegrees: wrongWayPolicy.headingThresholdDegrees,
     stationaryMinutes: 0,
     toleranceM: policy.toleranceM,
     elapsedSinceAssignedMinutes,
@@ -209,21 +348,44 @@ export function buildRideDriverMovementEvidence(input: RideMovementEvidenceInput
   const movedTowardPickup = distanceDeltaM >= policy.toleranceM;
   const stationary = !movingAway && !movedTowardPickup;
   const stationaryMinutes = stationary ? elapsedSinceAssignedMinutes : 0;
+  // Wrong-way evidence: driver heading opposite the bearing to pickup while
+  // moving (server speed when present; otherwise requires distance movingAway).
+  const headingDegrees = availabilityHeadingDegrees(availability);
+  const bearingToPickupDegrees = bearingDegreesBetween(currentPoint, pickup);
+  const headingDeltaDeg =
+    headingDegrees !== null && bearingToPickupDegrees !== null
+      ? headingDeltaDegrees(headingDegrees, bearingToPickupDegrees)
+      : null;
+  const speedKmh = availabilitySpeedKmh(availability);
+  const wrongWay =
+    wrongWayPolicy.enabled &&
+    headingDeltaDeg !== null &&
+    headingDeltaDeg >= wrongWayPolicy.headingThresholdDegrees &&
+    (speedKmh !== null ? speedKmh >= wrongWayPolicy.minSpeedKmh : movingAway);
   return {
     capturedAt: now.toISOString(),
     tracked: true,
     source: baselinePoint ? 'assignment_baseline_availability_current' : 'assignment_pickup_distance_availability_current',
     movedTowardPickup,
     movingAway,
+    wrongWay,
+    ...(headingDegrees !== null ? { headingDegrees } : {}),
+    ...(bearingToPickupDegrees !== null ? { bearingToPickupDegrees } : {}),
+    ...(headingDeltaDeg !== null ? { headingDeltaDegrees: Math.round(headingDeltaDeg * 10) / 10 } : {}),
+    ...(speedKmh !== null ? { speedKmh } : {}),
+    wrongWayWaiverEnabled: wrongWayPolicy.enabled,
+    wrongWayHeadingThresholdDegrees: wrongWayPolicy.headingThresholdDegrees,
     stationaryMinutes,
     toleranceM: policy.toleranceM,
     elapsedSinceAssignedMinutes,
     sufficientEvidence: true,
-    reason: movingAway
-      ? 'MOVING_AWAY'
-      : movedTowardPickup
-        ? 'MOVED_TOWARD_PICKUP'
-        : 'STATIONARY_OR_UNCHANGED',
+    reason: wrongWay
+      ? 'WRONG_WAY'
+      : movingAway
+        ? 'MOVING_AWAY'
+        : movedTowardPickup
+          ? 'MOVED_TOWARD_PICKUP'
+          : 'STATIONARY_OR_UNCHANGED',
     baseline: {
       lat: baselinePoint?.lat ?? 0,
       lng: baselinePoint?.lng ?? 0,

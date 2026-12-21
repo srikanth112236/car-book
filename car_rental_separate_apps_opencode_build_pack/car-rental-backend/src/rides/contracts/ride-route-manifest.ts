@@ -38,7 +38,7 @@ const ADMIN = `${RIDES_API_PREFIX}/admin/rides`;
 const WEBHOOK = '/webhook/rides';
 
 /**
- * Canonical local rides API contract (Phase 0 lock, 66 operations after Phase 6.1).
+ * Canonical local rides API contract (Phase 0 lock, 70 operations after Phase 6.3).
  * Phase 1+ controllers must implement these paths/methods/auth/idempotency;
  * additive fields stay in v1, breaking changes require /v2.
  *
@@ -251,6 +251,7 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     operationId: 'ridesRiderCancel', summary: 'Driver cancels an accepted ride with reason and policy snapshot',
     requestDto: 'RideCancelRequestDto', responseDto: 'RideCancellationResultDto',
     successStatus: 200, idempotency: 'required',
+    notes: 'Phase 6.3: zone driverPenaltyPolicy post_accept_cancel debit/cooldown created (unless exempt reason) and returned as driverPenalty; rider may appeal via /rider/rides/penalties/{id}/appeal.',
   },
   {
     method: 'GET', path: `${RIDER}/finance/summary`, tag: 'rides-rider', auth: 'riderBearer',
@@ -275,6 +276,20 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     requestDto: 'RiderLinkedAccountOnboardDto', responseDto: 'RiderLinkedAccountDto',
     successStatus: 201, idempotency: 'required', featureFlag: 'RIDES_ENABLED',
     notes: 'Provider via RIDES_PAYOUT_PROVIDER (dev non-prod no-op / http HTTPS live; prod fail-closed 503 RIDE_PAYOUT_PROVIDER_UNAVAILABLE with no state change); sensitive identifiers encrypted at rest and masked in responses/audits; dev adapter never reports payoutReady=true.',
+  },
+  {
+    method: 'GET', path: `${RIDER}/penalties`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderPenaltiesList', summary: 'List own driver penalties and appeal state',
+    queryDto: 'RidePenaltyListQueryDto', responseDto: 'RidePenaltyDto[]',
+    successStatus: 200, idempotency: 'none',
+    notes: 'Rider/tenant scoped from rider JWT; status applied -> appealed -> upheld|waived; penalty debits reversed only by append-only reversal entries on waive.',
+  },
+  {
+    method: 'POST', path: `${RIDER}/penalties/{id}/appeal`, tag: 'rides-rider', auth: 'riderBearer',
+    operationId: 'ridesRiderPenaltyAppeal', summary: 'File an appeal against an applied driver penalty',
+    requestDto: 'RidePenaltyAppealDto', responseDto: 'RidePenaltyDto',
+    successStatus: 200, idempotency: 'required', featureFlag: 'RIDES_ENABLED',
+    notes: 'Only applied status within the zone policy appeal window; 409 RIDE_INVALID_TRANSITION with PENALTY_APPEAL_ALREADY_FILED|PENALTY_APPEAL_ALREADY_RESOLVED|PENALTY_APPEAL_WINDOW_EXPIRED; audited rides.penalty.appealed.',
   },
 
   // -------------------------------------------------------------------------
@@ -436,6 +451,20 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     notes: 'rides.compliance.manage + RIDES_ENABLED; tenant-scoped, masked destination only, never raw bank/UPI/KYC identifiers; missing row returns not_onboarded with payoutReady=false.',
   },
   {
+    method: 'GET', path: `${ADMIN}/penalties`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminPenaltiesList', summary: 'List driver penalties and appeal queue',
+    queryDto: 'RidePenaltyListQueryDto', responseDto: 'RidePenaltyDto[]',
+    successStatus: 200, idempotency: 'none',
+    notes: 'rides.compliance.manage + RIDES_ENABLED; tenant-scoped filters status/type/riderId/rideId.',
+  },
+  {
+    method: 'POST', path: `${ADMIN}/penalties/{id}/resolve`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminPenaltyResolve', summary: 'Uphold or waive an appealed driver penalty (audited)',
+    requestDto: 'RidePenaltyResolveDto', responseDto: 'RidePenaltyDto',
+    successStatus: 200, idempotency: 'required',
+    notes: 'rides.compliance.manage + RIDES_ENABLED; appealed only (409 PENALTY_NOT_APPEALED|PENALTY_APPEAL_ALREADY_RESOLVED); waive posts an append-only ledger reversal credit and releases the penalty cooldown; audit rides.penalty.resolved.',
+  },
+  {
     method: 'POST', path: `${ADMIN}/{id}/reassign`, tag: 'rides-admin', auth: 'bearerAuth',
     operationId: 'ridesAdminRideReassign', summary: 'Manual reassign with lease revoke and audit reason',
     requestDto: 'RideReassignDto', responseDto: 'RideDto',
@@ -446,12 +475,13 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     operationId: 'ridesAdminRideCancel', summary: 'Ops cancel a ride with reason and reversal/refund snapshot',
     requestDto: 'RideCancelRequestDto', responseDto: 'RideCancellationResultDto',
     successStatus: 200, idempotency: 'required',
+    notes: 'Phase 6.3: reasonCode driver_no_show confirms driver no-show (driver outcome, full customer refund, DRIVER_NO_SHOW waiver, zone no_show driver penalty + cooldown with appeal).',
   },
   {
     method: 'GET', path: `${ADMIN}/{id}`, tag: 'rides-admin', auth: 'bearerAuth',
     operationId: 'ridesAdminRideDetail', summary: 'Ride detail: timeline, offers, financial snapshot, ledger entries, payment/settlement refs',
     responseDto: 'RideDetailDto', successStatus: 200, idempotency: 'none',
-    notes: 'Registered after literal admin paths so /zones, /rate-cards, /live, /settlements, /disputes, /riders resolve first.',
+    notes: 'Registered after literal admin paths so /zones, /rate-cards, /live, /settlements, /disputes, /penalties, /riders resolve first.',
   },
 
   // -------------------------------------------------------------------------

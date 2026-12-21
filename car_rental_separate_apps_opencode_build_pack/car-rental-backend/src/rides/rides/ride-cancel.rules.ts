@@ -1,5 +1,10 @@
 import { ConflictException } from '@nestjs/common';
-import { isRideStatus, isValidRideTransition, type RideStatus } from '../contracts/ride-domain';
+import {
+  RIDE_VEHICLE_CLASSES,
+  isRideStatus,
+  isValidRideTransition,
+  type RideStatus,
+} from '../contracts/ride-domain';
 import { evaluateRideWaitingCharge } from '../trip/ride-trip.rules';
 
 /**
@@ -23,12 +28,51 @@ import { evaluateRideWaitingCharge } from '../trip/ride-trip.rules';
  *   allows it, otherwise the driver outcome.
  */
 
+export interface RideCancellationCustomerFeeMatrixVehicleOverride {
+  afterAssignBeforeArrivalPaise: number;
+  arrivedPickupNoShowPaise: number;
+}
+
+export interface RideCancellationCustomerFeeMatrix {
+  afterAssignBeforeArrivalPaise: number;
+  arrivedPickupNoShowPaise: number;
+  perVehicleClass: Partial<Record<string, RideCancellationCustomerFeeMatrixVehicleOverride>>;
+}
+
+export interface RideCancellationDriverPenaltyPolicy {
+  postAcceptCancelPenaltyPaise: number;
+  postAcceptCancelCooldownMinutes: number;
+  noShowPenaltyPaise: number;
+  noShowCooldownMinutes: number;
+  appealWindowHours: number;
+  exemptReasonCodes: string[];
+}
+
 export interface RideCancellationPolicyLike {
   freeWindowMinutes?: number;
   freeIfDriverNotMovedMinutes?: number;
   customerFeePaise?: number;
   driverPenaltyPaise?: number;
   noShowFeePaise?: number;
+  wrongWayWaiverEnabled?: boolean;
+  wrongWayHeadingThresholdDegrees?: number;
+  wrongWayMinSpeedKmh?: number;
+  customerFeeMatrix?: {
+    afterAssignBeforeArrivalPaise?: number;
+    arrivedPickupNoShowPaise?: number;
+    perVehicleClass?: Record<
+      string,
+      { afterAssignBeforeArrivalPaise?: number; arrivedPickupNoShowPaise?: number }
+    >;
+  } | null;
+  driverPenaltyPolicy?: {
+    postAcceptCancelPenaltyPaise?: number;
+    postAcceptCancelCooldownMinutes?: number;
+    noShowPenaltyPaise?: number;
+    noShowCooldownMinutes?: number;
+    appealWindowHours?: number;
+    exemptReasonCodes?: string[];
+  } | null;
 }
 
 export interface NormalizedRideCancellationPolicy {
@@ -37,7 +81,21 @@ export interface NormalizedRideCancellationPolicy {
   customerFeePaise: number;
   driverPenaltyPaise: number;
   noShowFeePaise: number;
+  wrongWayWaiverEnabled: boolean;
+  wrongWayHeadingThresholdDegrees: number;
+  wrongWayMinSpeedKmh: number;
+  customerFeeMatrix: RideCancellationCustomerFeeMatrix;
+  driverPenaltyPolicy: RideCancellationDriverPenaltyPolicy;
 }
+
+export const RIDE_DEFAULT_DRIVER_PENALTY_POLICY: RideCancellationDriverPenaltyPolicy = {
+  postAcceptCancelPenaltyPaise: 0,
+  postAcceptCancelCooldownMinutes: 0,
+  noShowPenaltyPaise: 0,
+  noShowCooldownMinutes: 0,
+  appealWindowHours: 48,
+  exemptReasonCodes: [],
+};
 
 export const RIDE_DEFAULT_CANCELLATION_POLICY: NormalizedRideCancellationPolicy = {
   freeWindowMinutes: 3,
@@ -45,6 +103,15 @@ export const RIDE_DEFAULT_CANCELLATION_POLICY: NormalizedRideCancellationPolicy 
   customerFeePaise: 0,
   driverPenaltyPaise: 0,
   noShowFeePaise: 0,
+  wrongWayWaiverEnabled: true,
+  wrongWayHeadingThresholdDegrees: 120,
+  wrongWayMinSpeedKmh: 5,
+  customerFeeMatrix: {
+    afterAssignBeforeArrivalPaise: 0,
+    arrivedPickupNoShowPaise: 0,
+    perVehicleClass: {},
+  },
+  driverPenaltyPolicy: { ...RIDE_DEFAULT_DRIVER_PENALTY_POLICY, exemptReasonCodes: [] },
 };
 
 function nonNegativeNumber(value: unknown, fallback: number): number {
@@ -59,19 +126,157 @@ function nonNegativeInt(value: unknown, fallback: number): number {
   return Number.isFinite(num) && num >= 0 ? Math.trunc(num) : fallback;
 }
 
+function boundedNonNegativeInt(value: unknown, fallback: number, max: number): number {
+  const num = nonNegativeInt(value, fallback);
+  return Math.min(max, num);
+}
+
+function normalizeCustomerFeeMatrix(
+  input: RideCancellationPolicyLike['customerFeeMatrix'],
+  customerFeePaise: number,
+  noShowFeePaise: number,
+): RideCancellationCustomerFeeMatrix {
+  const baseAfter = customerFeePaise;
+  const baseNoShow = noShowFeePaise > 0 ? noShowFeePaise : customerFeePaise;
+  const out: RideCancellationCustomerFeeMatrix = {
+    afterAssignBeforeArrivalPaise: baseAfter,
+    arrivedPickupNoShowPaise: baseNoShow,
+    perVehicleClass: {},
+  };
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return out;
+  if (input.afterAssignBeforeArrivalPaise !== undefined) {
+    out.afterAssignBeforeArrivalPaise = nonNegativeInt(input.afterAssignBeforeArrivalPaise, baseAfter);
+  }
+  if (input.arrivedPickupNoShowPaise !== undefined) {
+    out.arrivedPickupNoShowPaise = nonNegativeInt(input.arrivedPickupNoShowPaise, baseNoShow);
+  }
+  const overrides = input.perVehicleClass;
+  if (overrides && typeof overrides === 'object' && !Array.isArray(overrides)) {
+    for (const [rawClass, rawOverride] of Object.entries(overrides)) {
+      const vehicleClass = String(rawClass ?? '').trim().toUpperCase();
+      if (!(RIDE_VEHICLE_CLASSES as readonly string[]).includes(vehicleClass)) continue;
+      if (!rawOverride || typeof rawOverride !== 'object' || Array.isArray(rawOverride)) continue;
+      out.perVehicleClass[vehicleClass] = {
+        afterAssignBeforeArrivalPaise:
+          rawOverride.afterAssignBeforeArrivalPaise !== undefined
+            ? nonNegativeInt(rawOverride.afterAssignBeforeArrivalPaise, out.afterAssignBeforeArrivalPaise)
+            : out.afterAssignBeforeArrivalPaise,
+        arrivedPickupNoShowPaise:
+          rawOverride.arrivedPickupNoShowPaise !== undefined
+            ? nonNegativeInt(rawOverride.arrivedPickupNoShowPaise, out.arrivedPickupNoShowPaise)
+            : out.arrivedPickupNoShowPaise,
+      };
+    }
+  }
+  return out;
+}
+
+function normalizeDriverPenaltyPolicy(
+  input: RideCancellationPolicyLike['driverPenaltyPolicy'],
+): RideCancellationDriverPenaltyPolicy {
+  const defaults = RIDE_DEFAULT_DRIVER_PENALTY_POLICY;
+  const src = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const out: RideCancellationDriverPenaltyPolicy = {
+    postAcceptCancelPenaltyPaise: boundedNonNegativeInt(
+      src.postAcceptCancelPenaltyPaise,
+      defaults.postAcceptCancelPenaltyPaise,
+      10_000_000,
+    ),
+    postAcceptCancelCooldownMinutes: boundedNonNegativeInt(
+      src.postAcceptCancelCooldownMinutes,
+      defaults.postAcceptCancelCooldownMinutes,
+      10_080,
+    ),
+    noShowPenaltyPaise: boundedNonNegativeInt(src.noShowPenaltyPaise, defaults.noShowPenaltyPaise, 10_000_000),
+    noShowCooldownMinutes: boundedNonNegativeInt(
+      src.noShowCooldownMinutes,
+      defaults.noShowCooldownMinutes,
+      10_080,
+    ),
+    appealWindowHours: Math.min(
+      168,
+      Math.max(1, nonNegativeInt(src.appealWindowHours, defaults.appealWindowHours)),
+    ),
+    exemptReasonCodes: [],
+  };
+  if (Array.isArray(src.exemptReasonCodes)) {
+    const seen = new Set<string>();
+    for (const raw of src.exemptReasonCodes) {
+      const code = String(raw ?? '').trim().toLowerCase();
+      if (!code || code.length > 64 || seen.has(code)) continue;
+      seen.add(code);
+      out.exemptReasonCodes.push(code);
+      if (out.exemptReasonCodes.length >= 30) break;
+    }
+  }
+  return out;
+}
+
 export function normalizeRideCancellationPolicy(
   input?: RideCancellationPolicyLike | null,
 ): NormalizedRideCancellationPolicy {
   const src = input && typeof input === 'object' ? input : {};
+  const customerFeePaise = nonNegativeInt(src.customerFeePaise, RIDE_DEFAULT_CANCELLATION_POLICY.customerFeePaise);
+  const noShowFeePaise = nonNegativeInt(src.noShowFeePaise, RIDE_DEFAULT_CANCELLATION_POLICY.noShowFeePaise);
   return {
     freeWindowMinutes: nonNegativeNumber(src.freeWindowMinutes, RIDE_DEFAULT_CANCELLATION_POLICY.freeWindowMinutes),
     freeIfDriverNotMovedMinutes: nonNegativeNumber(
       src.freeIfDriverNotMovedMinutes,
       RIDE_DEFAULT_CANCELLATION_POLICY.freeIfDriverNotMovedMinutes,
     ),
-    customerFeePaise: nonNegativeInt(src.customerFeePaise, RIDE_DEFAULT_CANCELLATION_POLICY.customerFeePaise),
+    customerFeePaise,
     driverPenaltyPaise: nonNegativeInt(src.driverPenaltyPaise, RIDE_DEFAULT_CANCELLATION_POLICY.driverPenaltyPaise),
-    noShowFeePaise: nonNegativeInt(src.noShowFeePaise, RIDE_DEFAULT_CANCELLATION_POLICY.noShowFeePaise),
+    noShowFeePaise,
+    wrongWayWaiverEnabled: src.wrongWayWaiverEnabled === false ? false : true,
+    wrongWayHeadingThresholdDegrees: Math.min(
+      180,
+      Math.max(
+        60,
+        nonNegativeInt(
+          src.wrongWayHeadingThresholdDegrees,
+          RIDE_DEFAULT_CANCELLATION_POLICY.wrongWayHeadingThresholdDegrees,
+        ),
+      ),
+    ),
+    wrongWayMinSpeedKmh: Math.min(
+      200,
+      nonNegativeNumber(
+        src.wrongWayMinSpeedKmh,
+        RIDE_DEFAULT_CANCELLATION_POLICY.wrongWayMinSpeedKmh,
+      ),
+    ),
+    customerFeeMatrix: normalizeCustomerFeeMatrix(src.customerFeeMatrix, customerFeePaise, noShowFeePaise),
+    driverPenaltyPolicy: normalizeDriverPenaltyPolicy(src.driverPenaltyPolicy),
+  };
+}
+
+export interface RideCancellationAppliedCustomerFee {
+  stage: 'after_assign_before_arrival' | 'arrived_pickup_no_show' | 'none';
+  vehicleClass: string | null;
+  feePaise: number;
+  source: 'vehicle_class' | 'matrix' | 'none';
+}
+
+/** Resolve the zone customer fee matrix for a cancellation stage + vehicle class. */
+export function resolveRideCancellationCustomerFee(
+  policyInput: RideCancellationPolicyLike | NormalizedRideCancellationPolicy | null | undefined,
+  input: {
+    stage: 'after_assign_before_arrival' | 'arrived_pickup_no_show';
+    vehicleClass?: string | null;
+  },
+): RideCancellationAppliedCustomerFee {
+  const policy = normalizeRideCancellationPolicy(policyInput);
+  const vehicleClass = String(input?.vehicleClass ?? '').trim().toUpperCase() || null;
+  const override = vehicleClass ? policy.customerFeeMatrix.perVehicleClass[vehicleClass] : undefined;
+  const feePaise =
+    input.stage === 'arrived_pickup_no_show'
+      ? override?.arrivedPickupNoShowPaise ?? policy.customerFeeMatrix.arrivedPickupNoShowPaise
+      : override?.afterAssignBeforeArrivalPaise ?? policy.customerFeeMatrix.afterAssignBeforeArrivalPaise;
+  return {
+    stage: input.stage,
+    vehicleClass,
+    feePaise: Math.max(0, Math.trunc(feePaise)),
+    source: override ? 'vehicle_class' : 'matrix',
   };
 }
 
@@ -82,13 +287,20 @@ export type RideCancellationWaiverReason =
   | 'FREE_WINDOW'
   | 'DRIVER_NOT_MOVED'
   | 'DRIVER_MOVING_AWAY'
+  | 'DRIVER_WRONG_WAY'
   | 'DRIVER_CANCEL'
+  | 'DRIVER_NO_SHOW'
   | 'PASS_FREE_CANCELLATION';
 
 export interface RideDriverMovementEvidence {
   tracked?: boolean;
   movedTowardPickup?: boolean;
   movingAway?: boolean;
+  wrongWay?: boolean;
+  headingDegrees?: number | null;
+  bearingToPickupDegrees?: number | null;
+  headingDeltaDegrees?: number | null;
+  speedKmh?: number | null;
   stationaryMinutes?: number;
   lastLocationAt?: Date | string | null;
   source?: string;
@@ -103,6 +315,7 @@ export interface RideDriverMovementEvidence {
 
 export interface RideCancellationRideSnapshot {
   status: string;
+  vehicleClass?: string;
   createdAt?: Date | string | null;
   assignedAt?: Date | string | null;
   arrivedPickupAt?: Date | string | null;
@@ -123,10 +336,14 @@ export interface EvaluateRideCancellationInput {
   ride: RideCancellationRideSnapshot;
   cancelledBy: RideCancellationActor;
   now?: Date;
-  policy?: RideCancellationPolicyLike | null;
+  policy?: RideCancellationPolicyLike | NormalizedRideCancellationPolicy | null;
   reasonCode?: string;
   driverMovement?: RideDriverMovementEvidence | null;
   requestLocation?: { lat?: number; lng?: number } | null;
+  /** Ops/system only: force the driver outcome (e.g. ops confirms driver no-show). */
+  forceOutcome?: 'customer' | 'driver';
+  /** True when ops cancels because the driver was a no-show. */
+  driverNoShow?: boolean;
 }
 
 export interface RideCancellationChargeBreakdown {
@@ -143,13 +360,18 @@ export interface RideCancellationEvidenceSnapshot {
   capturedAt: string;
   cancelledBy: RideCancellationActor;
   fromStatus: RideStatus;
+  vehicleClass: string | null;
   assignedAt: string | null;
   elapsedSinceAssignedMinutes: number;
   freeWindowMinutes: number;
   freeIfDriverNotMovedMinutes: number;
+  wrongWayWaiverEnabled: boolean;
+  wrongWayHeadingThresholdDegrees: number;
+  wrongWayMinSpeedKmh: number;
   driverMovement: Record<string, any>;
   pickupArrival: Record<string, any>;
   waiting: Record<string, any>;
+  appliedCustomerFee?: RideCancellationAppliedCustomerFee;
   requestLocation?: { lat: number; lng: number };
 }
 
@@ -164,6 +386,7 @@ export interface RideCancellationEvaluation {
   waived: boolean;
   waiverReason?: RideCancellationWaiverReason;
   policySnapshot: NormalizedRideCancellationPolicy;
+  appliedCustomerFee: RideCancellationAppliedCustomerFee;
   computedAt: string;
   reasonCode?: string;
   chargeBreakdown: RideCancellationChargeBreakdown;
@@ -202,6 +425,7 @@ function normalizeMovementEvidence(input: RideDriverMovementEvidence | null | un
       tracked: false,
       movedTowardPickup: false,
       movingAway: false,
+      wrongWay: false,
       stationaryMinutes: 0,
       sufficientEvidence: false,
       reason: 'NO_MOVEMENT_EVIDENCE',
@@ -212,9 +436,22 @@ function normalizeMovementEvidence(input: RideDriverMovementEvidence | null | un
     tracked: src.tracked === true,
     movedTowardPickup: src.movedTowardPickup === true,
     movingAway: src.movingAway === true,
+    wrongWay: src.wrongWay === true,
     stationaryMinutes: nonNegativeNumber(src.stationaryMinutes, 0),
     ...(lastLocationAt ? { lastLocationAt: lastLocationAt.toISOString() } : {}),
     ...(src.source ? { source: String(src.source) } : {}),
+    ...(src.headingDegrees !== undefined && src.headingDegrees !== null && Number.isFinite(Number(src.headingDegrees))
+      ? { headingDegrees: Number(src.headingDegrees) }
+      : {}),
+    ...(src.bearingToPickupDegrees !== undefined && src.bearingToPickupDegrees !== null && Number.isFinite(Number(src.bearingToPickupDegrees))
+      ? { bearingToPickupDegrees: Number(src.bearingToPickupDegrees) }
+      : {}),
+    ...(src.headingDeltaDegrees !== undefined && src.headingDeltaDegrees !== null && Number.isFinite(Number(src.headingDeltaDegrees))
+      ? { headingDeltaDegrees: Number(src.headingDeltaDegrees) }
+      : {}),
+    ...(src.speedKmh !== undefined && src.speedKmh !== null && Number.isFinite(Number(src.speedKmh))
+      ? { speedKmh: Math.max(0, Number(src.speedKmh)) }
+      : {}),
     ...(Number.isFinite(Number(src.baselineDistanceM)) ? { baselineDistanceM: Number(src.baselineDistanceM) } : {}),
     ...(Number.isFinite(Number(src.currentDistanceM)) ? { currentDistanceM: Number(src.currentDistanceM) } : {}),
     ...(Number.isFinite(Number(src.distanceDeltaM)) ? { distanceDeltaM: Number(src.distanceDeltaM) } : {}),
@@ -328,15 +565,25 @@ export function evaluateRideCancellation(
   const nowIso = now.toISOString();
   const policy = normalizeRideCancellationPolicy(input.policy ?? ride.cancellationPolicy ?? null);
   const actor = input.cancelledBy;
+  const vehicleClass = String(ride.vehicleClass ?? '').trim().toUpperCase() || null;
 
   let toStatus: 'cancelled_by_customer' | 'cancelled_by_driver' | null = null;
   if (actor === 'driver') {
     if (isValidRideTransition(fromStatus, 'cancelled_by_driver')) toStatus = 'cancelled_by_driver';
   } else if (actor === 'customer') {
-    if (isValidRideTransition(fromStatus, 'cancelled_by_customer')) toStatus = 'cancelled_by_customer';
+    if (input.forceOutcome === 'driver' && isValidRideTransition(fromStatus, 'cancelled_by_driver')) {
+      toStatus = 'cancelled_by_driver';
+    } else if (isValidRideTransition(fromStatus, 'cancelled_by_customer')) {
+      toStatus = 'cancelled_by_customer';
+    }
   } else {
-    if (isValidRideTransition(fromStatus, 'cancelled_by_customer')) toStatus = 'cancelled_by_customer';
-    else if (isValidRideTransition(fromStatus, 'cancelled_by_driver')) toStatus = 'cancelled_by_driver';
+    if (input.forceOutcome === 'driver' && isValidRideTransition(fromStatus, 'cancelled_by_driver')) {
+      toStatus = 'cancelled_by_driver';
+    } else if (isValidRideTransition(fromStatus, 'cancelled_by_customer')) {
+      toStatus = 'cancelled_by_customer';
+    } else if (isValidRideTransition(fromStatus, 'cancelled_by_driver')) {
+      toStatus = 'cancelled_by_driver';
+    }
   }
   if (!toStatus) {
     throw serviceFault(`Ride cannot be cancelled by ${actor} from status ${fromStatus}`, {
@@ -365,9 +612,16 @@ export function evaluateRideCancellation(
   let cancellationFeePaise = 0;
   let pickupChargePaise = 0;
   let waitingChargePaise = 0;
+  let appliedCustomerFee: RideCancellationAppliedCustomerFee = {
+    stage: 'none',
+    vehicleClass,
+    feePaise: 0,
+    source: 'none',
+  };
 
   if (toStatus === 'cancelled_by_driver') {
-    waiverReason = 'DRIVER_CANCEL';
+    waiverReason =
+      input.driverNoShow === true && input.forceOutcome === 'driver' ? 'DRIVER_NO_SHOW' : 'DRIVER_CANCEL';
   } else if (!hasDriverAssignment) {
     waiverReason = 'NO_DRIVER_ASSIGNED';
   } else {
@@ -378,6 +632,14 @@ export function evaluateRideCancellation(
     if (assignedAt && elapsedSinceAssignedMin <= policy.freeWindowMinutes) {
       waived = true;
       waiverReason = 'FREE_WINDOW';
+    } else if (
+      !arrivedAtPickup &&
+      policy.wrongWayWaiverEnabled &&
+      movement.wrongWay === true &&
+      movement.sufficientEvidence === true
+    ) {
+      waived = true;
+      waiverReason = 'DRIVER_WRONG_WAY';
     } else if (!arrivedAtPickup && movement.movingAway === true) {
       waived = true;
       waiverReason = 'DRIVER_MOVING_AWAY';
@@ -392,12 +654,21 @@ export function evaluateRideCancellation(
     } else {
       waived = false;
       if (arrivedAtPickup) {
-        // Pickup/no-show charge after arrival (prefer noShowFee; fallback to customerFee).
-        pickupChargePaise =
-          policy.noShowFeePaise > 0 ? policy.noShowFeePaise : policy.customerFeePaise;
+        // Pickup/no-show charge after arrival from the customer fee matrix.
+        const feeRule = resolveRideCancellationCustomerFee(policy, {
+          stage: 'arrived_pickup_no_show',
+          vehicleClass,
+        });
+        appliedCustomerFee = feeRule;
+        pickupChargePaise = feeRule.feePaise;
         waitingChargePaise = pickupVerified ? waitingEvidence.billablePaise : 0;
       } else {
-        cancellationFeePaise = policy.customerFeePaise;
+        const feeRule = resolveRideCancellationCustomerFee(policy, {
+          stage: 'after_assign_before_arrival',
+          vehicleClass,
+        });
+        appliedCustomerFee = feeRule;
+        cancellationFeePaise = feeRule.feePaise;
       }
     }
   }
@@ -427,15 +698,20 @@ export function evaluateRideCancellation(
     capturedAt: chargeComputedAt,
     cancelledBy: actor,
     fromStatus,
+    vehicleClass,
     assignedAt: assignedAt ? assignedAt.toISOString() : null,
     elapsedSinceAssignedMinutes: assignedAt
       ? roundedMinutes(Math.max(0, (now.getTime() - assignedAt.getTime()) / 60000))
       : 0,
     freeWindowMinutes: policy.freeWindowMinutes,
     freeIfDriverNotMovedMinutes: policy.freeIfDriverNotMovedMinutes,
+    wrongWayWaiverEnabled: policy.wrongWayWaiverEnabled,
+    wrongWayHeadingThresholdDegrees: policy.wrongWayHeadingThresholdDegrees,
+    wrongWayMinSpeedKmh: policy.wrongWayMinSpeedKmh,
     driverMovement: movement,
     pickupArrival: pickupEvidence,
     waiting: waitingEvidence.snapshot,
+    appliedCustomerFee,
     ...(input.requestLocation &&
     Number.isFinite(Number(input.requestLocation.lat)) &&
     Number.isFinite(Number(input.requestLocation.lng))
@@ -459,6 +735,7 @@ export function evaluateRideCancellation(
     waived,
     ...(waiverReason ? { waiverReason } : {}),
     policySnapshot: policy,
+    appliedCustomerFee,
     computedAt: nowIso,
     ...(input.reasonCode ? { reasonCode: String(input.reasonCode) } : {}),
     chargeBreakdown,
