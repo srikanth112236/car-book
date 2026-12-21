@@ -1,7 +1,7 @@
 # Local Rides Pilot Launch, Supply Readiness, UAT Sign-Off and Staged Ramp (Phase 8.8)
 
 Date: 21 Dec 2026
-Status: **LOCAL/STAGING PILOT TOOLING, SYNTHETIC WAVE 1 SEED, READINESS RULES, CONFIG-ONLY RAMP PLAN, TECHNICAL UAT EVIDENCE AND SIGN-OFF VERIFIER COMPLETE; REAL PILOT SUPPLY, HUMAN UAT SIGN-OFF AND EXTERNAL LAUNCH APPROVALS REMAIN OPEN.** No production supply, human approval, external security/legal/DPDP/finance/state clearance or live payment/provider evidence is fabricated or claimed.
+Status: **LOCAL/STAGING PILOT TOOLING, SYNTHETIC WAVE 1 SEED, READINESS RULES, CONFIG-ONLY RAMP PLAN, TECHNICAL UAT EVIDENCE, HUMAN UAT SIGN-OFF WORKFLOW TOOLING AND SIGN-OFF VERIFIER COMPLETE; REAL PILOT SUPPLY, ACTUAL HUMAN SIGN-OFFS AND EXTERNAL LAUNCH APPROVALS REMAIN OPEN.** No production supply, human approval, external security/legal/DPDP/finance/state clearance or live payment/provider evidence is fabricated or claimed.
 
 No new HTTP route, DTO, collection or index was added. `minimumSupply` gains one additive optional integer field `minVerifiedVehiclesPerPincode` (default 0; legacy zones without it fall back to `minRidersPerPincode` during pilot readiness). Contract remains **84 routes / 73 paths / 104 schemas / 33 global error codes**; manifest remains **24 collections / 98 indexes / 122 migration ops**.
 
@@ -142,17 +142,25 @@ node scripts/rides-pilot-uat.js --company=comp_demo_seed01 --zone-id=zone_hyd_an
 
 Output JSON contains `gate: 'RIDES-PILOT-UAT'`, `pilotId`, `checks`, `passed/failed`, `technicalOk`, `syntheticSupplyIncluded`, `liveSupplyReady`, and `technicalEvidenceHash` (SHA-256 of stable evidence payload). Evidence file: `backups/rides-pilot-uat-<timestamp>.json`.
 
-### Human sign-off verifier (`scripts/rides-pilot-uat-signoff.js`)
+### Human sign-off workflow (`scripts/rides-pilot-uat-packet.js`, `scripts/rides-pilot-uat-signoff-record.js`, `scripts/rides-pilot-uat-signoff.js`)
 
-Required roles: `owner`, `ops_lead`, `support_lead`, `finance`, `security_lead`. Each sign-off entry must have an allowed decision (`approved` or `approved_with_conditions`), real non-placeholder signer name/title, valid non-future `signedAt`, matching `technicalEvidenceHash`, and non-empty `conditions` if approved-with-conditions. Missing/rejected/stale-hash/placeholder/invalid entries fail closed; no sign-off is ever fabricated by code.
+Required roles: `owner`, `ops_lead`, `support_lead`, `finance`, `security_lead`. Each sign-off entry must have an allowed decision (`approved` or `approved_with_conditions`), real non-placeholder `signerName` and `signerTitle`, `signedAt` at/after technical evidence `generatedAt` and not future, matching `technicalEvidenceHash`, and non-empty `conditions` if approved-with-conditions. Signers must be distinct across roles; duplicate roles/signers, stale evidence older than 7 days, placeholders, rejections and missing roles fail closed. No sign-off is ever fabricated by code.
 
 ```powershell
+# 1) Generate blank review packet + role checklists from fresh technical evidence
+node scripts/rides-pilot-uat-packet.js --evidence=backups/rides-pilot-uat-<timestamp>.json --json
+# 2) Each real human records their own role (repeat for all 5; --replace only for revisions)
+node scripts/rides-pilot-uat-signoff-record.js --evidence=backups/rides-pilot-uat-<timestamp>.json \
+  --signoffs=backups/rides-pilot-uat-signoffs.json --role=ops_lead --decision=approved \
+  --signer-name="Real Name" --signer-title="Head of Operations" \
+  --confirm=reviewed-technical-evidence
+# 3) Verify all five roles
 node scripts/rides-pilot-uat-signoff.js \
   --evidence=backups/rides-pilot-uat-<timestamp>.json \
-  --signoffs=backups/rides-pilot-uat-signoffs.json
+  --signoffs=backups/rides-pilot-uat-signoffs.json --json
 ```
 
-Local file/declared sign-off verification only: it checks evidence hash binding and declared roles, not cryptographic identity or external legal authority. Write verification evidence under `backups/rides-pilot-uat-signoff-*.json`; exit 0 only when all five required roles are validly approved. Real human UAT sign-off remains OPEN until owners actually review/sign.
+Local file/declared sign-off verification only: it checks fresh evidence hash binding, field/role rules and distinct signers, not cryptographic identity or external legal authority. Full workflow/role checklists: `HUMAN-UAT-SIGNOFF.md`. Write packet/capture/verification evidence under `backups/rides-pilot-uat-*.json`; exit 0 only when all five required roles are validly approved on fresh evidence. Actual human UAT sign-off remains OPEN until real owners review/sign.
 
 ## 7. Local smoke evidence (scratch MongoDB, 21 Dec 2026)
 
@@ -181,7 +189,7 @@ These are local fixture/technical checks only; they are not real pilot supply, h
 |---|---|
 | Real anchor-zone supply (verified riders/vehicles per pincode) | Local seed is synthetic and marked; real onboarding/KYC/vehicle/document verification + fresh online heartbeats and pincode coverage must exist in the pilot environment |
 | Real pilot city/state legal/AVS/aggregator approval and permits | P8.7 security/legal gate + state approvals remain OPEN; default Hyderabad anchor is only a local fixture |
-| Human UAT sign-off | Required five roles must actually execute/review UAT and sign hash-bound evidence; local smoke generated missing-signoff evidence only |
+| Human UAT sign-off | Required five roles must actually execute/review technical UAT evidence and independently record hash-bound sign-offs; workflow tooling is complete (`HUMAN-UAT-SIGNOFF.md`), local smoke uses fixture signers only |
 | Production launchConfig/finance/GST/TDS/escrow/Route/insurance/DPDP/pen-test approvals | Existing Phase 4-8 external gates remain OPEN; no refs fabricated |
 | Real staging API/browser E2E, support window staffing, on-call/paging, rollback rehearsal, production WAF/metrics | Local CLI/rules/UAT evidence do not replace deployed staging/production checks |
 | Next-zone/tier real supply + staged ramp operations | Ramp plan/rules and `--activate-next` config path are local/staging tooling; real supply and approvals for each next zone/tier must be recorded before activation |

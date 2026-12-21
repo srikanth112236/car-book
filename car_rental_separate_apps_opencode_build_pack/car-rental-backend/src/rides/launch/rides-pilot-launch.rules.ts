@@ -104,6 +104,7 @@ export const RIDE_PILOT_UAT_REQUIRED_ROLES = [
 ] as const;
 
 export const RIDE_PILOT_UAT_ALLOWED_DECISIONS = ['approved', 'approved_with_conditions'] as const;
+export const RIDE_PILOT_UAT_EVIDENCE_MAX_AGE_DAYS = 7;
 
 export const RIDE_PILOT_UAT_PLACEHOLDER_RE =
   /^(?:pending|tbd|todo|test|placeholder|change[-_ ]?me|n\/?a|none|unsigned)$/i;
@@ -1382,11 +1383,71 @@ function signerTextValid(value: unknown): boolean {
   return !RIDE_PILOT_UAT_PLACEHOLDER_RE.test(text);
 }
 
+export interface RidePilotUatEvidenceEvaluation {
+  ok: boolean;
+  blockers: string[];
+  expectedTechnicalEvidenceHash: string | null;
+  generatedAt: string | null;
+  ageMs: number | null;
+  maxAgeDays: number;
+}
+
+export function evaluateRidePilotUatEvidence(
+  evidence: Record<string, any> | null | undefined,
+  now: Date = new Date(),
+  options: { maxAgeDays?: number } = {},
+): RidePilotUatEvidenceEvaluation {
+  const at = now instanceof Date && Number.isFinite(now.getTime()) ? now : new Date();
+  const maxAgeDays =
+    Number.isFinite(Number(options?.maxAgeDays)) && Number(options.maxAgeDays) > 0
+      ? Math.trunc(Number(options.maxAgeDays))
+      : RIDE_PILOT_UAT_EVIDENCE_MAX_AGE_DAYS;
+  const blockers: string[] = [];
+  if (!evidence || typeof evidence !== 'object') {
+    blockers.push('UAT_EVIDENCE_MISSING');
+    return {
+      ok: false,
+      blockers,
+      expectedTechnicalEvidenceHash: null,
+      generatedAt: null,
+      ageMs: null,
+      maxAgeDays,
+    };
+  }
+  const expectedHash = computeRidePilotUatEvidenceHash(evidence);
+  const generatedAt = parseDate(evidence.generatedAt);
+  const evidenceHashOk = clean(evidence.technicalEvidenceHash) === expectedHash;
+  if (clean(evidence.gate) !== 'RIDES-PILOT-UAT') blockers.push('UAT_EVIDENCE_GATE_INVALID');
+  if (evidence.technicalOk !== true || Math.trunc(Number(evidence.failed) || 0) > 0) {
+    blockers.push('UAT_TECHNICAL_FAILED');
+  }
+  if (Math.trunc(Number(evidence.passed) || 0) <= 0) blockers.push('UAT_NO_CHECKS_PASSED');
+  if (!generatedAt || generatedAt.getTime() > at.getTime() + 5 * 60 * 1000) {
+    blockers.push('UAT_EVIDENCE_TIMESTAMP_INVALID');
+  }
+  if (!clean(evidence.technicalEvidenceHash)) blockers.push('UAT_TECHNICAL_HASH_MISSING');
+  else if (!evidenceHashOk) blockers.push('UAT_TECHNICAL_HASH_MISMATCH');
+  const ageMs = generatedAt ? at.getTime() - generatedAt.getTime() : null;
+  if (generatedAt && ageMs !== null && ageMs > maxAgeDays * 86_400_000) {
+    blockers.push('UAT_EVIDENCE_STALE');
+  }
+  const unique = uniqueBlockers(blockers);
+  return {
+    ok: unique.length === 0,
+    blockers: unique,
+    expectedTechnicalEvidenceHash: expectedHash,
+    generatedAt: generatedAt ? generatedAt.toISOString() : null,
+    ageMs,
+    maxAgeDays,
+  };
+}
+
 export function evaluateRidePilotUatSignoff(
   input: {
     evidence?: Record<string, any> | null;
     signoffs?: unknown;
     requiredRoles?: readonly string[];
+    maxEvidenceAgeDays?: number;
   },
   now: Date = new Date(),
 ): RidePilotUatSignoffEvaluation {
@@ -1395,31 +1456,14 @@ export function evaluateRidePilotUatSignoff(
   const blockers: string[] = [];
   let expectedHash: string | null = null;
   let evidenceOk = false;
-  if (!evidence) {
-    blockers.push('UAT_EVIDENCE_MISSING');
-  } else {
-    expectedHash = computeRidePilotUatEvidenceHash(evidence);
-    const generatedAt = parseDate(evidence.generatedAt);
-    const evidenceHashOk = clean(evidence.technicalEvidenceHash) === expectedHash;
-    const technicalOk =
-      clean(evidence.gate) === 'RIDES-PILOT-UAT' &&
-      evidence.technicalOk === true &&
-      Math.trunc(Number(evidence.failed) || 0) === 0 &&
-      Math.trunc(Number(evidence.passed) || 0) > 0 &&
-      Boolean(generatedAt) &&
-      evidenceHashOk;
-    if (clean(evidence.gate) !== 'RIDES-PILOT-UAT') blockers.push('UAT_EVIDENCE_GATE_INVALID');
-    if (evidence.technicalOk !== true || Math.trunc(Number(evidence.failed) || 0) > 0) {
-      blockers.push('UAT_TECHNICAL_FAILED');
-    }
-    if (Math.trunc(Number(evidence.passed) || 0) <= 0) blockers.push('UAT_NO_CHECKS_PASSED');
-    if (!generatedAt || generatedAt.getTime() > now.getTime() + 5 * 60 * 1000) {
-      blockers.push('UAT_EVIDENCE_TIMESTAMP_INVALID');
-    }
-    if (!clean(evidence.technicalEvidenceHash)) blockers.push('UAT_TECHNICAL_HASH_MISSING');
-    else if (!evidenceHashOk) blockers.push('UAT_TECHNICAL_HASH_MISMATCH');
-    evidenceOk = technicalOk;
-  }
+  let evidenceGeneratedAt: Date | null = null;
+  const evidenceEval = evaluateRidePilotUatEvidence(evidence, now, {
+    maxAgeDays: input?.maxEvidenceAgeDays,
+  });
+  expectedHash = evidenceEval.expectedTechnicalEvidenceHash;
+  evidenceOk = evidenceEval.ok;
+  evidenceGeneratedAt = parseDate(evidenceEval.generatedAt);
+  blockers.push(...evidenceEval.blockers);
 
   const rawSignoffs = Array.isArray(input?.signoffs)
     ? input.signoffs
@@ -1444,8 +1488,10 @@ export function evaluateRidePilotUatSignoff(
   const rejectedRoles: string[] = [];
   const staleRoles: string[] = [];
   const missingRoles: string[] = [];
+  const signerRoles = new Map<string, string>();
   for (const role of requiredRoles) {
-    const rows = (byRole.get(role) ?? []).slice().sort((a, b) => {
+    const roleRows = byRole.get(role) ?? [];
+    const rows = roleRows.slice().sort((a, b) => {
       const at = parseDate(a.signedAt)?.getTime() ?? 0;
       const bt = parseDate(b.signedAt)?.getTime() ?? 0;
       return bt - at;
@@ -1457,6 +1503,10 @@ export function evaluateRidePilotUatSignoff(
       continue;
     }
     const issues: string[] = [];
+    if (roleRows.length > 1) {
+      issues.push('DUPLICATE_ROLE');
+      blockers.push(`UAT_SIGNOFF_DUPLICATE_ROLE:${role}`);
+    }
     const decision = clean(row.decision).toLowerCase() || null;
     const signerName = clean(row.signerName) || null;
     const signerTitle = clean(row.signerTitle) || null;
@@ -1476,10 +1526,26 @@ export function evaluateRidePilotUatSignoff(
     if (!signerTextValid(signerName)) {
       issues.push('SIGNER_INVALID');
       blockers.push(`UAT_SIGNOFF_SIGNER_INVALID:${role}`);
+    } else {
+      const normalizedSigner = signerName.toLowerCase();
+      const priorRole = signerRoles.get(normalizedSigner);
+      if (priorRole) {
+        issues.push('DUPLICATE_SIGNER');
+        blockers.push(`UAT_SIGNOFF_DUPLICATE_SIGNER:${role}:${priorRole}`);
+      } else {
+        signerRoles.set(normalizedSigner, role);
+      }
+    }
+    if (!signerTextValid(signerTitle)) {
+      issues.push('SIGNER_TITLE_INVALID');
+      blockers.push(`UAT_SIGNOFF_SIGNER_TITLE_INVALID:${role}`);
     }
     if (!signedAtDate || signedAtDate.getTime() > now.getTime() + 5 * 60 * 1000) {
       issues.push('SIGNED_AT_INVALID');
       blockers.push(`UAT_SIGNOFF_TIMESTAMP_INVALID:${role}`);
+    } else if (evidenceGeneratedAt && signedAtDate.getTime() < evidenceGeneratedAt.getTime()) {
+      issues.push('SIGNED_BEFORE_EVIDENCE');
+      blockers.push(`UAT_SIGNOFF_SIGNED_BEFORE_EVIDENCE:${role}`);
     }
     const hashMatches = Boolean(expectedHash) && clean(row.technicalEvidenceHash) === expectedHash;
     if (!hashMatches) {

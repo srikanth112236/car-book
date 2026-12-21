@@ -14,6 +14,10 @@
  *         "technicalEvidenceHash": "<64 hex>", "conditions": [] }
  *   ] }
  * Required roles: owner, ops_lead, support_lead, finance, security_lead.
+ * Enforces fresh evidence (<=7 days), signedAt >= evidence generatedAt,
+ * non-placeholder signer name/title, matching evidence hash, distinct signers
+ * across roles and conditions for conditional approvals. Never fabricates
+ * signatures/approvals. Full workflow: docs/rides/HUMAN-UAT-SIGNOFF.md.
  *
  * Usage:
  *   node scripts/rides-pilot-uat-signoff.js
@@ -36,7 +40,7 @@ function latestUatEvidence(dir) {
   if (!fs.existsSync(dir)) return null;
   const files = fs
     .readdirSync(dir)
-    .filter((name) => /^rides-pilot-uat-.*\.json$/i.test(name) && !/signoff/i.test(name))
+    .filter((name) => /^rides-pilot-uat-.*\.json$/i.test(name) && !/signoff|packet|capture|record|failed/i.test(name))
     .map((name) => path.join(dir, name))
     .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
   return files[0] || null;
