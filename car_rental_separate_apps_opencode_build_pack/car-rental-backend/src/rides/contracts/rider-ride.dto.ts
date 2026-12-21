@@ -209,6 +209,16 @@ export class RiderComplianceUpdateDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(10000) slabOverrideRateBps?: number;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() onlineOnlyOverride?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() clearOverrides?: boolean;
+  @ApiPropertyOptional({
+    type: Object,
+    description:
+      'Per-rider dues cap override in integer paise: { softPaise?, hardPaise? } (non-negative safe integers, softPaise <= hardPaise; replaces the previous override).',
+  })
+  @IsOptional() @IsObject() duesCaps?: Record<string, any>;
+  @ApiPropertyOptional({
+    description: 'Clear the rider dues cap override (restores vehicle-class default caps).',
+  })
+  @IsOptional() @IsBoolean() clearDuesCaps?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsDateString() cooldownUntil?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() clearCooldown?: boolean;
   @ApiProperty({ minLength: 5, maxLength: 500 })

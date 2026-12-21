@@ -38,7 +38,7 @@ const ADMIN = `${RIDES_API_PREFIX}/admin/rides`;
 const WEBHOOK = '/webhook/rides';
 
 /**
- * Canonical local rides API contract (Phase 0 lock, 83 operations after Phase 6.5).
+ * Canonical local rides API contract (Phase 0 lock, 84 operations after Phase 7.3).
  * Phase 1+ controllers must implement these paths/methods/auth/idempotency;
  * additive fields stay in v1, breaking changes require /v2.
  *
@@ -418,6 +418,12 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     operationId: 'ridesAdminRateCardUpdate', summary: 'Update rate card validity window (never mutate issued quotes)',
     requestDto: 'RideRateCardUpsertDto', responseDto: 'RideRateCardDto',
     successStatus: 200, idempotency: 'required',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/pass/config`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminPassConfigGet', summary: 'Get resolved WheelHouse Pass plan config (environment-managed, read-only)',
+    responseDto: 'RidePassAdminConfigDto', successStatus: 200, idempotency: 'none',
+    notes: 'rides.settlements.manage + RIDES_ENABLED; read-only resolved plan config from RIDE_PASS_* env (locked defaults + safe clamps), defaults, env key map, bounds and feature flag state. No admin write path in v1; existing pass snapshots keep their locked plan values.',
   },
   {
     method: 'GET', path: `${ADMIN}/live`, tag: 'rides-admin', auth: 'bearerAuth',

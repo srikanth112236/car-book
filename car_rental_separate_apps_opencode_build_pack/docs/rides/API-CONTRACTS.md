@@ -1,7 +1,7 @@
 # Local Rides API Contracts (Phase 0 lock)
 
 Date: 20 Dec 2026
-Status: **Phase 6.5 complete** - contract now 83 operations / 72 paths / 103 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
+Status: **Phase 7.3 complete** - contract now 84 operations / 73 paths / 104 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
 
 Sources of truth:
 
@@ -48,7 +48,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 
 ---
 
-## 3. Route inventory (83 operations / 72 paths)
+## 3. Route inventory (84 operations / 73 paths)
 
 ### Public (5)
 
@@ -118,7 +118,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | GET | `/api/v1/rider/rides/penalties` | none | Own driver penalties + appeal state (`applied -> appealed -> upheld|waived`; filters status/type, paged) | 
 | POST | `/api/v1/rider/rides/penalties/{id}/appeal` | required | File an appeal on an `applied` penalty within the zone policy appeal window (reason 10..500, optional evidenceRefs; 409 `PENALTY_APPEAL_*`; audited) |
 
-### Admin / ops (33)
+### Admin / ops (34)
 
 | Method | Path | Idempotency | Permission (proposed) |
 |---|---|---|---|
@@ -130,6 +130,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | POST | `/api/v1/admin/rides/rate-cards` | required | `rides.ratecards.manage` |
 | GET | `/api/v1/admin/rides/rate-cards/{id}` | none | `rides.ratecards.manage` |
 | PATCH | `/api/v1/admin/rides/rate-cards/{id}` | required | `rides.ratecards.manage` |
+| GET | `/api/v1/admin/rides/pass/config` | none | `rides.settlements.manage` — read-only environment-resolved `RidePassAdminConfigDto` (plan config/defaults/env keys/bounds/flag state; no admin write path v1) |
 | GET | `/api/v1/admin/rides/live` | none | `rides.ops.manage` |
 | GET | `/api/v1/admin/rides/settlements` | none | `rides.settlements.manage` |
 | GET | `/api/v1/admin/rides/settlements/exceptions` | none | `rides.settlements.manage` |
@@ -145,7 +146,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | GET | `/api/v1/admin/rides/disputes` | none | `rides.disputes.manage` |
 | PATCH | `/api/v1/admin/rides/disputes/{id}` | required | `rides.disputes.manage` |
 | GET | `/api/v1/admin/rides/riders/{riderId}/compliance` | none | `rides.compliance.manage` |
-| PATCH | `/api/v1/admin/rides/riders/{riderId}/compliance` | required | `rides.compliance.manage` |
+| PATCH | `/api/v1/admin/rides/riders/{riderId}/compliance` | required | `rides.compliance.manage` — supports `duesCaps?` per-rider override `{softPaise?, hardPaise?}` and `clearDuesCaps?` (Phase 7.3; audited) |
 | POST | `/api/v1/admin/rides/riders/{riderId}/ledger-adjustments` | required | `rides.compliance.manage` |
 | GET | `/api/v1/admin/rides/riders/{riderId}/linked-account` | none | `rides.compliance.manage` |
 | GET | `/api/v1/admin/rides/penalties` | none | `rides.compliance.manage` — tenant penalty/appeal queue (status/type/riderId/rideId filters, paged) |
@@ -169,18 +170,18 @@ Note: `{id}` detail route is last in the manifest so literal admin prefixes reso
 
 ## 4. Shared DTO classes and error catalogue (Phase 0.3)
 
-All 103 schemas referenced by the 83-operation manifest are real class-validator DTO classes registered in `RIDE_DTO_REGISTRY`; the OpenAPI document is generated from class-validator metadata (not a hand-written schema map). Validation is covered by `ride-dto-validation.spec.ts`.
+All 104 schemas referenced by the 84-operation manifest are real class-validator DTO classes registered in `RIDE_DTO_REGISTRY`; the OpenAPI document is generated from class-validator metadata (not a hand-written schema map). Validation is covered by `ride-dto-validation.spec.ts`.
 
 - `common.dto.ts`: `PageQueryDto`, `RideGeoPointDto`, `RideFareBreakdownDto`, `RideDriverSnapshotDto`, `RideActionAckDto`, `RideApiError`, `RideDynamicQrDto`, realtime/tracking envelopes (`RideRealtimeEnvelopeDto`, `RideTrackResumeQueryDto`, `RideTrackPollResponseDto`).
 - `ride.dto.ts`: serviceability, quote, create, `RideDto` (incl. Phase 6.5 `rating/ratedAt/ratingComment/ratingTags`), cancel/rate/dispute/share-link, masked safety (`RideChatMessageRequestDto`, `RideChatMessageDto`, `RideChatThreadDto`, `RideCallSessionRequestDto`, `RideCallSessionDto`, `RideSosRequestDto`, `RideSafetyEventDto`), preferences (`RidePreferencesDto`, `RidePreferencesUpdateDto`), payment order/status, `RidePaymentGuardrailsDto` / `RidePaymentModeAvailabilityDto` / `RidePaymentFailureGuidanceDto`, `RideReceiptDto` / `RideReceiptRefundDto`, pass status/subscribe, `RidePassPaymentOrderDto`, `RidePassReceiptDto`, track read model.
 - `rider-ride.dto.ts`: offer/decline/assignment, arrival, OTP verify, payment mode select, QR request, `RideCashCollectionConfirmDto` (optional note only; client amounts rejected), finance summary, ledger entry, compliance + update, ledger adjustment, linked account onboarding (`RiderLinkedAccountOnboardDto`) + masked status (`RiderLinkedAccountDto`), driver penalties (`RidePenaltyDto`, `RidePenaltyListQueryDto`, `RidePenaltyAppealDto`, `RidePenaltyResolveDto`), smooth-driver signals (`RideSmoothDriverSignalItemDto`, `RideSmoothDriverSignalRequestDto`, `RideSmoothDriverSignalAckDto`).
-- `admin-ride.dto.ts`: zone DTO/upsert (+ optional `launchConfig`), rate card DTO/query/upsert, live ops snapshot, settlement transfer/query/exception/reconcile, daily settlement report/query/exception/DTOs, provider-report + bank-credit import DTOs + CSV DTO, launch gate readiness DTO, manual payout batch create/response/item DTOs, ride detail (+ additive Phase 6.5 `safety`, `smoothDriverSignals`, `smoothDriverSummary`), SOS ops queue (`RideSosQueueQueryDto`, `RideSafetyEventUpdateDto`), reassign, webhook DTOs + ack.
+- `admin-ride.dto.ts`: zone DTO/upsert (+ optional `launchConfig`), rate card DTO/query/upsert, live ops snapshot, settlement transfer/query/exception/reconcile, daily settlement report/query/exception/DTOs, provider-report + bank-credit import DTOs + CSV DTO, launch gate readiness DTO, manual payout batch create/response/item DTOs, ride detail (+ additive Phase 6.5 `safety`, `smoothDriverSignals`, `smoothDriverSummary`), SOS ops queue (`RideSosQueueQueryDto`, `RideSafetyEventUpdateDto`), reassign, `RidePassAdminConfigDto` (Phase 7.3 read-only env-managed pass plan config view), webhook DTOs + ack.
 
 Validation rules exercised by tests: required nested objects (`IsDefined` + `ValidateNested`), enum membership from code constants, pincode `^[1-9][0-9]{5}$`, OTP `^[0-9]{4,6}$`, bounded page/limit, integer paise (`@IsInt`, non-negative for charges, signed for adjustments), bank account `^[0-9]{6,18}$`, IFSC `^[A-Za-z]{4}0[A-Za-z0-9]{6}$`, UPI `^[A-Za-z0-9._-]{2,80}@[A-Za-z0-9.-]{2,80}$`, unknown fields rejected with whitelist + forbidNonWhitelisted, webhook DTOs are open raw objects verified before parsing.
 
 Errors: 33 locked codes in `RIDE_ERROR_CODES` (`ride-domain.ts`) documented in `docs/rides/ERROR-CATALOGUE.md`; `RideApiError.code` validates against the code list and the catalogue doc is checked against code/status drift by the DTO validation spec.
 
-## 4.1 Core DTO shapes (see generated OpenAPI for all 103 schemas)
+## 4.1 Core DTO shapes (see generated OpenAPI for all 104 schemas)
 
 ### Quote
 
@@ -269,7 +270,7 @@ npx tsc --noEmit
 npx eslint "src/rides/**/*.ts" --quiet
 ```
 
-Expected: `Wrote 83 rides contract routes (72 paths, 103 schemas)`, tests pass, zero TS/ESLint errors.
+Expected: `Wrote 84 rides contract routes (73 paths, 104 schemas)`, tests pass, zero TS/ESLint errors.
 
 ## 7. Change process
 

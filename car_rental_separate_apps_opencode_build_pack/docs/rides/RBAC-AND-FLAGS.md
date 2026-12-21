@@ -78,7 +78,7 @@ Permissions registered in `ALL_PERMISSIONS` (exactly once each) and mapped to ro
 | `rides.ratecards.manage` | `/admin/rides/rate-cards` list/create/get/update |
 | `rides.ops.manage` | `/admin/rides/live`, `/admin/rides/{id}`, `/{id}/reassign`, `/{id}/cancel` |
 | `rides.compliance.manage` | `/admin/rides/riders/{riderId}/compliance` get/update, `/ledger-adjustments` |
-| `rides.settlements.manage` | `/admin/rides/settlements`, `/exceptions`, `/reconcile` |
+| `rides.settlements.manage` | `/admin/rides/settlements`, `/exceptions`, `/reconcile`, `/admin/rides/pass/config` (Phase 7.3 read-only env-managed pass config) |
 | `rides.disputes.manage` | `/admin/rides/disputes` list/resolve |
 
 Default system role grants (role seeds updated; run role sync on existing tenants to apply):

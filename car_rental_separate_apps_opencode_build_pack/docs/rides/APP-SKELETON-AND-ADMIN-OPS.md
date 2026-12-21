@@ -33,7 +33,9 @@ Staging integration steps:
 ## 3. Admin frontend skeleton (frontend)
 
 - `car-rental-frontend/src/features/rides-admin/api/rides-ops.api.ts`: `ridesOpsApi.live()`, `.getRide(id)`, `.reassign(id, input, idempotencyKey)`; helpers `isRideReassignableStatus`, `validateRideReassignInput`, `newRidesOpsIdempotencyKey`, `formatRideOpsDuration`, `formatRidePaise`.
-- `car-rental-frontend/src/features/rides-admin/pages/RidesLiveOpsPage.tsx`: route **`/admin/rides/ops`** (nav entry "Rides live ops", permission `rides.ops.manage` via `ROUTE_PERMISSIONS.ridesOpsLive`). Shows counts, active rides table (status/class/driver/pickup→drop/waiting), stale GPS badges, detail panel (timeline/offers/assignments/financial summary) and manual reassign form (optional target driver, reason, note) with Idempotency-Key and refresh.
+- `car-rental-frontend/src/features/rides-admin/pages/RidesLiveOpsPage.tsx`: route **`/admin/rides/ops`** (nav entry "Rides live ops", permission `rides.ops.manage` via `ROUTE_PERMISSIONS.ridesOpsLive`). Shows counts, active rides table (status/class/driver/pickup→drop/waiting), stale GPS badges, detail panel (timeline/offers/assignments/financial summary) and manual reassign form (optional target driver, reason, note) with Idempotency-Key and refresh. **Phase 7.3 upgrade:** SLA targets/breach column, map preview, fare/ledger detail, ops cancel, dues/cap override panel, config screens - see `docs/rides/ADMIN-OPS-CONSOLE.md`.
+
+Phase 7.3 addendum: `GET /admin/rides/:id` now populates `ledgerEntries` from `MobilityLedgerService.listRideEntries` (append-only ride entries; read failure stays additive `[]`); `RiderComplianceUpdateDto` adds `duesCaps`/`clearDuesCaps`; admin `GET /admin/rides/pass/config` exposes read-only env-resolved pass plan config. Contract now **84 routes / 73 paths / 104 schemas / 33 global error codes**.
 
 ## 4. Tests & verification (Phase 2.6)
 

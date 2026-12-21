@@ -486,6 +486,27 @@ export class RideReassignDto {
   @IsOptional() @IsString() @MaxLength(500) note?: string;
 }
 
+export class RidePassAdminConfigDto {
+  @ApiProperty({ enum: ['environment'] })
+  @IsString() @IsIn(['environment']) source: string;
+  @ApiProperty({ description: 'Always false: a read-only environment-managed configuration view' })
+  @IsBoolean() editable: boolean;
+  @ApiProperty({ description: 'Feature flag controlling pass purchase/renewal' })
+  @IsString() @MaxLength(64) featureFlag: string;
+  @ApiProperty() @IsBoolean() passEnabled: boolean;
+  @ApiProperty() @IsBoolean() ridesEnabled: boolean;
+  @ApiProperty({ type: Object, description: 'Resolved plan config (defaults + clamped RIDE_PASS_* env overrides)' })
+  @IsObject() plan: Record<string, any>;
+  @ApiProperty({ type: Object, description: 'Locked plan defaults' })
+  @IsObject() defaults: Record<string, any>;
+  @ApiProperty({ type: Object, description: 'Env key names mapped to plan fields' })
+  @IsObject() envKeys: Record<string, any>;
+  @ApiProperty({ type: Object, description: 'Safe clamp bounds for env overrides' })
+  @IsObject() bounds: Record<string, any>;
+  @ApiProperty({ maxLength: 500 })
+  @IsString() @MaxLength(500) disclosure: string;
+}
+
 // ---------------------------------------------------------------------------
 // Webhooks
 // ---------------------------------------------------------------------------

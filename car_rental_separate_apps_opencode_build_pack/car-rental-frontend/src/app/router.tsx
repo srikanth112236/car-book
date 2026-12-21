@@ -79,6 +79,21 @@ const RidesLaunchPage = lazy(() =>
     default: m.RidesLaunchPage,
   })),
 );
+const RidesZonesPage = lazy(() =>
+  import('@/features/rides-admin/pages/RidesZonesPage').then((m) => ({
+    default: m.RidesZonesPage,
+  })),
+);
+const RidesRateCardsPage = lazy(() =>
+  import('@/features/rides-admin/pages/RidesRateCardsPage').then((m) => ({
+    default: m.RidesRateCardsPage,
+  })),
+);
+const RidesPassConfigPage = lazy(() =>
+  import('@/features/rides-admin/pages/RidesPassConfigPage').then((m) => ({
+    default: m.RidesPassConfigPage,
+  })),
+);
 const DeliveryObservabilityPage = lazy(() =>
   import('@/features/delivery-admin/pages/DeliveryObservabilityPage').then((m) => ({
     default: m.DeliveryObservabilityPage,
@@ -1060,6 +1075,33 @@ export const router = createBrowserRouter(
           </RequirePermission>
         ),
         handle: { crumb: 'Rides launch gates' },
+      },
+      {
+        path: 'rides/zones',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.ridesZones}>
+            <RidesZonesPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Rides zones' },
+      },
+      {
+        path: 'rides/rate-cards',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.ridesRateCards}>
+            <RidesRateCardsPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Rides rate cards' },
+      },
+      {
+        path: 'rides/pass',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.ridesPassConfig}>
+            <RidesPassConfigPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Rides pass config' },
       },
       {
         path: 'delivery/observability',

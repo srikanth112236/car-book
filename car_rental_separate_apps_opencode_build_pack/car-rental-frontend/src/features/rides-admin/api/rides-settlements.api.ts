@@ -166,6 +166,35 @@ export interface RideBankCreditImportResult {
   totalAmountPaise: number;
 }
 
+export interface RideSettlementTransfer {
+  transferId: string;
+  rideId: string;
+  riderId: string;
+  paymentMode?: string;
+  grossChargePaise?: number;
+  commissionPaise?: number;
+  platformFeePaise?: number;
+  duesOffsetPaise?: number;
+  platformSharePaise?: number;
+  riderTransferPaise?: number;
+  settlementMode?: string;
+  payoutSpeed?: string;
+  payoutFeePaise?: number;
+  netPayoutPaise?: number;
+  status: string;
+  providerReference?: string;
+  createdAt?: string;
+}
+
+export interface RideSettlementTransferQuery {
+  status?: string;
+  riderId?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  limit?: number;
+}
+
 export interface RideSettlementExceptionQuery {
   date?: string;
   from?: string;
@@ -253,6 +282,19 @@ export function downloadRideSettlementCsv(
 }
 
 export const ridesSettlementsApi = {
+  transfers: (query: RideSettlementTransferQuery = {}) =>
+    api<RideSettlementTransfer[]>(
+      withQuery('/admin/rides/settlements', {
+        status: query.status,
+        riderId: query.riderId,
+        from: query.from,
+        to: query.to,
+        page: query.page !== undefined ? String(query.page) : undefined,
+        limit: query.limit !== undefined ? String(query.limit) : undefined,
+      }),
+    ),
+  transferExceptions: () =>
+    api<RideSettlementException[]>('/admin/rides/settlements/exceptions'),
   daily: (date?: string) =>
     api<RideSettlementDailyReport>(
       withQuery('/admin/rides/settlements/daily', { date }),

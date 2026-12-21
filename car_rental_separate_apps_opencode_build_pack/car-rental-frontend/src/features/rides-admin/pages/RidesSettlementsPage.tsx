@@ -10,6 +10,7 @@ import {
   ridesSettlementsApi,
   type RideSettlementDailyReport,
   type RideSettlementException,
+  type RideSettlementTransfer,
 } from '@/features/rides-admin/api/rides-settlements.api';
 import { PageHeader } from '@/shared/components/layout/PageHeader';
 import { Badge } from '@/shared/components/ui/Badge';
@@ -38,6 +39,8 @@ export function RidesSettlementsPage() {
   const [date, setDate] = useState<string>(() => currentIstReportDate());
   const [report, setReport] = useState<RideSettlementDailyReport | null>(null);
   const [queue, setQueue] = useState<RideSettlementException[]>([]);
+  const [transferQueue, setTransferQueue] = useState<RideSettlementException[]>([]);
+  const [transfers, setTransfers] = useState<RideSettlementTransfer[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -60,12 +63,16 @@ export function RidesSettlementsPage() {
     async (targetDate: string, showSpinner = true) => {
       if (showSpinner) setRefreshing(true);
       try {
-        const [nextReport, nextQueue] = await Promise.all([
+        const [nextReport, nextQueue, nextTransferQueue, nextTransfers] = await Promise.all([
           ridesSettlementsApi.daily(targetDate),
           ridesSettlementsApi.exceptions({ date: targetDate }),
+          ridesSettlementsApi.transferExceptions().catch(() => []),
+          ridesSettlementsApi.transfers({ limit: 100 }).catch(() => []),
         ]);
         setReport(nextReport);
         setQueue(nextQueue);
+        setTransferQueue(Array.isArray(nextTransferQueue) ? nextTransferQueue : []);
+        setTransfers(Array.isArray(nextTransfers) ? nextTransfers : []);
         setError(null);
       } catch (err) {
         setError(errorText(err));
@@ -317,6 +324,88 @@ export function RidesSettlementsPage() {
                         <td className="py-2 pr-3 text-right tabular-nums">{item.expectedPaise !== undefined ? formatRidePaise(item.expectedPaise) : '—'}</td>
                         <td className="py-2 pr-3 text-right tabular-nums">{item.actualPaise !== undefined ? formatRidePaise(item.actualPaise) : '—'}</td>
                         <td className="py-2 text-xs">{item.message}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+
+          <Card data-testid="rides-settlements-transfer-exceptions">
+            <CardTitle>Settlement exceptions dashboard - open transfer exceptions</CardTitle>
+            <CardDescription>
+              {transferQueue.length} transfer/ledger exception{transferQueue.length === 1 ? '' : 's'} from the settlement exception queue (tenant scoped, high severity first).
+            </CardDescription>
+            {transferQueue.length === 0 ? (
+              <p className="mt-2 text-sm text-ink-soft">No open transfer exceptions.</p>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="min-w-full text-left text-sm">
+                  <thead className="text-xs uppercase tracking-wide text-ink-mute">
+                    <tr>
+                      <th className="py-2 pr-3">Severity</th>
+                      <th className="py-2 pr-3">Type</th>
+                      <th className="py-2 pr-3">Transfer / ride</th>
+                      <th className="py-2 pr-3">Expected</th>
+                      <th className="py-2 pr-3">Actual</th>
+                      <th className="py-2">Message</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {transferQueue.map((item) => (
+                      <tr key={item.exceptionId} className="border-t border-line/60" data-testid="rides-settlements-transfer-exception-row">
+                        <td className="py-2 pr-3"><Badge tone={severityTone(item.severity)}>{item.severity ?? 'low'}</Badge></td>
+                        <td className="py-2 pr-3 font-mono text-xs">{item.type}</td>
+                        <td className="py-2 pr-3 text-xs">{item.transferId || item.rideId || 'n/a'}</td>
+                        <td className="py-2 pr-3 text-right tabular-nums">{item.expectedPaise !== undefined ? formatRidePaise(item.expectedPaise) : 'n/a'}</td>
+                        <td className="py-2 pr-3 text-right tabular-nums">{item.actualPaise !== undefined ? formatRidePaise(item.actualPaise) : 'n/a'}</td>
+                        <td className="py-2 text-xs">{item.message}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+
+          <Card data-testid="rides-settlements-transfers">
+            <CardTitle>Recent settlement transfers</CardTitle>
+            <CardDescription>
+              {transfers.length} transfer{transfers.length === 1 ? '' : 's'} (newest first, tenant scoped) - masked/no raw payment identifiers.
+            </CardDescription>
+            {transfers.length === 0 ? (
+              <p className="mt-2 text-sm text-ink-soft">No settlement transfers recorded yet.</p>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="min-w-full text-left text-xs">
+                  <thead className="uppercase tracking-wide text-ink-mute">
+                    <tr>
+                      <th className="py-2 pr-3">Transfer</th>
+                      <th className="py-2 pr-3">Ride</th>
+                      <th className="py-2 pr-3">Rider</th>
+                      <th className="py-2 pr-3">Status</th>
+                      <th className="py-2 pr-3">Mode / speed</th>
+                      <th className="py-2 pr-3 text-right">Rider transfer</th>
+                      <th className="py-2 pr-3 text-right">Net payout</th>
+                      <th className="py-2 pr-3 text-right">Fee</th>
+                      <th className="py-2 pr-3 text-right">Dues offset</th>
+                      <th className="py-2">Provider ref</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {transfers.map((transfer) => (
+                      <tr key={transfer.transferId} className="border-t border-line/60" data-testid="rides-settlements-transfer-row">
+                        <td className="py-2 pr-3 font-mono">{transfer.transferId}</td>
+                        <td className="py-2 pr-3 font-mono">{transfer.rideId}</td>
+                        <td className="py-2 pr-3 font-mono">{transfer.riderId}</td>
+                        <td className="py-2 pr-3"><Badge tone={transfer.status === 'paid' ? 'ok' : transfer.status === 'failed' ? 'danger' : 'warn'}>{transfer.status}</Badge></td>
+                        <td className="py-2 pr-3">{transfer.paymentMode ?? 'n/a'} / {transfer.payoutSpeed ?? transfer.settlementMode ?? 'n/a'}</td>
+                        <td className="py-2 pr-3 text-right tabular-nums">{formatRidePaise(transfer.riderTransferPaise)}</td>
+                        <td className="py-2 pr-3 text-right tabular-nums">{formatRidePaise(transfer.netPayoutPaise ?? transfer.riderTransferPaise)}</td>
+                        <td className="py-2 pr-3 text-right tabular-nums">{formatRidePaise(transfer.payoutFeePaise ?? 0)}</td>
+                        <td className="py-2 pr-3 text-right tabular-nums">{formatRidePaise(transfer.duesOffsetPaise ?? 0)}</td>
+                        <td className="py-2 font-mono">{transfer.providerReference || 'n/a'}</td>
                       </tr>
                     ))}
                   </tbody>

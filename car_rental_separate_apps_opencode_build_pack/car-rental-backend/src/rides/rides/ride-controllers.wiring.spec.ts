@@ -15,6 +15,7 @@ import { RideLedgerAdminController } from '../finance/ride-ledger-admin.controll
 import { RideLinkedAccountAdminController } from '../finance/ride-linked-account.admin.controller';
 import { RideSettlementAdminController } from '../finance/ride-settlement.admin.controller';
 import { RidePassController } from '../pass/ride-pass.controller';
+import { RidePassAdminController } from '../pass/ride-pass.admin.controller';
 import { RidePassModule } from '../pass/ride-pass.module';
 import { RidePenaltyRiderController } from '../penalties/ride-penalty.rider.controller';
 import { RidePenaltyAdminController } from '../penalties/ride-penalty.admin.controller';
@@ -72,6 +73,15 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RidePassController.prototype.subscribe).toBe('function');
     expect(typeof RidePassController.prototype.cancel).toBe('function');
     expect(RidePassModule).toBeDefined();
+
+    expect(Reflect.getMetadata(PATH_METADATA, RidePassAdminController)).toBe('admin/rides/pass');
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, RidePassAdminController)).toEqual([
+      'rides.settlements.manage',
+    ]);
+    expect(Reflect.getMetadata(RIDE_FEATURE_FLAG_KEY, RidePassAdminController)).toBe(
+      RIDES_FEATURE_FLAGS.ridesEnabled,
+    );
+    expect(typeof RidePassAdminController.prototype.config).toBe('function');
   });
 
   it('wires rider/admin driver penalty + appeal controllers with guards, permission and flag (Phase 6.3)', () => {

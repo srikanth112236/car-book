@@ -33,6 +33,19 @@ export interface RideLiveOpsResponse {
   staleLocationRiderIds: string[];
 }
 
+export interface RideOpsLedgerEntry {
+  entryId: string;
+  riderId?: string;
+  type?: string;
+  amountPaise?: number;
+  balanceAfterPaise?: number;
+  rideId?: string;
+  referenceType?: string;
+  referenceId?: string;
+  description?: string;
+  occurredAt?: string;
+}
+
 export interface RideDetailResponse {
   ride: Record<string, any>;
   financial?: Record<string, any>;
@@ -40,12 +53,21 @@ export interface RideDetailResponse {
   assignments?: Array<Record<string, any>>;
   timeline?: Array<Record<string, any>>;
   events?: Array<Record<string, any>>;
-  ledgerEntries?: Array<Record<string, any>>;
+  ledgerEntries?: RideOpsLedgerEntry[];
+  settlement?: Record<string, any>;
+  safety?: Record<string, any>;
+  smoothDriverSignals?: Array<Record<string, any>>;
+  smoothDriverSummary?: Record<string, any>;
 }
 
 export interface RideReassignInput {
   riderId?: string;
   reason: string;
+  note?: string;
+}
+
+export interface RideCancelInput {
+  reasonCode: string;
   note?: string;
 }
 
@@ -113,6 +135,13 @@ export const ridesOpsApi = {
 
   reassign: (rideId: string, input: RideReassignInput, idempotencyKey: string) =>
     api<Record<string, any>>(`/admin/rides/${encodeURIComponent(rideId)}/reassign`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: input,
+    }),
+
+  cancel: (rideId: string, input: RideCancelInput, idempotencyKey: string) =>
+    api<Record<string, any>>(`/admin/rides/${encodeURIComponent(rideId)}/cancel`, {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
       body: input,

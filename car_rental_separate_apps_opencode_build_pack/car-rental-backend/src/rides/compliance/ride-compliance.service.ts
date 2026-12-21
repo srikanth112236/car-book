@@ -337,7 +337,8 @@ export class RideComplianceService {
   /**
    * Admin PATCH /admin/rides/riders/:riderId/compliance.
    * Audited overrides: slab/abuse lock (15% + ONLINE_ONLY), explicit
-   * ONLINE_ONLY, clear overrides (returns to rolling policy), cooldown window.
+   * ONLINE_ONLY, clear overrides (returns to rolling policy), dues cap
+   * override (softPaise/hardPaise) and clear caps, cooldown window.
    */
   async updateRiderCompliance(
     user: AuthUser,
@@ -354,8 +355,12 @@ export class RideComplianceService {
     }
     const now = normalizeNowDate(options.now);
     const actorId = actorIdOf(user);
+    const hasCapsAction = dto.duesCaps !== undefined || dto.clearDuesCaps === true;
     const hasOverrideAction =
-      dto.clearOverrides === true || dto.slabOverrideRateBps !== undefined || dto.onlineOnlyOverride !== undefined;
+      dto.clearOverrides === true ||
+      dto.slabOverrideRateBps !== undefined ||
+      dto.onlineOnlyOverride !== undefined ||
+      hasCapsAction;
     const hasCooldownAction = dto.clearCooldown === true || dto.cooldownUntil !== undefined;
     if (!hasOverrideAction && !hasCooldownAction) {
       throw new BadRequestException('At least one compliance change is required');
@@ -363,8 +368,45 @@ export class RideComplianceService {
     if (dto.clearOverrides === true && (dto.slabOverrideRateBps !== undefined || dto.onlineOnlyOverride !== undefined)) {
       throw new BadRequestException('clearOverrides cannot be combined with override values');
     }
+    if (dto.clearDuesCaps === true && dto.duesCaps !== undefined) {
+      throw new BadRequestException('clearDuesCaps cannot be combined with duesCaps');
+    }
     if (dto.clearCooldown === true && dto.cooldownUntil !== undefined) {
       throw new BadRequestException('clearCooldown cannot be combined with cooldownUntil');
+    }
+
+    let normalizedDuesCaps: { softPaise?: number; hardPaise?: number } | null = null;
+    if (dto.duesCaps !== undefined) {
+      const rawCaps: any = dto.duesCaps;
+      if (!rawCaps || typeof rawCaps !== 'object' || Array.isArray(rawCaps)) {
+        throw new BadRequestException('duesCaps must be an object with softPaise and/or hardPaise');
+      }
+      const keys = Object.keys(rawCaps);
+      if (keys.some((key) => key !== 'softPaise' && key !== 'hardPaise')) {
+        throw new BadRequestException('duesCaps accepts only softPaise and hardPaise');
+      }
+      const rawSoft = rawCaps.softPaise;
+      const rawHard = rawCaps.hardPaise;
+      const hasSoft = rawSoft !== undefined && rawSoft !== null;
+      const hasHard = rawHard !== undefined && rawHard !== null;
+      if (!hasSoft && !hasHard) {
+        throw new BadRequestException('duesCaps requires softPaise and/or hardPaise');
+      }
+      const soft = hasSoft ? Number(rawSoft) : undefined;
+      const hard = hasHard ? Number(rawHard) : undefined;
+      if (hasSoft && (soft === undefined || !Number.isSafeInteger(soft) || soft < 0)) {
+        throw new BadRequestException('duesCaps.softPaise must be a non-negative integer paise amount');
+      }
+      if (hasHard && (hard === undefined || !Number.isSafeInteger(hard) || hard < 0)) {
+        throw new BadRequestException('duesCaps.hardPaise must be a non-negative integer paise amount');
+      }
+      if (soft !== undefined && hard !== undefined && soft > hard) {
+        throw new BadRequestException('duesCaps.softPaise must be less than or equal to duesCaps.hardPaise');
+      }
+      normalizedDuesCaps = {
+        ...(soft !== undefined ? { softPaise: soft } : {}),
+        ...(hard !== undefined ? { hardPaise: hard } : {}),
+      };
     }
 
     await this.assertRiderExists(companyId, riderId);
@@ -424,6 +466,12 @@ export class RideComplianceService {
       unset.overrideClearedAt = 1;
     }
 
+    if (dto.clearDuesCaps === true) {
+      unset.duesCaps = 1;
+    } else if (normalizedDuesCaps) {
+      set.duesCaps = normalizedDuesCaps;
+    }
+
     if (dto.clearCooldown === true) {
       unset.cooldownUntil = 1;
       unset.cooldownStartedAt = 1;
@@ -463,6 +511,7 @@ export class RideComplianceService {
         rollingPaymentPolicy: beforeDto.rollingPaymentPolicy,
         slabOverrideRateBps: beforeDto.slabOverrideRateBps ?? null,
         onlineOnlyOverride: beforeDto.onlineOnlyOverride,
+        duesCaps: beforeDto.duesCaps ?? null,
         cooldownUntil: beforeDto.cooldownUntil ?? null,
       },
       after: {
@@ -471,9 +520,11 @@ export class RideComplianceService {
         rollingPaymentPolicy: afterDto.rollingPaymentPolicy,
         slabOverrideRateBps: afterDto.slabOverrideRateBps ?? null,
         onlineOnlyOverride: afterDto.onlineOnlyOverride,
+        duesCaps: afterDto.duesCaps ?? null,
         cooldownUntil: afterDto.cooldownUntil ?? null,
         cooldownActive: afterDto.cooldownActive,
         clearedOverrides: dto.clearOverrides === true,
+        clearedDuesCaps: dto.clearDuesCaps === true,
         clearedCooldown: dto.clearCooldown === true,
         reason,
       },

@@ -8235,6 +8235,132 @@
         }
       }
     },
+    "/api/v1/admin/rides/pass/config": {
+      "get": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminPassConfigGet",
+        "summary": "Get resolved WheelHouse Pass plan config (environment-managed, read-only)",
+        "description": "rides.settlements.manage + RIDES_ENABLED; read-only resolved plan config from RIDE_PASS_* env (locked defaults + safe clamps), defaults, env key map, bounds and feature flag state. No admin write path in v1; existing pass snapshots keep their locked plan values.",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "none",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RidePassAdminConfigDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/rides/live": {
       "get": {
         "tags": [
@@ -15320,6 +15446,13 @@
           "clearOverrides": {
             "type": "boolean"
           },
+          "duesCaps": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "clearDuesCaps": {
+            "type": "boolean"
+          },
           "cooldownUntil": {
             "type": "string",
             "format": "date-time"
@@ -17275,6 +17408,63 @@
         },
         "required": [
           "reason"
+        ],
+        "additionalProperties": false
+      },
+      "RidePassAdminConfigDto": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "enum": [
+              "environment"
+            ],
+            "type": "string"
+          },
+          "editable": {
+            "type": "boolean"
+          },
+          "featureFlag": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "passEnabled": {
+            "type": "boolean"
+          },
+          "ridesEnabled": {
+            "type": "boolean"
+          },
+          "plan": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "defaults": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "envKeys": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "bounds": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "disclosure": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "source",
+          "editable",
+          "featureFlag",
+          "passEnabled",
+          "ridesEnabled",
+          "plan",
+          "defaults",
+          "envKeys",
+          "bounds",
+          "disclosure"
         ],
         "additionalProperties": false
       },

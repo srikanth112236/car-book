@@ -21,6 +21,13 @@ describe('rides admin settlement reconciliation API + helpers (Phase 5.5)', () =
   });
 
   it('calls daily report, exception queue and CSV endpoints with IST date query', async () => {
+    await ridesSettlementsApi.transfers({ status: 'failed', riderId: 'rider_1', page: 1, limit: 50 });
+    expect(apiMock).toHaveBeenLastCalledWith(
+      '/admin/rides/settlements?status=failed&riderId=rider_1&page=1&limit=50',
+    );
+    await ridesSettlementsApi.transferExceptions();
+    expect(apiMock).toHaveBeenLastCalledWith('/admin/rides/settlements/exceptions');
+
     await ridesSettlementsApi.daily('2026-12-21');
     expect(apiMock).toHaveBeenLastCalledWith('/admin/rides/settlements/daily?date=2026-12-21');
 

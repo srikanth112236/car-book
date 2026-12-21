@@ -423,6 +423,79 @@ describe('RideComplianceService rolling online ratio, overrides, cooldown (Phase
     expect(auditCalls(h, RIDE_COMPLIANCE_AUDIT_ACTIONS.updated)).toHaveLength(2);
   });
 
+  it('applies and clears audited per-rider dues cap override (soft/hard paise) with validation', async () => {
+    const h = buildHarness();
+    await h.riders.model.create({ riderId: 'rider_1', companyId: 'comp_a', status: 'active' });
+    const updated = await h.compliance.updateRiderCompliance(
+      USER,
+      'rider_1',
+      { duesCaps: { softPaise: 2000, hardPaise: 4000 }, reason: 'Temporary dues cap review' },
+      { now: NOW },
+    );
+    expect(updated.duesCaps).toEqual({ softPaise: 2000, hardPaise: 4000 });
+    expect(h.states.rows[0].duesCaps).toEqual({ softPaise: 2000, hardPaise: 4000 });
+    const read = await h.compliance.getRiderCompliance(USER, 'rider_1', { now: NOW });
+    expect(read.duesCaps).toEqual({ softPaise: 2000, hardPaise: 4000 });
+    const updatedAudit = auditCalls(h, RIDE_COMPLIANCE_AUDIT_ACTIONS.updated);
+    expect(updatedAudit).toHaveLength(1);
+    expect(updatedAudit[0][0]).toMatchObject({
+      before: { duesCaps: null },
+      after: { duesCaps: { softPaise: 2000, hardPaise: 4000 }, clearedDuesCaps: false },
+    });
+
+    // The override feeds the shared compliance gate (soft warning, then hard cap block).
+    expect(
+      evaluateRideCompliancePolicy({
+        vehicleClass: 'BIKE',
+        paymentMode: 'cash',
+        compliance: { ...read, caps: read.duesCaps, duesPaise: 3000 },
+        now: NOW,
+      }).warnings,
+    ).toEqual([expect.stringContaining('soft cap 2000 paise')]);
+    expect(
+      evaluateRideCompliancePolicy({
+        vehicleClass: 'BIKE',
+        paymentMode: 'cash',
+        compliance: { ...read, caps: read.duesCaps, duesPaise: 4500 },
+        now: NOW,
+      }).blockers.map((blocker) => blocker.code),
+    ).toContain('DUES_HARD_CAP_EXCEEDED');
+
+    const partial = await h.compliance.updateRiderCompliance(
+      USER,
+      'rider_1',
+      { duesCaps: { hardPaise: 5000 }, reason: 'Raise hard cap only' },
+      { now: NOW },
+    );
+    expect(partial.duesCaps).toEqual({ hardPaise: 5000 });
+
+    const cleared = await h.compliance.updateRiderCompliance(
+      USER,
+      'rider_1',
+      { clearDuesCaps: true, reason: 'Restore class default caps' },
+      { now: NOW },
+    );
+    expect(cleared.duesCaps).toBeUndefined();
+    expect(h.states.rows[0].duesCaps).toBeUndefined();
+
+    const invalidCases: Array<Record<string, any>> = [
+      { reason: 'No action given' },
+      { clearDuesCaps: true, duesCaps: { softPaise: 1000 }, reason: 'Conflict clear caps' },
+      { duesCaps: {}, reason: 'Empty caps object' },
+      { duesCaps: { softPaise: 1000, hardPaise: 500 }, reason: 'Soft above hard' },
+      { duesCaps: { softPaise: -1 }, reason: 'Negative soft cap' },
+      { duesCaps: { hardPaise: 10.5 }, reason: 'Float hard cap' },
+      { duesCaps: { softPaise: 1000, extra: 5 }, reason: 'Unknown cap field' },
+      { duesCaps: 'not-an-object', reason: 'Caps must be object' },
+    ];
+    for (const dto of invalidCases) {
+      await expect(
+        h.compliance.updateRiderCompliance(USER, 'rider_1', dto, { now: NOW }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    }
+    expect(auditCalls(h, RIDE_COMPLIANCE_AUDIT_ACTIONS.updated)).toHaveLength(3);
+  });
+
   it('locks completion commission to the compliance slab override and updates compliance state after completions', async () => {
     const h = buildHarness();
     await h.riders.model.create({ riderId: 'rider_1', companyId: 'comp_a', status: 'active' });

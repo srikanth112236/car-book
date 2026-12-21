@@ -76,7 +76,9 @@ function rideDoc(overrides: Record<string, any> = {}) {
   };
 }
 
-function buildHarness(options: { seedOld?: boolean; rideOverrides?: Record<string, any> } = {}) {
+function buildHarness(
+  options: { seedOld?: boolean; rideOverrides?: Record<string, any>; ledger?: any } = {},
+) {
   const rides = createInMemoryModel({ name: 'rides', unique: [{ fields: ['rideId'] }] });
   const assignments = createInMemoryModel({
     name: 'ride_assignments',
@@ -106,6 +108,8 @@ function buildHarness(options: { seedOld?: boolean; rideOverrides?: Record<strin
     availabilities.model,
     vehicles.model,
     audit as any,
+    undefined,
+    options.ledger,
   );
   return { service, rides, assignments, offers, riders, availabilities, vehicles, audit, dispatch };
 }
@@ -564,6 +568,63 @@ describe('RideOpsService manual reassign (Phase 2.4)', () => {
     await expect(
       h.service.getRideDetail({ ...USER, companyId: 'comp_b' }, 'rd_1'),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('populates ride detail ledger entries from the append-only ride ledger', async () => {
+    const listRideEntries = jest.fn(async () => [
+      {
+        entryId: 'le_ride_1',
+        riderId: 'rider_old',
+        type: 'ride_fare',
+        amountPaise: 6600,
+        rideId: 'rd_1',
+        referenceType: 'ride_completion',
+        referenceId: 'rd_1',
+        description: 'Fare credit',
+        occurredAt: NOW.toISOString(),
+      },
+      {
+        entryId: 'le_ride_2',
+        riderId: 'rider_old',
+        type: 'commission',
+        amountPaise: -990,
+        rideId: 'rd_1',
+        referenceType: 'ride_completion',
+        referenceId: 'rd_1',
+        description: 'Commission debit',
+        occurredAt: NOW.toISOString(),
+      },
+    ]);
+    const h = buildHarness({ ledger: { listRideEntries } });
+    await seedCommon(h);
+    const detail = await h.service.getRideDetail(USER, 'rd_1', { now: NOW });
+    expect(listRideEntries).toHaveBeenCalledWith('comp_a', 'rd_1');
+    expect(detail.ledgerEntries).toEqual([
+      expect.objectContaining({
+        entryId: 'le_ride_1',
+        riderId: 'rider_old',
+        type: 'ride_fare',
+        amountPaise: 6600,
+        rideId: 'rd_1',
+        description: 'Fare credit',
+      }),
+      expect.objectContaining({
+        entryId: 'le_ride_2',
+        type: 'commission',
+        amountPaise: -990,
+      }),
+    ]);
+
+    const failing = buildHarness({
+      ledger: {
+        listRideEntries: jest.fn(async () => {
+          throw new Error('ledger unavailable');
+        }),
+      },
+    });
+    await seedCommon(failing);
+    const fallback = await failing.service.getRideDetail(USER, 'rd_1', { now: NOW });
+    expect(fallback.ledgerEntries).toEqual([]);
   });
 
   it('validates tenant/status/reason and target driver eligibility', async () => {

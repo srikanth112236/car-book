@@ -114,6 +114,7 @@ export function expectedRidePermissionForRoute(
   const path = route.path;
   if (path.includes('/zones')) return 'rides.zones.manage';
   if (path.includes('/rate-cards')) return 'rides.ratecards.manage';
+  if (path.includes('/pass/config')) return 'rides.settlements.manage';
   if (path.includes('/settlements')) return 'rides.settlements.manage';
   if (path.includes('/disputes')) return 'rides.disputes.manage';
   if (path.includes('/sos')) return 'rides.ops.manage';

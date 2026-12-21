@@ -26,6 +26,8 @@ import { toRideDto } from './ride-view';
 import { buildRideTransitionSet, planRideTransition } from './ride-state';
 import { evaluateRideWaitingCharge, extractRideGeoPoint } from '../trip/ride-trip.rules';
 import { RideSettlementTransferService } from '../finance/ride-settlement-transfer.service';
+import { MobilityLedgerService } from '../finance/mobility-ledger.service';
+import { toRiderLedgerEntryDto } from '../finance/ride-finance-summary.service';
 import { Ride, type RideDocument } from './schemas/ride.schema';
 import {
   asDate,
@@ -105,6 +107,7 @@ export class RideOpsService {
     @Optional() @InjectModel(RiderVehicle.name) private readonly vehicles?: Model<any>,
     @Optional() private readonly audit?: AuditLogService,
     @Optional() private readonly settlement?: RideSettlementTransferService,
+    @Optional() private readonly ledger?: MobilityLedgerService,
   ) {}
 
   private async writeAudit(entry: any): Promise<void> {
@@ -505,6 +508,15 @@ export class RideOpsService {
         /* settlement read is additive; ride detail still succeeds */
       }
     }
+    let ledgerEntries: Record<string, any>[] = [];
+    if (this.ledger) {
+      try {
+        const rows = await this.ledger.listRideEntries(companyId, rideId);
+        ledgerEntries = (rows ?? []).map((entry) => toRiderLedgerEntryDto(entry));
+      } catch {
+        /* ledger read is additive; ride detail still succeeds */
+      }
+    }
     return {
       ride: toRideDto(ride),
       financial,
@@ -512,7 +524,7 @@ export class RideOpsService {
       assignments,
       timeline: Array.isArray(ride.timeline) ? ride.timeline : [],
       events: Array.isArray(ride.events) ? ride.events : [],
-      ledgerEntries: [],
+      ledgerEntries,
       ...(ride.safety && typeof ride.safety === 'object' ? { safety: ride.safety } : {}),
       ...(Array.isArray(ride.smoothDriverSignals)
         ? { smoothDriverSignals: ride.smoothDriverSignals }

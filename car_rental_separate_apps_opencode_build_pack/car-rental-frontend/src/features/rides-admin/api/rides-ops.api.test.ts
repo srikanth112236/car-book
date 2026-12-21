@@ -40,6 +40,13 @@ describe('rides admin live ops API + helpers (Phase 2.6)', () => {
       headers: { 'Idempotency-Key': key },
       body: { riderId: 'rider_new', reason: 'Driver stalled', note: 'Ops approved' },
     });
+
+    await ridesOpsApi.cancel('rd_1', { reasonCode: 'driver_no_show', note: 'Not reachable' }, 'rides-cancel-key-1');
+    expect(apiMock).toHaveBeenLastCalledWith('/admin/rides/rd_1/cancel', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'rides-cancel-key-1' },
+      body: { reasonCode: 'driver_no_show', note: 'Not reachable' },
+    });
   });
 
   it('validates reassign input and statuses matching the backend contract', () => {

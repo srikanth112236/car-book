@@ -3,6 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { RideFinanceModule } from '../finance/ride-finance.module';
 import { RideIdempotencyModule } from '../idempotency/ride-idempotency.module';
 import { RidePassController } from './ride-pass.controller';
+import { RidePassAdminController } from './ride-pass.admin.controller';
 import { RidePassEntitlementService } from './ride-pass-entitlement.service';
 import { RidePassService } from './ride-pass.service';
 import { CustomerPass, CustomerPassSchema } from './schemas/customer-pass.schema';
@@ -22,7 +23,7 @@ import { CustomerPassUsage, CustomerPassUsageSchema } from './schemas/customer-p
       { name: CustomerPassUsage.name, schema: CustomerPassUsageSchema },
     ]),
   ],
-  controllers: [RidePassController],
+  controllers: [RidePassController, RidePassAdminController],
   providers: [RidePassService, RidePassEntitlementService],
   exports: [RidePassService, RidePassEntitlementService, MongooseModule],
 })
