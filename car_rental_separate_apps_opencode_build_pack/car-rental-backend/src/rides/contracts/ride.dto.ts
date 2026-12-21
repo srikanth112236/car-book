@@ -280,6 +280,116 @@ export class RidePaymentOrderDto {
   @ApiPropertyOptional() @IsOptional() @IsObject() checkout?: Record<string, any>;
 }
 
+export class RidePaymentGuardrailsDto {
+  @ApiProperty({ enum: ['disabled'], description: 'Tips are never prompted before/after drop.' })
+  @IsString() @IsIn(['disabled']) tipPromptPolicy: string;
+  @ApiProperty({ description: 'Always false: no advance tip prompts.' })
+  @IsBoolean() advanceTipPrompts: boolean;
+  @ApiProperty({ description: 'Always false: no post-booking fee prompts.' })
+  @IsBoolean() postBookingFeePrompts: boolean;
+  @ApiProperty({ description: 'Always false: no mid-checkout price changes.' })
+  @IsBoolean() midCheckoutPriceChanges: boolean;
+  @ApiProperty({ description: 'True when an immutable locked fare snapshot exists at start.' })
+  @IsBoolean() fareLockedAtStart: boolean;
+  @ApiProperty({ description: 'True when the exact locked fare is shown at end/drop.' })
+  @IsBoolean() fareLockedAtEnd: boolean;
+  @ApiProperty() @IsBoolean() showExactLockedFare: boolean;
+  @ApiProperty({ maxLength: 500 })
+  @IsString() @MaxLength(500) personalQrWarning: string;
+  @ApiProperty({ maxLength: 500 })
+  @IsString() @MaxLength(500) policyCopy: string;
+}
+
+export class RidePaymentModeAvailabilityDto {
+  @ApiProperty({ enum: [...RIDE_PAYMENT_MODES] })
+  @IsString() @IsIn([...RIDE_PAYMENT_MODES]) mode: string;
+  @ApiProperty() @IsBoolean() available: boolean;
+  @ApiPropertyOptional({ maxLength: 100 })
+  @IsOptional() @IsString() @MaxLength(100) reasonCode?: string;
+  @ApiProperty({ maxLength: 120 })
+  @IsString() @MaxLength(120) label: string;
+}
+
+export class RidePaymentFailureGuidanceDto {
+  @ApiProperty() @IsBoolean() failed: boolean;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) failedAttempts: number;
+  @ApiProperty() @IsBoolean() retryAllowed: boolean;
+  @ApiProperty() @IsBoolean() changeModeAllowed: boolean;
+  @ApiProperty({ enum: ['retry', 'change_mode'], isArray: true })
+  @IsArray() @IsIn(['retry', 'change_mode'], { each: true }) recommendedActions: string[];
+  @ApiPropertyOptional({ maxLength: 300 })
+  @IsOptional() @IsString() @MaxLength(300) lastFailureReason?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() lastFailedAt?: string;
+  @ApiProperty({ maxLength: 500 })
+  @IsString() @MaxLength(500) message: string;
+}
+
+export class RideReceiptRefundDto {
+  @ApiProperty() @IsString() refundId: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) amountPaise: number;
+  @ApiProperty({ maxLength: 80 }) @IsString() @MaxLength(80) status: string;
+  @ApiPropertyOptional({ maxLength: 40 })
+  @IsOptional() @IsString() @MaxLength(40) providerRefundStatus?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() processedAt?: string;
+}
+
+export class RideReceiptDto {
+  @ApiProperty() @IsString() receiptId: string;
+  @ApiProperty({ enum: ['ride'] }) @IsString() @IsIn(['ride']) kind: string;
+  @ApiProperty() @IsString() rideId: string;
+  @ApiProperty() @IsDateString() issuedAt: string;
+  @ApiProperty({ enum: [...RIDE_STATUSES] })
+  @IsString() @IsIn([...RIDE_STATUSES]) rideStatus: string;
+  @ApiProperty({ enum: [...RIDE_PAYMENT_STATUSES] })
+  @IsString() @IsIn([...RIDE_PAYMENT_STATUSES]) paymentStatus: string;
+  @ApiPropertyOptional({ enum: [...RIDE_PAYMENT_MODES] })
+  @IsOptional() @IsString() @IsIn([...RIDE_PAYMENT_MODES]) mode?: string;
+  @ApiProperty({ enum: ['INR'] }) @IsString() @IsIn(['INR']) currency: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) totalChargePaise: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) amountPaidPaise: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) amountDuePaise: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) lockedFarePaise?: number;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() paidAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(200) paymentReference?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(128) paymentId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) provider?: string;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() live?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() devMode?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) disclosure?: string;
+  @ApiProperty({ description: 'Always 0: no tips are added to the locked fare.' })
+  @Type(() => Number) @IsInt() @Min(0) tipPaise: number;
+  @ApiProperty({ description: 'Always false: no tip prompts.' })
+  @IsBoolean() tipPrompted: boolean;
+  @ApiProperty({ maxLength: 500 })
+  @IsString() @MaxLength(500) personalQrWarning: string;
+  @ApiProperty({ type: RidePaymentGuardrailsDto })
+  @ValidateNested() @Type(() => RidePaymentGuardrailsDto) guardrails: RidePaymentGuardrailsDto;
+  @ApiPropertyOptional() @IsOptional() @IsObject() fareBreakdown?: Record<string, any>;
+  @ApiPropertyOptional({ type: RideReceiptRefundDto })
+  @IsOptional() @ValidateNested() @Type(() => RideReceiptRefundDto) refund?: RideReceiptRefundDto;
+}
+
+export class RidePassReceiptDto {
+  @ApiProperty() @IsString() receiptId: string;
+  @ApiProperty({ enum: ['pass'] }) @IsString() @IsIn(['pass']) kind: string;
+  @ApiProperty() @IsString() @MaxLength(64) planId: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) amountPaise: number;
+  @ApiProperty({ enum: ['INR'] }) @IsString() @IsIn(['INR']) currency: string;
+  @ApiProperty() @IsDateString() periodStart: string;
+  @ApiProperty() @IsDateString() periodEnd: string;
+  @ApiProperty({ enum: ['paid', 'pending', 'failed', 'refunded'] })
+  @IsString() @IsIn(['paid', 'pending', 'failed', 'refunded']) status: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(200) paymentReference?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) provider?: string;
+  @ApiProperty() @IsBoolean() live: boolean;
+  @ApiProperty() @IsBoolean() devMode: boolean;
+  @ApiProperty({ maxLength: 500 })
+  @IsString() @MaxLength(500) disclosure: string;
+  @ApiProperty({ description: 'Always 0: no tips are added to the pass price.' })
+  @Type(() => Number) @IsInt() @Min(0) tipPaise: number;
+  @ApiProperty() @IsDateString() issuedAt: string;
+}
+
 export class RidePaymentStatusDto {
   @ApiProperty() @IsString() rideId: string;
   @ApiPropertyOptional({ enum: [...RIDE_PAYMENT_MODES] })
@@ -314,6 +424,23 @@ export class RidePaymentStatusDto {
     description: 'Alias of pollIntervalMs for clients that poll as a fallback to chime/realtime pushes.',
   })
   @IsOptional() @Type(() => Number) @IsInt() @Min(500) @Max(10000) pollAfterMs?: number;
+  @ApiPropertyOptional({
+    type: RidePaymentGuardrailsDto,
+    description: 'No-tip/no-hidden-fee/no-mid-checkout-change guardrails and exact locked fare flags.',
+  })
+  @IsOptional() @ValidateNested() @Type(() => RidePaymentGuardrailsDto) guardrails?: RidePaymentGuardrailsDto;
+  @ApiPropertyOptional({
+    type: [RidePaymentModeAvailabilityDto],
+    description: 'Per-mode availability derived only from zone config + real provider/flag configuration.',
+  })
+  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => RidePaymentModeAvailabilityDto)
+  paymentModeAvailability?: RidePaymentModeAvailabilityDto[];
+  @ApiPropertyOptional({
+    type: RidePaymentFailureGuidanceDto,
+    description: 'Retry/change-mode guidance derived from the verified-webhook failure snapshot.',
+  })
+  @IsOptional() @ValidateNested() @Type(() => RidePaymentFailureGuidanceDto)
+  failureGuidance?: RidePaymentFailureGuidanceDto;
 }
 
 // ---------------------------------------------------------------------------
@@ -332,6 +459,8 @@ export class RidePassStatusDto {
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) freeCancellationsUsed?: number;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) freeCancellationsLimit?: number;
   @ApiPropertyOptional() @IsOptional() @IsObject() entitlements?: Record<string, any>;
+  @ApiPropertyOptional({ type: RidePassReceiptDto })
+  @IsOptional() @ValidateNested() @Type(() => RidePassReceiptDto) latestReceipt?: RidePassReceiptDto;
 }
 
 export class RidePassSubscribeRequestDto {

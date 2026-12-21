@@ -1,7 +1,7 @@
 # Local Rides API Contracts (Phase 0 lock)
 
 Date: 20 Dec 2026
-Status: **Phase 4.4 complete** - contract now 53 operations / 47 paths / 58 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
+Status: **Phase 4.5 complete** - contract now 54 operations / 48 paths / 64 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
 
 Sources of truth:
 
@@ -48,7 +48,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 
 ---
 
-## 3. Route inventory (53 operations / 47 paths)
+## 3. Route inventory (54 operations / 48 paths)
 
 ### Public (5)
 
@@ -60,7 +60,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | GET | `/api/v1/public/rides/track/{token}/stream` | SSE live stream with `?lastSeq=` replay |
 | GET | `/api/v1/public/rides/track/{token}/events` | Poll/resume events after `lastSeq` |
 
-### Customer portal rides (9)
+### Customer portal rides (10)
 
 | Method | Path | Idempotency | Purpose |
 |---|---|---|---|
@@ -72,7 +72,8 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | POST | `/api/v1/portal/rides/{id}/dispute` | required | Open dispute |
 | POST | `/api/v1/portal/rides/{id}/share-link` | required | Expiring live share link |
 | POST | `/api/v1/portal/rides/{id}/payment/order` | required | Create online payment order/intent for locked charge (end-of-ride or `prepaid:true`; amount always server-side, client amount fields rejected) |
-| GET | `/api/v1/portal/rides/{id}/payment` | none | Payment status / receipt reference |
+| GET | `/api/v1/portal/rides/{id}/payment` | none | Payment status / receipt reference (includes UX guardrails, zone-derived mode availability, failure retry/change-mode guidance) |
+| GET | `/api/v1/portal/rides/{id}/receipt` | none | Deterministic customer ride receipt (locked fare, payment/refund facts, no tips, provider disclosure) |
 
 ### Customer WheelHouse Pass (3)
 
@@ -139,18 +140,18 @@ Note: `{id}` detail route is last in the manifest so literal admin prefixes reso
 
 ## 4. Shared DTO classes and error catalogue (Phase 0.3)
 
-All 58 schemas referenced by the 53-operation manifest are real class-validator DTO classes registered in `RIDE_DTO_REGISTRY`; the OpenAPI document is generated from class-validator metadata (not a hand-written schema map). Validation is covered by `ride-dto-validation.spec.ts`.
+All 64 schemas referenced by the 54-operation manifest are real class-validator DTO classes registered in `RIDE_DTO_REGISTRY`; the OpenAPI document is generated from class-validator metadata (not a hand-written schema map). Validation is covered by `ride-dto-validation.spec.ts`.
 
 - `common.dto.ts`: `PageQueryDto`, `RideGeoPointDto`, `RideFareBreakdownDto`, `RideDriverSnapshotDto`, `RideActionAckDto`, `RideApiError`, `RideDynamicQrDto`, realtime/tracking envelopes (`RideRealtimeEnvelopeDto`, `RideTrackResumeQueryDto`, `RideTrackPollResponseDto`).
-- `ride.dto.ts`: serviceability, quote, create, `RideDto`, cancel/rate/dispute/share-link, payment order/status, pass status/subscribe, track read model.
+- `ride.dto.ts`: serviceability, quote, create, `RideDto`, cancel/rate/dispute/share-link, payment order/status, `RidePaymentGuardrailsDto` / `RidePaymentModeAvailabilityDto` / `RidePaymentFailureGuidanceDto`, `RideReceiptDto` / `RideReceiptRefundDto`, pass status/subscribe, `RidePassReceiptDto`, track read model.
 - `rider-ride.dto.ts`: offer/decline/assignment, arrival, OTP verify, payment mode select, QR request, `RideCashCollectionConfirmDto` (optional note only; client amounts rejected), finance summary, ledger entry, compliance + update, ledger adjustment.
 - `admin-ride.dto.ts`: zone DTO/upsert, rate card DTO/query/upsert, live ops snapshot, settlement transfer/query/exception/reconcile, ride detail, reassign, webhook DTOs + ack.
 
 Validation rules exercised by tests: required nested objects (`IsDefined` + `ValidateNested`), enum membership from code constants, pincode `^[1-9][0-9]{5}$`, OTP `^[0-9]{4,6}$`, bounded page/limit, integer paise (`@IsInt`, non-negative for charges, signed for adjustments), unknown fields rejected with whitelist + forbidNonWhitelisted, webhook DTOs are open raw objects verified before parsing.
 
-Error codes: 30 locked codes in `RIDE_ERROR_CODES` (`ride-domain.ts`) documented in `docs/rides/ERROR-CATALOGUE.md`; `RideApiError.code` validates against the code list and the catalogue doc is checked against code/status drift by the DTO validation spec.
+Errors: 32 locked codes in `RIDE_ERROR_CODES` (`ride-domain.ts`) documented in `docs/rides/ERROR-CATALOGUE.md`; `RideApiError.code` validates against the code list and the catalogue doc is checked against code/status drift by the DTO validation spec.
 
-## 4.1 Core DTO shapes (see generated OpenAPI for all 58 schemas)
+## 4.1 Core DTO shapes (see generated OpenAPI for all 64 schemas)
 
 ### Quote
 
@@ -181,7 +182,12 @@ taxPaise, passThroughPaise, totalChargePaise, currency: "INR"
 - `RidePaymentOrderRequestDto`: `{ mode?: online|company_qr, prepaid?: boolean }` (`prepaid:true` allows active/searching ride prepaid order; client amount fields rejected)
 - `RideDynamicQrDto`: `qrId`, `rideId`, `provider`, `upiUri`, `qrPayload`, `amountPaise`, `currency`, `expiresAt`, optional `status` (`active|expired|paid|replaced`), `createdAt`, `expiredAt`, `paidAt`, `live`, `devMode`, `disclosure`
 - `RidePaymentOrderDto`: `paymentId`, optional `intentId`, `rideId`, `provider`, `providerOrderId`, `amountPaise`, `currency`, `status`, optional `paymentStage` (`end_of_ride|prepaid`), `live`, `devMode`, `disclosure`, `checkout`
-- `RidePaymentStatusDto`: `rideId`, `mode`, `status` (`pending|paid|failed|refunded|partially_refunded`), `amountDuePaise`, `amountPaidPaise`, optional `lockedFarePaise` + `personalQrWarning` (exact locked fare + warning against personal QR), `paymentReference`, optional `paymentStage`, `intentId`, `qr`, optional `qrStatus` (`active|expired|paid|replaced`), `pollIntervalMs`/`pollAfterMs` (500..10000), `paidAt`
+- `RidePaymentStatusDto`: `rideId`, `mode`, `status` (`pending|paid|failed|refunded|partially_refunded`), `amountDuePaise`, `amountPaidPaise`, optional `lockedFarePaise` + `personalQrWarning` (exact locked fare + warning against personal QR), `paymentReference`, optional `paymentStage`, `intentId`, `qr`, optional `qrStatus` (`active|expired|paid|replaced`), `pollIntervalMs`/`pollAfterMs` (500..10000), `paidAt`, plus Phase 4.5 additive `guardrails`, `paymentModeAvailability`, optional `failureGuidance`
+- `RidePaymentGuardrailsDto`: `tipPromptPolicy:'disabled'`, `advanceTipPrompts:false`, `postBookingFeePrompts:false`, `midCheckoutPriceChanges:false`, `fareLockedAtStart`, `fareLockedAtEnd`, `showExactLockedFare:true`, `personalQrWarning`, `policyCopy`
+- `RidePaymentModeAvailabilityDto`: `mode`, `available`, optional `reasonCode` (`NOT_CONFIGURED_IN_ZONE|PROVIDER_NOT_CONFIGURED|UPI_QR_PROVIDER_NOT_CONFIGURED|CASH_MODE_DISABLED|SETTLEMENT_MODE_DISABLED|CASH_MODE_GATE_BLOCKED`), `label`
+- `RidePaymentFailureGuidanceDto`: `failed`, `failedAttempts`, `retryAllowed`, `changeModeAllowed`, `recommendedActions` (`retry|change_mode`), optional `lastFailureReason`/`lastFailedAt`, `message`
+- `RideReceiptDto` / `RideReceiptRefundDto`: deterministic customer receipt with locked fare, fare breakdown, payment/provider disclosure facts, `tipPaise:0`, `tipPrompted:false`, personal-QR warning, guardrails and optional refund summary (`refundId`, `amountPaise`, `status`, `providerRefundStatus?`, `processedAt?`)
+- `RidePassReceiptDto`: deterministic pass receipt (`planId`, amount, period, `paid|pending|failed|refunded`, `live`/`devMode`/disclosure, `tipPaise:0`); `RidePassStatusDto.latestReceipt?`
 
 ### Rider finance / compliance
 
@@ -219,12 +225,12 @@ From `car-rental-backend`:
 
 ```powershell
 npm run openapi:rides                     # regenerate docs/rides/openapi-rides.json
-npx jest --runInBand "src/rides"          # 2 suites / 33 tests (money + contract lock)
+npx jest --runInBand "src/rides"          # 64 suites / 364 tests (Phase 4.5)
 npx tsc --noEmit
 npx eslint "src/rides/**/*.ts" --quiet
 ```
 
-Expected: `Wrote 53 rides contract routes (47 paths, 58 schemas)`, tests pass, zero TS/ESLint errors.
+Expected: `Wrote 54 rides contract routes (48 paths, 64 schemas)`, tests pass, zero TS/ESLint errors.
 
 ## 7. Change process
 

@@ -37,6 +37,7 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RideCustomerController.prototype.createShareLink).toBe('function');
     expect(typeof RideCustomerController.prototype.createPaymentOrder).toBe('function');
     expect(typeof RideCustomerController.prototype.getPaymentStatus).toBe('function');
+    expect(typeof RideCustomerController.prototype.getReceipt).toBe('function');
     expect(typeof RideCustomerController.prototype.openDispute).toBe('function');
   });
 

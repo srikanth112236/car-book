@@ -1291,4 +1291,171 @@ describe('RidePaymentService cash collection flow (Phase 4.4)', () => {
       scoped.paymentService.confirmCashCollected(RIDER, 'rd_missing_cash', {}, { now: NOW, env: CASH_ENV }),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
+
+  it('exposes UX guardrails, zone-derived mode availability and failure retry/change-mode guidance', async () => {
+    const h = buildHarness();
+    await seedRide(h, buildRide('rd_ux_status'));
+    const selected = await h.paymentService.selectPaymentMode(
+      RIDER,
+      'rd_ux_status',
+      { mode: 'online' },
+      { now: NOW, env: {} },
+    );
+    expect(selected).toMatchObject({
+      guardrails: {
+        tipPromptPolicy: 'disabled',
+        advanceTipPrompts: false,
+        postBookingFeePrompts: false,
+        midCheckoutPriceChanges: false,
+        fareLockedAtStart: true,
+        fareLockedAtEnd: true,
+        showExactLockedFare: true,
+        personalQrWarning: expect.stringContaining('personal QR'),
+      },
+      paymentModeAvailability: [
+        expect.objectContaining({ mode: 'online', available: true }),
+        expect.objectContaining({ mode: 'company_qr', available: true }),
+        expect.objectContaining({ mode: 'cash', available: false, reasonCode: 'CASH_MODE_DISABLED' }),
+      ],
+    });
+    expect(selected.failureGuidance).toBeUndefined();
+
+    const failed = buildHarness();
+    await seedRide(
+      failed,
+      buildRide('rd_failed', {
+        paymentMode: 'online',
+        payment: {
+          mode: 'online',
+          status: 'pending',
+          lastFailure: {
+            providerOrderId: 'order_fail_1',
+            reason: 'payment_failed',
+            failedAt: NOW.toISOString(),
+            source: 'webhook',
+          },
+          failedAttempts: 1,
+        },
+      }),
+    );
+    const status = await failed.paymentService.getCustomerPaymentStatus(CUSTOMER, 'rd_failed', {
+      now: NOW,
+      env: {},
+    });
+    expect(status.failureGuidance).toMatchObject({
+      failed: true,
+      failedAttempts: 1,
+      retryAllowed: true,
+      changeModeAllowed: true,
+      recommendedActions: ['retry', 'change_mode'],
+      lastFailureReason: 'payment_failed',
+    });
+    // Retry or switch mode still works after a failed attempt; the locked fare does not change.
+    const switched = await failed.paymentService.selectPaymentMode(
+      RIDER,
+      'rd_failed',
+      { mode: 'company_qr' },
+      { now: NOW, env: {} },
+    );
+    expect(switched).toMatchObject({
+      rideId: 'rd_failed',
+      mode: 'company_qr',
+      status: 'pending',
+      amountDuePaise: 7400,
+      lockedFarePaise: 7400,
+    });
+
+    // Client-supplied tips/hidden fees are rejected like client amounts and change no state.
+    const tip = buildHarness();
+    await seedRide(tip, buildRide('rd_tip'));
+    const tipErr = await tip.paymentService
+      .createPaymentOrder(CUSTOMER, 'rd_tip', { mode: 'online', tipPaise: 500 } as any, { now: NOW, env: {} })
+      .catch((error) => error);
+    expect(tipErr).toBeInstanceOf(BadRequestException);
+    expect(errorResponse(tipErr)).toMatchObject({
+      code: 'RIDE_PAYMENT_AMOUNT_NOT_ACCEPTED',
+      reasonCode: 'CLIENT_AMOUNT_NOT_TRUSTED',
+      field: 'tipPaise',
+    });
+    expect(tip.rides.rows[0]).toMatchObject({ status: 'payment_pending', version: 4 });
+    expect(tip.paymentIntents.rows).toHaveLength(0);
+  });
+
+  it('returns a deterministic customer ride receipt with locked fare, payment/refund facts and no tips', async () => {
+    const h = buildHarness();
+    await seedRide(
+      h,
+      buildRide('rd_receipt', {
+        status: 'completed',
+        paymentStatus: 'paid',
+        paymentMode: 'online',
+        amountDuePaise: 0,
+        amountPaidPaise: 7400,
+        payment: {
+          mode: 'online',
+          status: 'paid',
+          paidAt: NOW.toISOString(),
+          paymentReference: 'pay_ref_rcpt',
+          paymentId: 'rpay_rcpt',
+          provider: 'rides-dev-gateway',
+          live: false,
+          devMode: true,
+          disclosure: 'Dev payment disclosure',
+        },
+        refund: {
+          refundId: 'rfd_rcpt',
+          amountPaise: 2400,
+          status: 'provider_refund_processed',
+          providerRefund: { status: 'processed' },
+          processedAt: NOW.toISOString(),
+        },
+      }),
+    );
+    const receipt = await h.paymentService.getCustomerReceipt(CUSTOMER, 'rd_receipt', { now: NOW });
+    expect(receipt).toMatchObject({
+      kind: 'ride',
+      rideId: 'rd_receipt',
+      issuedAt: NOW.toISOString(),
+      rideStatus: 'completed',
+      paymentStatus: 'paid',
+      mode: 'online',
+      currency: 'INR',
+      totalChargePaise: 7400,
+      amountPaidPaise: 7400,
+      amountDuePaise: 0,
+      lockedFarePaise: 7400,
+      paymentReference: 'pay_ref_rcpt',
+      provider: 'rides-dev-gateway',
+      live: false,
+      devMode: true,
+      tipPaise: 0,
+      tipPrompted: false,
+      personalQrWarning: expect.stringContaining('personal QR'),
+      guardrails: {
+        advanceTipPrompts: false,
+        postBookingFeePrompts: false,
+        midCheckoutPriceChanges: false,
+        showExactLockedFare: true,
+      },
+      fareBreakdown: expect.objectContaining({ totalChargePaise: 7400 }),
+      refund: {
+        refundId: 'rfd_rcpt',
+        amountPaise: 2400,
+        status: 'provider_refund_processed',
+        providerRefundStatus: 'processed',
+        processedAt: NOW.toISOString(),
+      },
+    });
+    expect(receipt.receiptId).toMatch(/^rcpt_[a-f0-9]{20}$/);
+    const replay = await h.paymentService.getCustomerReceipt(CUSTOMER, 'rd_receipt', { now: NOW });
+    expect(replay.receiptId).toBe(receipt.receiptId);
+    await expect(
+      h.paymentService.getCustomerReceipt({ companyId: 'comp_a', customerId: 'cust_other' } as any, 'rd_receipt', {
+        now: NOW,
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      h.paymentService.getCustomerReceipt(CUSTOMER, 'rd_missing_receipt', { now: NOW }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
 });

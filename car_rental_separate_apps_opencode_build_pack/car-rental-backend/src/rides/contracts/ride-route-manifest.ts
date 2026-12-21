@@ -38,7 +38,7 @@ const ADMIN = `${RIDES_API_PREFIX}/admin/rides`;
 const WEBHOOK = '/webhook/rides';
 
 /**
- * Canonical local rides API contract (Phase 0 lock, 53 operations).
+ * Canonical local rides API contract (Phase 0 lock, 54 operations).
  * Phase 1+ controllers must implement these paths/methods/auth/idempotency;
  * additive fields stay in v1, breaking changes require /v2.
  *
@@ -84,7 +84,7 @@ export const RIDE_ROUTES: RideRouteContract[] = [
   },
 
   // -------------------------------------------------------------------------
-  // Customer portal rides (9) - customer JWT only
+  // Customer portal rides (10) - customer JWT only
   // -------------------------------------------------------------------------
   {
     method: 'POST', path: CUSTOMER, tag: 'rides-customer', auth: 'customerBearer',
@@ -138,6 +138,13 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     method: 'GET', path: `${CUSTOMER}/{id}/payment`, tag: 'rides-customer', auth: 'customerBearer',
     operationId: 'ridesCustomerPaymentStatus', summary: 'Get ride payment status, mode and receipt reference',
     responseDto: 'RidePaymentStatusDto', successStatus: 200, idempotency: 'none',
+    notes: 'Additive Phase 4.5 fields: guardrails (no advance tip prompts, no post-booking fee prompts, no mid-checkout price changes, exact locked fare at start/end), zone-derived paymentModeAvailability (provider/flag fail-closed, never default-enabled) and failureGuidance (retry/change mode from verified-webhook failure snapshot).',
+  },
+  {
+    method: 'GET', path: `${CUSTOMER}/{id}/receipt`, tag: 'rides-customer', auth: 'customerBearer',
+    operationId: 'ridesCustomerReceipt', summary: 'Get deterministic locked-fare ride receipt (no tips or hidden fees)',
+    responseDto: 'RideReceiptDto', successStatus: 200, idempotency: 'none',
+    notes: 'Built from the immutable locked fare snapshot, persisted payment facts and any refund snapshot; carries provider dev/test disclosure and personalQrWarning. WheelHouse Pass receipts use the same pure builder (RidePassReceiptDto on RidePassStatusDto.latestReceipt).',
   },
 
   // -------------------------------------------------------------------------

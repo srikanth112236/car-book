@@ -1,7 +1,10 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { RideCancelService } from './ride-cancel.service';
 import { MobilityLedgerService } from '../finance/mobility-ledger.service';
 import { RideRefundService } from '../finance/ride-refund.service';
+import { RidesPaymentProviderService } from '../finance/ride-payment-provider.service';
+import { RIDE_DEV_GATEWAY_REFUND_DISCLOSURE } from '../finance/ride-payment-provider.rules';
+import { RIDE_REFUND_PROVIDER_FAILED_DISCLOSURE } from '../finance/ride-refund.rules';
 import { createInMemoryModel } from './ride-test.models';
 
 const NOW = new Date('2026-12-20T07:00:00.000Z');
@@ -20,7 +23,7 @@ function minutesAgo(mins: number): Date {
   return new Date(NOW.getTime() - mins * 60000);
 }
 
-function buildHarness() {
+function buildHarness(options: { gateway?: any } = {}) {
   const rides = createInMemoryModel({ name: 'rides' });
   const assignments = createInMemoryModel({ name: 'ride_assignments' });
   const offers = createInMemoryModel({ name: 'ride_offers' });
@@ -44,6 +47,7 @@ function buildHarness() {
     audit as any,
     undefined,
     refunds,
+    options.gateway,
   );
   return { service, rides, assignments, offers, availabilities, states, entries, audit, ledger, refunds };
 }
@@ -369,5 +373,190 @@ describe('RideCancelService charges, evidence snapshots and refund/reversal flow
     await expect(
       h.service.cancelByOps(USER, 'missing', { reasonCode: 'x' }),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('executes a provider refund only after a paid cancellation is recorded and keeps ledger reversal idempotent', async () => {
+    const gateway = new RidesPaymentProviderService();
+    const h = buildHarness({ gateway });
+    await seed(
+      h,
+      {
+        assignedAt: minutesAgo(10),
+        payment: {
+          mode: 'online',
+          status: 'paid',
+          amountDuePaise: 10000,
+          amountPaidPaise: 10000,
+          providerPaymentId: 'pay_ref_1',
+        },
+      },
+      { lat: 17.4405, lng: 78.4405 },
+    );
+    await h.ledger.postEntry({
+      companyId: 'comp_a',
+      riderId: 'rider_1',
+      type: 'ride_fare',
+      amountPaise: 7100,
+      referenceType: 'ride',
+      referenceId: 'rd_1',
+      rideId: 'rd_1',
+      now: NOW,
+    });
+    const res = await h.service.cancelByCustomer(
+      { companyId: 'comp_a', customerId: 'cust_1' },
+      'rd_1',
+      { reasonCode: 'plans_changed' },
+      { now: NOW, env: {} },
+    );
+    expect(res.feePaise).toBe(500);
+    expect(res.refundDuePaise).toBe(9500);
+    expect(res.refund).toMatchObject({
+      status: 'provider_refund_processed',
+      providerRefund: {
+        required: true,
+        status: 'processed',
+        provider: 'rides-dev-gateway',
+        providerRefundId: expect.stringMatching(/^dev_rfnd_/),
+        live: false,
+        devMode: true,
+        disclosure: RIDE_DEV_GATEWAY_REFUND_DISCLOSURE,
+        retryable: false,
+        attempts: 1,
+        processedAt: NOW.toISOString(),
+      },
+    });
+    const stored = h.rides.rows[0];
+    expect(stored.status).toBe('cancelled_by_customer');
+    expect(stored.paymentStatus).toBe('partially_refunded');
+    expect(stored.refund.status).toBe('provider_refund_processed');
+    expect(stored.refund.providerRefund).toMatchObject({
+      status: 'processed',
+      providerRefundId: res.refund.providerRefund.providerRefundId,
+    });
+    expect(stored.payment.refundStatus).toBe('provider_refund_processed');
+    expect(stored.payment.providerRefund.status).toBe('processed');
+    expect(stored.cancellation.refund.status).toBe('provider_refund_processed');
+    expect(h.entries.rows).toHaveLength(2);
+    const replay = await h.refunds.reverseRideLedgerEntries({
+      companyId: 'comp_a',
+      rideId: 'rd_1',
+      refundPaise: 9500,
+      totalChargePaise: 10000,
+      reason: 'Replay after refund',
+      now: NOW,
+    });
+    expect(replay.reversalEntryIds).toEqual(res.refund.reversalEntryIds);
+    expect(h.entries.rows).toHaveLength(2);
+  });
+
+  it('records a retryable provider refund failure without blocking cancellation or double-reversing the ledger', async () => {
+    const gateway = {
+      createRefund: jest.fn(async () => {
+        throw new ServiceUnavailableException({
+          code: 'RIDE_PAYMENT_PROVIDER_UNAVAILABLE',
+          reasonCode: 'HTTP_502:BAD_GATEWAY',
+          provider: 'razorpay',
+        });
+      }),
+    };
+    const h = buildHarness({ gateway });
+    await seed(
+      h,
+      {
+        assignedAt: minutesAgo(5),
+        payment: {
+          mode: 'online',
+          status: 'paid',
+          amountDuePaise: 10000,
+          amountPaidPaise: 10000,
+          providerPaymentId: 'pay_ref_1',
+        },
+      },
+      { lat: 17.47, lng: 78.47 },
+    );
+    await h.ledger.postEntry({
+      companyId: 'comp_a',
+      riderId: 'rider_1',
+      type: 'ride_fare',
+      amountPaise: 7100,
+      referenceType: 'ride',
+      referenceId: 'rd_1',
+      rideId: 'rd_1',
+      now: NOW,
+    });
+    const res = await h.service.cancelByCustomer(
+      { companyId: 'comp_a', customerId: 'cust_1' },
+      'rd_1',
+      { reasonCode: 'driver_wrong_way' },
+      { now: NOW, env: {} },
+    );
+    expect(gateway.createRefund).toHaveBeenCalledTimes(1);
+    expect(res).toMatchObject({
+      feePaise: 0,
+      refundDuePaise: 10000,
+      ride: { status: 'cancelled_by_customer', paymentStatus: 'refunded' },
+      refund: {
+        amountPaise: 10000,
+        status: 'provider_refund_failed',
+        paymentStatusAfter: 'refunded',
+        providerRefund: {
+          required: true,
+          status: 'failed',
+          provider: 'razorpay',
+          live: false,
+          devMode: true,
+          disclosure: RIDE_REFUND_PROVIDER_FAILED_DISCLOSURE,
+          reasonCode: 'HTTP_502:BAD_GATEWAY',
+          retryable: true,
+          attempts: 1,
+          failedAt: NOW.toISOString(),
+        },
+      },
+    });
+    const stored = h.rides.rows[0];
+    expect(stored.status).toBe('cancelled_by_customer');
+    expect(stored.refund.status).toBe('provider_refund_failed');
+    expect(stored.payment.refundStatus).toBe('provider_refund_failed');
+    expect(stored.payment.providerRefund.status).toBe('failed');
+    expect(stored.cancellation.refund.status).toBe('provider_refund_failed');
+    expect(h.audit.write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'rides.ride.cancel',
+        after: expect.objectContaining({
+          refund: expect.objectContaining({
+            status: 'provider_refund_failed',
+            amountPaise: 10000,
+          }),
+        }),
+      }),
+    );
+    expect(h.entries.rows).toHaveLength(2);
+    expect(h.entries.rows[1]).toMatchObject({ type: 'reversal', reversalOfEntryId: h.entries.rows[0].entryId });
+  });
+
+  it('keeps the manual cash refund path when a gateway exists', async () => {
+    const gateway = { createRefund: jest.fn() };
+    const h = buildHarness({ gateway });
+    await seed(
+      h,
+      {
+        paymentMode: 'cash',
+        assignedAt: minutesAgo(5),
+        payment: { mode: 'cash', status: 'paid', amountDuePaise: 10000, amountPaidPaise: 10000 },
+      },
+      { lat: 17.47, lng: 78.47 },
+    );
+    const res = await h.service.cancelByCustomer(
+      { companyId: 'comp_a', customerId: 'cust_1' },
+      'rd_1',
+      { reasonCode: 'driver_wrong_way' },
+      { now: NOW, env: {} },
+    );
+    expect(gateway.createRefund).not.toHaveBeenCalled();
+    expect(res.refund).toMatchObject({
+      status: 'manual_refund_due',
+      amountPaise: 10000,
+    });
+    expect(res.refund.providerRefund).toBeUndefined();
   });
 });

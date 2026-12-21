@@ -15,6 +15,35 @@ import { isOnlineRidePaymentMode } from './ride-financial.rules';
 export const RIDE_DEV_REFUND_DISCLOSURE =
   'Dev refund adapter (rides): refund recorded as pending provider confirmation; no real gateway refund was sent and no live provider is connected.';
 
+export const RIDE_REFUND_PROVIDER_PROCESSED_DISCLOSURE =
+  'Provider refund request accepted; final settlement is confirmed by the gateway and reconciled by verified refund webhook.';
+export const RIDE_REFUND_PROVIDER_FAILED_DISCLOSURE =
+  'Provider refund request failed; the cancellation is recorded and the refund remains pending for retry or ops follow-up. No live refund is claimed.';
+
+export type RideRefundStatus =
+  | 'no_refund_due'
+  | 'provider_refund_pending'
+  | 'provider_refund_processed'
+  | 'provider_refund_failed'
+  | 'manual_refund_due';
+
+export type RideProviderRefundStatus = 'pending_provider' | 'processed' | 'failed';
+
+export interface RideProviderRefundSnapshot {
+  required: true;
+  status: RideProviderRefundStatus;
+  provider: string;
+  live: boolean;
+  devMode: boolean;
+  disclosure: string;
+  providerRefundId?: string;
+  processedAt?: string;
+  failedAt?: string;
+  reasonCode?: string;
+  retryable?: boolean;
+  attempts?: number;
+}
+
 export interface RideRefundSnapshotInput {
   companyId: string;
   rideId: string;
@@ -45,15 +74,8 @@ export interface RideRefundSnapshot {
   paymentMode: string | null;
   paymentStatusBefore: string | null;
   paymentStatusAfter: string;
-  status: 'no_refund_due' | 'provider_refund_pending' | 'manual_refund_due';
-  providerRefund?: {
-    required: true;
-    status: 'pending_provider';
-    provider: string;
-    live: false;
-    devMode: true;
-    disclosure: string;
-  };
+  status: RideRefundStatus;
+  providerRefund?: RideProviderRefundSnapshot;
   reversalEntryIds: string[];
   reversedOriginalEntryIds: string[];
   partial: boolean;
@@ -147,6 +169,92 @@ export function buildRideRefundSnapshot(input: RideRefundSnapshotInput): RideRef
     ...(input.actorId ? { actorId: String(input.actorId) } : {}),
     processedAt: now.toISOString(),
     ...(input.chargeBreakdown ? { chargeBreakdown: { ...input.chargeBreakdown } } : {}),
+  };
+}
+
+/**
+ * Apply a provider refund execution result to a pending/failed refund snapshot
+ * (Phase 4.5). Pure + idempotent: processed snapshots are never regressed or
+ * re-applied; `pending` keeps the provider-pending status with the provider
+ * reference attached; `failed` records a retryable failure without undoing the
+ * already-completed ride cancellation or ledger reversal.
+ */
+export function applyRideProviderRefundResult(
+  snapshot: RideRefundSnapshot,
+  result: {
+    status: 'processed' | 'pending' | 'failed';
+    provider: string;
+    providerRefundId?: string;
+    live?: boolean;
+    devMode?: boolean;
+    disclosure?: string;
+    reasonCode?: string;
+    now?: Date;
+  },
+): RideRefundSnapshot {
+  if (!snapshot || typeof snapshot !== 'object') {
+    throw new BadRequestException({ code: 'RIDE_REFUND_NOT_ALLOWED', message: 'Refund snapshot is required' });
+  }
+  if (snapshot.status === 'no_refund_due' || snapshot.status === 'manual_refund_due') return snapshot;
+  if (snapshot.status === 'provider_refund_processed') return snapshot;
+  const now = result?.now instanceof Date && Number.isFinite(result.now.getTime()) ? result.now : new Date();
+  const base = snapshot.providerRefund;
+  if (!base) return snapshot;
+  const attempts = Math.max(0, Math.trunc(Number(base.attempts) || 0)) + 1;
+  const provider = String(result.provider || base.provider || 'rides-payment-gateway');
+  const live = result.live === true;
+  const devMode = result.devMode === true;
+  const disclosure = String(result.disclosure || base.disclosure);
+  if (result.status === 'processed') {
+    return {
+      ...snapshot,
+      status: 'provider_refund_processed',
+      providerRefund: {
+        required: true,
+        status: 'processed',
+        provider,
+        live,
+        devMode,
+        disclosure,
+        ...(result.providerRefundId ? { providerRefundId: String(result.providerRefundId) } : {}),
+        processedAt: now.toISOString(),
+        retryable: false,
+        attempts,
+      },
+    };
+  }
+  if (result.status === 'pending') {
+    return {
+      ...snapshot,
+      status: 'provider_refund_pending',
+      providerRefund: {
+        required: true,
+        status: 'pending_provider',
+        provider,
+        live,
+        devMode,
+        disclosure,
+        ...(result.providerRefundId ? { providerRefundId: String(result.providerRefundId) } : {}),
+        retryable: true,
+        attempts,
+      },
+    };
+  }
+  return {
+    ...snapshot,
+    status: 'provider_refund_failed',
+    providerRefund: {
+      required: true,
+      status: 'failed',
+      provider,
+      live,
+      devMode,
+      disclosure,
+      ...(result.reasonCode ? { reasonCode: String(result.reasonCode).slice(0, 100) } : {}),
+      failedAt: now.toISOString(),
+      retryable: true,
+      attempts,
+    },
   };
 }
 

@@ -44,6 +44,8 @@ export const RIDE_ARRAY_ITEM_OVERRIDES: Record<string, string> = {
   'RideTrackResponseDto.timeline': 'object',
   'RiderFinanceSummaryDto.commissionSlabs': 'object',
   'RideTrackPollResponseDto.events': 'RideRealtimeEnvelopeDto',
+  'RidePaymentStatusDto.paymentModeAvailability': 'RidePaymentModeAvailabilityDto',
+  'RidePaymentFailureGuidanceDto.recommendedActions': 'string',
 };
 
 /** Raw gateway payload schemas (open object by design; raw body is verified before parsing). */

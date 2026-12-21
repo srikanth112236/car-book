@@ -57,6 +57,13 @@ import {
   resolveRideLockedFareDisplayPaise,
   type RideDynamicQrView,
 } from './ride-payment.rules';
+import {
+  RIDE_CLIENT_TIP_OR_FEE_FIELDS,
+  buildRidePaymentFailureGuidance,
+  buildRidePaymentGuardrails,
+  buildRideReceipt,
+  resolveRidePaymentModeAvailability,
+} from './ride-payment-ux.rules';
 
 const PREPAID_ELIGIBLE_RIDE_STATUSES = new Set([
   'searching_driver',
@@ -76,6 +83,7 @@ const CLIENT_AMOUNT_FIELDS = [
   'chargePaise',
   'farePaise',
   'pricePaise',
+  ...RIDE_CLIENT_TIP_OR_FEE_FIELDS,
 ] as const;
 
 const CONTRACT_ORDER_STATUSES = new Set([
@@ -336,6 +344,12 @@ export function toRidePaymentStatusDto(
     dto.pollIntervalMs = pollIntervalMs;
     dto.pollAfterMs = pollIntervalMs;
   }
+  // Phase 4.5 UX guardrails (additive): exact locked fare flags, zone-derived
+  // payment mode availability and webhook-sourced failure retry/change guidance.
+  dto.guardrails = buildRidePaymentGuardrails({ ride, lockedFarePaise });
+  dto.paymentModeAvailability = resolveRidePaymentModeAvailability({ ride, env });
+  const failureGuidance = buildRidePaymentFailureGuidance({ ride, env });
+  if (failureGuidance) dto.failureGuidance = failureGuidance;
   return dto;
 }
 
@@ -2079,6 +2093,29 @@ export class RidePaymentService {
       now: normalizeNow(options.now),
       env: options.env ?? process.env,
     });
+  }
+
+  /**
+   * Customer ride receipt (Phase 4.5): deterministic receipt built from the
+   * locked fare snapshot, persisted payment facts and any refund snapshot. No
+   * tips or hidden fees are ever included; dev/test provider disclosure is
+   * carried through unchanged.
+   */
+  async getCustomerReceipt(
+    customer: RideCustomerPrincipal,
+    rideIdInput: string,
+    options: RidePaymentOptions = {},
+  ): Promise<Record<string, any>> {
+    const { companyId, customerId } = this.customerIdentity(customer);
+    const rideId = clean(rideIdInput, 'rideId');
+    const ride = await this.loadRideForCustomer(companyId, rideId, customerId);
+    const financial = await this.financials.findFinancialByRideId(companyId, rideId).catch(() => null);
+    return buildRideReceipt({
+      companyId,
+      ride,
+      financial,
+      now: normalizeNow(options.now),
+    }) as unknown as Record<string, any>;
   }
 
   /** Generic tenant-scoped payment status read model (polling fallback). */

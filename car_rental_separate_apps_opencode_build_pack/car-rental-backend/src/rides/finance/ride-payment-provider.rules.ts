@@ -20,6 +20,12 @@ export const RIDE_LIVE_GATEWAY_DISCLOSURE =
   'Razorpay order created; payment remains pending until a verified payment webhook is processed.';
 export const RIDE_TEST_GATEWAY_DISCLOSURE =
   'Razorpay test-mode order created; no real money is collected.';
+export const RIDE_LIVE_GATEWAY_REFUND_DISCLOSURE =
+  'Refund submitted to the configured gateway provider; final status is confirmed by a verified refund webhook.';
+export const RIDE_TEST_GATEWAY_REFUND_DISCLOSURE =
+  'Razorpay test-mode refund created; no real money is returned.';
+export const RIDE_DEV_GATEWAY_REFUND_DISCLOSURE =
+  'Dev refund adapter (rides): simulated refund processed locally; no real gateway refund was sent and no money was returned.';
 
 export interface RideGatewayProviderSelection {
   ok: boolean;

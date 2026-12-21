@@ -1918,6 +1918,7 @@
         ],
         "operationId": "ridesCustomerPaymentStatus",
         "summary": "Get ride payment status, mode and receipt reference",
+        "description": "Additive Phase 4.5 fields: guardrails (no advance tip prompts, no post-booking fee prompts, no mid-checkout price changes, exact locked fare at start/end), zone-derived paymentModeAvailability (provider/flag fail-closed, never default-enabled) and failureGuidance (retry/change mode from verified-webhook failure snapshot).",
         "x-auth-namespace": "customerBearer",
         "x-idempotency": "none",
         "parameters": [
@@ -1954,6 +1955,142 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RidePaymentStatusDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/portal/rides/{id}/receipt": {
+      "get": {
+        "tags": [
+          "rides-customer"
+        ],
+        "operationId": "ridesCustomerReceipt",
+        "summary": "Get deterministic locked-fare ride receipt (no tips or hidden fees)",
+        "description": "Built from the immutable locked fare snapshot, persisted payment facts and any refund snapshot; carries provider dev/test disclosure and personalQrWarning. WheelHouse Pass receipts use the same pure builder (RidePassReceiptDto on RidePassStatusDto.latestReceipt).",
+        "x-auth-namespace": "customerBearer",
+        "x-idempotency": "none",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideReceiptDto"
                 }
               }
             }
@@ -8994,6 +9131,397 @@
         ],
         "additionalProperties": false
       },
+      "RidePaymentGuardrailsDto": {
+        "type": "object",
+        "properties": {
+          "tipPromptPolicy": {
+            "enum": [
+              "disabled"
+            ],
+            "type": "string"
+          },
+          "advanceTipPrompts": {
+            "type": "boolean"
+          },
+          "postBookingFeePrompts": {
+            "type": "boolean"
+          },
+          "midCheckoutPriceChanges": {
+            "type": "boolean"
+          },
+          "fareLockedAtStart": {
+            "type": "boolean"
+          },
+          "fareLockedAtEnd": {
+            "type": "boolean"
+          },
+          "showExactLockedFare": {
+            "type": "boolean"
+          },
+          "personalQrWarning": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "policyCopy": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "tipPromptPolicy",
+          "advanceTipPrompts",
+          "postBookingFeePrompts",
+          "midCheckoutPriceChanges",
+          "fareLockedAtStart",
+          "fareLockedAtEnd",
+          "showExactLockedFare",
+          "personalQrWarning",
+          "policyCopy"
+        ],
+        "additionalProperties": false
+      },
+      "RidePaymentModeAvailabilityDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "enum": [
+              "online",
+              "company_qr",
+              "cash"
+            ],
+            "type": "string"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "reasonCode": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "mode",
+          "available",
+          "label"
+        ],
+        "additionalProperties": false
+      },
+      "RidePaymentFailureGuidanceDto": {
+        "type": "object",
+        "properties": {
+          "failed": {
+            "type": "boolean"
+          },
+          "failedAttempts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "retryAllowed": {
+            "type": "boolean"
+          },
+          "changeModeAllowed": {
+            "type": "boolean"
+          },
+          "recommendedActions": {
+            "items": {
+              "enum": [
+                "retry",
+                "change_mode"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "lastFailureReason": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "lastFailedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "failed",
+          "failedAttempts",
+          "retryAllowed",
+          "changeModeAllowed",
+          "recommendedActions",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "RideReceiptRefundDto": {
+        "type": "object",
+        "properties": {
+          "refundId": {
+            "type": "string"
+          },
+          "amountPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "providerRefundStatus": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "processedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "refundId",
+          "amountPaise",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "RideReceiptDto": {
+        "type": "object",
+        "properties": {
+          "receiptId": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "ride"
+            ],
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string"
+          },
+          "issuedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rideStatus": {
+            "enum": [
+              "searching_driver",
+              "driver_assigned",
+              "en_route_pickup",
+              "arrived_pickup",
+              "in_progress",
+              "arrived_drop",
+              "payment_pending",
+              "completed",
+              "closed",
+              "cancelled_by_customer",
+              "cancelled_by_driver",
+              "no_driver_found",
+              "no_show_customer",
+              "expired",
+              "disputed",
+              "refunded"
+            ],
+            "type": "string"
+          },
+          "paymentStatus": {
+            "enum": [
+              "pending",
+              "paid",
+              "failed",
+              "refunded",
+              "partially_refunded"
+            ],
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "online",
+              "company_qr",
+              "cash"
+            ],
+            "type": "string"
+          },
+          "currency": {
+            "enum": [
+              "INR"
+            ],
+            "type": "string"
+          },
+          "totalChargePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "amountPaidPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "amountDuePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lockedFarePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "paidAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "paymentReference": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "paymentId": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "provider": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "devMode": {
+            "type": "boolean"
+          },
+          "disclosure": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "tipPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tipPrompted": {
+            "type": "boolean"
+          },
+          "personalQrWarning": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "guardrails": {
+            "$ref": "#/components/schemas/RidePaymentGuardrailsDto"
+          },
+          "fareBreakdown": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "refund": {
+            "$ref": "#/components/schemas/RideReceiptRefundDto"
+          }
+        },
+        "required": [
+          "receiptId",
+          "kind",
+          "rideId",
+          "issuedAt",
+          "rideStatus",
+          "paymentStatus",
+          "currency",
+          "totalChargePaise",
+          "amountPaidPaise",
+          "amountDuePaise",
+          "tipPaise",
+          "tipPrompted",
+          "personalQrWarning",
+          "guardrails"
+        ],
+        "additionalProperties": false
+      },
+      "RidePassReceiptDto": {
+        "type": "object",
+        "properties": {
+          "receiptId": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "pass"
+            ],
+            "type": "string"
+          },
+          "planId": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "amountPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "currency": {
+            "enum": [
+              "INR"
+            ],
+            "type": "string"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "enum": [
+              "paid",
+              "pending",
+              "failed",
+              "refunded"
+            ],
+            "type": "string"
+          },
+          "paymentReference": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "provider": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "devMode": {
+            "type": "boolean"
+          },
+          "disclosure": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "tipPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "issuedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "receiptId",
+          "kind",
+          "planId",
+          "amountPaise",
+          "currency",
+          "periodStart",
+          "periodEnd",
+          "status",
+          "live",
+          "devMode",
+          "disclosure",
+          "tipPaise",
+          "issuedAt"
+        ],
+        "additionalProperties": false
+      },
       "RidePaymentStatusDto": {
         "type": "object",
         "properties": {
@@ -9072,6 +9600,18 @@
             "type": "integer",
             "minimum": 500,
             "maximum": 10000
+          },
+          "guardrails": {
+            "$ref": "#/components/schemas/RidePaymentGuardrailsDto"
+          },
+          "paymentModeAvailability": {
+            "items": {
+              "$ref": "#/components/schemas/RidePaymentModeAvailabilityDto"
+            },
+            "type": "array"
+          },
+          "failureGuidance": {
+            "$ref": "#/components/schemas/RidePaymentFailureGuidanceDto"
           }
         },
         "required": [
@@ -9128,6 +9668,9 @@
           "entitlements": {
             "type": "object",
             "additionalProperties": true
+          },
+          "latestReceipt": {
+            "$ref": "#/components/schemas/RidePassReceiptDto"
           }
         },
         "required": [

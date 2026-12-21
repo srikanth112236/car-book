@@ -51,7 +51,8 @@ Status: **Phase 3.3 complete** - end-ride payment mode selection API (`online` /
 
 ### `getCustomerPaymentStatus(customer, rideId)` (`GET /api/v1/portal/rides/{id}/payment`)
 
-- Customer-scoped `RidePaymentStatusDto`: rideId, mode, status (`pending|paid|failed|refunded|partially_refunded`), amountDuePaise, amountPaidPaise, `lockedFarePaise` (exact server-locked customer fare), `personalQrWarning` (Phase 4.4: pay only the exact locked fare in the app, never a driver personal QR), paymentReference, qr (when stored), paidAt.
+- Customer-scoped `RidePaymentStatusDto`: rideId, mode, status (`pending|paid|failed|refunded|partially_refunded`), amountDuePaise, amountPaidPaise, `lockedFarePaise` (exact server-locked customer fare), `personalQrWarning` (Phase 4.4: pay only the exact locked fare in the app, never a driver personal QR), paymentReference, qr (when stored), paidAt. Phase 4.5 additive fields: `guardrails` (no advance tips / post-booking fee prompts / mid-checkout price changes; locked fare at start/end), `paymentModeAvailability` (zone snapshot + real provider/flag state only, disabled modes carry a reason) and `failureGuidance` (retry/change mode) when a verified failure snapshot exists.
+- Phase 4.5 customer receipt: `GET /api/v1/portal/rides/{id}/receipt` -> `RideReceiptDto` (deterministic `rcpt_*`, locked fare/fare breakdown, payment/refund/provider disclosure facts, no tips). See `docs/rides/PAYMENT-UX-GUARDRAILS.md`.
 
 ### `confirmOnlinePayment(input)` (webhook hook for Phase 4.3)
 
@@ -80,3 +81,10 @@ Status: **Phase 3.3 complete** - end-ride payment mode selection API (`online` /
 ## 5. Next (Phase 3.4)
 
 Rider compliance state: rolling online ratio window + hysteresis, `FULL`/`ONLINE_ONLY` policy integration at offer/accept, slab/abuse overrides, soft/hard negative caps and cooldown.
+
+## 6. Phase 4.5 addendum (payment UX guardrails)
+
+- `RidePaymentStatusDto` now always carries `guardrails` + `paymentModeAvailability` and optional `failureGuidance`; see `docs/rides/PAYMENT-UX-GUARDRAILS.md` for the pure rules, zone-only availability semantics (no fallback/default-enable) and retry/change-mode guidance.
+- Client tips/fees are rejected exactly like client amounts (`RIDE_PAYMENT_AMOUNT_NOT_ACCEPTED`, reason `CLIENT_AMOUNT_NOT_TRUSTED`, `field`), with no state change.
+- Customer receipt: `GET /api/v1/portal/rides/{id}/receipt` (`RideReceiptDto`), deterministic and tip-free.
+

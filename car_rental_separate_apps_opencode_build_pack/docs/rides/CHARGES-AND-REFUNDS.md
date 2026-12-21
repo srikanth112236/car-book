@@ -78,3 +78,10 @@ Pure `evaluateRideCancellation` (existing v1 contract preserved, additive fields
 ## 7. Next (Phase 3.6)
 
 Ledger summary APIs for rider app (balance, dues, today earnings, slab progress, online ratio) + admin adjustment endpoint with audit; reconciliation job comparing ledger sum vs materialized balances.
+
+## 8. Phase 4.5 addendum (provider refund execution)
+
+- `RidesPaymentProviderService.createRefund` executes a real (or explicitly non-live dev) provider refund for paid online/QR cancellations: validates `companyId`/`rideId`/`refundId`/`paymentReference`/positive integer paise/`INR`, uses the shared provider interface (Razorpay `POST /payments/{paymentReference}/refund` with idempotency key + notes; dev deterministic `dev_rfnd_*` `processed` with non-live disclosure), validates the response id/amount/currency/status, and maps failures to 503 `RIDE_PAYMENT_PROVIDER_UNAVAILABLE` (production fail-closed).
+- `RideCancelService` (optional 8th `gateway` constructor arg) runs the provider refund only after a paid cancellation is recorded, then persists `provider_refund_processed` or a retryable `provider_refund_failed` snapshot on the ride/payment/cancellation refund. Provider failure never blocks or rolls back the cancellation, cash refunds remain `manual_refund_due`, and ledger reversals stay idempotent (no double reversal). Without an injected gateway the legacy pending/dev snapshot is preserved.
+- `RideRefundStatus` adds `provider_refund_processed` / `provider_refund_failed`; `applyRideProviderRefundResult` is pure and never regresses a processed snapshot. Full details/tests: `docs/rides/PAYMENT-UX-GUARDRAILS.md`.
+

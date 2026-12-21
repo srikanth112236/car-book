@@ -107,6 +107,8 @@ Notes:
   - existing `system-role-sync.spec.ts`, `roles.service.spec.ts`, `feature-gate-coverage.spec.ts` stay green.
 - `npx tsc --noEmit` -> exit 0; `npx eslint "src/rides/**/*.ts" "src/roles/**/*.ts" --quiet` -> exit 0.
 
+Phase 4.5 adds no permissions or feature flags: the customer receipt route (`GET /api/v1/portal/rides/{id}/receipt`) uses the existing customer bearer + `RIDES_ENABLED` surface, and payment mode availability reads the existing `RIDES_CASH_MODE_ENABLED` / settlement/provider env state (never enables anything).
+
 ## 5. Phase 1 integration checklist
 
 - [ ] Apply `@RequireRideFlag(...)` + `RidesFeatureGuard` to every rides controller (master flag on surface; pass flag on pass endpoints; cash/QR endpoints also check zone/ADR-0006 gates).

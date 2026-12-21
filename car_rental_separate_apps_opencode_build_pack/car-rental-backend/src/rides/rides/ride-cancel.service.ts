@@ -23,8 +23,12 @@ import {
 } from './ride-cancel.rules';
 import { buildRideDriverMovementEvidence } from './ride-charge-evidence.rules';
 import { RideRefundService } from '../finance/ride-refund.service';
+import { RidesPaymentProviderService } from '../finance/ride-payment-provider.service';
+import { isRidePaymentProduction } from '../finance/ride-payment.rules';
 import {
+  applyRideProviderRefundResult,
   buildRideRefundSnapshot,
+  RIDE_REFUND_PROVIDER_FAILED_DISCLOSURE,
   type RideRefundSnapshot,
 } from '../finance/ride-refund.rules';
 import { Ride, type RideDocument } from './schemas/ride.schema';
@@ -83,6 +87,7 @@ export class RideCancelService {
     @Optional() private readonly audit?: AuditLogService,
     @Optional() private readonly dispatch?: RideDispatchService,
     @Optional() private readonly refunds?: RideRefundService,
+    @Optional() private readonly gateway?: RidesPaymentProviderService,
   ) {}
 
   async cancelByCustomer(
@@ -187,6 +192,75 @@ export class RideCancelService {
     return result;
   }
 
+  private async executeProviderRefund(args: {
+    companyId: string;
+    ride: any;
+    refundSnapshot: RideRefundSnapshot;
+    reasonCode: string;
+    env: NodeJS.ProcessEnv;
+    now: Date;
+  }): Promise<RideRefundSnapshot> {
+    const { companyId, ride, refundSnapshot, reasonCode, env, now } = args;
+    const payment = ride?.payment && typeof ride.payment === 'object' ? ride.payment : {};
+    const paymentReference = String(
+      payment.providerPaymentId ??
+        payment.paymentReference ??
+        payment.order?.providerPaymentId ??
+        ride?.paymentReference ??
+        '',
+    ).trim();
+    const gatewayProvider = String(env?.RIDES_GATEWAY_PROVIDER || '').trim() || 'rides-payment-gateway';
+    if (!paymentReference) {
+      return applyRideProviderRefundResult(refundSnapshot, {
+        status: 'failed',
+        provider: gatewayProvider,
+        live: false,
+        devMode: !isRidePaymentProduction(env),
+        disclosure: RIDE_REFUND_PROVIDER_FAILED_DISCLOSURE,
+        reasonCode: 'PAYMENT_REFERENCE_MISSING',
+        now,
+      });
+    }
+    try {
+      const result = await this.gateway!.createRefund({
+        companyId,
+        rideId: String(ride.rideId),
+        refundId: refundSnapshot.refundId,
+        paymentReference,
+        amountPaise: refundSnapshot.amountPaise,
+        reason: `Cancellation: ${reasonCode}`,
+        env,
+        now,
+      });
+      return applyRideProviderRefundResult(refundSnapshot, {
+        status: result.status,
+        provider: result.provider,
+        providerRefundId: result.providerRefundId,
+        live: result.live,
+        devMode: result.devMode,
+        disclosure: result.disclosure,
+        now,
+      });
+    } catch (error: any) {
+      const response = error?.getResponse?.() ?? {};
+      const reason = String(
+        response?.reasonCode || response?.reason || response?.code || 'PROVIDER_ERROR',
+      )
+        .trim()
+        .slice(0, 100) || 'PROVIDER_ERROR';
+      const provider = String(response?.provider || gatewayProvider).trim().slice(0, 100);
+      return applyRideProviderRefundResult(refundSnapshot, {
+        status: 'failed',
+        provider,
+        live: false,
+        devMode: !isRidePaymentProduction(env),
+        disclosure: RIDE_REFUND_PROVIDER_FAILED_DISCLOSURE,
+        reasonCode: reason,
+        now,
+      });
+    }
+  }
+
   private async loadRide(companyId: string, rideId: string): Promise<any> {
     const id = String(rideId || '').trim();
     if (!id) throw new BadRequestException('rideId is required');
@@ -276,7 +350,7 @@ export class RideCancelService {
     if (evaluation.refundDuePaise > 0 && amountPaidPaise > 0 && evaluation.refundDuePaise < amountPaidPaise) {
       partialRefund = true;
     }
-    const refundSnapshot: RideRefundSnapshot = buildRideRefundSnapshot({
+    let refundSnapshot: RideRefundSnapshot = buildRideRefundSnapshot({
       companyId,
       rideId: String(ride.rideId),
       riderId: assignedRiderId || null,
@@ -298,7 +372,7 @@ export class RideCancelService {
     snapshot.chargeBreakdown = evaluation.chargeBreakdown;
     snapshot.evidence = evaluation.evidence;
     const paymentStatusAfter = refundSnapshot.paymentStatusAfter;
-    const nextPayment = {
+    let nextPayment = {
       ...(ride.payment && typeof ride.payment === 'object' ? ride.payment : {}),
       ...(refundSnapshot.amountPaise > 0
         ? {
@@ -402,6 +476,47 @@ export class RideCancelService {
           $inc: { version: 1 },
         },
       );
+    }
+
+    // Provider refund execution (Phase 4.5): only after the cancellation is
+    // durably recorded and the ledger reversal is done. Provider failure is
+    // recorded as a retryable failed snapshot and never blocks the cancellation.
+    if (
+      this.gateway &&
+      refundSnapshot.status === 'provider_refund_pending' &&
+      refundSnapshot.amountPaise > 0 &&
+      refundSnapshot.providerRefund?.required
+    ) {
+      const finalSnapshot = await this.executeProviderRefund({
+        companyId,
+        ride,
+        refundSnapshot,
+        reasonCode,
+        env,
+        now,
+      });
+      if (finalSnapshot !== refundSnapshot) {
+        refundSnapshot = finalSnapshot;
+        nextPayment = {
+          ...nextPayment,
+          refundStatus: refundSnapshot.status,
+          ...(refundSnapshot.providerRefund
+            ? { providerRefund: refundSnapshot.providerRefund }
+            : {}),
+        };
+        snapshot.refund = refundSnapshot;
+        await updateOneModel(
+          this.rides,
+          { companyId, rideId: ride.rideId, 'refund.refundId': refundSnapshot.refundId },
+          {
+            $set: {
+              refund: refundSnapshot,
+              payment: nextPayment,
+              cancellation: snapshot,
+            },
+          },
+        );
+      }
     }
 
     if (this.audit) {

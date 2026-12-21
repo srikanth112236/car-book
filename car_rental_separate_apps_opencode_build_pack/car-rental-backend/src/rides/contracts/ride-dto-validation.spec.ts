@@ -12,12 +12,18 @@ import {
   RideGeoPointDto,
   RideOfferDto,
   RideOtpVerifyDto,
+  RidePaymentFailureGuidanceDto,
+  RidePaymentGuardrailsDto,
+  RidePaymentModeAvailabilityDto,
   RidePaymentModeSelectDto,
   RidePaymentOrderRequestDto,
   RidePaymentQrRequestDto,
   RidePaymentStatusDto,
+  RidePassReceiptDto,
+  RidePassStatusDto,
   RideQuoteRequestDto,
   RideRateCardUpsertDto,
+  RideReceiptDto,
   RideServiceabilityRequestDto,
   RideZoneDto,
   RiderLedgerAdjustmentDto,
@@ -273,6 +279,147 @@ describe('local rides DTO catalogue (Phase 0.3)', () => {
         expiresAt: new Date().toISOString(),
         paymentMode: 'online',
         netEarningsPaise: 8500,
+      }),
+    ).toEqual([]);
+  });
+
+  it('validates Phase 4.5 guardrail, mode availability, failure guidance, receipt and pass receipt DTOs', () => {
+    const guardrails = {
+      tipPromptPolicy: 'disabled',
+      advanceTipPrompts: false,
+      postBookingFeePrompts: false,
+      midCheckoutPriceChanges: false,
+      fareLockedAtStart: true,
+      fareLockedAtEnd: true,
+      showExactLockedFare: true,
+      personalQrWarning: 'Pay only the exact locked fare shown in the app.',
+      policyCopy: 'No advance tip prompts or hidden fees.',
+    };
+    const availability = [
+      { mode: 'online', available: true, label: 'Pay online in app' },
+      { mode: 'cash', available: false, reasonCode: 'CASH_MODE_DISABLED', label: 'Pay cash to driver' },
+    ];
+    const guidance = {
+      failed: true,
+      failedAttempts: 1,
+      retryAllowed: true,
+      changeModeAllowed: true,
+      recommendedActions: ['retry', 'change_mode'],
+      lastFailureReason: 'payment_failed',
+      lastFailedAt: new Date().toISOString(),
+      message: 'Payment failed. Retry or change mode.',
+    };
+    expect(
+      propertyErrors(RidePaymentStatusDto, {
+        rideId: 'ride_1',
+        status: 'pending',
+        amountDuePaise: 7400,
+        amountPaidPaise: 0,
+        guardrails,
+        paymentModeAvailability: availability,
+        failureGuidance: guidance,
+      }),
+    ).toEqual([]);
+    expect(
+      propertyErrors(RidePaymentStatusDto, {
+        rideId: 'ride_1',
+        status: 'pending',
+        amountDuePaise: 7400,
+        amountPaidPaise: 0,
+        guardrails: { ...guardrails, tipPromptPolicy: 'advance', advanceTipPrompts: 'no' },
+        paymentModeAvailability: [{ mode: 'card', available: true, label: 'Card' }],
+        failureGuidance: { ...guidance, recommendedActions: ['tip'] },
+      }).sort(),
+    ).toEqual(
+      [
+        'guardrails',
+        'guardrails.advanceTipPrompts',
+        'guardrails.tipPromptPolicy',
+        'paymentModeAvailability',
+        'paymentModeAvailability.0',
+        'paymentModeAvailability.0.mode',
+        'failureGuidance',
+        'failureGuidance.recommendedActions',
+      ].sort(),
+    );
+
+    expect(
+      propertyErrors(RidePaymentGuardrailsDto, guardrails),
+    ).toEqual([]);
+    expect(propertyErrors(RidePaymentModeAvailabilityDto, availability[0])).toEqual([]);
+    expect(propertyErrors(RidePaymentFailureGuidanceDto, guidance)).toEqual([]);
+
+    const receipt = {
+      receiptId: 'rcpt_0123456789abcdef0123',
+      kind: 'ride',
+      rideId: 'ride_1',
+      issuedAt: new Date().toISOString(),
+      rideStatus: 'completed',
+      paymentStatus: 'paid',
+      mode: 'online',
+      currency: 'INR',
+      totalChargePaise: 7400,
+      amountPaidPaise: 7400,
+      amountDuePaise: 0,
+      lockedFarePaise: 7400,
+      tipPaise: 0,
+      tipPrompted: false,
+      personalQrWarning: 'Never pay a personal QR.',
+      guardrails,
+      refund: {
+        refundId: 'rfd_1',
+        amountPaise: 2400,
+        status: 'provider_refund_processed',
+        providerRefundStatus: 'processed',
+      },
+    };
+    expect(propertyErrors(RideReceiptDto, receipt)).toEqual([]);
+    expect(
+      propertyErrors(RideReceiptDto, {
+        ...receipt,
+        kind: 'pass',
+        tipPaise: -1,
+        guardrails: { ...guardrails, fareLockedAtStart: 'yes' },
+        refund: { ...receipt.refund, amountPaise: -1 },
+      }).sort(),
+    ).toEqual(
+      [
+        'kind',
+        'tipPaise',
+        'guardrails',
+        'guardrails.fareLockedAtStart',
+        'refund',
+        'refund.amountPaise',
+      ].sort(),
+    );
+
+    const passReceipt = {
+      receiptId: 'prcpt_0123456789abcdef0123',
+      kind: 'pass',
+      planId: 'wheelhouse_pass_monthly',
+      amountPaise: 9900,
+      currency: 'INR',
+      periodStart: new Date().toISOString(),
+      periodEnd: new Date(Date.now() + 86400000).toISOString(),
+      status: 'paid',
+      live: false,
+      devMode: true,
+      disclosure: 'Dev pass receipt.',
+      tipPaise: 0,
+      issuedAt: new Date().toISOString(),
+    };
+    expect(propertyErrors(RidePassReceiptDto, passReceipt)).toEqual([]);
+    expect(propertyErrors(RidePassReceiptDto, { ...passReceipt, kind: 'ride', status: 'unknown', tipPaise: -1 }).sort()).toEqual(
+      ['kind', 'status', 'tipPaise'].sort(),
+    );
+    expect(
+      propertyErrors(RidePassStatusDto, {
+        active: true,
+        status: 'active',
+        pricePaise: 9900,
+        feeWaivedRidesUsed: 0,
+        feeWaivedRidesLimit: 10,
+        latestReceipt: passReceipt,
       }),
     ).toEqual([]);
   });

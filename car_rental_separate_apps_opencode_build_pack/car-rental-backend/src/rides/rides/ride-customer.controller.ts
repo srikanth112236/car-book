@@ -120,4 +120,12 @@ export class RideCustomerController {
   ) {
     return this.paymentService.getCustomerPaymentStatus(customer, id);
   }
+
+  @Get(':id/receipt')
+  getReceipt(
+    @CurrentRideCustomer() customer: RideCustomerPrincipal,
+    @Param('id') id: string,
+  ) {
+    return this.paymentService.getCustomerReceipt(customer, id);
+  }
 }

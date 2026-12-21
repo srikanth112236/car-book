@@ -165,6 +165,7 @@ Locked production refusal rules (to implement in Phase 4/5 readiness checks and 
    - duplicate event id -> 200 duplicate:true, no mutation;
    - amount/order/currency mismatch -> exception flagged, status remains pending/failed, no paid state;
    - refund -> reversal entries + provider refund call (policy gated).
+6. Phase 4.5 payment UX guardrails: no advance tip prompts, no post-booking fee prompts and no mid-checkout price changes; the exact locked fare is shown at start and drop (`guardrails`, `lockedFarePaise`). Client tip/fee fields are rejected like client amounts. Mode availability comes only from the persisted zone/ride snapshot + real provider/flag state (`paymentModeAvailability`, unavailable modes carry a reason; no fallback/default-enable; production settlement/provider failures fail closed). A verified failure snapshot yields retry/change-mode guidance without repricing. Paid online/QR cancellations execute the provider refund after the cancellation is recorded (processed or retryable failed snapshot; provider failure never blocks cancellation or double-reverses the ledger; cash stays manual). Customer receipt: `GET /portal/rides/{id}/receipt`. See `docs/rides/PAYMENT-UX-GUARDRAILS.md`.
 
 ---
 

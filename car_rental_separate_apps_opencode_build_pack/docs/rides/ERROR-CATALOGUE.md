@@ -4,6 +4,8 @@ Source of truth: `car-rental-backend/src/rides/contracts/ride-domain.ts` (`RIDE_
 
 All codes follow `^RIDES?_[A-Z0-9_]+$` and are verified by `ride-dto-validation.spec.ts` and `ride-contracts.spec.ts`; adding/removing a code without updating this catalogue fails the build.
 
+Phase 4.5 added no new error codes: provider refund failures surface as `RIDE_PAYMENT_PROVIDER_UNAVAILABLE` (503), and client tips/fees are rejected with `RIDE_PAYMENT_AMOUNT_NOT_ACCEPTED` (400).
+
 | Code | HTTP | Message | Typical trigger |
 |---|---|---|---|
 | `RIDES_DISABLED` | 503 | Local rides are disabled for this zone/tenant | `RIDES_ENABLED` off or zone disabled |

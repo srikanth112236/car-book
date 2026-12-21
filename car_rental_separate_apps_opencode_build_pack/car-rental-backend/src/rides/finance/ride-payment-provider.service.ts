@@ -18,11 +18,14 @@ import type {
 import { RazorpayPaymentProvider } from '../../delivery/providers/razorpay-payment.provider';
 import {
   RIDE_DEV_GATEWAY_DISCLOSURE,
+  RIDE_DEV_GATEWAY_REFUND_DISCLOSURE,
   assertOnlineRidePaymentMode,
 } from './ride-payment.rules';
 import {
   RIDE_LIVE_GATEWAY_DISCLOSURE,
+  RIDE_LIVE_GATEWAY_REFUND_DISCLOSURE,
   RIDE_TEST_GATEWAY_DISCLOSURE,
+  RIDE_TEST_GATEWAY_REFUND_DISCLOSURE,
   resolveRideGatewayProviderSelection,
 } from './ride-payment-provider.rules';
 
@@ -74,6 +77,34 @@ export interface RideGatewayOrderResult {
   devMode: boolean;
   disclosure: string;
   checkout?: Record<string, any>;
+}
+
+export interface CreateRideGatewayRefundInput {
+  companyId: string;
+  rideId: string;
+  refundId: string;
+  paymentReference: string;
+  amountPaise: number;
+  currency?: string;
+  receipt?: string;
+  reason?: string;
+  idempotencyKey?: string;
+  notes?: Record<string, string>;
+  env?: NodeJS.ProcessEnv;
+  now?: Date;
+}
+
+export interface RideGatewayRefundResult {
+  provider: string;
+  providerRefundId: string;
+  paymentReference: string;
+  amountPaise: number;
+  currency: 'INR';
+  status: 'processed' | 'pending' | 'failed';
+  gatewayMode: 'dev' | 'test' | 'live';
+  live: boolean;
+  devMode: boolean;
+  disclosure: string;
 }
 
 export function rideGatewayUnavailable(
@@ -132,7 +163,7 @@ export class RidesDevPaymentProvider implements PaymentProvider {
 
   async createRefund(input: RefundPaymentInput): Promise<RefundPaymentResult> {
     const result = await this.delegate.createRefund(input);
-    return { ...result, provider: this.name };
+    return { ...result, provider: this.name, disclosure: RIDE_DEV_GATEWAY_REFUND_DISCLOSURE };
   }
 
   verifyWebhook(input: VerifyWebhookInput): Promise<VerifyWebhookResult> {
@@ -281,6 +312,112 @@ export class RidesPaymentProviderService {
       devMode: gateway.devMode,
       disclosure: gateway.disclosure,
       ...(checkout ? { checkout } : {}),
+    };
+  }
+
+  /**
+   * Submit a provider refund through the shared PaymentProvider interface
+   * (Phase 4.5). Amount/currency are validated server-side; production with no
+   * configured gateway fails closed before any state change, and provider
+   * failures map to `RIDE_PAYMENT_PROVIDER_UNAVAILABLE`.
+   */
+  async createRefund(input: CreateRideGatewayRefundInput): Promise<RideGatewayRefundResult> {
+    if (!input || typeof input !== 'object') {
+      throw new BadRequestException('payment refund input is required');
+    }
+    const companyId = String(input.companyId || '').trim();
+    const rideId = String(input.rideId || '').trim();
+    const refundId = String(input.refundId || '').trim();
+    const paymentReference = String(input.paymentReference || '').trim();
+    if (!companyId || !rideId || !refundId) {
+      throw new BadRequestException('companyId, rideId and refundId are required');
+    }
+    if (!paymentReference) {
+      throw new BadRequestException(
+        'paymentReference is required to submit a provider refund; no refund state was changed',
+      );
+    }
+    const currency = String(input.currency || 'INR').trim().toUpperCase();
+    if (currency !== 'INR') {
+      throw new BadRequestException({
+        code: 'RIDE_PAYMENT_CURRENCY_UNSUPPORTED',
+        message: 'Only INR refunds are supported',
+      });
+    }
+    const amountPaise = Number(input.amountPaise);
+    if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
+      throw new BadRequestException('amountPaise must be a positive integer paise amount');
+    }
+    const env = input.env ?? process.env;
+    const gateway = this.describe(env);
+    const receipt = String(input.receipt || `ride_${rideId}`).trim().slice(0, 40);
+    const idempotencyKey =
+      String(input.idempotencyKey || '').trim() ||
+      `${companyId}|${rideId}|${refundId}|${amountPaise}`;
+    const notes: Record<string, string> = {};
+    for (const [key, value] of Object.entries({
+      companyId,
+      rideId,
+      refundId,
+      ...(input.reason ? { reason: input.reason } : {}),
+      ...(input.notes || {}),
+    })) {
+      if (value === undefined || value === null) continue;
+      notes[String(key).slice(0, 64)] = String(value).slice(0, 256);
+    }
+    let result: RefundPaymentResult;
+    try {
+      result = await gateway.provider.createRefund({
+        paymentReference,
+        amountPaise,
+        currency: 'INR',
+        receipt,
+        notes,
+        idempotencyKey: idempotencyKey.slice(0, 120),
+      });
+    } catch (error: any) {
+      const response = error?.getResponse?.() ?? {};
+      if (response?.code === 'RIDE_PAYMENT_PROVIDER_UNAVAILABLE') throw error;
+      const reason = safeReason(
+        response?.reason || response?.reasonCode || response?.code || 'PROVIDER_ERROR',
+      );
+      throw rideGatewayUnavailable(reason, {
+        provider: gateway.providerName,
+        ...(Number.isFinite(Number(response?.providerStatus))
+          ? { providerStatus: Number(response.providerStatus) }
+          : {}),
+      });
+    }
+    const providerRefundId = String(result?.refundId || '').trim();
+    const responseAmount = Number(result?.amountPaise);
+    const responseCurrency = String(result?.currency || '').trim().toUpperCase();
+    const responseStatus = String(result?.status || '').trim().toLowerCase();
+    if (
+      !providerRefundId ||
+      !Number.isSafeInteger(responseAmount) ||
+      responseAmount !== amountPaise ||
+      responseCurrency !== 'INR' ||
+      !['processed', 'pending', 'failed'].includes(responseStatus)
+    ) {
+      throw rideGatewayUnavailable('INVALID_REFUND_RESPONSE', { provider: gateway.providerName });
+    }
+    const disclosure =
+      gateway.key === 'dev'
+        ? RIDE_DEV_GATEWAY_REFUND_DISCLOSURE
+        : gateway.live
+          ? RIDE_LIVE_GATEWAY_REFUND_DISCLOSURE
+          : RIDE_TEST_GATEWAY_REFUND_DISCLOSURE;
+    return {
+      provider: gateway.providerName,
+      providerRefundId,
+      paymentReference,
+      amountPaise,
+      currency: 'INR',
+      status: responseStatus as RideGatewayRefundResult['status'],
+      gatewayMode: gateway.gatewayMode,
+      live: gateway.live,
+      devMode: gateway.devMode,
+      disclosure,
     };
   }
 }

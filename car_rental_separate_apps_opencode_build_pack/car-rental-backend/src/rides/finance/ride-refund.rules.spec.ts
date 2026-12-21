@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import {
   RIDE_DEV_REFUND_DISCLOSURE,
   allocateRefundReversalAmountPaise,
+  applyRideProviderRefundResult,
   buildRideRefundSnapshot,
   deterministicRideRefundId,
 } from './ride-refund.rules';
@@ -133,6 +134,105 @@ describe('ride refund snapshot rules (Phase 3.5)', () => {
         refundDuePaise: 1.5,
       }),
     ).toThrow(BadRequestException);
+  });
+
+  it('applies provider refund results idempotently without regressing processed snapshots (Phase 4.5)', () => {
+    const pending = buildRideRefundSnapshot({
+      companyId: 'comp_a',
+      rideId: 'rd_1',
+      riderId: 'rider_1',
+      kind: 'cancellation',
+      paymentMode: 'online',
+      paymentStatusBefore: 'paid',
+      amountPaidPaise: 10000,
+      refundDuePaise: 10000,
+      feePaise: 0,
+      reasonCode: 'free_window',
+      actorId: 'cust_1',
+      now: NOW,
+    });
+    const processed = applyRideProviderRefundResult(pending, {
+      status: 'processed',
+      provider: 'razorpay',
+      providerRefundId: 'rfnd_1',
+      live: true,
+      devMode: false,
+      disclosure: 'Provider processed',
+      now: new Date(NOW.getTime() + 1000),
+    });
+    expect(processed).toMatchObject({
+      status: 'provider_refund_processed',
+      providerRefund: {
+        required: true,
+        status: 'processed',
+        provider: 'razorpay',
+        providerRefundId: 'rfnd_1',
+        live: true,
+        devMode: false,
+        disclosure: 'Provider processed',
+        retryable: false,
+        attempts: 1,
+        processedAt: new Date(NOW.getTime() + 1000).toISOString(),
+      },
+    });
+    expect(
+      applyRideProviderRefundResult(processed, {
+        status: 'failed',
+        provider: 'razorpay',
+        reasonCode: 'LATE_FAILURE',
+        now: new Date(NOW.getTime() + 2000),
+      }),
+    ).toBe(processed);
+
+    const failed = applyRideProviderRefundResult(pending, {
+      status: 'failed',
+      provider: 'razorpay',
+      reasonCode: 'HTTP_502',
+      now: new Date(NOW.getTime() + 2000),
+    });
+    expect(failed).toMatchObject({
+      status: 'provider_refund_failed',
+      providerRefund: {
+        status: 'failed',
+        retryable: true,
+        reasonCode: 'HTTP_502',
+        failedAt: new Date(NOW.getTime() + 2000).toISOString(),
+        attempts: 1,
+      },
+    });
+    const retried = applyRideProviderRefundResult(failed, {
+      status: 'pending',
+      provider: 'razorpay',
+      providerRefundId: 'rfnd_retry',
+      now: new Date(NOW.getTime() + 3000),
+    });
+    expect(retried).toMatchObject({
+      status: 'provider_refund_pending',
+      providerRefund: {
+        status: 'pending_provider',
+        providerRefundId: 'rfnd_retry',
+        retryable: true,
+        attempts: 2,
+      },
+    });
+
+    const manual = buildRideRefundSnapshot({
+      companyId: 'comp_a',
+      rideId: 'rd_1',
+      kind: 'cancellation',
+      paymentMode: 'cash',
+      paymentStatusBefore: 'paid',
+      amountPaidPaise: 10000,
+      refundDuePaise: 5000,
+      feePaise: 500,
+      now: NOW,
+    });
+    expect(
+      applyRideProviderRefundResult(manual, { status: 'processed', provider: 'rides-dev-gateway' }),
+    ).toBe(manual);
+    expect(() => applyRideProviderRefundResult(null as any, { status: 'processed', provider: 'x' })).toThrow(
+      BadRequestException,
+    );
   });
 
   it('allocates partial reversal amounts proportionally with half-up integer paise', () => {
