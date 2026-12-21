@@ -8,6 +8,10 @@ import {
   RIDE_PERSONAL_QR_WARNING,
   resolveRideLockedFareDisplayPaise,
 } from '../finance/ride-payment.rules';
+import {
+  buildRideFareLineItems,
+  buildRideWaitingMeter,
+} from '../pricing/ride-trip-charges.rules';
 
 const FARE_MONEY_FIELDS = [
   'baseFarePaise',
@@ -54,6 +58,31 @@ function point(raw: any): Record<string, any> | undefined {
   return out;
 }
 
+function normalizedWaitingMeter(raw: any): Record<string, any> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const int = (value: unknown) => Math.max(0, Math.trunc(Number(value) || 0));
+  return {
+    status: String(raw.status ?? 'unverified'),
+    running: raw.running === true,
+    arrivalVerified: raw.arrivalVerified === true,
+    ...(iso(raw.arrivedAt) ? { arrivedAt: iso(raw.arrivedAt) } : {}),
+    ...(iso(raw.endedAt) ? { endedAt: iso(raw.endedAt) } : {}),
+    ...(iso(raw.computedAt) ? { computedAt: iso(raw.computedAt) } : {}),
+    ...(iso(raw.graceEndsAt) ? { graceEndsAt: iso(raw.graceEndsAt) } : {}),
+    ...(iso(raw.timerStartedAt) ? { timerStartedAt: iso(raw.timerStartedAt) } : {}),
+    ...(iso(raw.stoppedAt) ? { stoppedAt: iso(raw.stoppedAt) } : {}),
+    waitedSeconds: int(raw.waitedSeconds),
+    waitedMinutes: int(raw.waitedMinutes),
+    freeMinutes: int(raw.freeMinutes),
+    billableMinutes: int(raw.billableMinutes),
+    perMinutePaise: int(raw.perMinutePaise),
+    billablePaise: int(raw.billablePaise),
+    source: String(raw.source ?? 'geofence_verified_arrival'),
+    ...(raw.reason ? { reason: String(raw.reason) } : {}),
+    ...(raw.evidence && typeof raw.evidence === 'object' ? { evidence: { ...raw.evidence } } : {}),
+  };
+}
+
 function driverFromAssignment(assignment: any, ride: any): Record<string, any> | undefined {
   if (!assignment || !assignment.riderId) return undefined;
   const rider = assignment.rider ?? assignment.driver;
@@ -72,13 +101,89 @@ function driverFromAssignment(assignment: any, ride: any): Record<string, any> |
   };
 }
 
+function normalizedPickupCompensation(raw: any): Record<string, any> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const amount = (value: unknown) => {
+    const num = Number(value);
+    return Number.isFinite(num) && num >= 0 ? Math.trunc(num) : 0;
+  };
+  const km = (value: unknown) => {
+    const num = Number(value);
+    return Number.isFinite(num) && num >= 0 ? Math.round(num * 100) / 100 : 0;
+  };
+  return {
+    verified: raw.verified === true,
+    capturedAt: iso(raw.capturedAt) ?? '',
+    pickupRoadKm: km(raw.pickupRoadKm),
+    freePickupKm: km(raw.freePickupKm),
+    chargeableKm: km(raw.chargeableKm),
+    perKmPaise: amount(raw.perKmPaise),
+    compensationPaise: amount(raw.compensationPaise),
+    currency: 'INR',
+    source: String(raw.source ?? 'unverified'),
+    approximate: raw.approximate === true,
+    zoneFallbackAllowed: raw.zoneFallbackAllowed === true,
+    ...(raw.reason ? { reason: String(raw.reason) } : {}),
+    ...(raw.basis ? { basis: String(raw.basis) } : {}),
+    ...(raw.provider ? { provider: String(raw.provider) } : {}),
+    ...(Number.isFinite(Number(raw.straightLineKm)) ? { straightLineKm: km(raw.straightLineKm) } : {}),
+    ...(raw.baseline && typeof raw.baseline === 'object'
+      ? {
+          baseline: {
+            lat: Number(raw.baseline.lat),
+            lng: Number(raw.baseline.lng),
+            ...(iso(raw.baseline.capturedAt) ? { capturedAt: iso(raw.baseline.capturedAt) } : {}),
+            ...(Number.isFinite(Number(raw.baseline.accuracyM))
+              ? { accuracyM: Number(raw.baseline.accuracyM) }
+              : {}),
+          },
+        }
+      : {}),
+    ...(raw.pickup && typeof raw.pickup === 'object'
+      ? { pickup: { lat: Number(raw.pickup.lat), lng: Number(raw.pickup.lng) } }
+      : {}),
+  };
+}
+
+function normalizedFareFinalization(raw: any): Record<string, any> | undefined {
+  if (!raw || typeof raw !== 'object' || !Object.keys(raw).length) return undefined;
+  return {
+    version: Number(raw.version ?? 1),
+    applied: raw.applied === true,
+    locked: raw.locked === true,
+    ...(iso(raw.finalizedAt) ? { finalizedAt: iso(raw.finalizedAt) } : {}),
+    ...(raw.reason ? { reason: String(raw.reason) } : {}),
+    waitingChargePaise: Math.max(0, Math.trunc(Number(raw.waitingChargePaise) || 0)),
+    pickupCompensationPaise: Math.max(0, Math.trunc(Number(raw.pickupCompensationPaise) || 0)),
+    ...(Number.isFinite(Number(raw.previousTotalChargePaise))
+      ? { previousTotalChargePaise: Math.max(0, Math.trunc(Number(raw.previousTotalChargePaise))) }
+      : {}),
+    ...(Number.isFinite(Number(raw.newTotalChargePaise))
+      ? { newTotalChargePaise: Math.max(0, Math.trunc(Number(raw.newTotalChargePaise))) }
+      : {}),
+  };
+}
+
 /** Map a persisted Ride document to RideDto. */
-export function toRideDto(rawRide: any): Record<string, any> {
+export function toRideDto(rawRide: any, options: { now?: Date } = {}): Record<string, any> {
   const ride = plain(rawRide) ?? {};
   const assignment = ride.assignment && typeof ride.assignment === 'object' ? ride.assignment : {};
   const driver = driverFromAssignment(assignment, ride);
   const pickup = point(ride.pickup);
   const drop = point(ride.drop);
+  const now = options.now instanceof Date && Number.isFinite(options.now.getTime()) ? options.now : new Date();
+  const waiting = normalizedWaitingMeter(buildRideWaitingMeter(ride, now));
+  const pickupCompensation = normalizedPickupCompensation(ride.pickupCompensation);
+  const fareFinalization = normalizedFareFinalization(ride.fareFinalization);
+  const fareSnapshot = ride.fareSnapshot && typeof ride.fareSnapshot === 'object' ? ride.fareSnapshot : {};
+  const lineItems =
+    Array.isArray(fareSnapshot.lineItems) && fareSnapshot.lineItems.length
+      ? fareSnapshot.lineItems.map((item: any) => ({ ...item }))
+      : buildRideFareLineItems(fareSnapshot, {
+          applied: ride.appliedSnapshot,
+          waiting: waiting ?? ride.waiting,
+          pickup: pickupCompensation,
+        });
   const dto: Record<string, any> = {
     rideId: String(ride.rideId ?? ''),
     ...(ride.companyId ? { companyId: String(ride.companyId) } : {}),
@@ -89,6 +194,10 @@ export function toRideDto(rawRide: any): Record<string, any> {
     ...(pickup ? { pickup } : {}),
     ...(drop ? { drop } : {}),
     fare: normalizeFare(ride.fareSnapshot),
+    lineItems,
+    ...(waiting ? { waiting } : {}),
+    ...(pickupCompensation ? { pickupCompensation } : {}),
+    ...(fareFinalization ? { fareFinalization } : {}),
     ...(() => {
       const lockedFarePaise = resolveRideLockedFareDisplayPaise(ride);
       return {

@@ -78,6 +78,8 @@ export class Ride {
   @Prop({ type: Object, default: {} }) arrival: Record<string, any>;
   @Prop({ type: Object, default: {} }) trip: Record<string, any>;
   @Prop({ type: Object, default: {} }) waiting: Record<string, any>;
+  @Prop({ type: Object, default: {} }) pickupCompensation: Record<string, any>;
+  @Prop({ type: Object, default: {} }) fareFinalization: Record<string, any>;
   @Prop({ type: Object, default: {} }) tracking: Record<string, any>;
 
   // Cancellation / refund / dispute / rating

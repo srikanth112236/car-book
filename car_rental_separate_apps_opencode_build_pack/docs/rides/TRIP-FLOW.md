@@ -16,7 +16,7 @@ Status: **Phase 2.5 complete** - geofenced arrival (<=100m), pickup/drop OTP ver
 | Method | Path | Behaviour |
 |---|---|---|
 | POST | `/api/v1/rider/rides/:id/arrived-pickup` | Geofence <=100m from pickup, GPS accuracy/freshness/spoof checks + optional server-verified rider location cross-check; `en_route_pickup -> arrived_pickup`; stores `arrival.pickup` evidence + starts `waiting` running timer; idempotent ack when already arrived. |
-| POST | `/api/v1/rider/rides/:id/pickup-verify` | Verifies pickup OTP (attempts/expiry caps); requires verified pickup arrival evidence; computes/freeze waiting charge snapshot; `arrived_pickup -> in_progress` with `pickupOtpVerifiedAt`, `startedAt`; returns `RideDto`. |
+| POST | `/api/v1/rider/rides/:id/pickup-verify` | Verifies pickup OTP (attempts/expiry caps); requires verified pickup arrival evidence; stops waiting meter and finalizes verified waiting + dead-mile pickup compensation into transparent fare line items (Phase 6.4; prepaid-locked fares unchanged); `arrived_pickup -> in_progress` with `pickupOtpVerifiedAt`, `startedAt`; returns `RideDto`. |
 | POST | `/api/v1/rider/rides/:id/arrived-drop` | Geofence <=100m from drop; `in_progress -> arrived_drop`; stores `arrival.drop`; idempotent ack. |
 | POST | `/api/v1/rider/rides/:id/drop-verify` | Verifies drop OTP; requires verified drop arrival; `arrived_drop -> payment_pending` with `dropOtpVerifiedAt`, `paymentPendingAt`, `trip.endedAt`; returns `RideDto`. |
 | POST | `/api/v1/portal/rides/:id/share-link` | Customer-owned ride; issues signed expiring share token (hash-only stored), returns `{url, token, expiresAt}` (201, idempotent). |
@@ -38,7 +38,7 @@ All rider trip mutations require rider bearer + `RIDES_ENABLED` + `Idempotency-K
 
 - Pure `evaluateRideWaitingCharge`: requires `arrivalVerified === true`, otherwise 422 `RIDE_WAITING_NOT_VERIFIED` (locked code). Free grace from rate-card snapshot `waitingFreeMinutes` (default 5); per-minute `waitingPerMinPaise`.
 - `waitedSeconds = floor((endedAt|now - arrivedAt)/1000)`, `waitedMinutes = ceil(waitedSeconds/60)`, `billableMinutes = max(0, waitedMinutes - freeMinutes)`, `billablePaise = billableMinutes * perMinutePaise`; capped 1440 min; includes `graceEndsAt`, `running`, `computedAt`.
-- Arrival stores a running `waiting` snapshot (`timerStartedAt`, `graceEndsAt`, `status:'running'`); pickup verify freezes it (`status:'stopped'`, `stoppedAt`, `endedAt`, `waitedSeconds`, `billableMinutes`, `billablePaise`). Locked quote fare snapshot is not mutated here (payment phase consumes the waiting snapshot).
+- Arrival stores a running `waiting` snapshot (`timerStartedAt`, `graceEndsAt`, `status:'running'`, sanitized geofence `evidence`, `source:'geofence_verified_arrival'`); pickup verify freezes it (`status:'stopped'`, `stoppedAt`, `endedAt`, `waitedSeconds`, `billableMinutes`, `billablePaise`). Phase 6.4 finalizes verified waiting + verified dead-mile pickup compensation into `ride.fareSnapshot` line items/`fareFinalization` at pickup verify (`fareSnapshot` preserved for prepaid-locked fares); `RideDto.waiting` exposes the live/stopped/unverified meter. Details: `docs/rides/WAITING-METER-AND-PICKUP-COMPENSATION.md`.
 
 ## 5. Share links + public tracking (`src/rides/trip/ride-tracking.rules.ts`, `ride-tracking.service.ts`, `ride-tracking.controller.ts`)
 

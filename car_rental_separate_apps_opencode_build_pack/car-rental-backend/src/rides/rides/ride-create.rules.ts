@@ -72,6 +72,8 @@ export interface ResolvedRideCreateContext {
     cancellationPolicy: Record<string, any>;
     maxRoadKm: number | null;
     tier: string | null;
+    /** Phase 6.4: whether dead-mile approximate routing fallback is allowed. */
+    fallbackDistanceAllowed: boolean;
   };
 }
 
@@ -177,6 +179,7 @@ export function resolveRideCreateContext(input: ResolveRideCreateContextInput): 
       cancellationPolicy: { ...(zone.cancellationPolicy ?? quote.cancellationPolicy ?? {}) },
       maxRoadKm: Number.isFinite(Number(zone.maxRoadKm)) ? Number(zone.maxRoadKm) : null,
       tier: zone.tier ? String(zone.tier) : null,
+      fallbackDistanceAllowed: (zone as any).fallbackDistanceAllowed === true,
     },
   };
 }

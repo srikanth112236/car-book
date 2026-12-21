@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { RideIdempotencyModule } from '../idempotency/ride-idempotency.module';
+import { DeliveryAddressModule } from '../../delivery/address/delivery-address.module';
 import { RideFinanceModule } from '../finance/ride-finance.module';
 import { RideDisputesModule } from '../disputes/ride-disputes.module';
 import { RideQuotesModule } from '../quotes/ride-quotes.module';
@@ -36,6 +37,7 @@ import { RideRiderBearerGuard } from '../security/ride-rider-auth';
 @Module({
   imports: [
     RideIdempotencyModule,
+    DeliveryAddressModule,
     RideFinanceModule,
     RideDisputesModule,
     RideQuotesModule,

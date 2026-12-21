@@ -176,7 +176,7 @@
         ],
         "operationId": "ridesPublicQuote",
         "summary": "All-in upfront ride quote with itemized paise breakdown and signed quote token",
-        "description": "Quote token TTL default 300s (max 600s), single-use, HMAC-verified; all money fields are integer paise. Optional customer bearer enables the active WheelHouse Pass platform-fee waiver (quote bound to that customer; entitlement consumed atomically at ride creation, fail-closed if quota/expiry changed).",
+        "description": "Quote token TTL default 300s (max 600s), single-use, HMAC-verified; all money fields are integer paise. Optional customer bearer enables the active WheelHouse Pass platform-fee waiver (quote bound to that customer; entitlement consumed atomically at ride creation, fail-closed if quota/expiry changed). Upfront quote excludes conditional waiting and dead-mile pickup compensation, which are finalized only from geofence/GPS/routing evidence (Phase 6.4).",
         "x-auth-namespace": "public",
         "x-idempotency": "none",
         "responses": {
@@ -1015,7 +1015,8 @@
           "rides-customer"
         ],
         "operationId": "ridesCustomerDetail",
-        "summary": "Get one of my rides with fare snapshot and live status",
+        "summary": "Get one of my rides with fare snapshot, transparent line items and live waiting meter",
+        "description": "Phase 6.4 additive RideDto fields: lineItems, waiting (live/stopped geofence-verified meter), pickupCompensation (sanitized dead-mile evidence), fareFinalization summary.",
         "x-auth-namespace": "customerBearer",
         "x-idempotency": "none",
         "parameters": [
@@ -1461,7 +1462,8 @@
           "rides-customer"
         ],
         "operationId": "ridesCustomerDispute",
-        "summary": "Open a dispute on a completed ride with evidence references",
+        "summary": "Open a dispute on a completed ride with evidence references and immutable evidence snapshot",
+        "description": "Phase 6.4: persists a bounded, sanitized, hash-verified evidence snapshot (fare/line items, arrival/waiting/pickup evidence, payment summary; excludes OTP hashes, lease tokens, device ids and contact details) on the dispute and ride snapshot.",
         "x-auth-namespace": "customerBearer",
         "x-idempotency": "required",
         "parameters": [
@@ -2860,7 +2862,7 @@
         ],
         "operationId": "ridesRiderOfferAccept",
         "summary": "Atomically accept a ride offer (Redis lock + DB conditional + unique index)",
-        "description": "Losers receive 409 RIDE_OFFER_ALREADY_TAKEN / RIDE_RIDER_ALREADY_ON_ACTIVE_RIDE.",
+        "description": "Losers receive 409 RIDE_OFFER_ALREADY_TAKEN / RIDE_RIDER_ALREADY_ON_ACTIVE_RIDE. Phase 6.4 captures persisted dead-mile pickup evidence from the server-verified assignment location + routed pickup road km (fail-closed zero compensation when unavailable/stale/spoofed).",
         "x-auth-namespace": "riderBearer",
         "x-idempotency": "required",
         "parameters": [
@@ -3440,7 +3442,8 @@
           "rides-rider"
         ],
         "operationId": "ridesRiderPickupVerify",
-        "summary": "Verify customer pickup OTP and start the ride",
+        "summary": "Verify customer pickup OTP, stop the waiting meter, finalize verified trip charges and start the ride",
+        "description": "Phase 6.4: stops the geofence-verified waiting meter and folds waiting + verified dead-mile pickup compensation into the fare snapshot as explicit line items, recomputing subtotal/tax/platform-fee/total; unverified evidence contributes 0 and prepaid-locked fares are never modified (locked snapshot recorded in fareFinalization).",
         "x-auth-namespace": "riderBearer",
         "x-idempotency": "required",
         "parameters": [
@@ -8468,7 +8471,8 @@
           "rides-admin"
         ],
         "operationId": "ridesAdminDisputeResolve",
-        "summary": "Resolve a ride dispute with reversal/refund decision (audited)",
+        "summary": "Resolve a ride dispute with reversal/refund decision and immutable resolution snapshot (audited)",
+        "description": "Phase 6.4: dispute list/resolve responses include the open-time bounded evidenceSnapshot + evidenceSnapshotHash and the immutable resolutionSnapshot (action, amounts, reversal/adjustment refs); resolution never mutates the original evidence snapshot.",
         "x-auth-namespace": "bearerAuth",
         "x-idempotency": "required",
         "parameters": [
@@ -11034,6 +11038,245 @@
         ],
         "additionalProperties": false
       },
+      "RideWaitingMeterDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "enum": [
+              "running",
+              "stopped",
+              "unverified"
+            ],
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "arrivalVerified": {
+            "type": "boolean"
+          },
+          "arrivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "computedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "graceEndsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "timerStartedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "stoppedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "waitedSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "waitedMinutes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "freeMinutes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "billableMinutes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "perMinutePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "billablePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "evidence": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "status",
+          "running",
+          "arrivalVerified",
+          "waitedSeconds",
+          "waitedMinutes",
+          "freeMinutes",
+          "billableMinutes",
+          "perMinutePaise",
+          "billablePaise"
+        ],
+        "additionalProperties": false
+      },
+      "RidePickupCompensationDto": {
+        "type": "object",
+        "properties": {
+          "verified": {
+            "type": "boolean"
+          },
+          "capturedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "pickupRoadKm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "freePickupKm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "chargeableKm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "perKmPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "compensationPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "currency": {
+            "enum": [
+              "INR"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "approximate": {
+            "type": "boolean"
+          },
+          "zoneFallbackAllowed": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "basis": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "provider": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "straightLineKm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "baseline": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "pickup": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "verified",
+          "pickupRoadKm",
+          "freePickupKm",
+          "chargeableKm",
+          "perKmPaise",
+          "compensationPaise",
+          "currency",
+          "source",
+          "approximate",
+          "zoneFallbackAllowed"
+        ],
+        "additionalProperties": false
+      },
+      "RideFareLineItemDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "kind": {
+            "enum": [
+              "fare",
+              "fee",
+              "tax",
+              "pass_through"
+            ],
+            "type": "string"
+          },
+          "amountPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "quantity": {
+            "type": "number",
+            "minimum": 0
+          },
+          "unitPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "basis": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "waived": {
+            "type": "boolean"
+          },
+          "listPaise": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "code",
+          "label",
+          "kind",
+          "amountPaise"
+        ],
+        "additionalProperties": false
+      },
       "RideDto": {
         "type": "object",
         "properties": {
@@ -11088,6 +11331,23 @@
           },
           "fare": {
             "$ref": "#/components/schemas/RideFareBreakdownDto"
+          },
+          "lineItems": {
+            "items": {
+              "$ref": "#/components/schemas/RideFareLineItemDto"
+            },
+            "type": "array",
+            "maxItems": 30
+          },
+          "waiting": {
+            "$ref": "#/components/schemas/RideWaitingMeterDto"
+          },
+          "pickupCompensation": {
+            "$ref": "#/components/schemas/RidePickupCompensationDto"
+          },
+          "fareFinalization": {
+            "type": "object",
+            "additionalProperties": true
           },
           "lockedFarePaise": {
             "type": "integer",
@@ -11393,6 +11653,18 @@
           "resolvedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "evidenceSnapshot": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "evidenceSnapshotHash": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "resolutionSnapshot": {
+            "type": "object",
+            "additionalProperties": true
           }
         },
         "required": [

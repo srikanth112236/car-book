@@ -34,6 +34,11 @@ import {
 } from '../rides/ride-store.utils';
 import { Ride, type RideDocument } from '../rides/schemas/ride.schema';
 import { extractRideGeoPoint, haversineMeters } from '../trip/ride-trip.rules';
+import { DeliveryDistanceService } from '../../delivery/address/delivery-distance.service';
+import {
+  evaluateRidePickupCompensationEvidence,
+  inspectRidePickupCompensationBaseline,
+} from '../pricing/ride-pickup-compensation.rules';
 import { RiderComplianceState } from '../compliance/schemas/rider-compliance-state.schema';
 import { evaluateRideCompliancePolicy } from '../compliance/rider-compliance.rules';
 import { RideOffer, type RideOfferDocument } from './schemas/ride-offer.schema';
@@ -140,6 +145,7 @@ export class RideAcceptService {
     @Optional() @InjectModel(Rider.name) private readonly riders?: Model<RiderDocument>,
     @Optional() @InjectModel(RiderVehicle.name) private readonly vehicles?: Model<any>,
     @Optional() @InjectModel(RiderComplianceState.name) private readonly compliance?: Model<any>,
+    @Optional() private readonly distance?: DeliveryDistanceService,
   ) {}
 
   private async writeAudit(entry: any): Promise<void> {
@@ -315,6 +321,7 @@ export class RideAcceptService {
             now,
             leaseTtlSeconds,
             deviceId: input.deviceId,
+            env,
             session,
             undo: session ? null : undo,
           }),
@@ -385,10 +392,11 @@ export class RideAcceptService {
     now: Date;
     leaseTtlSeconds: number;
     deviceId?: string;
+    env?: NodeJS.ProcessEnv;
     session?: any;
     undo: Array<() => Promise<void>> | null;
   }): Promise<AcceptedRideOfferResult> {
-    const { offer, companyId, riderId, offerId, now, leaseTtlSeconds, deviceId, session, undo } = args;
+    const { offer, companyId, riderId, offerId, now, leaseTtlSeconds, deviceId, env, session, undo } = args;
 
     // Re-read inside transaction for freshness.
     const freshOffer = await findOneLean(this.offers, { companyId, offerId }, session);
@@ -607,6 +615,45 @@ export class RideAcceptService {
           }
         : undefined;
 
+    // Phase 6.4: dead-mile pickup evidence from the server-verified assignment
+    // baseline + routed pickup road km. Route failures/stale/spoofed locations
+    // never block accepting, but persist an honest zero-compensation snapshot.
+    const zoneFallbackAllowed = ride.dispatch?.zoneSnapshot?.fallbackDistanceAllowed === true;
+    let pickupRoute: Record<string, any> | undefined;
+    let pickupRouteErrorReason: string | undefined;
+    const baselineInspection = inspectRidePickupCompensationBaseline({
+      pickup: ride.pickup,
+      startLocation: startLocationEvidence,
+      availability: availabilityBefore,
+      now,
+      env,
+    });
+    if (baselineInspection.ok && pickupPoint) {
+      if (this.distance) {
+        try {
+          pickupRoute = await this.distance.route(baselineInspection.baseline!, pickupPoint, {
+            allowApproximate: zoneFallbackAllowed,
+            env,
+          });
+        } catch {
+          pickupRouteErrorReason = 'PICKUP_ROUTE_UNAVAILABLE';
+        }
+      } else {
+        pickupRouteErrorReason = 'PICKUP_ROUTING_PROVIDER_UNAVAILABLE';
+      }
+    }
+    const pickupCompensationEvidence = evaluateRidePickupCompensationEvidence({
+      pickup: ride.pickup,
+      startLocation: startLocationEvidence,
+      availability: availabilityBefore,
+      ...(pickupRoute ? { route: pickupRoute } : {}),
+      ...(pickupRouteErrorReason ? { routeErrorReason: pickupRouteErrorReason } : {}),
+      zoneFallbackAllowed,
+      rateCard: ride.rateCardSnapshot,
+      now,
+      env,
+    });
+
     // Insert active assignment first: unique partial indexes on rideId/riderId/vehicleId
     // are the DB-level double-booking guard (third layer).
     const assignmentDoc: Record<string, any> = {
@@ -626,6 +673,7 @@ export class RideAcceptService {
       assignedBy: 'rider_accept',
       ...(startLocationEvidence ? { startLocation: startLocationEvidence } : {}),
       ...(pickupDistanceM !== undefined ? { pickupDistanceM, pickupDistanceAt: now } : {}),
+      pickupCompensation: pickupCompensationEvidence,
       ...(deviceId ? { deviceId: String(deviceId) } : {}),
       version: 0,
     };
@@ -754,6 +802,7 @@ export class RideAcceptService {
       acceptedAt: now,
       ...(startLocationEvidence ? { startLocation: startLocationEvidence } : {}),
       ...(pickupDistanceM !== undefined ? { pickupDistanceM, pickupDistanceAt: now } : {}),
+      pickupCompensation: pickupCompensationEvidence,
       ...(deviceId ? { deviceId: String(deviceId) } : {}),
       ...(riderSnapshot ? { rider: riderSnapshot } : {}),
     };
@@ -781,6 +830,7 @@ export class RideAcceptService {
         $set: {
           status: planned.ride.status,
           assignment: planned.ride.assignment,
+          pickupCompensation: pickupCompensationEvidence,
           timeline: planned.ride.timeline,
           events: planned.ride.events,
           version: planned.ride.version,

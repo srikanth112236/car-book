@@ -198,7 +198,201 @@ describe('RideTripService trip flow (Phase 2.5)', () => {
       seq: 3,
       data: expect.objectContaining({ from: 'arrived_pickup', to: 'in_progress' }),
     });
-    expect(ride.fareSnapshot.totalChargePaise).toBe(6900);
+    // Phase 6.4: verified 5 billable waiting minutes (500 paise) are folded
+    // into the fare snapshot with transparent line items before the trip starts.
+    expect(ride.fareSnapshot).toMatchObject({
+      waitingFarePaise: 500,
+      pickupCompensationPaise: 0,
+      fareSubtotalPaise: 7100,
+      platformFeeChargePaise: 300,
+      totalChargePaise: 7400,
+    });
+    expect(ride.fareSnapshot.lineItems).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: 'waiting_charge',
+          amountPaise: 500,
+          quantity: 5,
+          unitPaise: 100,
+          verified: true,
+          basis: 'geofence_verified_arrival',
+        }),
+        expect.objectContaining({
+          code: 'pickup_compensation',
+          amountPaise: 0,
+          verified: false,
+          basis: 'not_verified',
+        }),
+      ]),
+    );
+    expect(ride.fareFinalization).toMatchObject({
+      version: 1,
+      applied: true,
+      locked: false,
+      reason: 'TRIP_CHARGES_FINALIZED',
+      waitingChargePaise: 500,
+      pickupCompensationPaise: 0,
+      previousTotalChargePaise: 6900,
+      newTotalChargePaise: 7400,
+    });
+    expect(ride.amountDuePaise).toBe(7400);
+    expect(ride.waiting).toMatchObject({
+      evidence: { verified: true, distanceM: expect.any(Number) },
+      source: 'geofence_verified_arrival',
+    });
+  });
+
+  it('folds verified dead-mile pickup compensation into transparent fare line items and ignores tampered evidence', async () => {
+    const h = buildHarness();
+    await seedRide(h, {
+      rateCardSnapshot: {
+        waitingFreeMinutes: 5,
+        waitingPerMinPaise: 150,
+        freePickupKm: 2,
+        pickupPerKmPaise: 300,
+        platformFeePaise: 300,
+        taxPct: 0,
+      },
+      pickupCompensation: {
+        version: 1,
+        verified: true,
+        capturedAt: NOW.toISOString(),
+        pickupRoadKm: 4.5,
+        freePickupKm: 2,
+        chargeableKm: 2.5,
+        perKmPaise: 300,
+        // Stored compensation is intentionally tampered; server re-derives 750.
+        compensationPaise: 9999,
+        currency: 'INR',
+        source: 'provider-road',
+        approximate: false,
+        zoneFallbackAllowed: false,
+        baseline: { lat: 17.45, lng: 78.45 },
+        pickup: { lat: 17.44, lng: 78.44 },
+      },
+    });
+    await h.service.arrivePickup(
+      RIDER,
+      'rd_1',
+      { lat: 17.4403, lng: 78.4402, accuracyM: 20, capturedAt: NOW.toISOString() },
+      { now: NOW, env: ENV },
+    );
+    const started = await h.service.verifyPickupOtp(
+      RIDER,
+      'rd_1',
+      { otp: '1234' },
+      { now: plusMinutes(NOW, 10), env: ENV },
+    );
+    const ride = h.rides.rows[0];
+    expect(ride.fareSnapshot).toMatchObject({
+      waitingFarePaise: 750,
+      pickupCompensationPaise: 750,
+      fareSubtotalPaise: 8100,
+      platformFeeChargePaise: 300,
+      totalChargePaise: 8400,
+    });
+    expect(ride.fareSnapshot.lineItems).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: 'pickup_compensation',
+          amountPaise: 750,
+          quantity: 2.5,
+          unitPaise: 300,
+          verified: true,
+          basis: 'routed_pickup_distance',
+        }),
+      ]),
+    );
+    expect(started).toMatchObject({
+      fare: { waitingFarePaise: 750, pickupCompensationPaise: 750, totalChargePaise: 8400 },
+      lineItems: expect.arrayContaining([
+        expect.objectContaining({ code: 'pickup_compensation', amountPaise: 750, verified: true }),
+      ]),
+      waiting: { status: 'stopped', billableMinutes: 5, billablePaise: 750 },
+    });
+    expect(ride.amountDuePaise).toBe(8400);
+
+    const tampered = buildHarness();
+    await seedRide(tampered, {
+      pickupCompensation: {
+        version: 1,
+        verified: true,
+        capturedAt: NOW.toISOString(),
+        pickupRoadKm: 4.5,
+        compensationPaise: 9999,
+        currency: 'INR',
+        source: 'provider-road',
+        approximate: true,
+        zoneFallbackAllowed: false,
+        baseline: { lat: 17.45, lng: 78.45 },
+        pickup: { lat: 17.44, lng: 78.44 },
+      },
+    });
+    await tampered.service.arrivePickup(
+      RIDER,
+      'rd_1',
+      { lat: 17.4403, lng: 78.4402, accuracyM: 20, capturedAt: NOW.toISOString() },
+      { now: NOW, env: ENV },
+    );
+    await tampered.service.verifyPickupOtp(
+      RIDER,
+      'rd_1',
+      { otp: '1234' },
+      { now: plusMinutes(NOW, 10), env: ENV },
+    );
+    const tamperedRide = tampered.rides.rows[0];
+    expect(tamperedRide.fareSnapshot).toMatchObject({
+      waitingFarePaise: 500,
+      pickupCompensationPaise: 0,
+      fareSubtotalPaise: 7100,
+      totalChargePaise: 7400,
+    });
+    expect(tamperedRide.fareFinalization.pickupCompensationEvidence).toMatchObject({
+      verified: false,
+      reason: 'PICKUP_ROUTE_APPROXIMATE_NOT_ALLOWED',
+      compensationPaise: 0,
+    });
+  });
+
+  it('never reprices a prepaid-locked fare at pickup verification', async () => {
+    const h = buildHarness();
+    await seedRide(h, {
+      paymentStatus: 'paid',
+      payment: {
+        mode: 'online',
+        status: 'paid',
+        prepaid: true,
+        phase: 'prepaid',
+        amountDuePaise: 6900,
+        amountPaidPaise: 6900,
+      },
+      amountDuePaise: 6900,
+      amountPaidPaise: 6900,
+    });
+    await h.service.arrivePickup(
+      RIDER,
+      'rd_1',
+      { lat: 17.4403, lng: 78.4402, accuracyM: 20, capturedAt: NOW.toISOString() },
+      { now: NOW, env: ENV },
+    );
+    await h.service.verifyPickupOtp(
+      RIDER,
+      'rd_1',
+      { otp: '1234' },
+      { now: plusMinutes(NOW, 10), env: ENV },
+    );
+    const ride = h.rides.rows[0];
+    expect(ride.fareSnapshot).toMatchObject({
+      waitingFarePaise: 0,
+      totalChargePaise: 6900,
+    });
+    expect(ride.fareFinalization).toMatchObject({
+      applied: false,
+      locked: true,
+      reason: 'PREPAID_FARE_LOCKED',
+    });
+    expect(ride.amountDuePaise).toBe(6900);
+    expect(ride.waiting).toMatchObject({ status: 'stopped', billablePaise: 500 });
   });
 
   it('enforces geofence, GPS quality, assignment ownership and lease checks on arrival', async () => {

@@ -31,6 +31,7 @@ import {
   type RideArrivalEvidence,
 } from './ride-trip.rules';
 import { RideSettlementTransferService } from '../finance/ride-settlement-transfer.service';
+import { finalizeRideTripCharges } from '../pricing/ride-trip-charges.rules';
 
 export interface RideTripOptions {
   now?: Date;
@@ -266,6 +267,17 @@ export class RideTripService {
         timerStartedAt: now.toISOString(),
         waitingFreeMinutes: waiting.freeMinutes,
         waitingPerMinPaise: waiting.perMinutePaise,
+        evidence: {
+          verified: true,
+          arrivedAt: evidence.startedAt,
+          distanceM: evidence.distanceM,
+          radiusM: evidence.radiusM,
+          maxAccuracyM: evidence.maxAccuracyM,
+          request: { ...evidence.request },
+          ...(evidence.serverDistanceM !== undefined ? { serverDistanceM: evidence.serverDistanceM } : {}),
+          ...(evidence.serverLocationAt ? { serverLocationAt: evidence.serverLocationAt } : {}),
+        },
+        source: 'geofence_verified_arrival',
       };
     }
 
@@ -408,15 +420,29 @@ export class RideTripService {
         rateCard: ride.rateCardSnapshot,
         now,
       });
+      const finalized = finalizeRideTripCharges({ ride, now });
       patch.pickupOtpVerifiedAt = now;
       patch.waiting = {
         ...waiting,
         status: 'stopped',
+        running: false,
         stoppedAt: now.toISOString(),
+        startedAt: asDate(ride.arrivedPickupAt)?.toISOString() ?? arrivalStage?.startedAt ?? null,
+        endedAt: now.toISOString(),
         timerStartedAt: asDate(ride.arrivedPickupAt)?.toISOString() ?? arrivalStage?.startedAt ?? null,
         waitingFreeMinutes: waiting.freeMinutes,
         waitingPerMinPaise: waiting.perMinutePaise,
+        evidence: finalized.waitingSnapshot.evidence,
+        source: 'geofence_verified_arrival',
       };
+      patch.fareFinalization = finalized.fareFinalization;
+      if (finalized.applied) {
+        patch.fareSnapshot = finalized.fareSnapshot;
+        patch.appliedSnapshot = finalized.appliedSnapshot;
+        patch.commissionBasePaise = finalized.commissionBasePaise;
+        patch.amountDuePaise = finalized.amountDuePaise;
+        if (finalized.payment) patch.payment = finalized.payment;
+      }
       patch.arrival = {
         ...(ride.arrival ?? {}),
         pickup: { ...(arrivalStage ?? {}), otpVerifiedAt: now.toISOString() },
@@ -456,6 +482,25 @@ export class RideTripService {
     });
     await this.persistTransition(ride, planned, companyId, rideId);
     await this.writeAudit(planned.audit);
+    if (stage === 'pickup' && planned.ride.fareFinalization?.applied === true) {
+      const finalized = planned.ride.fareFinalization;
+      await this.writeAudit({
+        companyId,
+        actorId: riderId,
+        action: 'rides.ride.trip_charges_finalized',
+        entity: 'rides.ride',
+        entityId: rideId,
+        after: {
+          finalizedAt: finalized.finalizedAt,
+          waitingChargePaise: finalized.waitingChargePaise,
+          pickupCompensationPaise: finalized.pickupCompensationPaise,
+          previousTotalChargePaise: finalized.previousTotalChargePaise,
+          newTotalChargePaise: finalized.newTotalChargePaise,
+          waitingVerified: finalized.waitingEvidence?.arrivalVerified === true,
+          pickupVerified: finalized.pickupCompensationEvidence?.verified === true,
+        },
+      });
+    }
     if (stage === 'drop' && this.settlement) {
       // Phase 5.3: verified drop OTP releases any held split transfer (e.g.
       // prepaid capture). Best-effort: release failures are persisted by the

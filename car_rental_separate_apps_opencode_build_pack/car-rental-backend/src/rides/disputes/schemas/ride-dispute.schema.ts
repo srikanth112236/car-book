@@ -27,6 +27,9 @@ export class RideDispute {
   @Prop({ required: true }) reasonCode: string;
   @Prop({ required: true }) description: string;
   @Prop({ type: [String], default: [] }) evidenceRefs: string[];
+  @Prop({ type: Object, default: {} }) evidenceSnapshot: Record<string, any>;
+  @Prop() evidenceSnapshotHash?: string;
+  @Prop({ type: Object }) resolutionSnapshot?: Record<string, any>;
   @Prop() resolution?: string;
   @Prop() action?: string;
   @Prop({ min: 0 }) refundPaise?: number;

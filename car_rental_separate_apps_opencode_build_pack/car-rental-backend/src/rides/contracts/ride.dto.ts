@@ -125,6 +125,65 @@ export class RideCreateRequestDto {
   @IsOptional() @IsString() @MaxLength(200) dropNote?: string;
 }
 
+export class RideWaitingMeterDto {
+  @ApiProperty({ enum: ['running', 'stopped', 'unverified'] })
+  @IsString() @IsIn(['running', 'stopped', 'unverified']) status: string;
+  @ApiProperty() @IsBoolean() running: boolean;
+  @ApiProperty() @IsBoolean() arrivalVerified: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() arrivedAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() endedAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() computedAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() graceEndsAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() timerStartedAt?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() stoppedAt?: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) waitedSeconds: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) waitedMinutes: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) freeMinutes: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) billableMinutes: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) perMinutePaise: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) billablePaise: number;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) source?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) reason?: string;
+  @ApiPropertyOptional({ type: Object, description: 'Sanitized geofence/GPS arrival evidence' })
+  @IsOptional() @IsObject() evidence?: Record<string, any>;
+}
+
+export class RidePickupCompensationDto {
+  @ApiProperty() @IsBoolean() verified: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() capturedAt?: string;
+  @ApiProperty() @Type(() => Number) @IsNumber() @Min(0) pickupRoadKm: number;
+  @ApiProperty() @Type(() => Number) @IsNumber() @Min(0) freePickupKm: number;
+  @ApiProperty() @Type(() => Number) @IsNumber() @Min(0) chargeableKm: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) perKmPaise: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) compensationPaise: number;
+  @ApiProperty({ enum: ['INR'] }) @IsString() @IsIn(['INR']) currency: string;
+  @ApiProperty() @IsString() @MaxLength(120) source: string;
+  @ApiProperty() @IsBoolean() approximate: boolean;
+  @ApiProperty() @IsBoolean() zoneFallbackAllowed: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) reason?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) basis?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) provider?: string;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(0) straightLineKm?: number;
+  @ApiPropertyOptional() @IsOptional() @IsObject() baseline?: Record<string, any>;
+  @ApiPropertyOptional() @IsOptional() @IsObject() pickup?: Record<string, any>;
+}
+
+export class RideFareLineItemDto {
+  @ApiProperty() @IsString() @MaxLength(64) code: string;
+  @ApiProperty() @IsString() @MaxLength(160) label: string;
+  @ApiProperty({ enum: ['fare', 'fee', 'tax', 'pass_through'] })
+  @IsString() @IsIn(['fare', 'fee', 'tax', 'pass_through']) kind: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) amountPaise: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(0) quantity?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) unitPaise?: number;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() verified?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) basis?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) reason?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(200) note?: string;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() waived?: boolean;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) listPaise?: number;
+}
+
 export class RideDto {
   @ApiProperty() @IsString() rideId: string;
   @ApiPropertyOptional() @IsOptional() @IsString() companyId?: string;
@@ -140,6 +199,15 @@ export class RideDto {
   @IsOptional() @ValidateNested() @Type(() => RideGeoPointDto) drop?: RideGeoPointDto;
   @ApiProperty({ type: RideFareBreakdownDto })
   @IsDefined() @ValidateNested() @Type(() => RideFareBreakdownDto) fare: RideFareBreakdownDto;
+  @ApiPropertyOptional({ type: [RideFareLineItemDto], description: 'Transparent itemized fare lines including verified waiting and dead-mile pickup compensation' })
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => RideFareLineItemDto)
+  lineItems?: RideFareLineItemDto[];
+  @ApiPropertyOptional({ type: RideWaitingMeterDto, description: 'Live/stopped geofence-verified waiting meter' })
+  @IsOptional() @ValidateNested() @Type(() => RideWaitingMeterDto) waiting?: RideWaitingMeterDto;
+  @ApiPropertyOptional({ type: RidePickupCompensationDto, description: 'Sanitized dead-mile pickup evidence and compensation' })
+  @IsOptional() @ValidateNested() @Type(() => RidePickupCompensationDto) pickupCompensation?: RidePickupCompensationDto;
+  @ApiPropertyOptional({ type: Object, description: 'Trip charge finalization summary (waiting + pickup compensation applied/locked)' })
+  @IsOptional() @IsObject() fareFinalization?: Record<string, any>;
   @ApiPropertyOptional({
     description: 'Exact server-locked customer fare from the immutable ride fare snapshot (integer paise).',
   })
@@ -243,6 +311,11 @@ export class RideDisputeDto {
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() adjustmentPaise?: number;
   @ApiPropertyOptional() @IsOptional() @IsDateString() createdAt?: string;
   @ApiPropertyOptional() @IsOptional() @IsDateString() resolvedAt?: string;
+  @ApiPropertyOptional({ type: Object, description: 'Sanitized immutable evidence snapshot captured when the dispute was opened' })
+  @IsOptional() @IsObject() evidenceSnapshot?: Record<string, any>;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(128) evidenceSnapshotHash?: string;
+  @ApiPropertyOptional({ type: Object, description: 'Immutable resolution decision snapshot captured when the dispute was resolved' })
+  @IsOptional() @IsObject() resolutionSnapshot?: Record<string, any>;
 }
 
 export class RideShareLinkDto {

@@ -1,7 +1,7 @@
 # Local Rides API Contracts (Phase 0 lock)
 
 Date: 20 Dec 2026
-Status: **Phase 6.3 complete** - contract now 70 operations / 62 paths / 86 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
+Status: **Phase 6.4 complete** - contract now 70 operations / 62 paths / 89 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
 
 Sources of truth:
 
@@ -156,7 +156,7 @@ Note: `{id}` detail route is last in the manifest so literal admin prefixes reso
 
 ## 4. Shared DTO classes and error catalogue (Phase 0.3)
 
-All 86 schemas referenced by the 70-operation manifest are real class-validator DTO classes registered in `RIDE_DTO_REGISTRY`; the OpenAPI document is generated from class-validator metadata (not a hand-written schema map). Validation is covered by `ride-dto-validation.spec.ts`.
+All 89 schemas referenced by the 70-operation manifest are real class-validator DTO classes registered in `RIDE_DTO_REGISTRY`; the OpenAPI document is generated from class-validator metadata (not a hand-written schema map). Validation is covered by `ride-dto-validation.spec.ts`.
 
 - `common.dto.ts`: `PageQueryDto`, `RideGeoPointDto`, `RideFareBreakdownDto`, `RideDriverSnapshotDto`, `RideActionAckDto`, `RideApiError`, `RideDynamicQrDto`, realtime/tracking envelopes (`RideRealtimeEnvelopeDto`, `RideTrackResumeQueryDto`, `RideTrackPollResponseDto`).
 - `ride.dto.ts`: serviceability, quote, create, `RideDto`, cancel/rate/dispute/share-link, payment order/status, `RidePaymentGuardrailsDto` / `RidePaymentModeAvailabilityDto` / `RidePaymentFailureGuidanceDto`, `RideReceiptDto` / `RideReceiptRefundDto`, pass status/subscribe, `RidePassPaymentOrderDto`, `RidePassReceiptDto`, track read model.
@@ -167,7 +167,7 @@ Validation rules exercised by tests: required nested objects (`IsDefined` + `Val
 
 Errors: 33 locked codes in `RIDE_ERROR_CODES` (`ride-domain.ts`) documented in `docs/rides/ERROR-CATALOGUE.md`; `RideApiError.code` validates against the code list and the catalogue doc is checked against code/status drift by the DTO validation spec.
 
-## 4.1 Core DTO shapes (see generated OpenAPI for all 86 schemas)
+## 4.1 Core DTO shapes (see generated OpenAPI for all 89 schemas)
 
 ### Quote
 
@@ -186,7 +186,9 @@ taxPaise, passThroughPaise, totalChargePaise, currency: "INR"
 
 ### Ride
 
-`RideDto`: `rideId`, `companyId`, `status` (enum of 16), `vehicleClass` (`BIKE|AUTO|CAB_MINI|CAB_PRIME|CAB_SUV`), `zoneId`, `quoteId`, `pickup`, `drop`, `fare` (`RideFareBreakdownDto`), optional `lockedFarePaise` + `personalQrWarning` (exact locked customer fare + warning against paying driver personal QR), `paymentMode`, `paymentStatus`, `driver` snapshot, `distanceKm`, `durationMin`, `etaMin`, `approximate`, timestamps, `pickupOtp` (customer handover only while pending).
+`RideDto`: `rideId`, `companyId`, `status` (enum of 16), `vehicleClass` (`BIKE|AUTO|CAB_MINI|CAB_PRIME|CAB_SUV`), `zoneId`, `quoteId`, `pickup`, `drop`, `fare` (`RideFareBreakdownDto`), optional `lockedFarePaise` + `personalQrWarning` (exact locked customer fare + warning against paying driver personal QR), `paymentMode`, `paymentStatus`, `driver` snapshot, `distanceKm`, `durationMin`, `etaMin`, `approximate`, timestamps, `pickupOtp` (customer handover only while pending). Phase 6.4 additive: `lineItems` (`RideFareLineItemDto[]`), `waiting` (`RideWaitingMeterDto`), `pickupCompensation` (`RidePickupCompensationDto`), `fareFinalization` summary object.
+
+Phase 6.4 line-item/evidence DTOs: `RideFareLineItemDto` (`code`, `label`, `kind: fare|fee|tax|pass_through`, `amountPaise`, optional `quantity`, `unitPaise`, `verified`, `basis`, `reason`, `note`, `waived`, `listPaise`); `RideWaitingMeterDto` (`status: running|stopped|unverified`, `running`, `arrivalVerified`, timestamps, waited/billable seconds/minutes, freeMinutes, perMinutePaise, billablePaise, `source?`, `reason?`, sanitized `evidence?`); `RidePickupCompensationDto` (`verified`, `capturedAt?`, `pickupRoadKm`, `freePickupKm`, `chargeableKm`, `perKmPaise`, `compensationPaise`, `currency`, `source`, `approximate`, `zoneFallbackAllowed`, `reason?`, `basis?`, `provider?`, `straightLineKm?`, sanitized `baseline?`/`pickup?`). `RideDisputeDto` adds `evidenceSnapshot?`, `evidenceSnapshotHash?`, `resolutionSnapshot?`.
 
 `RideOfferDto` (driver upfront card): `offerId`, `rideId`, `vehicleClass`, `expiresAt`, `pickupAreaLabel`, `dropAreaLabel`, `pickupDistanceKm`, `roadKm`, `estimatedDurationMin`, `paymentMode`, `fareSubtotalPaise`, `pickupCompensationPaise`, `netEarningsPaise`, `slabPreview`, `approximate`.
 
@@ -247,12 +249,12 @@ From `car-rental-backend`:
 
 ```powershell
 npm run openapi:rides                     # regenerate docs/rides/openapi-rides.json
-npx jest --runInBand "src/rides"          # 91 suites / 534 tests (Phase 6.3)
+npx jest --runInBand "src/rides"          # 93 suites / 550 tests (Phase 6.4)
 npx tsc --noEmit
 npx eslint "src/rides/**/*.ts" --quiet
 ```
 
-Expected: `Wrote 70 rides contract routes (62 paths, 86 schemas)`, tests pass, zero TS/ESLint errors.
+Expected: `Wrote 70 rides contract routes (62 paths, 89 schemas)`, tests pass, zero TS/ESLint errors.
 
 ## 7. Change process
 

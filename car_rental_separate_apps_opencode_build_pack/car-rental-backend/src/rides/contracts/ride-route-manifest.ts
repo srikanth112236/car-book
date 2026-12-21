@@ -38,7 +38,7 @@ const ADMIN = `${RIDES_API_PREFIX}/admin/rides`;
 const WEBHOOK = '/webhook/rides';
 
 /**
- * Canonical local rides API contract (Phase 0 lock, 70 operations after Phase 6.3).
+ * Canonical local rides API contract (Phase 0 lock, 70 operations after Phase 6.4).
  * Phase 1+ controllers must implement these paths/methods/auth/idempotency;
  * additive fields stay in v1, breaking changes require /v2.
  *
@@ -62,7 +62,7 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     operationId: 'ridesPublicQuote', summary: 'All-in upfront ride quote with itemized paise breakdown and signed quote token',
     requestDto: 'RideQuoteRequestDto', responseDto: 'RideQuoteResponseDto',
     successStatus: 200, idempotency: 'none',
-    notes: 'Quote token TTL default 300s (max 600s), single-use, HMAC-verified; all money fields are integer paise. Optional customer bearer enables the active WheelHouse Pass platform-fee waiver (quote bound to that customer; entitlement consumed atomically at ride creation, fail-closed if quota/expiry changed).',
+    notes: 'Quote token TTL default 300s (max 600s), single-use, HMAC-verified; all money fields are integer paise. Optional customer bearer enables the active WheelHouse Pass platform-fee waiver (quote bound to that customer; entitlement consumed atomically at ride creation, fail-closed if quota/expiry changed). Upfront quote excludes conditional waiting and dead-mile pickup compensation, which are finalized only from geofence/GPS/routing evidence (Phase 6.4).',
   },
   {
     method: 'GET', path: `${PUB}/track/{token}`, tag: 'rides-public', auth: 'public',
@@ -100,8 +100,9 @@ export const RIDE_ROUTES: RideRouteContract[] = [
   },
   {
     method: 'GET', path: `${CUSTOMER}/{id}`, tag: 'rides-customer', auth: 'customerBearer',
-    operationId: 'ridesCustomerDetail', summary: 'Get one of my rides with fare snapshot and live status',
+    operationId: 'ridesCustomerDetail', summary: 'Get one of my rides with fare snapshot, transparent line items and live waiting meter',
     responseDto: 'RideDto', successStatus: 200, idempotency: 'none',
+    notes: 'Phase 6.4 additive RideDto fields: lineItems, waiting (live/stopped geofence-verified meter), pickupCompensation (sanitized dead-mile evidence), fareFinalization summary.',
   },
   {
     method: 'POST', path: `${CUSTOMER}/{id}/cancel`, tag: 'rides-customer', auth: 'customerBearer',
@@ -118,9 +119,10 @@ export const RIDE_ROUTES: RideRouteContract[] = [
   },
   {
     method: 'POST', path: `${CUSTOMER}/{id}/dispute`, tag: 'rides-customer', auth: 'customerBearer',
-    operationId: 'ridesCustomerDispute', summary: 'Open a dispute on a completed ride with evidence references',
+    operationId: 'ridesCustomerDispute', summary: 'Open a dispute on a completed ride with evidence references and immutable evidence snapshot',
     requestDto: 'RideDisputeRequestDto', responseDto: 'RideActionAckDto',
     successStatus: 201, idempotency: 'required',
+    notes: 'Phase 6.4: persists a bounded, sanitized, hash-verified evidence snapshot (fare/line items, arrival/waiting/pickup evidence, payment summary; excludes OTP hashes, lease tokens, device ids and contact details) on the dispute and ride snapshot.',
   },
   {
     method: 'POST', path: `${CUSTOMER}/{id}/share-link`, tag: 'rides-customer', auth: 'customerBearer',
@@ -188,7 +190,7 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     method: 'POST', path: `${RIDER}/offers/{id}/accept`, tag: 'rides-rider', auth: 'riderBearer',
     operationId: 'ridesRiderOfferAccept', summary: 'Atomically accept a ride offer (Redis lock + DB conditional + unique index)',
     responseDto: 'RideAssignmentDto', successStatus: 200, idempotency: 'required',
-    notes: 'Losers receive 409 RIDE_OFFER_ALREADY_TAKEN / RIDE_RIDER_ALREADY_ON_ACTIVE_RIDE.',
+    notes: 'Losers receive 409 RIDE_OFFER_ALREADY_TAKEN / RIDE_RIDER_ALREADY_ON_ACTIVE_RIDE. Phase 6.4 captures persisted dead-mile pickup evidence from the server-verified assignment location + routed pickup road km (fail-closed zero compensation when unavailable/stale/spoofed).',
   },
   {
     method: 'POST', path: `${RIDER}/offers/{id}/decline`, tag: 'rides-rider', auth: 'riderBearer',
@@ -209,9 +211,10 @@ export const RIDE_ROUTES: RideRouteContract[] = [
   },
   {
     method: 'POST', path: `${RIDER}/{id}/pickup-verify`, tag: 'rides-rider', auth: 'riderBearer',
-    operationId: 'ridesRiderPickupVerify', summary: 'Verify customer pickup OTP and start the ride',
+    operationId: 'ridesRiderPickupVerify', summary: 'Verify customer pickup OTP, stop the waiting meter, finalize verified trip charges and start the ride',
     requestDto: 'RideOtpVerifyDto', responseDto: 'RideDto',
     successStatus: 200, idempotency: 'required',
+    notes: 'Phase 6.4: stops the geofence-verified waiting meter and folds waiting + verified dead-mile pickup compensation into the fare snapshot as explicit line items, recomputing subtotal/tax/platform-fee/total; unverified evidence contributes 0 and prepaid-locked fares are never modified (locked snapshot recorded in fareFinalization).',
   },
   {
     method: 'POST', path: `${RIDER}/{id}/arrived-drop`, tag: 'rides-rider', auth: 'riderBearer',
@@ -423,9 +426,10 @@ export const RIDE_ROUTES: RideRouteContract[] = [
   },
   {
     method: 'PATCH', path: `${ADMIN}/disputes/{id}`, tag: 'rides-admin', auth: 'bearerAuth',
-    operationId: 'ridesAdminDisputeResolve', summary: 'Resolve a ride dispute with reversal/refund decision (audited)',
+    operationId: 'ridesAdminDisputeResolve', summary: 'Resolve a ride dispute with reversal/refund decision and immutable resolution snapshot (audited)',
     requestDto: 'RideDisputeResolveDto', responseDto: 'RideDisputeDto',
     successStatus: 200, idempotency: 'required',
+    notes: 'Phase 6.4: dispute list/resolve responses include the open-time bounded evidenceSnapshot + evidenceSnapshotHash and the immutable resolutionSnapshot (action, amounts, reversal/adjustment refs); resolution never mutates the original evidence snapshot.',
   },
   {
     method: 'GET', path: `${ADMIN}/riders/{riderId}/compliance`, tag: 'rides-admin', auth: 'bearerAuth',

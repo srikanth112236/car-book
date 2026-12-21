@@ -322,6 +322,160 @@ describe('RideDisputeService refund/reversal flow (Phase 3.5)', () => {
     expect(close.entries.rows).toHaveLength(2);
   });
 
+  it('persists immutable sanitized evidence snapshots on open and resolution snapshots on resolve', async () => {
+    const h = buildHarness();
+    await seed(h, {
+      pickupOtpHash: 'pickup_hash_secret',
+      dropOtpHash: 'drop_hash_secret',
+      pickupCompensation: {
+        version: 1,
+        verified: true,
+        pickupRoadKm: 4.5,
+        freePickupKm: 2,
+        chargeableKm: 2.5,
+        perKmPaise: 300,
+        compensationPaise: 750,
+        currency: 'INR',
+        source: 'provider-road',
+        approximate: false,
+        zoneFallbackAllowed: false,
+        baseline: { lat: 17.45, lng: 78.45 },
+        pickup: { lat: 17.44, lng: 78.44 },
+      },
+      arrival: {
+        pickup: {
+          stage: 'pickup',
+          verified: true,
+          startedAt: '2026-12-20T06:40:00.000Z',
+          distanceM: 20,
+          radiusM: 100,
+          maxAccuracyM: 150,
+          device: 'device_fingerprint',
+          request: { lat: 17.4403, lng: 78.4402, accuracyM: 14, capturedAt: '2026-12-20T06:40:00.000Z' },
+        },
+      },
+      waiting: {
+        status: 'stopped',
+        arrivalVerified: true,
+        billableMinutes: 2,
+        billablePaise: 200,
+        perMinutePaise: 100,
+        freeMinutes: 5,
+      },
+      fareSnapshot: {
+        baseFarePaise: 2000,
+        distanceFarePaise: 3600,
+        timeFarePaise: 1000,
+        nightFarePaise: 0,
+        waitingFarePaise: 200,
+        pickupCompensationPaise: 300,
+        extraStopFarePaise: 0,
+        fareSubtotalPaise: 7100,
+        platformFeePaise: 300,
+        platformFeeChargePaise: 300,
+        taxPaise: 0,
+        passThroughPaise: 0,
+        totalChargePaise: 7400,
+        currency: 'INR',
+      },
+      assignment: {
+        assignmentId: 'asg_1',
+        riderId: 'rider_1',
+        vehicleId: 'veh_1',
+        status: 'completed',
+        isActive: false,
+        leaseToken: 'lease_token_secret',
+        deviceId: 'driver_device_1',
+        rider: { phone: '9876543210', fullName: 'Rider Name' },
+      },
+    });
+    const ack = await open(h);
+    const storedDispute = h.disputes.rows[0];
+    expect(storedDispute.evidenceSnapshot).toMatchObject({
+      snapshotVersion: 1,
+      capturedAt: NOW.toISOString(),
+      dispute: { disputeId: ack.disputeId, reasonCode: 'fare_dispute' },
+      ride: { rideId: 'rd_1', status: 'completed' },
+      fare: {
+        waitingFarePaise: 200,
+        pickupCompensationPaise: 300,
+        totalChargePaise: 7400,
+        lineItems: expect.any(Array),
+      },
+      arrival: { pickup: { verified: true, distanceM: 20 } },
+      waiting: { status: 'stopped', billablePaise: 200 },
+      pickupCompensation: { verified: true, pickupRoadKm: 4.5, compensationPaise: 750 },
+      redactions: expect.arrayContaining(['otp_hashes', 'assignment_lease_tokens', 'device_ids']),
+    });
+    expect(storedDispute.evidenceSnapshotHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(h.rides.rows[0].dispute).toMatchObject({
+      disputeId: ack.disputeId,
+      evidenceSnapshotHash: storedDispute.evidenceSnapshotHash,
+      evidenceSnapshot: expect.objectContaining({ snapshotVersion: 1 }),
+    });
+    const serialized = JSON.stringify(storedDispute.evidenceSnapshot);
+    for (const secret of [
+      'pickup_hash_secret',
+      'drop_hash_secret',
+      'lease_token_secret',
+      'device_fingerprint',
+      'driver_device_1',
+      '9876543210',
+      'Rider Name',
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+    expect(h.audit.write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'rides.dispute.opened',
+        after: expect.objectContaining({ evidenceSnapshotHash: storedDispute.evidenceSnapshotHash }),
+      }),
+    );
+
+    const listed = await h.service.listDisputes(USER, {});
+    expect(listed[0]).toMatchObject({
+      disputeId: ack.disputeId,
+      evidenceSnapshotHash: storedDispute.evidenceSnapshotHash,
+      evidenceSnapshot: storedDispute.evidenceSnapshot,
+    });
+
+    const resolved = await h.service.resolveDispute(
+      USER,
+      ack.disputeId,
+      { action: 'refund', refundPaise: 3700, note: 'Partial refund approved' },
+      { now: new Date(NOW.getTime() + 60_000) },
+    );
+    expect(resolved.evidenceSnapshot).toEqual(storedDispute.evidenceSnapshot);
+    expect(resolved.evidenceSnapshotHash).toBe(storedDispute.evidenceSnapshotHash);
+    expect(resolved.resolutionSnapshot).toMatchObject({
+      snapshotVersion: 1,
+      capturedAt: new Date(NOW.getTime() + 60_000).toISOString(),
+      disputeId: ack.disputeId,
+      action: 'refund',
+      disputeStatus: 'resolved',
+      nextRideStatus: 'refunded',
+      rideStatusBefore: 'disputed',
+      refundPaise: 3700,
+      adjustmentPaise: 0,
+      totalChargePaise: 7400,
+      resolution: 'Partial refund approved',
+      evidenceSnapshotHash: storedDispute.evidenceSnapshotHash,
+    });
+    expect(resolved.resolutionSnapshot.reversalEntryIds).toHaveLength(2);
+    expect(h.disputes.rows[0].resolutionSnapshot).toEqual(resolved.resolutionSnapshot);
+    expect(h.disputes.rows[0].evidenceSnapshot).toEqual(storedDispute.evidenceSnapshot);
+    expect(h.rides.rows[0].dispute.resolutionSnapshot).toEqual(resolved.resolutionSnapshot);
+    expect(h.audit.write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'rides.dispute.resolved',
+        after: expect.objectContaining({
+          evidenceSnapshotHash: storedDispute.evidenceSnapshotHash,
+          resolutionSnapshotCapturedAt: resolved.resolutionSnapshot.capturedAt,
+        }),
+      }),
+    );
+  });
+
   it('enforces ownership/state/amount validation and tenant boundaries', async () => {
     const h = buildHarness();
     await seed(h);

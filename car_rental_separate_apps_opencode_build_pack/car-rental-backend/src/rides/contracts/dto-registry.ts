@@ -55,6 +55,7 @@ export const RIDE_ARRAY_ITEM_OVERRIDES: Record<string, string> = {
   'RideLaunchGateDto.blockers': 'string',
   'RideManualPayoutBatchCreateDto.riderIds': 'string',
   'RideManualPayoutBatchDto.items': 'RideManualPayoutBatchItemDto',
+  'RideDto.lineItems': 'RideFareLineItemDto',
 };
 
 /** Raw gateway payload schemas (open object by design; raw body is verified before parsing). */

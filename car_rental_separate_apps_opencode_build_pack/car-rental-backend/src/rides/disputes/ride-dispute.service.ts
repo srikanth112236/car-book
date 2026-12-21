@@ -30,6 +30,8 @@ import {
   updateOneModel,
 } from '../rides/ride-store.utils';
 import {
+  buildRideDisputeEvidenceSnapshot,
+  buildRideDisputeResolutionSnapshot,
   evaluateRideDisputeResolution,
   normalizeRideDisputeEvidenceRefs,
 } from './ride-dispute.rules';
@@ -88,6 +90,13 @@ export function toRideDisputeDto(row: any): Record<string, any> {
     ...(row?.riderId ? { riderId: String(row.riderId) } : {}),
     ...(row?.description ? { description: String(row.description) } : {}),
     ...(Array.isArray(row?.evidenceRefs) ? { evidenceRefs: [...row.evidenceRefs] } : {}),
+    ...(row?.evidenceSnapshot && typeof row.evidenceSnapshot === 'object'
+      ? { evidenceSnapshot: row.evidenceSnapshot }
+      : {}),
+    ...(row?.evidenceSnapshotHash ? { evidenceSnapshotHash: String(row.evidenceSnapshotHash) } : {}),
+    ...(row?.resolutionSnapshot && typeof row.resolutionSnapshot === 'object'
+      ? { resolutionSnapshot: row.resolutionSnapshot }
+      : {}),
     ...(row?.action ? { action: String(row.action) } : {}),
     ...(Array.isArray(row?.reversalEntryIds) && row.reversalEntryIds.length
       ? { reversalEntryIds: [...row.reversalEntryIds] } : {}),
@@ -163,12 +172,18 @@ export class RideDisputeService {
     }
 
     const disputeId = newDisputeId(now);
+    const { snapshot: evidenceSnapshot, hash: evidenceSnapshotHash } = buildRideDisputeEvidenceSnapshot(
+      ride,
+      { disputeId, reasonCode, description, evidenceRefs, now },
+    );
     const disputeSnapshot = {
       disputeId,
       status: 'open',
       reasonCode,
       description,
       evidenceRefs,
+      evidenceSnapshot,
+      evidenceSnapshotHash,
       openedAt: now.toISOString(),
     };
     const planned = planRideTransition({
@@ -204,6 +219,8 @@ export class RideDisputeService {
       reasonCode,
       description,
       evidenceRefs,
+      evidenceSnapshot,
+      evidenceSnapshotHash,
       reversalEntryIds: [],
       openedAt: now,
       version: 0,
@@ -221,6 +238,7 @@ export class RideDisputeService {
         status: 'open',
         reasonCode,
         evidenceRefs: evidenceRefs.length,
+        evidenceSnapshotHash,
       },
     });
     return {
@@ -371,12 +389,30 @@ export class RideDisputeService {
       adjustmentEntryId = String(adjustment.entryId);
     }
 
+    const evidenceSnapshotHash = String(dispute.evidenceSnapshotHash ?? ride.dispute?.evidenceSnapshotHash ?? '').trim();
+    const resolutionSnapshot = buildRideDisputeResolutionSnapshot({
+      disputeId,
+      action: evaluation.action,
+      disputeStatus: evaluation.disputeStatus,
+      nextRideStatus: evaluation.nextRideStatus,
+      rideStatusBefore: String(ride.status),
+      refundPaise: evaluation.refundPaise,
+      adjustmentPaise: evaluation.adjustmentPaise,
+      reversalEntryIds,
+      adjustmentEntryId,
+      resolution: evaluation.resolution,
+      totalChargePaise,
+      ...(evidenceSnapshotHash ? { evidenceSnapshotHash } : {}),
+      now,
+    });
     const disputeAfter = {
       ...(ride.dispute && typeof ride.dispute === 'object' ? ride.dispute : {}),
       disputeId,
       status: evaluation.disputeStatus,
       action: evaluation.action,
       resolution: evaluation.resolution,
+      ...(evidenceSnapshotHash ? { evidenceSnapshotHash } : {}),
+      resolutionSnapshot,
       ...(evaluation.refundPaise > 0 ? { refundPaise: evaluation.refundPaise } : {}),
       ...(evaluation.adjustmentPaise !== 0 ? { adjustmentPaise: evaluation.adjustmentPaise } : {}),
       resolvedAt: now.toISOString(),
@@ -411,6 +447,8 @@ export class RideDisputeService {
       status: evaluation.disputeStatus,
       action: evaluation.action,
       resolution: evaluation.resolution,
+      resolutionSnapshot,
+      ...(evidenceSnapshotHash ? { evidenceSnapshotHash } : {}),
       ...(evaluation.refundPaise > 0 ? { refundPaise: evaluation.refundPaise, amountPaise: evaluation.refundPaise } : {}),
       ...(evaluation.adjustmentPaise !== 0 ? { adjustmentPaise: evaluation.adjustmentPaise } : {}),
       ...(reversalEntryIds.length ? { reversalEntryIds } : {}),
@@ -467,6 +505,8 @@ export class RideDisputeService {
         reversalEntryIds,
         adjustmentEntryId: adjustmentEntryId ?? null,
         resolution: evaluation.resolution,
+        evidenceSnapshotHash: evidenceSnapshotHash || null,
+        resolutionSnapshotCapturedAt: resolutionSnapshot.capturedAt,
       },
     });
     return toRideDisputeDto(updatedDispute);

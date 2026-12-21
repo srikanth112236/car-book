@@ -185,7 +185,7 @@ export class RideRiderService {
     if (!ride) {
       throw new NotFoundException({ code: 'RIDE_NOT_FOUND', message: 'Active ride not found' });
     }
-    return toRideDto(ride);
+    return toRideDto(ride, { now: new Date() });
   }
 
   /** Exposed for tests/wiring: valid offer statuses are the locked lifecycle set. */

@@ -51,6 +51,12 @@ totalCharge         = fareSubtotal + platformFeeCharge + tax + tollsPassThroughP
 - Pickup compensation = km beyond `freePickupKm` * `pickupPerKmPaise` (seeded presets Rs 3-5/km beyond 2 km).
 - Input validation rejects negative/NaN/non-finite roadKm/duration/pickupRoadKm/waiting/tolls, float or negative paise fields, invalid dates, invalid night window, out-of-range taxPct/nightMultiplierBps, and non-safe-integer results. All outputs are non-negative safe integers.
 
+### Phase 6.4 trip charge finalization
+
+- Upfront quotes pass no pickup distance and zero waiting, so conditional charges start at 0 in the locked quote snapshot.
+- At accept, `ride-pickup-compensation.rules.ts` evaluates server-verified baseline + routed pickup road km (`allowApproximate` only when the ride zone snapshot allows fallback) and persists sanitized evidence (`ride.pickupCompensation` / assignment). Stored values are re-derived at finalization; unverified/stale/spoofed/approximate-disallowed/excessive evidence always contributes 0.
+- At pickup OTP, `ride-trip-charges.rules.ts` stops the geofence-verified waiting meter and folds verified waiting + verified pickup compensation into the fare snapshot (`waitingFarePaise`, `pickupCompensationPaise`, `fareSubtotalPaise`, `taxPaise`, `totalChargePaise`, `lineItems`) without changing `calculateRideFare`'s public contract. Prepaid-locked fares remain unchanged. Full details: `docs/rides/WAITING-METER-AND-PICKUP-COMPENSATION.md`.
+
 ## 4. Worked example (Tier-1 BIKE preset, night)
 
 Preset: base 2000, includedKm 2, perKm 900, perMin 100, minFare 2500, night 22:00-05:00 @ 1.25x, waiting free 5 @ 100/min, free pickup 2 km @ 300/km, platform fee 300, tax 0.

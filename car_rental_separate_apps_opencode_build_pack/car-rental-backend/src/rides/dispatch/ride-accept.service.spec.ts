@@ -54,7 +54,7 @@ function offerDoc(overrides: Record<string, any> = {}) {
   };
 }
 
-function buildHarness(options: { withAvailability?: boolean } = {}) {
+function buildHarness(options: { withAvailability?: boolean; distance?: any } = {}) {
   const offers = createInMemoryModel({ name: 'ride_offers', unique: [{ fields: ['offerId'] }] });
   const assignments = createInMemoryModel({
     name: 'ride_assignments',
@@ -82,6 +82,8 @@ function buildHarness(options: { withAvailability?: boolean } = {}) {
     options.withAvailability === false ? undefined : availabilities.model,
     riders.model,
     vehicles.model,
+    undefined,
+    options.distance,
   );
   return { service, offers, assignments, rides, availabilities, riders, vehicles, locks, audit, outbox };
 }
@@ -243,6 +245,155 @@ describe('RideAcceptService atomic accept (Phase 2.3)', () => {
     expect(result.ride.assignment).toMatchObject({
       startLocation: { lat: 17.45, lng: 78.45, accuracyM: 15 },
       pickupDistanceM: result.assignment.pickupDistanceM,
+    });
+  });
+
+  it('captures verified dead-mile pickup compensation evidence from routed road distance (fail-closed)', async () => {
+    const distance = {
+      route: jest.fn(async () => ({
+        distanceKm: 4.5,
+        durationMin: 14,
+        straightLineKm: 3.2,
+        approximate: false,
+        source: 'provider-road',
+        provider: 'test-route',
+        basis: 'provider-road',
+        fallbackUsed: false,
+      })),
+    };
+    const harness = buildHarness({ distance });
+    await seedBasic(harness, {
+      rateCardSnapshot: { freePickupKm: 2, pickupPerKmPaise: 300 },
+      dispatch: { startedAt: NOW, wave: 1, offersIssued: 1, zoneSnapshot: { fallbackDistanceAllowed: false } },
+    });
+    const av = harness.availabilities.rows[0];
+    av.lat = 17.45;
+    av.lng = 78.45;
+    av.accuracyM = 15;
+    av.lastLocationAt = NOW;
+    const result = await harness.service.acceptOffer({
+      companyId: 'comp_a',
+      riderId: 'rider_1',
+      offerId: 'ro_1',
+      now: NOW,
+      env: {},
+    });
+    expect(distance.route).toHaveBeenCalledWith(
+      { lat: 17.45, lng: 78.45 },
+      { lat: 17.44, lng: 78.44 },
+      { allowApproximate: false, env: {} },
+    );
+    expect(result.assignment.pickupCompensation).toMatchObject({
+      version: 1,
+      verified: true,
+      pickupRoadKm: 4.5,
+      freePickupKm: 2,
+      chargeableKm: 2.5,
+      perKmPaise: 300,
+      compensationPaise: 750,
+      approximate: false,
+      zoneFallbackAllowed: false,
+      source: 'provider-road',
+      basis: 'provider-road',
+      baseline: { lat: 17.45, lng: 78.45, accuracyM: 15 },
+      pickup: { lat: 17.44, lng: 78.44 },
+    });
+    expect(result.ride.pickupCompensation).toEqual(result.assignment.pickupCompensation);
+    expect(result.ride.assignment.pickupCompensation).toEqual(result.assignment.pickupCompensation);
+
+    // Approximate routing is rejected unless the ride zone snapshot allows it.
+    const approxDistance = {
+      route: jest.fn(async () => ({
+        distanceKm: 4.5,
+        durationMin: 14,
+        straightLineKm: 3.2,
+        approximate: true,
+        source: 'dev-approx',
+        provider: 'test-route',
+        basis: 'dev-approx-road',
+        fallbackUsed: true,
+      })),
+    };
+    const disallowed = buildHarness({ distance: approxDistance });
+    await seedBasic(disallowed, {
+      rateCardSnapshot: { freePickupKm: 2, pickupPerKmPaise: 300 },
+      dispatch: { startedAt: NOW, wave: 1, offersIssued: 1, zoneSnapshot: { fallbackDistanceAllowed: false } },
+    });
+    Object.assign(disallowed.availabilities.rows[0], {
+      lat: 17.45,
+      lng: 78.45,
+      accuracyM: 15,
+      lastLocationAt: NOW,
+    });
+    const rejected = await disallowed.service.acceptOffer({
+      companyId: 'comp_a',
+      riderId: 'rider_1',
+      offerId: 'ro_1',
+      now: NOW,
+      env: {},
+    });
+    expect(rejected.assignment.pickupCompensation).toMatchObject({
+      verified: false,
+      compensationPaise: 0,
+      reason: 'PICKUP_ROUTE_APPROXIMATE_NOT_ALLOWED',
+    });
+
+    const allowed = buildHarness({ distance: approxDistance });
+    await seedBasic(allowed, {
+      rateCardSnapshot: { freePickupKm: 2, pickupPerKmPaise: 300 },
+      dispatch: { startedAt: NOW, wave: 1, offersIssued: 1, zoneSnapshot: { fallbackDistanceAllowed: true } },
+    });
+    Object.assign(allowed.availabilities.rows[0], {
+      lat: 17.45,
+      lng: 78.45,
+      accuracyM: 15,
+      lastLocationAt: NOW,
+    });
+    const accepted = await allowed.service.acceptOffer({
+      companyId: 'comp_a',
+      riderId: 'rider_1',
+      offerId: 'ro_1',
+      now: NOW,
+      env: {},
+    });
+    expect(approxDistance.route).toHaveBeenLastCalledWith(
+      { lat: 17.45, lng: 78.45 },
+      { lat: 17.44, lng: 78.44 },
+      { allowApproximate: true, env: {} },
+    );
+    expect(accepted.assignment.pickupCompensation).toMatchObject({
+      verified: true,
+      approximate: true,
+      zoneFallbackAllowed: true,
+      compensationPaise: 750,
+    });
+
+    // Stale availability baseline never calls routing and yields zero compensation.
+    const staleDistance = { route: jest.fn() };
+    const stale = buildHarness({ distance: staleDistance });
+    await seedBasic(stale, {
+      rateCardSnapshot: { freePickupKm: 2, pickupPerKmPaise: 300 },
+      dispatch: { startedAt: NOW, wave: 1, offersIssued: 1, zoneSnapshot: { fallbackDistanceAllowed: true } },
+    });
+    Object.assign(stale.availabilities.rows[0], {
+      lat: 17.45,
+      lng: 78.45,
+      accuracyM: 15,
+      lastLocationAt: new Date(NOW.getTime() - 10 * 60_000),
+      lastHeartbeatAt: new Date(NOW.getTime() - 10 * 60_000),
+    });
+    const staleResult = await stale.service.acceptOffer({
+      companyId: 'comp_a',
+      riderId: 'rider_1',
+      offerId: 'ro_1',
+      now: NOW,
+      env: {},
+    });
+    expect(staleDistance.route).not.toHaveBeenCalled();
+    expect(staleResult.assignment.pickupCompensation).toMatchObject({
+      verified: false,
+      compensationPaise: 0,
+      reason: 'LOCATION_STALE',
     });
   });
 

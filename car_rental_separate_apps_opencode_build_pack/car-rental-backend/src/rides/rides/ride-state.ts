@@ -561,6 +561,11 @@ export function buildRideTransitionSet(
   if (planned.cancellation !== undefined) set.cancellation = planned.cancellation;
   if (planned.arrival !== undefined) set.arrival = planned.arrival;
   if (planned.waiting !== undefined) set.waiting = planned.waiting;
+  if (planned.pickupCompensation !== undefined) set.pickupCompensation = planned.pickupCompensation;
+  if (planned.fareFinalization !== undefined) set.fareFinalization = planned.fareFinalization;
+  if (planned.fareSnapshot !== undefined) set.fareSnapshot = planned.fareSnapshot;
+  if (planned.appliedSnapshot !== undefined) set.appliedSnapshot = planned.appliedSnapshot;
+  if (planned.commissionBasePaise !== undefined) set.commissionBasePaise = planned.commissionBasePaise;
   if (planned.trip !== undefined) set.trip = planned.trip;
   if (planned.paymentMode !== undefined) set.paymentMode = planned.paymentMode;
   if (planned.paymentStatus !== undefined) set.paymentStatus = planned.paymentStatus;

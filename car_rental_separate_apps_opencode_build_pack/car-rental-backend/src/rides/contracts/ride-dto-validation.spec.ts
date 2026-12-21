@@ -9,8 +9,11 @@ import {
   RideCashCollectionConfirmDto,
   RideCreateRequestDto,
   RideDynamicQrDto,
+  RideFareLineItemDto,
   RideGeoPointDto,
   RideOfferDto,
+  RidePickupCompensationDto,
+  RideWaitingMeterDto,
   RideOtpVerifyDto,
   RidePaymentFailureGuidanceDto,
   RidePaymentGuardrailsDto,
@@ -499,6 +502,96 @@ describe('local rides DTO catalogue (Phase 0.3)', () => {
     expect(propertyErrors(RidePenaltyResolveDto, { decision: 'reject', note: 'x' }).sort()).toEqual(
       ['decision', 'note'].sort(),
     );
+  });
+
+  it('validates waiting meter, pickup compensation and transparent fare line item DTOs (Phase 6.4)', () => {
+    const meter = {
+      status: 'running',
+      running: true,
+      arrivalVerified: true,
+      arrivedAt: new Date().toISOString(),
+      computedAt: new Date().toISOString(),
+      graceEndsAt: new Date(Date.now() + 300_000).toISOString(),
+      waitedSeconds: 420,
+      waitedMinutes: 7,
+      freeMinutes: 5,
+      billableMinutes: 2,
+      perMinutePaise: 150,
+      billablePaise: 300,
+      source: 'geofence_verified_arrival',
+      evidence: { verified: true, distanceM: 24.5 },
+    };
+    expect(propertyErrors(RideWaitingMeterDto, meter)).toEqual([]);
+    expect(
+      propertyErrors(RideWaitingMeterDto, {
+        ...meter,
+        status: 'bogus',
+        waitedSeconds: -1,
+        billablePaise: 10.5,
+        running: 'yes',
+        evidence: 'raw',
+      }).sort(),
+    ).toEqual(['billablePaise', 'evidence', 'running', 'status', 'waitedSeconds'].sort());
+
+    const pickup = {
+      verified: true,
+      capturedAt: new Date().toISOString(),
+      pickupRoadKm: 4.5,
+      freePickupKm: 2,
+      chargeableKm: 2.5,
+      perKmPaise: 300,
+      compensationPaise: 750,
+      currency: 'INR',
+      source: 'provider-road',
+      approximate: false,
+      zoneFallbackAllowed: false,
+      baseline: { lat: 17.45, lng: 78.45 },
+      pickup: { lat: 17.44, lng: 78.44 },
+    };
+    expect(propertyErrors(RidePickupCompensationDto, pickup)).toEqual([]);
+    expect(
+      propertyErrors(RidePickupCompensationDto, {
+        ...pickup,
+        verified: 'true',
+        compensationPaise: -1,
+        currency: 'USD',
+        baseline: 'raw',
+      }).sort(),
+    ).toEqual(['baseline', 'compensationPaise', 'currency', 'verified'].sort());
+
+    const line = {
+      code: 'waiting_charge',
+      label: 'Waiting charge',
+      kind: 'fare',
+      amountPaise: 750,
+      quantity: 5,
+      unitPaise: 150,
+      verified: true,
+      basis: 'geofence_verified_arrival',
+      note: 'Free grace 5 min',
+    };
+    expect(propertyErrors(RideFareLineItemDto, line)).toEqual([]);
+    expect(
+      propertyErrors(RideFareLineItemDto, {
+        ...line,
+        code: 'x'.repeat(65),
+        kind: 'discount',
+        amountPaise: 1.5,
+        verified: 'yes',
+      }).sort(),
+    ).toEqual(['amountPaise', 'code', 'kind', 'verified'].sort());
+    const doc = buildRidesOpenApiDocument();
+    for (const schema of ['RideWaitingMeterDto', 'RidePickupCompensationDto', 'RideFareLineItemDto']) {
+      expect(doc.components.schemas[schema]).toBeTruthy();
+    }
+    const lineItemsSchema = (doc.components.schemas.RideDto as any).properties.lineItems;
+    expect(lineItemsSchema).toMatchObject({
+      type: 'array',
+      items: { $ref: '#/components/schemas/RideFareLineItemDto' },
+    });
+    expect((doc.components.schemas.RideDisputeDto as any).properties.evidenceSnapshot).toBeTruthy();
+    expect((doc.components.schemas.RideDisputeDto as any).properties.evidenceSnapshotHash).toBeTruthy();
+    expect((doc.components.schemas.RideDisputeDto as any).properties.resolutionSnapshot).toBeTruthy();
   });
 
   it('validates zone capability config, pagination and error envelope codes', () => {

@@ -251,7 +251,8 @@ export class RideCreateService {
         limit,
       });
     }
-    return rows.map((row) => toRideDto(row));
+    const viewNow = new Date();
+    return rows.map((row) => toRideDto(row, { now: viewNow }));
   }
 
   async getMyRide(customer: RideCustomerPrincipal, rideId: string): Promise<Record<string, any>> {
@@ -263,6 +264,6 @@ export class RideCreateService {
     if (String(ride.customerId || '') !== customerId) {
       throw new ForbiddenException({ code: 'RIDE_FORBIDDEN', message: 'Not allowed to access this ride' });
     }
-    return toRideDto(ride);
+    return toRideDto(ride, { now: new Date() });
   }
 }
