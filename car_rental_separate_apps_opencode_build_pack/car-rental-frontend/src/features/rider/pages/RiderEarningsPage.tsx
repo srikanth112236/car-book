@@ -18,6 +18,7 @@ import {
   type RiderPayoutView,
   type RiderPenaltyView,
 } from '../lib/rider-app-view';
+import { RiderRidesEarningsPanel } from '../components/RiderRidesEarningsPanel';
 
 function errorMessage(error: unknown): string {
   if (error instanceof RiderApiError) return error.message;
@@ -101,6 +102,7 @@ export function RiderEarningsPage() {
 
   return (
     <div data-testid="rider-earnings-page" className="space-y-4">
+      <RiderRidesEarningsPanel token={token} />
       <section className="rounded-2xl border border-[#e5e2dc] bg-white p-4 shadow-sm">
         <div className="flex items-start justify-between gap-2">
           <div>

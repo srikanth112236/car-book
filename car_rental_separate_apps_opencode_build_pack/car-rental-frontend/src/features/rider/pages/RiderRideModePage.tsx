@@ -1,34 +1,56 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  MapPin,
+  Navigation,
+  Pause,
+  Play,
+  Power,
+  RefreshCw,
+  ShieldCheck,
+  Timer,
+  Wallet,
+} from 'lucide-react';
+import { riderAppApi, type RiderMeView } from '../api/rider-app.api';
+import { riderAvailabilityApi } from '../api/rider-availability.api';
 import {
   RiderApiError,
   newRiderIdempotencyKey,
   riderRidesApi,
 } from '../api/rider-rides.api';
+import { riderBlockerLabel } from '../lib/rider-availability-view';
 import {
+  activeRideOffers,
   buildRideDevMapPreview,
+  buildRideNavigationHandoff,
+  buildRideWaitingDisplay,
   canArriveDrop,
   canArrivePickup,
   canCancelRide,
+  canEndRide,
   canVerifyDrop,
   canVerifyPickup,
   formatPaise,
+  formatRideCountdown,
+  isRideOfferExpired,
+  offerRemainingSeconds,
   resolveRideDevGeo,
+  rideLockedFarePaise,
+  rideNavigationStageForStatus,
+  ridePaymentModeLabel,
   rideStatusLabel,
   validateRideCancelReason,
   validateRideOtp,
   type RideOfferView,
+  type RidePaymentStatusView,
   type RideView,
+  type RiderFinanceSummaryView,
 } from '../lib/rider-rides-view';
-
-const RIDER_TOKEN_KEY = 'wh-rider-access-token';
-
-function readToken(): string {
-  try {
-    return String(window.localStorage.getItem(RIDER_TOKEN_KEY) ?? '').trim();
-  } catch {
-    return '';
-  }
-}
+import { readRiderToken } from '../lib/rider-app-view';
+import { RiderRidePaymentPanel } from '../components/RiderRidePaymentPanel';
 
 function errorMessage(error: unknown): string {
   if (error instanceof RiderApiError) return error.message;
@@ -36,12 +58,16 @@ function errorMessage(error: unknown): string {
   return 'Something went wrong. Please retry.';
 }
 
-function browserGeo(): Promise<{ lat: number; lng: number; accuracyM?: number; source: string }> {
+function readDeviceGeo(): Promise<{ lat: number; lng: number; accuracyM?: number; source: string }> {
   const dev = resolveRideDevGeo(import.meta.env as any);
   if (dev) return Promise.resolve({ ...dev, source: 'dev-provider' });
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      reject(new Error('Device location is unavailable. Enable location permission or configure the dev geo provider.'));
+      reject(
+        new Error(
+          'Device location is unavailable. Enable location permission or configure the dev geo provider.',
+        ),
+      );
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -65,44 +91,129 @@ function browserGeo(): Promise<{ lat: number; lng: number; accuracyM?: number; s
   });
 }
 
+function availabilityLabel(status: string): string {
+  switch (status) {
+    case 'ONLINE':
+    case 'IDLE':
+      return 'Online - offers on';
+    case 'PAUSED':
+      return 'On a break - offers paused';
+    case 'BUSY':
+      return 'On a ride / busy';
+    default:
+      return 'Offline';
+  }
+}
+
+interface RideAvailabilityState {
+  status: string;
+  acceptingJobs?: boolean;
+  pausedAt?: string;
+  stale?: boolean;
+}
+
 /**
- * Local Rides driver-mode skeleton page (Phase 2.6): offers + active ride trip
- * actions using the rider bearer token. Uses a mocked/dev map preview
- * (coordinates only) and browser geolocation or `VITE_RIDES_DEV_*` dev geo.
+ * Local Rides rider-mode page (Phase 7.2).
+ *
+ * Online/pause/offline shift toggle, full-screen offers with countdown and
+ * upfront net earnings preview, navigation handoff, geofence arrival, pickup
+ * and drop OTP verification, waiting timer, end-ride flow, payment mode
+ * selector / company QR screen with voice chime / cash confirmation, and dues
+ * repayment links. All state and money come from server responses; the page
+ * never fabricates GPS, paid state or earnings.
  */
 export function RiderRideModePage() {
   const [token, setToken] = useState('');
+  const [me, setMe] = useState<RiderMeView | null>(null);
+  const [availability, setAvailability] = useState<RideAvailabilityState | null>(null);
   const [offers, setOffers] = useState<RideOfferView[]>([]);
   const [activeRide, setActiveRide] = useState<RideView | null>(null);
+  const [completedPayment, setCompletedPayment] = useState<RidePaymentStatusView | null>(null);
+  const [summary, setSummary] = useState<RiderFinanceSummaryView | null>(null);
+  const [financeError, setFinanceError] = useState<string | null>(null);
   const [otp, setOtp] = useState('');
   const [cancelReason, setCancelReason] = useState('');
+  const [declineReason, setDeclineReason] = useState('too_far');
+  const [dismissedOfferIds, setDismissedOfferIds] = useState<Record<string, boolean>>({});
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const completedRef = useRef<RidePaymentStatusView | null>(null);
+  const activeRideRef = useRef<RideView | null>(null);
+  const requestSeqRef = useRef(0);
+
   useEffect(() => {
-    setToken(readToken());
+    activeRideRef.current = activeRide;
+  }, [activeRide]);
+
+  useEffect(() => {
+    setToken(readRiderToken());
   }, []);
 
-  const load = useCallback(async (authToken: string) => {
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const loadFinance = useCallback(async (authToken: string) => {
+    if (!authToken) return;
+    try {
+      const next = await riderRidesApi.getFinanceSummary(authToken);
+      setSummary(next ?? null);
+      setFinanceError(null);
+    } catch (err) {
+      setFinanceError(errorMessage(err));
+    }
+  }, []);
+
+  const load = useCallback(async (authToken: string, silent = false) => {
     if (!authToken) {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    const seq = ++requestSeqRef.current;
+    if (!silent) setLoading(true);
     try {
-      const [nextOffers, nextRide] = await Promise.all([
+      const [nextOffers, nextActive] = await Promise.all([
         riderRidesApi.listOffers(authToken),
         riderRidesApi.getActiveRide(authToken),
       ]);
+      if (seq !== requestSeqRef.current) return;
       setOffers(Array.isArray(nextOffers) ? nextOffers : []);
-      setActiveRide(nextRide);
+      setActiveRide((prev) => {
+        if (nextActive) {
+          if (completedRef.current && completedRef.current.rideId !== nextActive.rideId) {
+            completedRef.current = null;
+            setCompletedPayment(null);
+          }
+          return nextActive;
+        }
+        if (prev && prev.status === 'payment_pending') return prev;
+        if (completedRef.current && prev && completedRef.current.rideId === prev.rideId) {
+          return prev;
+        }
+        return null;
+      });
       setError(null);
     } catch (err) {
-      setError(errorMessage(err));
+      if (seq !== requestSeqRef.current) return;
+      if (!silent) setError(errorMessage(err));
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) setLoading(false);
+    }
+  }, []);
+
+  const loadMe = useCallback(async (authToken: string) => {
+    if (!authToken) return;
+    try {
+      const next = await riderAppApi.getMe(authToken);
+      setMe(next);
+      setAvailability((prev) => prev ?? { status: String(next?.availabilityStatus || 'OFFLINE') });
+    } catch {
+      /* /rider/me failure does not block ride mode; server still enforces shift state */
     }
   }, []);
 
@@ -112,6 +223,18 @@ export function RiderRideModePage() {
       return;
     }
     void load(token);
+    void loadFinance(token);
+    void loadMe(token);
+  }, [token, load, loadFinance, loadMe]);
+
+  useEffect(() => {
+    if (!token) return;
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (activeRideRef.current?.status === 'payment_pending') return;
+      void load(token, true);
+    }, 4000);
+    return () => window.clearInterval(timer);
   }, [token, load]);
 
   const runAction = async (action: () => Promise<string | void>) => {
@@ -122,7 +245,7 @@ export function RiderRideModePage() {
     try {
       const message = await action();
       if (message) setNotice(message);
-      await load(token);
+      await load(token, true);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -130,31 +253,94 @@ export function RiderRideModePage() {
     }
   };
 
-  const onAccept = (offer: RideOfferView) =>
-    runAction(async () => {
+  const availabilityStatus = String(
+    availability?.status ?? me?.availabilityStatus ?? 'OFFLINE',
+  )
+    .trim()
+    .toUpperCase() || 'OFFLINE';
+
+  const availabilityAction = async (kind: 'online' | 'pause' | 'offline') => {
+    if (!token || busy) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      let body: Record<string, any> = {};
+      if (kind === 'online') {
+        const geo = await readDeviceGeo();
+        body = {
+          geo: { lat: geo.lat, lng: geo.lng },
+          ...(geo.accuracyM !== undefined ? { accuracyM: geo.accuracyM } : {}),
+        };
+      } else if (kind === 'pause') {
+        body = { reason: 'rider_break' };
+      }
+      const key = newRiderIdempotencyKey(`ride-availability-${kind}`);
+      const result =
+        kind === 'online'
+          ? await riderAvailabilityApi.goOnline(token, body, key)
+          : kind === 'pause'
+            ? await riderAvailabilityApi.pause(token, body, key)
+            : await riderAvailabilityApi.goOffline(token, body, key);
+      const nextStatus = String(result?.status || (kind === 'pause' ? 'PAUSED' : kind === 'online' ? 'ONLINE' : 'OFFLINE'));
+      setAvailability({
+        status: nextStatus,
+        acceptingJobs: result?.acceptingJobs,
+        ...((result as any)?.pausedAt ? { pausedAt: String((result as any).pausedAt) } : {}),
+        ...(result?.stale !== undefined ? { stale: result.stale } : {}),
+      });
+      setMe((prev) => (prev ? { ...prev, availabilityStatus: nextStatus } : prev));
+      setNotice(
+        kind === 'online'
+          ? 'You are online for local ride offers.'
+          : kind === 'pause'
+            ? 'On a break: new ride offers are paused. No streak loss in v1.'
+            : 'You are offline.',
+      );
+      await Promise.all([load(token, true), loadFinance(token)]);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onAccept = (offer: RideOfferView) => {
+    if (isRideOfferExpired(offer.expiresAt, nowMs)) {
+      setError('This ride offer has expired. Refresh for the next offer.');
+      return;
+    }
+    void runAction(async () => {
       const result = await riderRidesApi.acceptOffer(
         token,
         offer.offerId,
         newRiderIdempotencyKey('ride-offer-accept'),
       );
-      return `Offer accepted for ${result.rideId}. Lease valid until ${new Date(result.leaseExpiresAt).toLocaleTimeString()}.`;
+      completedRef.current = null;
+      setCompletedPayment(null);
+      setOffers((prev) => prev.filter((entry) => entry.offerId !== offer.offerId));
+      if (result.ride) setActiveRide(result.ride);
+      return `Ride offer accepted. Active ride ${result.rideId || offer.rideId} assigned.`;
     });
+  };
 
-  const onDecline = (offer: RideOfferView, reasonCode: string) =>
-    runAction(async () => {
+  const onDecline = (offer: RideOfferView) => {
+    void runAction(async () => {
       await riderRidesApi.declineOffer(
         token,
         offer.offerId,
-        reasonCode,
+        declineReason || 'too_far',
         newRiderIdempotencyKey('ride-offer-decline'),
       );
+      setOffers((prev) => prev.filter((entry) => entry.offerId !== offer.offerId));
       return 'Ride offer declined.';
     });
+  };
 
   const onArrive = (stage: 'pickup' | 'drop') =>
     runAction(async () => {
       if (!activeRide) throw new Error('No active ride.');
-      const geo = await browserGeo();
+      const geo = await readDeviceGeo();
       const body = {
         lat: geo.lat,
         lng: geo.lng,
@@ -166,7 +352,7 @@ export function RiderRideModePage() {
         stage === 'pickup'
           ? await riderRidesApi.arrivePickup(token, activeRide.rideId, body, key)
           : await riderRidesApi.arriveDrop(token, activeRide.rideId, body, key);
-      return `${ack.message || `Arrived at ${stage}`} (${geo.source})`;
+      return `${ack.message || `Arrived at ${stage}`} (${geo.source}, server geofence verified).`;
     });
 
   const onVerify = (stage: 'pickup' | 'drop') =>
@@ -179,190 +365,745 @@ export function RiderRideModePage() {
           ? await riderRidesApi.pickupVerify(token, activeRide.rideId, { otp: otp.trim() }, key)
           : await riderRidesApi.dropVerify(token, activeRide.rideId, { otp: otp.trim() }, key);
       setOtp('');
-      return stage === 'pickup' ? 'Pickup verified — ride started.' : `Drop verified — ${rideStatusLabel(result.status)}.`;
+      setActiveRide(result);
+      if (stage === 'drop') {
+        void loadFinance(token);
+        return `Drop OTP verified - ${rideStatusLabel(result.status)}. Select the payment mode to finish the ride.`;
+      }
+      return 'Pickup OTP verified - ride started. Waiting charges are now locked at pickup.';
     });
 
   const onCancel = () =>
     runAction(async () => {
       if (!activeRide) throw new Error('No active ride.');
-      if (!validateRideCancelReason(cancelReason)) throw new Error('Enter a cancellation reason (2-64 chars).');
-      await riderRidesApi.cancelRide(
+      if (!validateRideCancelReason(cancelReason)) {
+        throw new Error('Enter a cancellation reason (2-64 chars).');
+      }
+      const result = await riderRidesApi.cancelRide(
         token,
         activeRide.rideId,
         { reasonCode: cancelReason.trim() },
         newRiderIdempotencyKey('ride-cancel'),
       );
       setCancelReason('');
-      return 'Ride cancelled.';
+      const fee = Number(result?.feePaise);
+      const refund = Number(result?.refundDuePaise);
+      const feeNote = Number.isFinite(fee) ? ` Cancellation fee: ${formatPaise(fee)}.` : '';
+      const refundNote = Number.isFinite(refund) ? ` Refund due: ${formatPaise(refund)}.` : '';
+      return `Ride cancelled.${feeNote}${refundNote}`;
     });
 
+  const onPaymentComplete = useCallback(
+    (payment: RidePaymentStatusView) => {
+      completedRef.current = payment;
+      setCompletedPayment(payment);
+      if (token) void loadFinance(token);
+    },
+    [token, loadFinance],
+  );
+
+  const onChooseAnotherRide = () => {
+    completedRef.current = null;
+    setCompletedPayment(null);
+    setActiveRide(null);
+    setOtp('');
+    setError(null);
+    setNotice(null);
+    if (token) {
+      void load(token, true);
+      void loadFinance(token);
+    }
+  };
+
+  const visibleOffer = useMemo(() => {
+    if (activeRide) return null;
+    const notDismissed = offers.filter((offer) => !dismissedOfferIds[offer.offerId]);
+    const live = activeRideOffers(notDismissed, nowMs);
+    if (live.length > 0) return live[0];
+    return notDismissed.find((offer) => isRideOfferExpired(offer.expiresAt, nowMs)) ?? null;
+  }, [activeRide, offers, dismissedOfferIds, nowMs]);
+
+  const offerExpired = visibleOffer ? isRideOfferExpired(visibleOffer.expiresAt, nowMs) : false;
+  const offerRemaining = visibleOffer ? offerRemainingSeconds(visibleOffer.expiresAt, nowMs) : 0;
+  const waiting = activeRide ? buildRideWaitingDisplay(activeRide, nowMs) : null;
+  const navStage = activeRide ? rideNavigationStageForStatus(activeRide.status) : null;
+  const navHandoff = activeRide && navStage ? buildRideNavigationHandoff(activeRide, navStage) : null;
   const preview = activeRide ? buildRideDevMapPreview(activeRide) : null;
+  const paidSnapshot = Boolean(
+    completedPayment?.status === 'paid' &&
+      activeRide &&
+      completedRef.current?.rideId === activeRide.rideId,
+  );
+  const displayStatus = paidSnapshot ? 'Completed - paid' : activeRide ? rideStatusLabel(activeRide.status) : '';
+  const activeLockedFare = rideLockedFarePaise(activeRide);
+  const blockers = Array.isArray(me?.blockingReasons) ? me!.blockingReasons : [];
+  const canStartShift =
+    availabilityStatus === 'OFFLINE' && me?.canGoOnline !== false && !busy;
+  const canResume = availabilityStatus === 'PAUSED' && !busy;
+  const canPause = ['ONLINE', 'IDLE', 'BUSY'].includes(availabilityStatus) && !busy;
+  const canOffline = ['ONLINE', 'IDLE', 'PAUSED', 'BUSY'].includes(availabilityStatus) && !busy;
 
   return (
     <section data-testid="rider-ride-mode-page" className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#837b6f]">WheelHouse Rider</p>
-          <h1 className="text-lg font-bold">Ride mode</h1>
+          <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#837b6f]">
+            WheelHouse Rider
+          </p>
+          <h1 className="text-lg font-bold">Local rides mode</h1>
+          <p className="text-[11px] text-[#6c655c]">
+            Passenger rides shift: offers, pickup/drop OTP, waiting timer, payment and dues.
+          </p>
         </div>
-        <button
-          type="button"
-          data-testid="rider-ride-refresh"
-          disabled={!token || busy || loading}
-          onClick={() => token && void load(token)}
-          className="rounded-xl border border-[#e5e2dc] bg-white px-3 py-1.5 text-xs font-semibold text-[#555] disabled:opacity-45"
-        >
-          Refresh
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/rider/earnings"
+            data-testid="rider-ride-earnings-link"
+            className="inline-flex items-center gap-1 rounded-xl border border-[#1f6b3a] px-3 py-1.5 text-xs font-bold text-[#1f6b3a]"
+          >
+            <Wallet size={13} aria-hidden /> Earnings &amp; dues
+          </Link>
+          <button
+            type="button"
+            data-testid="rider-ride-refresh"
+            disabled={!token || busy || loading}
+            onClick={() => {
+              if (!token) return;
+              void load(token);
+              void loadFinance(token);
+              void loadMe(token);
+            }}
+            className="inline-flex items-center gap-1 rounded-xl border border-[#e5e2dc] bg-white px-3 py-1.5 text-xs font-semibold text-[#555] disabled:opacity-45"
+          >
+            <RefreshCw size={13} aria-hidden /> Refresh
+          </button>
+        </div>
       </header>
 
       {!token ? (
-        <p data-testid="rider-ride-token-missing" className="rounded-2xl border border-[#f0d9a6] bg-[#fbf3e1] p-4 text-sm text-[#7a5714]">
+        <p
+          data-testid="rider-ride-token-missing"
+          className="rounded-2xl border border-[#f0d9a6] bg-[#fbf3e1] p-4 text-sm text-[#7a5714]"
+        >
           Rider sign-in required. Open this page from the rider app after rider OTP login.
         </p>
       ) : null}
-      {token && loading ? <p className="text-xs font-semibold text-[#837b6f]">Loading ride offers and active ride…</p> : null}
+
+      {token ? (
+        <section
+          data-testid="rider-ride-availability"
+          data-status={availabilityStatus}
+          className="rounded-2xl border border-[#e5e2dc] bg-white p-4 shadow-sm"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#837b6f]">
+                Shift &amp; offers
+              </p>
+              <p
+                data-testid="rider-ride-availability-status"
+                className={`mt-1 inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ${
+                  availabilityStatus === 'PAUSED'
+                    ? 'border-[#f0d9a6] bg-[#fbf3e1] text-[#7a5714]'
+                    : ['ONLINE', 'IDLE', 'BUSY'].includes(availabilityStatus)
+                      ? 'border-[#b9dfc6] bg-[#eef8f1] text-[#1f6b3a]'
+                      : 'border-[#e5e2dc] bg-[#faf9f6] text-[#555]'
+                }`}
+              >
+                {availabilityLabel(availabilityStatus)}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {availabilityStatus === 'OFFLINE' || availabilityStatus === 'PAUSED' ? (
+                <button
+                  type="button"
+                  data-testid="rider-ride-go-online"
+                  disabled={availabilityStatus === 'OFFLINE' ? !canStartShift : !canResume}
+                  title={
+                    availabilityStatus === 'OFFLINE' && me?.canGoOnline === false
+                      ? 'Resolve the go-online checklist first'
+                      : undefined
+                  }
+                  onClick={() => void availabilityAction('online')}
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Play size={13} aria-hidden />
+                  {availabilityStatus === 'PAUSED' ? 'Resume offers' : 'Go online'}
+                </button>
+              ) : null}
+              {['ONLINE', 'IDLE', 'BUSY'].includes(availabilityStatus) ? (
+                <button
+                  type="button"
+                  data-testid="rider-ride-pause"
+                  disabled={!canPause}
+                  onClick={() => void availabilityAction('pause')}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#e5e2dc] px-3 py-2 text-xs font-bold text-[#4a453d] disabled:opacity-45"
+                >
+                  <Pause size={13} aria-hidden /> Take a break
+                </button>
+              ) : null}
+              {availabilityStatus !== 'OFFLINE' ? (
+                <button
+                  type="button"
+                  data-testid="rider-ride-go-offline"
+                  disabled={!canOffline}
+                  onClick={() => void availabilityAction('offline')}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#e5e2dc] px-3 py-2 text-xs font-bold text-[#4a453d] disabled:opacity-45"
+                >
+                  <Power size={13} aria-hidden /> Go offline
+                </button>
+              ) : null}
+            </div>
+          </div>
+          <p
+            data-testid="rider-ride-break-note"
+            className="mt-3 rounded-xl border border-[#e5e2dc] bg-[#faf9f6] px-3 py-2 text-[11px] leading-relaxed text-[#6c655c]"
+          >
+            Break / pause stops new ride offers without ending your shift. v1 has no streak-loss
+            penalty for taking a break; resume offers to start receiving ride offers again.
+          </p>
+          {availabilityStatus === 'OFFLINE' && me?.canGoOnline === false && blockers.length > 0 ? (
+            <ul
+              data-testid="rider-ride-blockers"
+              className="mt-2 list-disc space-y-0.5 rounded-xl border border-[#f0d9a6] bg-[#fbf3e1] px-6 py-2 text-[11px] text-[#7a5714]"
+            >
+              {blockers.slice(0, 6).map((code) => (
+                <li key={code}>{riderBlockerLabel(code)}</li>
+              ))}
+            </ul>
+          ) : null}
+          {availability?.pausedAt ? (
+            <p className="mt-2 text-[10px] text-[#837b6f]">Paused since {new Date(availability.pausedAt).toLocaleTimeString('en-IN')}</p>
+          ) : null}
+        </section>
+      ) : null}
+
+      {token && loading ? (
+        <p className="text-xs font-semibold text-[#837b6f]">Loading ride offers and active ride...</p>
+      ) : null}
       {error ? (
-        <p role="alert" data-testid="rider-ride-error" className="rounded-xl border border-[#e6c9c4] bg-[#fbeeeb] px-3 py-2 text-xs text-[#8a2f25]">
-          {error}
+        <p
+          role="alert"
+          data-testid="rider-ride-error"
+          className="flex items-start gap-1.5 rounded-xl border border-[#e6c9c4] bg-[#fbeeeb] px-3 py-2 text-xs text-[#8a2f25]"
+        >
+          <AlertCircle size={14} aria-hidden className="mt-0.5 shrink-0" /> <span>{error}</span>
         </p>
       ) : null}
       {notice ? (
-        <p role="status" data-testid="rider-ride-notice" className="rounded-xl border border-[#b9dfc6] bg-[#eef8f1] px-3 py-2 text-xs font-semibold text-[#1f6b3a]">
-          {notice}
+        <p
+          role="status"
+          data-testid="rider-ride-notice"
+          className="flex items-start gap-1.5 rounded-xl border border-[#b9dfc6] bg-[#eef8f1] px-3 py-2 text-xs font-semibold text-[#1f6b3a]"
+        >
+          <CheckCircle2 size={14} aria-hidden className="mt-0.5 shrink-0" /> <span>{notice}</span>
         </p>
       ) : null}
 
-      {token && !loading && offers.length > 0 ? (
-        <div data-testid="rider-ride-offers" className="space-y-2">
-          <h2 className="text-sm font-bold">Active ride offers</h2>
-          {offers.map((offer) => (
-            <article key={offer.offerId} data-testid={`rider-ride-offer-${offer.offerId}`} className="rounded-2xl border border-[#e5e2dc] bg-white p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="font-semibold">{offer.vehicleClass} · {offer.pickupAreaLabel || 'Pickup'} → {offer.dropAreaLabel || 'Drop'}</div>
-                <span className="text-sm font-bold text-[#1f6b3a]">{formatPaise(offer.netEarningsPaise)} net</span>
+      {token && !loading && !activeRide && !visibleOffer ? (
+        <p data-testid="rider-ride-empty" className="text-sm text-[#837b6f]">
+          No active ride right now. Go online and keep this screen open for full-screen ride offers.
+        </p>
+      ) : null}
+
+      {visibleOffer ? (
+        <div
+          data-testid="rider-ride-offer-screen"
+          role="dialog"
+          aria-modal="true"
+          aria-label="New local ride offer"
+          className="fixed inset-0 z-50 overflow-y-auto bg-[#111a14]/80 p-3 backdrop-blur-sm"
+        >
+          <article
+            data-testid={`rider-ride-offer-${visibleOffer.offerId}`}
+            data-expired={offerExpired ? 'true' : 'false'}
+            className="mx-auto my-6 max-w-md space-y-3 rounded-3xl border border-[#e5e2dc] bg-white p-4 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#837b6f]">
+                  New ride offer - {visibleOffer.vehicleClass}
+                </p>
+                <h2 className="mt-0.5 text-lg font-extrabold">
+                  {visibleOffer.pickupAreaLabel || 'Pickup area'} &rarr;{' '}
+                  {visibleOffer.dropAreaLabel || 'Drop area'}
+                </h2>
               </div>
-              <div className="mt-1 text-xs text-[#837b6f]">
-                {offer.roadKm ?? 0} km · {offer.estimatedDurationMin ?? 0} min · {offer.paymentMode}
-                {offer.pickupDistanceKm !== undefined ? ` · ${offer.pickupDistanceKm} km pickup (approx)` : ''}
-                {` · expires ${new Date(offer.expiresAt).toLocaleTimeString()}`}
+              <span
+                data-testid="rider-offer-countdown"
+                data-remaining-sec={offerRemaining}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold ${
+                  offerExpired
+                    ? 'border-[#e6c9c4] bg-[#fbeeeb] text-[#8a2f25]'
+                    : 'border-[#f0d9a6] bg-[#fbf3e1] text-[#7a5714]'
+                }`}
+              >
+                <Clock size={13} aria-hidden />
+                {offerExpired
+                  ? 'Expired'
+                  : `${formatRideCountdown(offerRemaining)} left`}
+              </span>
+            </div>
+
+            <dl className="grid grid-cols-2 gap-2 text-xs">
+              <div className="rounded-xl border border-[#e5e2dc] bg-[#faf9f6] p-2.5">
+                <dt className="text-[10px] font-bold uppercase tracking-wide text-[#837b6f]">
+                  Upfront pickup distance
+                </dt>
+                <dd data-testid="rider-offer-pickup-km" className="mt-0.5 flex items-center gap-1 font-bold">
+                  <MapPin size={12} aria-hidden />
+                  {Number.isFinite(Number(visibleOffer.pickupDistanceKm))
+                    ? `${Number(visibleOffer.pickupDistanceKm)} km (approx)`
+                    : 'Unavailable'}
+                </dd>
               </div>
-              <div className="mt-3 flex flex-wrap gap-2">
+              <div className="rounded-xl border border-[#e5e2dc] bg-[#faf9f6] p-2.5">
+                <dt className="text-[10px] font-bold uppercase tracking-wide text-[#837b6f]">
+                  Road distance
+                </dt>
+                <dd data-testid="rider-offer-road-km" className="mt-0.5 font-bold">
+                  {Number.isFinite(Number(visibleOffer.roadKm))
+                    ? `${Number(visibleOffer.roadKm)} km`
+                    : 'Unavailable'}
+                  {Number.isFinite(Number(visibleOffer.estimatedDurationMin))
+                    ? ` - ${Number(visibleOffer.estimatedDurationMin)} min (est.)`
+                    : ''}
+                </dd>
+              </div>
+              <div className="rounded-xl border border-[#e5e2dc] bg-[#faf9f6] p-2.5">
+                <dt className="text-[10px] font-bold uppercase tracking-wide text-[#837b6f]">
+                  Drop area
+                </dt>
+                <dd data-testid="rider-offer-drop-area" className="mt-0.5 font-bold">
+                  {visibleOffer.dropAreaLabel || 'Drop area unavailable'}
+                </dd>
+              </div>
+              <div className="rounded-xl border border-[#e5e2dc] bg-[#faf9f6] p-2.5">
+                <dt className="text-[10px] font-bold uppercase tracking-wide text-[#837b6f]">
+                  Payment mode
+                </dt>
+                <dd data-testid="rider-offer-payment-mode" className="mt-0.5 font-bold">
+                  {ridePaymentModeLabel(visibleOffer.paymentMode)}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="rounded-2xl border border-[#b9dfc6] bg-[#eef8f1] p-3">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-[#1f6b3a]">
+                Upfront net earnings preview
+              </p>
+              <p
+                data-testid="rider-offer-net-earnings"
+                className="mt-1 text-2xl font-extrabold text-[#1f6b3a]"
+              >
+                {formatPaise(visibleOffer.netEarningsPaise)}
+              </p>
+              <p className="mt-1 text-[11px] text-[#2f5d3e]">
+                {Number.isFinite(Number(visibleOffer.fareSubtotalPaise))
+                  ? `Fare subtotal ${formatPaise(visibleOffer.fareSubtotalPaise)}`
+                  : 'Fare subtotal unavailable'}
+                {Number.isFinite(Number(visibleOffer.pickupCompensationPaise)) &&
+                Number(visibleOffer.pickupCompensationPaise) > 0
+                  ? ` + pickup compensation ${formatPaise(visibleOffer.pickupCompensationPaise)}`
+                  : ''}
+                {visibleOffer.slabPreview?.ratePercent !== undefined
+                  ? ` - slab ${String(visibleOffer.slabPreview.slab ?? '')} @ ${String(visibleOffer.slabPreview.ratePercent)}%`
+                  : ''}
+              </p>
+              <p className="mt-1 text-[10px] text-[#2f5d3e]">
+                Preview from the server for this offer. Final locked fare and slab apply at
+                completion; no fare or ETA is invented by the app.
+                {visibleOffer.approximate ? ' Distance/ETA may be approximate.' : ''}
+              </p>
+            </div>
+
+            {offerExpired ? (
+              <div
+                data-testid="rider-ride-offer-expired"
+                role="status"
+                className="rounded-xl border border-[#e6c9c4] bg-[#fbeeeb] px-3 py-2 text-xs font-semibold text-[#8a2f25]"
+              >
+                This offer expired and can no longer be accepted.
                 <button
                   type="button"
-                  disabled={busy}
-                  onClick={() => void onAccept(offer)}
-                  className="rounded-xl bg-[#1f6b3a] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-45"
+                  data-testid="rider-ride-offer-dismiss"
+                  onClick={() => {
+                    setDismissedOfferIds((prev) => ({ ...prev, [visibleOffer.offerId]: true }));
+                    if (token) void load(token, true);
+                  }}
+                  className="ml-2 rounded-lg border border-[#e6c9c4] bg-white px-2 py-1 text-[11px] font-bold text-[#8a2f25]"
                 >
-                  Accept
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void onDecline(offer, 'too_far')}
-                  className="rounded-xl border border-[#e5e2dc] px-3 py-1.5 text-xs font-semibold disabled:opacity-45"
-                >
-                  Decline (too far)
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void onDecline(offer, 'other')}
-                  className="rounded-xl border border-[#e5e2dc] px-3 py-1.5 text-xs font-semibold disabled:opacity-45"
-                >
-                  Decline (other)
+                  Dismiss &amp; refresh
                 </button>
               </div>
-            </article>
-          ))}
+            ) : (
+              <>
+                <label className="block text-xs font-semibold text-[#555]">
+                  Decline reason
+                  <select
+                    data-testid="rider-ride-offer-decline-reason"
+                    value={declineReason}
+                    onChange={(event) => setDeclineReason(event.target.value)}
+                    className="mt-1 block w-full rounded-xl border border-[#d9d3c7] bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="too_far">Too far</option>
+                    <option value="other">Other</option>
+                  </select>
+                </label>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    data-testid="rider-ride-offer-accept"
+                    disabled={busy}
+                    onClick={() => onAccept(visibleOffer)}
+                    className="rounded-xl bg-[#1f6b3a] px-3 py-2.5 text-sm font-bold text-white disabled:opacity-45"
+                  >
+                    Accept ride
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="rider-ride-offer-decline"
+                    disabled={busy}
+                    onClick={() => onDecline(visibleOffer)}
+                    className="rounded-xl border border-[#e5e2dc] px-3 py-2.5 text-sm font-bold text-[#555] disabled:opacity-45"
+                  >
+                    Decline
+                  </button>
+                </div>
+              </>
+            )}
+            {offers.length > 1 ? (
+              <p className="text-center text-[10px] text-[#837b6f]">
+                Showing 1 of {offers.length} offers (most recent first).
+              </p>
+            ) : null}
+          </article>
         </div>
       ) : null}
 
-      {token && !loading && !activeRide ? (
-        <p data-testid="rider-ride-empty" className="text-sm text-[#837b6f]">No active ride right now.</p>
-      ) : null}
-
       {token && activeRide ? (
-        <div data-testid="rider-ride-active" className="space-y-3 rounded-2xl border border-[#e5e2dc] bg-white p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-xs uppercase tracking-wide text-[#837b6f]">Active ride</div>
-              <div className="font-bold">{activeRide.rideId} · {activeRide.vehicleClass}</div>
-            </div>
-            <span data-testid="rider-ride-status" className="rounded-full bg-[#eef4ff] px-3 py-1 text-xs font-semibold text-[#244a8f]">
-              {rideStatusLabel(activeRide.status)}
-            </span>
-          </div>
-          <div className="text-xs text-[#555]">
-            {activeRide.pickup?.addressLabel || 'Pickup'} → {activeRide.drop?.addressLabel || 'Drop'} ·{' '}
-            {activeRide.distanceKm ?? 0} km · fare {formatPaise(activeRide.fare?.totalChargePaise)}
-          </div>
-
-          {preview ? (
-            <div data-testid="rider-dev-map-preview" className="rounded-xl border border-dashed border-[#cfc9be] bg-[#faf8f4] p-3 text-xs text-[#5c554a]">
-              <div className="font-semibold">{preview.label}</div>
-              <div className="mt-1">
-                Pickup: {preview.pickup ? `${preview.pickup.lat.toFixed(5)}, ${preview.pickup.lng.toFixed(5)}` : 'unavailable'}
-                {' · '}Drop: {preview.drop ? `${preview.drop.lat.toFixed(5)}, ${preview.drop.lng.toFixed(5)}` : 'unavailable'}
+        <div data-testid="rider-ride-active" className="space-y-3">
+          <section className="rounded-2xl border border-[#e5e2dc] bg-white p-4 shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#837b6f]">
+                  Active ride
+                </div>
+                <div className="font-bold">
+                  {activeRide.rideId} - {activeRide.vehicleClass}
+                </div>
               </div>
+              <span
+                data-testid="rider-ride-status"
+                data-status={activeRide.status}
+                data-paid={paidSnapshot ? 'true' : 'false'}
+                className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+                  paidSnapshot
+                    ? 'border-[#b9dfc6] bg-[#eef8f1] text-[#1f6b3a]'
+                    : 'border-[#c8d7ef] bg-[#eef4fc] text-[#274c8f]'
+                }`}
+              >
+                {displayStatus}
+              </span>
             </div>
-          ) : null}
 
-          <div className="flex flex-wrap gap-2">
-            {canArrivePickup(activeRide) ? (
-              <button type="button" data-testid="rider-ride-arrive-pickup" disabled={busy} onClick={() => void onArrive('pickup')} className="rounded-xl bg-[#1f6b3a] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-45">
-                Arrive at pickup
-              </button>
-            ) : null}
-            {canArriveDrop(activeRide) ? (
-              <button type="button" data-testid="rider-ride-arrive-drop" disabled={busy} onClick={() => void onArrive('drop')} className="rounded-xl bg-[#1f6b3a] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-45">
-                Arrive at drop
-              </button>
-            ) : null}
-          </div>
+            <div className="mt-2 grid gap-1 text-xs text-[#555]">
+              <p className="flex items-start gap-1.5">
+                <MapPin size={13} aria-hidden className="mt-0.5 shrink-0 text-[#1f6b3a]" />
+                <span>
+                  <span className="font-bold">Pickup:</span>{' '}
+                  {activeRide.pickup?.addressLabel || activeRide.pickup?.pincode || 'Unavailable'}
+                </span>
+              </p>
+              <p className="flex items-start gap-1.5">
+                <MapPin size={13} aria-hidden className="mt-0.5 shrink-0 text-[#1f6b3a]" />
+                <span>
+                  <span className="font-bold">Drop:</span>{' '}
+                  {activeRide.drop?.addressLabel || activeRide.drop?.pincode || 'Unavailable'}
+                </span>
+              </p>
+              <p>
+                {Number.isFinite(Number(activeRide.distanceKm))
+                  ? `${Number(activeRide.distanceKm)} km`
+                  : 'Distance unavailable'}
+                {' - '}Locked fare {activeLockedFare !== undefined ? formatPaise(activeLockedFare) : 'unavailable'}
+                {activeRide.paymentMode ? ` - ${ridePaymentModeLabel(activeRide.paymentMode)}` : ''}
+                {activeRide.approximate ? ' - approximate distance/ETA' : ''}
+              </p>
+            </div>
 
-          {canVerifyPickup(activeRide) || canVerifyDrop(activeRide) ? (
-            <div className="flex flex-wrap items-end gap-2">
-              <label className="text-xs font-semibold">
-                {canVerifyPickup(activeRide) ? 'Pickup OTP' : 'Drop OTP'}
-                <input
-                  data-testid="rider-ride-otp"
-                  value={otp}
-                  onChange={(event) => setOtp(event.target.value)}
-                  inputMode="numeric"
-                  maxLength={6}
-                  className="mt-1 block w-32 rounded-xl border border-[#d9d3c7] px-3 py-1.5 text-sm"
-                />
-              </label>
+            {activeRide.lineItems && activeRide.lineItems.length > 0 ? (
+              <ul data-testid="rider-ride-line-items" className="mt-2 space-y-1 rounded-xl border border-[#efede8] bg-[#faf9f6] p-2.5 text-[11px]">
+                {activeRide.lineItems.map((item, index) => (
+                  <li
+                    key={`${item.code ?? 'item'}-${index}`}
+                    data-testid={`rider-ride-line-item-${item.code ?? index}`}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <span className="text-[#555]">
+                      {item.label || item.code}
+                      {item.verified === true
+                        ? ' (verified)'
+                        : item.verified === false
+                          ? ' (unverified)'
+                          : ''}
+                    </span>
+                    <span className="font-bold">{formatPaise(item.amountPaise)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+
+            {preview ? (
+              <div
+                data-testid="rider-dev-map-preview"
+                className="mt-3 rounded-xl border border-dashed border-[#cfc9be] bg-[#faf8f4] p-3 text-xs text-[#5c554a]"
+              >
+                <div className="font-semibold">{preview.label}</div>
+                <div className="mt-1">
+                  Pickup:{' '}
+                  {preview.pickup
+                    ? `${preview.pickup.lat.toFixed(5)}, ${preview.pickup.lng.toFixed(5)}`
+                    : 'unavailable'}{' '}
+                  - Drop:{' '}
+                  {preview.drop
+                    ? `${preview.drop.lat.toFixed(5)}, ${preview.drop.lng.toFixed(5)}`
+                    : 'unavailable'}
+                </div>
+              </div>
+            ) : null}
+
+            {navStage && navHandoff ? (
+              <div
+                data-testid="rider-navigation-handoff"
+                className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#c8d7ef] bg-[#eef4fc] p-3 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 font-bold text-[#274c8a]">
+                    <Navigation size={13} aria-hidden /> Navigation handoff to {navStage}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#3c5d86]">
+                    {navHandoff.destinationLabel} - {navHandoff.note}
+                  </p>
+                </div>
+                {navHandoff.url ? (
+                  <a
+                    data-testid="rider-ride-navigate"
+                    href={navHandoff.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-xl bg-[#274c8a] px-3 py-2 text-xs font-bold text-white"
+                  >
+                    Open navigation
+                  </a>
+                ) : (
+                  <span
+                    data-testid="rider-ride-navigate-unavailable"
+                    className="rounded-xl border border-[#e5e2dc] bg-white px-3 py-2 text-[11px] font-semibold text-[#8a2f25]"
+                  >
+                    Navigation unavailable
+                  </span>
+                )}
+              </div>
+            ) : null}
+
+            {waiting ? (
+              <div
+                data-testid="rider-waiting-timer"
+                data-running={waiting.running ? 'true' : 'false'}
+                data-arrival-verified={waiting.arrivalVerified ? 'true' : 'false'}
+                className={`mt-3 rounded-xl border p-3 text-xs ${
+                  waiting.running
+                    ? 'border-[#f0d9a6] bg-[#fbf3e1] text-[#7a5714]'
+                    : 'border-[#e5e2dc] bg-[#faf9f6] text-[#555]'
+                }`}
+              >
+                <p className="flex items-center gap-1.5 font-bold">
+                  <Timer size={14} aria-hidden /> Waiting timer{' '}
+                  <span data-testid="rider-waiting-clock" className="font-mono text-sm">
+                    {waiting.elapsedLabel}
+                  </span>
+                </p>
+                <p className="mt-1 text-[11px]">{waiting.sourceLabel}</p>
+                {waiting.graceLabel ? (
+                  <p data-testid="rider-waiting-grace" className="mt-1 text-[11px] font-semibold">
+                    {waiting.graceLabel}
+                  </p>
+                ) : null}
+                <p className="mt-1 text-[11px]">
+                  Free grace {waiting.freeMinutes} min - {formatPaise(waiting.perMinutePaise)}/min after
+                  grace - server snapshot: {waiting.billableMinutes} billable min (
+                  {formatPaise(waiting.billablePaise)}). Final waiting charge locks at pickup OTP.
+                </p>
+              </div>
+            ) : null}
+          </section>
+
+          {canArrivePickup(activeRide) ? (
+            <section className="rounded-2xl border border-[#e5e2dc] bg-white p-4 shadow-sm">
+              <h2 className="text-sm font-bold">Head to pickup</h2>
+              <p className="mt-1 text-xs text-[#6c655c]">
+                Use the navigation handoff above. Tap arrive when you reach the pickup point; the
+                server verifies your live GPS within the pickup geofence (up to 100 m) before starting
+                the waiting timer.
+              </p>
               <button
                 type="button"
-                data-testid={canVerifyPickup(activeRide) ? 'rider-ride-verify-pickup' : 'rider-ride-verify-drop'}
+                data-testid="rider-ride-arrive-pickup"
                 disabled={busy}
-                onClick={() => void onVerify(canVerifyPickup(activeRide) ? 'pickup' : 'drop')}
-                className="rounded-xl bg-[#1f6b3a] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-45"
+                onClick={() => void onArrive('pickup')}
+                className="mt-3 rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:opacity-45"
               >
-                Verify OTP
+                Arrive at pickup (geofence check)
               </button>
-            </div>
+            </section>
+          ) : null}
+
+          {canVerifyPickup(activeRide) ? (
+            <section className="rounded-2xl border border-[#e5e2dc] bg-white p-4 shadow-sm">
+              <h2 className="text-sm font-bold">Pickup OTP &amp; start ride</h2>
+              <p className="mt-1 text-xs text-[#6c655c]">
+                Verify the customer and vehicle, then enter the pickup OTP from the customer. Pickup
+                verification stops the waiting meter and starts the ride.
+              </p>
+              <div className="mt-3 flex flex-wrap items-end gap-2">
+                <label className="text-xs font-semibold text-[#555]">
+                  Pickup OTP
+                  <input
+                    data-testid="rider-ride-otp"
+                    value={otp}
+                    onChange={(event) => setOtp(event.target.value)}
+                    inputMode="numeric"
+                    maxLength={6}
+                    className="mt-1 block w-32 rounded-xl border border-[#d9d3c7] px-3 py-1.5 text-sm"
+                  />
+                </label>
+                <button
+                  type="button"
+                  data-testid="rider-ride-verify-pickup"
+                  disabled={busy}
+                  onClick={() => void onVerify('pickup')}
+                  className="rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:opacity-45"
+                >
+                  Verify pickup OTP
+                </button>
+              </div>
+            </section>
+          ) : null}
+
+          {canEndRide(activeRide) ? (
+            <section
+              data-testid="rider-ride-end-ride"
+              className="rounded-2xl border border-[#e5e2dc] bg-white p-4 shadow-sm"
+            >
+              <h2 className="text-sm font-bold">End ride</h2>
+              <p className="mt-1 text-xs text-[#6c655c]">
+                Follow navigation to drop. Tap arrive at drop for the server geofence check, then
+                enter the drop OTP to end the trip and open payment mode selection.
+              </p>
+              {canArriveDrop(activeRide) ? (
+                <button
+                  type="button"
+                  data-testid="rider-ride-arrive-drop"
+                  disabled={busy}
+                  onClick={() => void onArrive('drop')}
+                  className="mt-3 rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:opacity-45"
+                >
+                  Arrive at drop (geofence check)
+                </button>
+              ) : null}
+              {canVerifyDrop(activeRide) ? (
+                <div className="mt-3 flex flex-wrap items-end gap-2">
+                  <label className="text-xs font-semibold text-[#555]">
+                    Drop OTP
+                    <input
+                      data-testid="rider-ride-otp"
+                      value={otp}
+                      onChange={(event) => setOtp(event.target.value)}
+                      inputMode="numeric"
+                      maxLength={6}
+                      className="mt-1 block w-32 rounded-xl border border-[#d9d3c7] px-3 py-1.5 text-sm"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    data-testid="rider-ride-verify-drop"
+                    disabled={busy}
+                    onClick={() => void onVerify('drop')}
+                    className="rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:opacity-45"
+                  >
+                    Verify drop OTP &amp; end ride
+                  </button>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+
+          {activeRide.status === 'payment_pending' || paidSnapshot ? (
+            <>
+              {financeError && !summary ? (
+                <p
+                  data-testid="rider-finance-error"
+                  className="rounded-xl border border-[#f0d9a6] bg-[#fbf3e1] px-3 py-2 text-[11px] text-[#7a5714]"
+                >
+                  Finance summary could not be loaded ({financeError}); warnings are limited and the
+                  server still enforces payment policy and dues caps.
+                </p>
+              ) : null}
+              <RiderRidePaymentPanel
+                token={token}
+                ride={activeRide}
+                summary={summary}
+                onPaymentComplete={onPaymentComplete}
+                onChooseAnotherRide={onChooseAnotherRide}
+                onSummaryRefresh={() => loadFinance(token)}
+              />
+            </>
           ) : null}
 
           {canCancelRide(activeRide) ? (
-            <div className="flex flex-wrap items-end gap-2 border-t border-[#eee] pt-3">
-              <label className="text-xs font-semibold">
-                Cancel reason
-                <input
-                  data-testid="rider-ride-cancel-reason"
-                  value={cancelReason}
-                  onChange={(event) => setCancelReason(event.target.value)}
-                  maxLength={64}
-                  className="mt-1 block w-52 rounded-xl border border-[#d9d3c7] px-3 py-1.5 text-sm"
-                />
-              </label>
-              <button type="button" data-testid="rider-ride-cancel" disabled={busy} onClick={() => void onCancel()} className="rounded-xl border border-[#e6c9c4] px-3 py-1.5 text-xs font-semibold text-[#8a2f25] disabled:opacity-45">
-                Cancel ride
-              </button>
-            </div>
+            <section className="rounded-2xl border border-[#e6c9c4] bg-white p-4 shadow-sm">
+              <h2 className="text-xs font-bold text-[#8a2f25]">Cancel ride</h2>
+              <p className="mt-1 text-[11px] text-[#6c655c]">
+                Cancelling after acceptance may apply the zone cancellation policy/penalty returned by
+                the server.
+              </p>
+              <div className="mt-2 flex flex-wrap items-end gap-2">
+                <label className="text-xs font-semibold text-[#555]">
+                  Cancel reason
+                  <input
+                    data-testid="rider-ride-cancel-reason"
+                    value={cancelReason}
+                    onChange={(event) => setCancelReason(event.target.value)}
+                    maxLength={64}
+                    className="mt-1 block w-52 rounded-xl border border-[#d9d3c7] px-3 py-1.5 text-sm"
+                  />
+                </label>
+                <button
+                  type="button"
+                  data-testid="rider-ride-cancel"
+                  disabled={busy}
+                  onClick={() => void onCancel()}
+                  className="rounded-xl border border-[#e6c9c4] px-3 py-2 text-xs font-bold text-[#8a2f25] disabled:opacity-45"
+                >
+                  Cancel ride
+                </button>
+              </div>
+            </section>
           ) : null}
+        </div>
+      ) : null}
+
+      {token ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#e5e2dc] bg-[#faf9f6] px-3 py-2 text-[11px] text-[#6c655c]">
+          <span className="inline-flex items-center gap-1.5">
+            <ShieldCheck size={13} aria-hidden className="text-[#1f6b3a]" />
+            GPS is read from your device only when needed; the server verifies geofence arrival and
+            owns all ride, fare and paid state.
+          </span>
+          <Link to="/rider/earnings" className="font-bold text-[#1f6b3a] underline">
+            Earnings, slabs &amp; dues
+          </Link>
         </div>
       ) : null}
     </section>

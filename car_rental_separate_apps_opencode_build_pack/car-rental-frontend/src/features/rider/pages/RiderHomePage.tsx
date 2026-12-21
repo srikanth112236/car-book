@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Bell,
   CalendarClock,
+  Car,
   FileText,
   RefreshCw,
   Star,
@@ -237,6 +238,20 @@ export function RiderHomePage() {
           </div>
         ) : null}
       </section>
+
+      <Link
+        to="/rider/ride"
+        data-testid="rider-home-local-rides-link"
+        className="block rounded-2xl border border-[#1f6b3a]/35 bg-[#eef8f1] p-4 text-xs shadow-sm transition hover:border-[#1f6b3a]"
+      >
+        <span className="flex items-center gap-1.5 text-sm font-extrabold text-[#1f6b3a]">
+          <Car size={16} aria-hidden /> Local rides mode
+        </span>
+        <span className="mt-1 block leading-relaxed text-[#3f5c47]">
+          Start a passenger-rides shift: go online, view full-screen ride offers with countdown and
+          upfront net earnings, verify pickup/drop OTP, track waiting and collect payment.
+        </span>
+      </Link>
 
       <RiderJobFlowPage />
     </div>

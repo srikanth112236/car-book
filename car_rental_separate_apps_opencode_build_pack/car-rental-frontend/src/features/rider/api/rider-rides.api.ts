@@ -1,6 +1,14 @@
 import { apiUrl } from '@/lib/api-client';
 import { RiderApiError, newRiderIdempotencyKey } from './rider-availability.api';
-import type { RideAssignmentView, RideOfferView, RideView } from '../lib/rider-rides-view';
+import type {
+  RideAssignmentView,
+  RideDynamicQrView,
+  RideLedgerEntryView,
+  RideOfferView,
+  RidePaymentStatusView,
+  RideView,
+  RiderFinanceSummaryView,
+} from '../lib/rider-rides-view';
 
 export { RiderApiError, newRiderIdempotencyKey };
 
@@ -17,6 +25,23 @@ export interface RiderRideOtpBody {
 
 export interface RiderRideCancelBody {
   reasonCode: string;
+  note?: string;
+}
+
+export interface RiderRidePaymentModeBody {
+  mode: 'online' | 'company_qr' | 'cash';
+  confirmedCashReceived?: boolean;
+  payoutSpeed?: 'standard' | 'same_day' | 'instant';
+}
+
+export interface RiderRidePaymentQrBody {
+  ttlSeconds?: number;
+  regenerate?: boolean;
+  expire?: boolean;
+  action?: 'create' | 'regenerate' | 'expire';
+}
+
+export interface RiderRideCashCollectedBody {
   note?: string;
 }
 
@@ -67,7 +92,7 @@ function mutate<T>(token: string, path: string, body: unknown, key: string): Pro
 }
 
 /**
- * Local Rides driver-mode API client (Phase 2.6 skeleton). Uses the existing
+ * Local Rides rider-mode API client (Phase 2.6 + Phase 7.2). Uses the existing
  * rider-namespace bearer token and the `/rider/rides/*` endpoints with
  * caller-provided Idempotency-Key on every mutation.
  */
@@ -123,6 +148,60 @@ export const riderRidesApi = {
 
   dropVerify: (token: string, rideId: string, body: RiderRideOtpBody, idempotencyKey: string) =>
     mutate<RideView>(token, `/rider/rides/${encodeURIComponent(rideId)}/drop-verify`, body, idempotencyKey),
+
+  /** Select end-of-ride payment mode (`online` / `company_qr` / `cash`). */
+  selectPaymentMode: (
+    token: string,
+    rideId: string,
+    body: RiderRidePaymentModeBody,
+    idempotencyKey: string,
+  ) =>
+    mutate<RidePaymentStatusView>(
+      token,
+      `/rider/rides/${encodeURIComponent(rideId)}/payment-mode`,
+      body,
+      idempotencyKey,
+    ),
+
+  /** Create/replay/regenerate/expire the company dynamic UPI QR. */
+  createPaymentQr: (
+    token: string,
+    rideId: string,
+    body: RiderRidePaymentQrBody,
+    idempotencyKey: string,
+  ) =>
+    mutate<RideDynamicQrView>(
+      token,
+      `/rider/rides/${encodeURIComponent(rideId)}/payment-qr`,
+      body,
+      idempotencyKey,
+    ),
+
+  /** Confirm cash received after verified drop OTP; records dues immediately. */
+  confirmCashCollected: (
+    token: string,
+    rideId: string,
+    body: RiderRideCashCollectedBody,
+    idempotencyKey: string,
+  ) =>
+    mutate<RidePaymentStatusView>(
+      token,
+      `/rider/rides/${encodeURIComponent(rideId)}/cash-collected`,
+      body,
+      idempotencyKey,
+    ),
+
+  /** Rider finance summary: balance/dues, today earnings/slabs, online ratio/policy/caps. */
+  getFinanceSummary: (token: string) =>
+    riderRequest<RiderFinanceSummaryView>('/rider/rides/finance/summary', { method: 'GET' }, token),
+
+  /** Append-only ride ledger entries (signed paise) newest-first. */
+  listLedger: (token: string, page = 1, limit = 50) =>
+    riderRequest<RideLedgerEntryView[]>(
+      `/rider/rides/ledger?page=${encodeURIComponent(String(page))}&limit=${encodeURIComponent(String(limit))}`,
+      { method: 'GET' },
+      token,
+    ),
 
   cancelRide: (token: string, rideId: string, body: RiderRideCancelBody, idempotencyKey: string) =>
     mutate<{ ok?: boolean; ride?: RideView; feePaise?: number; refundDuePaise?: number }>(
