@@ -27,6 +27,7 @@ import { buildRideTransitionSet, planRideTransition } from './ride-state';
 import { evaluateRideWaitingCharge, extractRideGeoPoint } from '../trip/ride-trip.rules';
 import { RideSettlementTransferService } from '../finance/ride-settlement-transfer.service';
 import { MobilityLedgerService } from '../finance/mobility-ledger.service';
+import { RidesPresenceService } from '../presence/rides-presence.service';
 import { toRiderLedgerEntryDto } from '../finance/ride-finance-summary.service';
 import { Ride, type RideDocument } from './schemas/ride.schema';
 import {
@@ -108,6 +109,7 @@ export class RideOpsService {
     @Optional() private readonly audit?: AuditLogService,
     @Optional() private readonly settlement?: RideSettlementTransferService,
     @Optional() private readonly ledger?: MobilityLedgerService,
+    @Optional() private readonly presence?: RidesPresenceService,
   ) {}
 
   private async writeAudit(entry: any): Promise<void> {
@@ -126,7 +128,7 @@ export class RideOpsService {
     assignmentId?: string,
   ): Promise<void> {
     if (!this.availabilities || !riderId) return;
-    await updateManyModel(
+    const modified = await updateManyModel(
       this.availabilities,
       {
         companyId,
@@ -142,6 +144,20 @@ export class RideOpsService {
         $inc: { version: 1 },
       },
     );
+    if (modified > 0 && this.presence?.isReady?.()) {
+      try {
+        await this.presence.syncAvailability(companyId, riderId, {
+          status: 'ONLINE',
+          acceptingJobs: true,
+          activeJobId: null,
+          activeAssignmentId: null,
+          stale: false,
+          updatedAt: new Date().toISOString(),
+        });
+      } catch {
+        /* Redis presence is additive; Ops DB release remains authoritative */
+      }
+    }
   }
 
   private async cancelOpenOffers(companyId: string, rideId: string, reason: string, now: Date): Promise<number> {
@@ -821,6 +837,20 @@ export class RideOpsService {
           throw conflict('RIDE_RIDER_ALREADY_ON_ACTIVE_RIDE', 'Target driver became busy before reassign completed', {
             riderId: targetRiderId,
           });
+        }
+        if (this.presence?.isReady?.()) {
+          try {
+            await this.presence.syncAvailability(companyId, targetRiderId, {
+              status: 'BUSY',
+              acceptingJobs: true,
+              activeJobId: rideId,
+              activeAssignmentId: assignmentId,
+              stale: false,
+              updatedAt: now.toISOString(),
+            });
+          } catch {
+            /* Redis presence is additive; Ops DB claim remains authoritative */
+          }
         }
         undo.push(async () => {
           await updateOneModel(

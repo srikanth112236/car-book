@@ -162,6 +162,7 @@ function vehicleRow(overrides: Record<string, any> = {}) {
     vehicleClass: '2W',
     registrationNumber: 'KA01AB1234',
     capacityKg: 25,
+    capacityCbm: 0.5,
     status: 'active',
     ...overrides,
   };
@@ -211,6 +212,7 @@ function makeHarness(
     vehicles?: any[];
     documents?: any[];
     assignments?: any[];
+    presence?: any;
   } = {},
 ) {
   const riders = new FakeModel(options.riders ?? [riderRow()]);
@@ -242,6 +244,7 @@ function makeHarness(
     assignments as any,
     realtime as any,
     audit as any,
+    options.presence as any,
   );
   const actor: any = { companyId: 'comp_a', riderId: 'rider_1' };
   return { riders, availabilities, vehicles, documents, assignments, realtime, audit, service, actor };
@@ -696,5 +699,54 @@ describe('rider availability service + heartbeat (Chunk 5.4)', () => {
     expect(Reflect.getMetadata(GUARDS_METADATA, RiderAvailabilityController) ?? []).toContain(
       RiderBearerGuard,
     );
+  });
+
+  it('mirrors online/pause/offline state into Redis presence and refreshes the cached projection (Phase 8.1)', async () => {
+    const presence = {
+      isReady: () => true,
+      syncAvailability: jest.fn(async () => true),
+      refreshEligibilityProjection: jest.fn(async () => null),
+      removePresence: jest.fn(async () => true),
+    };
+    const h = makeHarness({ presence });
+    const online = await h.service.goOnline(
+      h.actor,
+      { geo: { lat: 12.9716, lng: 77.5946 }, accuracyM: 12 },
+      { now: NOW, env: ENV },
+    );
+    expect(online.status).toBe('ONLINE');
+    expect(presence.syncAvailability).toHaveBeenCalledWith(
+      'comp_a',
+      'rider_1',
+      expect.objectContaining({
+        status: 'ONLINE',
+        acceptingJobs: true,
+        lat: 12.9716,
+        lng: 77.5946,
+        accuracyM: 12,
+        persistedAt: NOW.toISOString(),
+      }),
+      { env: ENV },
+    );
+    expect(presence.refreshEligibilityProjection).toHaveBeenCalledWith('comp_a', 'rider_1', {
+      env: ENV,
+      now: NOW,
+    });
+
+    const pauseAt = new Date(NOW.getTime() + 5_000);
+    const paused = await h.service.pause(h.actor, { reason: 'break' }, { now: pauseAt, env: ENV });
+    expect(paused.status).toBe('PAUSED');
+    expect(presence.syncAvailability).toHaveBeenLastCalledWith(
+      'comp_a',
+      'rider_1',
+      expect.objectContaining({ status: 'PAUSED', acceptingJobs: false }),
+      { env: ENV },
+    );
+
+    const offlineAt = new Date(NOW.getTime() + 10_000);
+    const offline = await h.service.goOffline(h.actor, {}, { now: offlineAt, env: ENV });
+    expect(offline.status).toBe('OFFLINE');
+    expect(presence.removePresence).toHaveBeenCalledWith('comp_a', 'rider_1', ENV);
+    expect(presence.syncAvailability).toHaveBeenCalledTimes(2);
   });
 });

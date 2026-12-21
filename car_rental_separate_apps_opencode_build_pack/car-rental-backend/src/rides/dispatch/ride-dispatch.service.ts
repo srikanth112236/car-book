@@ -12,7 +12,9 @@ import { RiderDocumentRecord } from '../../delivery/riders/schemas/rider-documen
 import { RiderSubscription } from '../../delivery/riders/schemas/rider-subscription.schema';
 import { RiderComplianceState } from '../compliance/schemas/rider-compliance-state.schema';
 import { normalizeSlabOverrideRateBps } from '../compliance/rider-compliance.rules';
-import { evaluateRideRiderEligibility, type RideEligibilityCandidate, type RideEligibilityResult } from './ride-eligibility';
+import { evaluateRideRiderEligibility, type RideEligibilityCandidate, type RideEligibilityDocumentInput, type RideEligibilityResult } from './ride-eligibility';
+import { RidesPresenceService } from '../presence/rides-presence.service';
+import { buildRideEligibilityCandidateFromPresence } from '../presence/rides-presence.rules';
 import type { RideVehicleClass } from '../contracts/ride-domain';
 import { buildRideTransitionSet, planRideTransition } from '../rides/ride-state';
 import {
@@ -95,6 +97,37 @@ export interface RideCandidatePreview {
   eligible: RideEligibleCandidate[];
   excluded: Array<{ riderId: string; reasonCodes: string[] }>;
   evaluatedCount: number;
+}
+
+interface RideDispatchCandidateSource {
+  riderId: string;
+  rider: Record<string, any> | null;
+  availability: {
+    status?: string;
+    acceptingJobs?: boolean;
+    lastHeartbeatAt?: any;
+    stale?: boolean;
+    since?: any;
+    activeJobId?: string;
+    activeAssignmentId?: string;
+  } | null;
+  location: {
+    lat?: number;
+    lng?: number;
+    accuracyM?: number;
+    capturedAt?: any;
+    mocked?: boolean;
+    spoofed?: boolean;
+  } | null;
+  vehicle: Record<string, any> | null;
+  documents?: RideEligibilityDocumentInput[];
+  subscription?: Record<string, any> | null;
+  earningsModel: string;
+  commissionModeActive: boolean;
+  compliance: Record<string, any>;
+  activeRideCount: number;
+  pickupDistanceKm: number | null;
+  commissionRateOverrideBps?: number;
 }
 
 export interface RideDispatchResult {
@@ -305,6 +338,7 @@ export class RideDispatchService {
     @Optional() @InjectModel(RiderSubscription.name) private readonly subscriptions?: Model<any>,
     @Optional() @InjectModel(RiderComplianceState.name) private readonly compliance?: Model<any>,
     @Optional() private readonly audit?: AuditLogService,
+    @Optional() private readonly presence?: RidesPresenceService,
   ) {}
 
   private async loadRide(input: RideDispatchInput): Promise<any | null> {
@@ -600,7 +634,7 @@ export class RideDispatchService {
     assignmentId?: string,
   ): Promise<void> {
     if (!this.availabilities || !riderId) return;
-    await updateManyModel(
+    const modified = await updateManyModel(
       this.availabilities,
       {
         companyId,
@@ -616,6 +650,20 @@ export class RideDispatchService {
         $inc: { version: 1 },
       },
     );
+    if (modified > 0 && this.presence?.isReady?.()) {
+      try {
+        await this.presence.syncAvailability(companyId, riderId, {
+          status: 'ONLINE',
+          acceptingJobs: true,
+          activeJobId: null,
+          activeAssignmentId: null,
+          stale: false,
+          updatedAt: new Date().toISOString(),
+        });
+      } catch {
+        /* Redis presence is additive; dispatch DB release remains authoritative */
+      }
+    }
   }
 
   private async cancelOpenOffers(
@@ -1166,11 +1214,12 @@ export class RideDispatchService {
   }
 
   /**
-   * Load H3 candidate availability buckets and evaluate the pure ride
-   * eligibility gate for each candidate. Fails closed when availability model
-   * is not wired.
+   * Phase 8.1: load candidates from Redis GEO/H3 presence + cached eligibility
+   * projections first. Falls back to the original Mongo H3 query when Redis is
+   * unavailable/errors, has no hot presence rows (cold cache), or no presence
+   * service is wired.
    */
-  async findEligibleCandidates(
+  private async loadCandidateSources(
     ride: any,
     options: {
       waveDef: WaveDefinition;
@@ -1178,12 +1227,89 @@ export class RideDispatchService {
       now: Date;
       env: NodeJS.ProcessEnv;
     },
-  ): Promise<RideCandidatePreview> {
-    if (!this.availabilities) return { eligible: [], excluded: [], evaluatedCount: 0 };
-    const companyId = String(ride.companyId || '').trim();
-    const pickup = extractLatLngPoint(ride.pickup);
-    if (!companyId || !pickup) return { eligible: [], excluded: [], evaluatedCount: 0 };
-    const heartbeatMaxAgeSec = resolveRideHeartbeatMaxAgeSeconds(options.env);
+    companyId: string,
+    pickup: LatLngPoint,
+    heartbeatMaxAgeSec: number,
+  ): Promise<RideDispatchCandidateSource[]> {
+    if (this.presence?.isReady?.()) {
+      try {
+        const hot = await this.presence.getCandidates(
+          companyId,
+          pickup,
+          options.waveDef.radiusKm,
+          options.now,
+          { heartbeatMaxAgeSec, env: options.env },
+        );
+        if (hot && hot.length > 0) {
+          const sources: RideDispatchCandidateSource[] = [];
+          for (const entry of hot) {
+            const presence = entry.presence;
+            const riderId = String(presence.riderId || '').trim();
+            if (!riderId) continue;
+            let projection = entry.projection;
+            if (!projection) {
+              projection = await this.presence.ensureEligibilityProjection(companyId, riderId, {
+                env: options.env,
+                now: options.now,
+              });
+            }
+            if (!projection) {
+              sources.push({
+                riderId,
+                rider: null,
+                availability: null,
+                location: null,
+                vehicle: null,
+                earningsModel: 'commission',
+                commissionModeActive: false,
+                compliance: {},
+                activeRideCount: 0,
+                pickupDistanceKm: entry.distanceKm ?? null,
+              });
+              continue;
+            }
+            const candidate = buildRideEligibilityCandidateFromPresence(
+              presence,
+              projection,
+              entry.distanceKm ?? null,
+            );
+            const compliance = projection.candidate.compliance ?? {};
+            const overrideNormalized =
+              compliance.slabOverrideRateBps !== undefined
+                ? normalizeSlabOverrideRateBps(compliance.slabOverrideRateBps)
+                : undefined;
+            sources.push({
+              riderId,
+              rider: candidate.rider ?? null,
+              availability: {
+                ...(candidate.availability ?? {}),
+                ...(presence.activeJobId ? { activeJobId: presence.activeJobId } : {}),
+                ...(presence.activeAssignmentId
+                  ? { activeAssignmentId: presence.activeAssignmentId }
+                  : {}),
+                ...(presence.since ? { since: presence.since } : {}),
+              },
+              location: candidate.location ?? null,
+              vehicle: candidate.vehicle ?? null,
+              documents: candidate.documents,
+              subscription: candidate.subscription ?? null,
+              earningsModel: String(candidate.earningsModel ?? 'commission'),
+              commissionModeActive: candidate.commissionModeActive !== false,
+              compliance,
+              activeRideCount: Number(candidate.activeRideCount ?? 0),
+              pickupDistanceKm: candidate.distanceToPickupKm ?? null,
+              ...(overrideNormalized !== undefined
+                ? { commissionRateOverrideBps: overrideNormalized }
+                : {}),
+            });
+          }
+          return sources;
+        }
+      } catch {
+        /* hot path errors fall through to the Mongo query below */
+      }
+    }
+    if (!this.availabilities) return [];
     const bucket = buildH3CandidateFilter({
       companyId,
       pickupLocation: pickup,
@@ -1203,18 +1329,7 @@ export class RideDispatchService {
       h3Resolution: 9,
     });
     const availabilityRows = await findManyLean(this.availabilities, bucket.filter);
-    const zoneSnapshot = ride.dispatch?.zoneSnapshot && typeof ride.dispatch.zoneSnapshot === 'object'
-      ? ride.dispatch.zoneSnapshot
-      : {};
-    const waveLimits = {
-      [options.waveDef.wave]: {
-        maxDistanceKm: options.waveDef.radiusKm,
-        maxEtaMin: options.waveDef.maxEtaMin,
-      },
-    };
-    const eligible: RideEligibleCandidate[] = [];
-    const excluded: Array<{ riderId: string; reasonCodes: string[] }> = [];
-
+    const sources: RideDispatchCandidateSource[] = [];
     for (const availability of availabilityRows) {
       const riderId = String(availability.riderId || '').trim();
       if (!riderId) continue;
@@ -1222,7 +1337,18 @@ export class RideDispatchService {
         ? await findOneLean(this.riders, { companyId, riderId })
         : null;
       if (!rider) {
-        excluded.push({ riderId, reasonCodes: ['RIDER_NOT_FOUND'] });
+        sources.push({
+          riderId,
+          rider: null,
+          availability: null,
+          location: null,
+          vehicle: null,
+          earningsModel: 'commission',
+          commissionModeActive: false,
+          compliance: {},
+          activeRideCount: 0,
+          pickupDistanceKm: null,
+        });
         continue;
       }
       const vehicleRows = this.vehicles
@@ -1242,7 +1368,6 @@ export class RideDispatchService {
       const complianceRow = this.compliance
         ? await findOneLean(this.compliance, { companyId, riderId })
         : null;
-
       const location = coordinatesOf(availability);
       const pickupDistanceKm =
         location && pickup ? Math.round(haversineKm(location, pickup) * 100) / 100 : null;
@@ -1250,7 +1375,9 @@ export class RideDispatchService {
         rider.rideEarningsModel ?? rider.earningsModel ?? 'commission',
       ).toLowerCase();
       const vehicleClass = String(activeVehicle?.vehicleClass ?? '').trim().toUpperCase();
-      const candidate: RideEligibilityCandidate = {
+      const normalizedOverride = normalizeSlabOverrideRateBps(complianceRow?.slabOverrideRateBps);
+      sources.push({
+        riderId,
         rider: {
           riderId: String(rider.riderId ?? riderId),
           companyId: rider.companyId,
@@ -1264,12 +1391,26 @@ export class RideDispatchService {
           supportBlocked: rider.supportBlocked === true,
           cooldownUntil: rider.cooldownUntil,
           penaltyHoldUntil: rider.penaltyHoldUntil,
+          rating: rider.rating,
+          acceptanceRate: rider.acceptanceRate,
+          completedJobs: rider.completedJobs,
+          priorityDispatchWeight: rider.priorityDispatchWeight,
+          lastJobCompletedAt: rider.lastJobCompletedAt,
+          recentCancellations: rider.recentCancellations,
+          activeWarnings: rider.activeWarnings,
         },
         availability: {
           status: String(availability.status ?? 'OFFLINE').toUpperCase(),
           acceptingJobs: availability.acceptingJobs === true,
           lastHeartbeatAt: availability.lastHeartbeatAt,
           stale: availability.stale === true,
+          ...(availability.since ? { since: availability.since } : {}),
+          ...(availability.activeJobId
+            ? { activeJobId: String(availability.activeJobId) }
+            : {}),
+          ...(availability.activeAssignmentId
+            ? { activeAssignmentId: String(availability.activeAssignmentId) }
+            : {}),
         },
         location: location
           ? {
@@ -1320,10 +1461,12 @@ export class RideDispatchService {
         commissionModeActive: rider.commissionModeActive !== false,
         compliance: {
           paymentPolicy: complianceRow?.paymentPolicy ?? 'standard',
-          ...(complianceRow?.rollingPaymentPolicy ? { rollingPaymentPolicy: complianceRow.rollingPaymentPolicy } : {}),
+          ...(complianceRow?.rollingPaymentPolicy
+            ? { rollingPaymentPolicy: complianceRow.rollingPaymentPolicy }
+            : {}),
           onlineOnlyOverride: complianceRow?.onlineOnlyOverride === true,
-          ...(normalizeSlabOverrideRateBps(complianceRow?.slabOverrideRateBps) !== undefined
-            ? { slabOverrideRateBps: normalizeSlabOverrideRateBps(complianceRow?.slabOverrideRateBps) }
+          ...(normalizedOverride !== undefined
+            ? { slabOverrideRateBps: normalizedOverride }
             : {}),
           onlineSharePct: Number(complianceRow?.onlineSharePct ?? 0),
           rollingWindowRides: Number(complianceRow?.rollingWindowRides ?? 0),
@@ -1331,13 +1474,115 @@ export class RideDispatchService {
           blocked: complianceRow?.blocked === true,
           ...(complianceRow?.blockReason ? { blockReason: complianceRow.blockReason } : {}),
           ...(complianceRow?.cooldownUntil ? { cooldownUntil: complianceRow.cooldownUntil } : {}),
-          ...(complianceRow?.cooldownReason ? { cooldownReason: complianceRow.cooldownReason } : {}),
+          ...(complianceRow?.cooldownReason
+            ? { cooldownReason: complianceRow.cooldownReason }
+            : {}),
           ...(complianceRow?.duesCaps ? { caps: complianceRow.duesCaps } : {}),
         },
         activeRideCount:
-          availability.activeJobId || availability.activeAssignmentId || String(availability.status) === 'BUSY'
+          availability.activeJobId ||
+          availability.activeAssignmentId ||
+          String(availability.status) === 'BUSY'
             ? 1
             : 0,
+        pickupDistanceKm,
+        ...(normalizedOverride !== undefined
+          ? { commissionRateOverrideBps: normalizedOverride }
+          : {}),
+      });
+    }
+    return sources;
+  }
+
+  /**
+   * Load H3 candidate availability buckets (Redis hot path when ready, Mongo
+   * fallback otherwise) and evaluate the pure ride eligibility gate for each
+   * candidate. Fails closed when no availability/presence source is wired.
+   */
+  async findEligibleCandidates(
+    ride: any,
+    options: {
+      waveDef: WaveDefinition;
+      policy: WaveDispatchPolicy;
+      now: Date;
+      env: NodeJS.ProcessEnv;
+    },
+  ): Promise<RideCandidatePreview> {
+    if (!this.availabilities && !this.presence?.isReady?.()) {
+      return { eligible: [], excluded: [], evaluatedCount: 0 };
+    }
+    const companyId = String(ride.companyId || '').trim();
+    const pickup = extractLatLngPoint(ride.pickup);
+    if (!companyId || !pickup) return { eligible: [], excluded: [], evaluatedCount: 0 };
+    const heartbeatMaxAgeSec = resolveRideHeartbeatMaxAgeSeconds(options.env);
+    const zoneSnapshot =
+      ride.dispatch?.zoneSnapshot && typeof ride.dispatch.zoneSnapshot === 'object'
+        ? ride.dispatch.zoneSnapshot
+        : {};
+    const waveLimits = {
+      [options.waveDef.wave]: {
+        maxDistanceKm: options.waveDef.radiusKm,
+        maxEtaMin: options.waveDef.maxEtaMin,
+      },
+    };
+    const eligible: RideEligibleCandidate[] = [];
+    const excluded: Array<{ riderId: string; reasonCodes: string[] }> = [];
+    const sources = await this.loadCandidateSources(
+      ride,
+      options,
+      companyId,
+      pickup,
+      heartbeatMaxAgeSec,
+    );
+
+    for (const source of sources) {
+      const { riderId, rider } = source;
+      if (!rider) {
+        excluded.push({ riderId, reasonCodes: ['RIDER_NOT_FOUND'] });
+        continue;
+      }
+      const availability = source.availability ?? {};
+      const location = source.location;
+      const activeVehicle = source.vehicle;
+      const pickupDistanceKm = source.pickupDistanceKm;
+      const candidate: RideEligibilityCandidate = {
+        rider: {
+          riderId: String(rider.riderId ?? riderId),
+          companyId: rider.companyId,
+          status: rider.status,
+          kycStatus: rider.kycStatus,
+          documentsVerified: rider.documentsVerified === true,
+          documentsExpireAt: rider.documentsExpireAt,
+          suspended: rider.suspended === true,
+          suspendedUntil: rider.suspendedUntil,
+          suspensionReason: rider.suspensionReason,
+          supportBlocked: rider.supportBlocked === true,
+          cooldownUntil: rider.cooldownUntil,
+          penaltyHoldUntil: rider.penaltyHoldUntil,
+        },
+        availability: {
+          status: String(availability.status ?? 'OFFLINE').toUpperCase(),
+          acceptingJobs: availability.acceptingJobs === true,
+          lastHeartbeatAt: availability.lastHeartbeatAt,
+          stale: availability.stale === true,
+        },
+        location: location
+          ? {
+              lat: location.lat,
+              lng: location.lng,
+              accuracyM: location.accuracyM,
+              capturedAt: location.capturedAt,
+              mocked: location.mocked === true,
+              spoofed: location.spoofed === true,
+            }
+          : null,
+        vehicle: activeVehicle ? { ...activeVehicle } : null,
+        documents: source.documents,
+        subscription: source.subscription ?? null,
+        earningsModel: source.earningsModel,
+        commissionModeActive: source.commissionModeActive,
+        compliance: source.compliance,
+        activeRideCount: source.activeRideCount,
         distanceToPickupKm: pickupDistanceKm,
         // No ETAs are fabricated; wave ETA limit only applies when routing provides real ETA.
         etaToPickupMin: null,
@@ -1393,12 +1638,12 @@ export class RideDispatchService {
         scoreBreakdown,
         eligibility,
         candidate,
-        ...(normalizeSlabOverrideRateBps(complianceRow?.slabOverrideRateBps) !== undefined
-          ? { commissionRateOverrideBps: normalizeSlabOverrideRateBps(complianceRow?.slabOverrideRateBps) }
+        ...(source.commissionRateOverrideBps !== undefined
+          ? { commissionRateOverrideBps: source.commissionRateOverrideBps }
           : {}),
       });
     }
 
-    return { eligible, excluded, evaluatedCount: availabilityRows.length };
+    return { eligible, excluded, evaluatedCount: sources.length };
   }
 }

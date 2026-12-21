@@ -31,6 +31,11 @@ function buildCancelHarness(dispatchResult: any = { reopened: true, skip: false,
     })),
     advanceDispatch: jest.fn(async () => ({ skipped: true, dispatchedOffers: [] })),
   };
+  const presence = {
+    isReady: () => true,
+    syncAvailability: jest.fn(async () => true),
+    removePresence: jest.fn(async () => true),
+  };
   const service = new RideCancelService(
     rides.model,
     assignments.model,
@@ -38,8 +43,14 @@ function buildCancelHarness(dispatchResult: any = { reopened: true, skip: false,
     availabilities.model,
     audit as any,
     dispatch,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    presence as any,
   );
-  return { service, rides, assignments, offers, availabilities, audit, dispatch };
+  return { service, rides, assignments, offers, availabilities, audit, dispatch, presence };
 }
 
 async function seedCancel(h: ReturnType<typeof buildCancelHarness>) {
@@ -120,6 +131,16 @@ describe('Phase 2.4 re-wave hooks (driver cancel re-match, decline re-wave)', ()
       refundDuePaise: 10000,
       ride: { status: 'searching_driver' },
     });
+    expect(h.presence.syncAvailability).toHaveBeenCalledWith(
+      'comp_a',
+      'rider_1',
+      expect.objectContaining({
+        status: 'ONLINE',
+        acceptingJobs: true,
+        activeJobId: null,
+        activeAssignmentId: null,
+      }),
+    );
     expect(h.rides.rows[0].status).toBe('cancelled_by_driver');
     expect(h.assignments.rows[0]).toMatchObject({ isActive: false, status: 'cancelled_by_driver' });
     expect(h.offers.rows[0].status).toBe('cancelled');

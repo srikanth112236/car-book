@@ -41,6 +41,7 @@ import {
 } from './schemas/rider-subscription.schema';
 import { RiderPenalty, RiderPenaltySchema } from '../finance/schemas/rider-penalty.schema';
 import { RiderEligibilityGateService } from './rider-eligibility.service';
+import { RidesPresenceModule } from '../../rides/presence/rides-presence.module';
 
 @Module({
   imports: [
@@ -50,6 +51,7 @@ import { RiderEligibilityGateService } from './rider-eligibility.service';
     DeliveryIdempotencyModule,
     DeliveryProvidersModule,
     DeliveryFraudModule,
+    RidesPresenceModule,
     MongooseModule.forFeature([
       { name: Rider.name, schema: RiderSchema },
       { name: RiderAvailability.name, schema: RiderAvailabilitySchema },

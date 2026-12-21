@@ -44,6 +44,7 @@ import { evaluateRideCompliancePolicy } from '../compliance/rider-compliance.rul
 import { RideOffer, type RideOfferDocument } from './schemas/ride-offer.schema';
 import { RideAssignment, type RideAssignmentDocument } from './schemas/ride-assignment.schema';
 import { RideRiderLockService } from './ride-lock.service';
+import { RidesPresenceService } from '../presence/rides-presence.service';
 
 /**
  * Local Rides atomic offer acceptance (Phase 2.3).
@@ -146,6 +147,7 @@ export class RideAcceptService {
     @Optional() @InjectModel(RiderVehicle.name) private readonly vehicles?: Model<any>,
     @Optional() @InjectModel(RiderComplianceState.name) private readonly compliance?: Model<any>,
     @Optional() private readonly distance?: DeliveryDistanceService,
+    @Optional() private readonly presence?: RidesPresenceService,
   ) {}
 
   private async writeAudit(entry: any): Promise<void> {
@@ -377,6 +379,22 @@ export class RideAcceptService {
           entity: 'rides.ride',
           entityId: String(result.ride?.rideId ?? result.offer.rideId),
         });
+      }
+      if (this.presence?.isReady?.()) {
+        try {
+          const acceptedRideId = String(result.ride?.rideId ?? result.offer?.rideId ?? '').trim();
+          const acceptedAssignmentId = String(result.assignment?.assignmentId ?? '').trim();
+          await this.presence.syncAvailability(companyId, riderId, {
+            status: 'BUSY',
+            acceptingJobs: true,
+            ...(acceptedRideId ? { activeJobId: acceptedRideId } : {}),
+            ...(acceptedAssignmentId ? { activeAssignmentId: acceptedAssignmentId } : {}),
+            stale: false,
+            updatedAt: now.toISOString(),
+          });
+        } catch {
+          /* Redis presence is additive; accept transaction remains authoritative */
+        }
       }
       return result;
     } finally {

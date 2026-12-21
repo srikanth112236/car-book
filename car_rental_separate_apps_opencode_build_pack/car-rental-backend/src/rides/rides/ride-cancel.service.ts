@@ -24,6 +24,7 @@ import {
   type RideDriverMovementEvidence,
 } from './ride-cancel.rules';
 import { RidePassEntitlementService } from '../pass/ride-pass-entitlement.service';
+import { RidesPresenceService } from '../presence/rides-presence.service';
 import { RidePenaltyService } from '../penalties/ride-penalty.service';
 import { RIDE_DRIVER_NO_SHOW_REASON_CODE } from '../penalties/ride-penalty.rules';
 import { buildRideDriverMovementEvidence } from './ride-charge-evidence.rules';
@@ -97,6 +98,7 @@ export class RideCancelService {
     @Optional() private readonly settlement?: RideSettlementTransferService,
     @Optional() private readonly passes?: RidePassEntitlementService,
     @Optional() private readonly penalties?: RidePenaltyService,
+    @Optional() private readonly presence?: RidesPresenceService,
   ) {}
 
   async cancelByCustomer(
@@ -526,7 +528,7 @@ export class RideCancelService {
     );
     if (this.availabilities && ride.assignment?.riderId) {
       const riderId = String(ride.assignment.riderId);
-      await updateManySafe(
+      const released = await updateManySafe(
         this.availabilities,
         {
           companyId,
@@ -542,6 +544,20 @@ export class RideCancelService {
           $inc: { version: 1 },
         },
       );
+      if (released > 0 && this.presence?.isReady?.()) {
+        try {
+          await this.presence.syncAvailability(companyId, riderId, {
+            status: 'ONLINE',
+            acceptingJobs: true,
+            activeJobId: null,
+            activeAssignmentId: null,
+            stale: false,
+            updatedAt: now.toISOString(),
+          });
+        } catch {
+          /* Redis presence is additive; cancellation remains authoritative */
+        }
+      }
     }
 
     // Provider refund execution (Phase 4.5): only after the cancellation is

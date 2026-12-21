@@ -1,7 +1,7 @@
 # Local Rides API Contracts (Phase 0 lock)
 
 Date: 21 Dec 2026
-Status: **Phase 7.5 complete** - HTTP contract remains 84 operations / 73 paths / 104 schemas (route manifest + generated OpenAPI + tests green). Realtime `/rides` Socket.IO namespace and offline/push resilience are documented in `docs/rides/OFFLINE-RECONNECT-AND-PUSH.md`; Phase 7.5 was frontend-only accessibility/responsive/copy work (`docs/rides/ACCESSIBILITY-RESPONSIVE-AND-COPY.md`, no contract change). Contract locked in Phase 0; phases 1+ implement to this manifest.
+Status: **Phase 8.1 complete** - HTTP contract remains 84 operations / 73 paths / 104 schemas (route manifest + generated OpenAPI + tests green). Realtime `/rides` Socket.IO namespace and offline/push resilience are documented in `docs/rides/OFFLINE-RECONNECT-AND-PUSH.md`; Phase 7.5 was frontend-only accessibility/responsive/copy work (`docs/rides/ACCESSIBILITY-RESPONSIVE-AND-COPY.md`); Phase 8.1 added backend-internal Redis GEO/H3 presence + cached eligibility projection without changing the HTTP contract (`docs/rides/REDIS-PRESENCE-AND-ELIGIBILITY-CACHE.md`). Contract locked in Phase 0; phases 1+ implement to this manifest.
 
 Sources of truth:
 

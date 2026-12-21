@@ -54,7 +54,9 @@ function offerDoc(overrides: Record<string, any> = {}) {
   };
 }
 
-function buildHarness(options: { withAvailability?: boolean; distance?: any } = {}) {
+function buildHarness(
+  options: { withAvailability?: boolean; distance?: any; presence?: any } = {},
+) {
   const offers = createInMemoryModel({ name: 'ride_offers', unique: [{ fields: ['offerId'] }] });
   const assignments = createInMemoryModel({
     name: 'ride_assignments',
@@ -72,6 +74,10 @@ function buildHarness(options: { withAvailability?: boolean; distance?: any } = 
   const locks = new RideRiderLockService(undefined);
   const audit = { write: jest.fn(async () => undefined) };
   const outbox = { enqueue: jest.fn(async () => undefined) };
+  const presence = options.presence ?? {
+    isReady: () => true,
+    syncAvailability: jest.fn(async () => true),
+  };
   const service = new RideAcceptService(
     offers.model,
     assignments.model,
@@ -84,8 +90,21 @@ function buildHarness(options: { withAvailability?: boolean; distance?: any } = 
     vehicles.model,
     undefined,
     options.distance,
+    presence as any,
   );
-  return { service, offers, assignments, rides, availabilities, riders, vehicles, locks, audit, outbox };
+  return {
+    service,
+    offers,
+    assignments,
+    rides,
+    availabilities,
+    riders,
+    vehicles,
+    locks,
+    audit,
+    outbox,
+    presence,
+  };
 }
 
 async function seedBasic(harness: ReturnType<typeof buildHarness>, rideOverrides: Record<string, any> = {}, offerOverrides: Record<string, any> = {}) {
@@ -161,6 +180,16 @@ describe('RideAcceptService atomic accept (Phase 2.3)', () => {
       deviceId: 'dev_1',
     });
     expect(result.assignment.leaseToken).toBe(result.lease.token);
+    expect(harness.presence.syncAvailability).toHaveBeenCalledWith(
+      'comp_a',
+      'rider_1',
+      expect.objectContaining({
+        status: 'BUSY',
+        acceptingJobs: true,
+        activeJobId: 'rd_1',
+        activeAssignmentId: result.assignment.assignmentId,
+      }),
+    );
     expect(result.ride).toMatchObject({
       status: 'driver_assigned',
       version: 2,

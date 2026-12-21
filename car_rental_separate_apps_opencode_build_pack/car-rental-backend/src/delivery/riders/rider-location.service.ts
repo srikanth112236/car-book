@@ -30,6 +30,15 @@ import {
 } from './rider-location.policy';
 import { FraudAbuseService } from '../fraud/fraud-abuse.service';
 import { DeliveryMetricsService } from '../observability/delivery-metrics.service';
+import { RidesPresenceService } from '../../rides/presence/rides-presence.service';
+import {
+  availabilityRowToPresenceSnapshot,
+  mergeRidePresencePatch,
+  presenceSnapshotToAvailabilityRow,
+  resolveRidesPresencePolicy,
+  shouldPersistRideLocationSample,
+  type RidePresenceSnapshot,
+} from '../../rides/presence/rides-presence.rules';
 
 export const DELIVERY_LOCATION_REASON_CODES = {
   inaccurate: 'LOCATION_INACCURATE',
@@ -148,6 +157,7 @@ export class RiderLocationService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly maps?: DeliveryMapService,
     @Optional() private readonly fraud?: FraudAbuseService,
     @Optional() private readonly deliveryMetrics?: DeliveryMetricsService,
+    @Optional() private readonly presence?: RidesPresenceService,
   ) {}
 
   onModuleInit(): void {
@@ -234,6 +244,7 @@ export class RiderLocationService implements OnModuleInit, OnModuleDestroy {
     const env = options.env ?? process.env;
     const now = options.now instanceof Date && Number.isFinite(options.now.getTime()) ? options.now : new Date();
     const policy = resolveDeliveryLocationPolicy(env);
+    const presencePolicy = resolveRidesPresencePolicy(env);
 
     const lat = Number(dto.lat);
     const lng = Number(dto.lng);
@@ -279,11 +290,38 @@ export class RiderLocationService implements OnModuleInit, OnModuleDestroy {
     const deviceId = String(dto.deviceId ?? actor?.deviceId ?? '').trim() || undefined;
     const appVersion = String(dto.appVersion ?? '').trim() || undefined;
 
-    const rider = plain(await this.riders.findOne({ companyId, riderId }).lean());
-    if (!rider) throw new NotFoundException('Delivery rider not found');
-
-    const existing = plain(await this.availabilities.findOne({ companyId, riderId }).lean());
-    const availabilityExists = Boolean(existing);
+    // Phase 8.1 hot path: when Redis is ready, the validated presence snapshot
+    // is read/written in Redis and per-ping DB writes are skipped. A cold cache
+    // hydrates once from Mongo. Redis unavailable/failed keeps the original
+    // DB-authoritative path below unchanged.
+    const presenceSvc = this.presence;
+    let presenceHot = Boolean(presenceSvc?.isReady?.());
+    let cachedPresence: RidePresenceSnapshot | null = null;
+    if (presenceHot && presenceSvc) {
+      cachedPresence = await presenceSvc.getPresence(companyId, riderId).catch(() => null);
+    }
+    let existing: any;
+    let availabilityExists = false;
+    if (cachedPresence && cachedPresence.riderExists !== false) {
+      existing = presenceSnapshotToAvailabilityRow(cachedPresence);
+      availabilityExists = true;
+    } else {
+      const rider = plain(await this.riders.findOne({ companyId, riderId }).lean());
+      if (!rider) throw new NotFoundException('Delivery rider not found');
+      existing = plain(await this.availabilities.findOne({ companyId, riderId }).lean());
+      availabilityExists = Boolean(existing);
+      if (presenceHot && presenceSvc && existing) {
+        const hydrated = availabilityRowToPresenceSnapshot(companyId, riderId, existing, {
+          riderExists: true,
+          persistedAt: asDate(existing.updatedAt) ?? asDate(existing.lastHeartbeatAt),
+        });
+        const hydratedSaved = await presenceSvc
+          .savePresence(hydrated, { previous: null, env })
+          .catch(() => false);
+        if (hydratedSaved) cachedPresence = hydrated;
+        else presenceHot = false;
+      }
+    }
     const availability: any = existing ?? {
       companyId,
       riderId,
@@ -294,7 +332,49 @@ export class RiderLocationService implements OnModuleInit, OnModuleDestroy {
       version: 0,
     };
 
+    // On a sampled-persist tick, refresh lifecycle-owned fields from the DB
+    // row (shift/active-job/SOS changes made by other services) before
+    // computing status or writing the sampled availability snapshot. This
+    // prevents location pings from overriding authoritative state changes.
+    let hotPersistPlanned = false;
+    if (presenceHot && cachedPresence && presenceSvc) {
+      hotPersistPlanned = shouldPersistRideLocationSample({
+        previousPersistedAt: cachedPresence.persistedAt,
+        now,
+        intervalMs: presencePolicy.persistIntervalMs,
+        force:
+          cachedPresence.stale === true ||
+          (cachedPresence.status === 'OFFLINE' && Boolean(cachedPresence.autoOfflineFromStatus)),
+      });
+      if (hotPersistPlanned) {
+        try {
+          const freshRow = plain(await this.availabilities.findOne({ companyId, riderId }).lean());
+          if (freshRow) {
+            const lifecycleKeys = [
+              'status',
+              'acceptingJobs',
+              'activeJobId',
+              'activeAssignmentId',
+              'autoOfflineFromStatus',
+              'sosActiveUntil',
+              'sosEventId',
+              'sosZoneIds',
+            ] as const;
+            for (const key of lifecycleKeys) {
+              if (freshRow[key] !== undefined && freshRow[key] !== null) availability[key] = freshRow[key];
+              else delete availability[key];
+            }
+            if (freshRow.stale === true) availability.stale = true;
+            if (freshRow.mockLocationFlagged === true) availability.mockLocationFlagged = true;
+          }
+        } catch {
+          /* keep cached lifecycle fields when the DB read fails */
+        }
+      }
+    }
+
     let rejectReason: string | undefined;
+    let resolvedAssignmentId: string | undefined;
     let effectiveJobId = availability.activeJobId ? String(availability.activeJobId) : undefined;
     if (jobIdInput && effectiveJobId && jobIdInput !== effectiveJobId) {
       rejectReason = DELIVERY_LOCATION_REASON_CODES.jobMismatch;
@@ -308,6 +388,9 @@ export class RiderLocationService implements OnModuleInit, OnModuleDestroy {
         rejectReason = DELIVERY_LOCATION_REASON_CODES.jobNotAssigned;
       } else {
         effectiveJobId = jobIdInput;
+        resolvedAssignmentId = activeAssignment.assignmentId
+          ? String(activeAssignment.assignmentId)
+          : undefined;
       }
     }
 
@@ -407,36 +490,95 @@ export class RiderLocationService implements OnModuleInit, OnModuleDestroy {
     };
 
     if (rejectReason) {
-      if (rejectReason === DELIVERY_LOCATION_REASON_CODES.spoofed && availabilityExists) {
-        try {
-          await this.availabilities.updateOne(
-            { companyId, riderId },
-            { $set: { mockLocationFlagged: true, updatedAt: now }, $inc: { version: 1 } },
-          );
-        } catch (error: any) {
-          this.logger.warn(`failed to persist mock-location flag: ${error?.message || error}`);
+      let persistenceSampled = !presenceHot;
+      if (presenceHot && cachedPresence && presenceSvc) {
+        const mockFlagNeedsPersist =
+          rejectReason === DELIVERY_LOCATION_REASON_CODES.spoofed &&
+          availabilityExists &&
+          availability.mockLocationFlagged !== true;
+        const persistDue = shouldPersistRideLocationSample({
+          previousPersistedAt: cachedPresence.persistedAt,
+          now,
+          intervalMs: presencePolicy.persistIntervalMs,
+          force: mockFlagNeedsPersist,
+        });
+        let nextPresence: RidePresenceSnapshot = cachedPresence;
+        if (rejectReason === DELIVERY_LOCATION_REASON_CODES.spoofed && availabilityExists) {
+          nextPresence = {
+            ...cachedPresence,
+            mockLocationFlagged: true,
+            updatedAt: now.toISOString(),
+          };
         }
+        let persisted = false;
+        if (persistDue) {
+          if (rejectReason === DELIVERY_LOCATION_REASON_CODES.spoofed && availabilityExists) {
+            try {
+              await this.availabilities.updateOne(
+                { companyId, riderId },
+                { $set: { mockLocationFlagged: true, updatedAt: now }, $inc: { version: 1 } },
+              );
+            } catch (error: any) {
+              this.logger.warn(`failed to persist mock-location flag: ${error?.message || error}`);
+            }
+          }
+          await this.persistLocationRecord(baseRecord, false, rejectReason, recordAt, now);
+          nextPresence = { ...nextPresence, persistedAt: now.toISOString() };
+          persisted = true;
+          persistenceSampled = true;
+        }
+        const saved = await presenceSvc
+          .savePresence(nextPresence, { previous: cachedPresence, env })
+          .catch(() => false);
+        if (!saved && !persisted) {
+          // Redis failed mid-request: fall back to the DB-authoritative writes.
+          if (rejectReason === DELIVERY_LOCATION_REASON_CODES.spoofed && availabilityExists) {
+            try {
+              await this.availabilities.updateOne(
+                { companyId, riderId },
+                { $set: { mockLocationFlagged: true, updatedAt: now }, $inc: { version: 1 } },
+              );
+            } catch (error: any) {
+              this.logger.warn(`failed to persist mock-location flag: ${error?.message || error}`);
+            }
+          }
+          await this.persistLocationRecord(baseRecord, false, rejectReason, recordAt, now);
+          persistenceSampled = true;
+        }
+      } else {
+        if (rejectReason === DELIVERY_LOCATION_REASON_CODES.spoofed && availabilityExists) {
+          try {
+            await this.availabilities.updateOne(
+              { companyId, riderId },
+              { $set: { mockLocationFlagged: true, updatedAt: now }, $inc: { version: 1 } },
+            );
+          } catch (error: any) {
+            this.logger.warn(`failed to persist mock-location flag: ${error?.message || error}`);
+          }
+        }
+        await this.persistLocationRecord(baseRecord, false, rejectReason, recordAt, now);
       }
-      await this.persistLocationRecord(baseRecord, false, rejectReason, recordAt, now);
       this.deliveryMetrics?.inc('delivery_location_pings_total', {
         result: 'rejected',
         reason: rejectReason,
       });
-      try {
-        await this.fraud?.recordLocationAbuse({
-          companyId,
-          riderId,
-          reasonCode: rejectReason,
-          ...(recordJobId ? { jobId: recordJobId } : {}),
-          ...(deviceId ? { deviceId } : {}),
-          seq,
-          accuracyM,
-          platform,
-          now,
-          env,
-        });
-      } catch (error: any) {
-        this.logger.warn(`fraud location abuse record failed: ${error?.message || error}`);
+      if (!presenceHot || persistenceSampled) {
+        try {
+          await this.fraud?.recordLocationAbuse({
+            companyId,
+            riderId,
+            reasonCode: rejectReason,
+            ...(recordJobId ? { jobId: recordJobId } : {}),
+            ...(deviceId ? { deviceId } : {}),
+            seq,
+            accuracyM,
+            platform,
+            now,
+            env,
+          });
+        } catch (error: any) {
+          this.logger.warn(`fraud location abuse record failed: ${error?.message || error}`);
+        }
       }
       return {
         accepted: false,
@@ -459,7 +601,7 @@ export class RiderLocationService implements OnModuleInit, OnModuleDestroy {
           : 'OFFLINE';
       restoredFromAutoOffline = true;
     } else if (
-      availability.activeJobId &&
+      effectiveJobId &&
       ['ONLINE', 'IDLE', 'BUSY'].includes(previousStatus)
     ) {
       nextStatus = 'BUSY';
@@ -555,6 +697,8 @@ export class RiderLocationService implements OnModuleInit, OnModuleDestroy {
       lastSeq: seq,
       status: nextStatus,
       acceptingJobs,
+      ...(effectiveJobId ? { activeJobId: effectiveJobId } : {}),
+      ...(resolvedAssignmentId ? { activeAssignmentId: resolvedAssignmentId } : {}),
       ...(smoothedLocation ? { smoothedLocation } : {}),
       ...(deviceId ? { lastDeviceId: deviceId } : {}),
       ...(availabilityExists ? {} : { since: now }),
@@ -573,70 +717,242 @@ export class RiderLocationService implements OnModuleInit, OnModuleDestroy {
         { lastSeq: { $lt: seq } },
       ];
     }
-    const updated = plain(
-      await this.availabilities.findOneAndUpdate(filter, updateDoc, {
-        new: true,
-        upsert: !availabilityExists,
-      }),
-    );
-    if (!updated) {
-      await this.persistLocationRecord(
-        baseRecord,
-        false,
-        DELIVERY_LOCATION_REASON_CODES.outOfOrder,
-        recordAt,
-        now,
-      );
-      this.deliveryMetrics?.inc('delivery_location_pings_total', {
-        result: 'rejected',
-        reason: DELIVERY_LOCATION_REASON_CODES.outOfOrder,
-      });
-      return {
-        accepted: false,
+    let updated: any;
+    let hotPresence: RidePresenceSnapshot | null = null;
+    if (presenceHot && cachedPresence && presenceSvc) {
+      const statusChangedForPersist =
+        previousStatus !== nextStatus || availability.stale === true || restoredFromAutoOffline;
+      let nextPresence = mergeRidePresencePatch(cachedPresence, companyId, riderId, {
+        riderExists: true,
+        status: nextStatus,
+        acceptingJobs,
+        version: Number(availability.version ?? cachedPresence.version ?? 0) + 1,
+        since: this.toIso(setFields.since ?? availability.since) ?? null,
+        lastHeartbeatAt: now.toISOString(),
+        lastLocationAt: pingAt.toISOString(),
+        lat,
+        lng,
+        accuracyM,
+        h3r8: geo.h3r8,
+        h3r9: geo.h3r9,
+        heading: heading ?? null,
+        speedKph: speedKph ?? null,
+        batteryPct: batteryPct ?? null,
+        platform,
+        seq,
         stale: false,
-        reasonCode: DELIVERY_LOCATION_REASON_CODES.outOfOrder,
-        nextPingAfterSec,
-      };
-    }
-
-    await this.persistLocationRecord(baseRecord, true, undefined, recordAt, now);
-
-    if (effectiveJobId) {
-      try {
-        await this.jobs.updateOne(
-          { companyId, jobId: effectiveJobId },
-          {
-            $set: {
-              riderLocation: {
-                riderId,
-                lat: displayLat,
-                lng: displayLng,
-                rawLat: lat,
-                rawLng: lng,
-                heading: heading ?? null,
-                speedKph: speedKph ?? null,
-                accuracyM,
-                batteryPct: batteryPct ?? null,
-                platform,
-                seq,
-                updatedAt: pingAt,
-                recordedAt: now,
-                stale: false,
-                ...(smoothedLocation
-                  ? {
-                      smoothed: true,
-                      snapped: Boolean(smoothedLocation.snapped),
-                      snapDistanceM: Number(smoothedLocation.snapDistanceM ?? 0),
-                      ...(smoothedLocation.routeSource ? { routeSource: smoothedLocation.routeSource } : {}),
-                    }
-                  : {}),
-              },
-              updatedAt: now,
-            },
-          },
+        mockLocationFlagged: false,
+        activeJobId: effectiveJobId ?? null,
+        activeAssignmentId: resolvedAssignmentId ?? availability.activeAssignmentId ?? null,
+        lastDeviceId: deviceId ?? null,
+        autoOfflineFromStatus: restoredFromAutoOffline ? null : undefined,
+        smoothedLocation: smoothedLocation ?? null,
+        updatedAt: now.toISOString(),
+      });
+      const persistDue =
+        hotPersistPlanned ||
+        shouldPersistRideLocationSample({
+          previousPersistedAt: cachedPresence.persistedAt,
+          now,
+          intervalMs: presencePolicy.persistIntervalMs,
+          force:
+            statusChangedForPersist ||
+            availability.mockLocationFlagged === true ||
+            !cachedPresence.lastHeartbeatAt ||
+            cachedPresence.seq === undefined,
+        });
+      // Save the hot presence snapshot (Redis GEO/H3/JSON) first; the sampled DB
+      // mirror below is the only place this ping can write Mongo.
+      let persisted = false;
+      if (persistDue) {
+        updated = plain(
+          await this.availabilities.findOneAndUpdate(filter, updateDoc, {
+            new: true,
+            upsert: !availabilityExists,
+          }),
         );
-      } catch (error: any) {
-        this.logger.warn(`job riderLocation snapshot update failed: ${error?.message || error}`);
+        if (!updated) {
+          await this.persistLocationRecord(
+            baseRecord,
+            false,
+            DELIVERY_LOCATION_REASON_CODES.outOfOrder,
+            recordAt,
+            now,
+          );
+          this.deliveryMetrics?.inc('delivery_location_pings_total', {
+            result: 'rejected',
+            reason: DELIVERY_LOCATION_REASON_CODES.outOfOrder,
+          });
+          return {
+            accepted: false,
+            stale: false,
+            reasonCode: DELIVERY_LOCATION_REASON_CODES.outOfOrder,
+            nextPingAfterSec,
+          };
+        }
+        await this.persistLocationRecord(baseRecord, true, undefined, recordAt, now);
+        nextPresence = { ...nextPresence, persistedAt: now.toISOString() };
+        persisted = true;
+        if (effectiveJobId) {
+          await this.persistJobLocationSnapshot({
+            companyId,
+            jobId: effectiveJobId,
+            riderId,
+            displayLat,
+            displayLng,
+            lat,
+            lng,
+            heading,
+            speedKph,
+            accuracyM,
+            batteryPct,
+            platform,
+            seq,
+            pingAt,
+            now,
+            smoothedLocation,
+          });
+        }
+        // Keep independent DB-side fields fresh in the cache (SOS share window,
+        // active job/assignment changes performed by other services).
+        if (updated.activeJobId) nextPresence.activeJobId = String(updated.activeJobId);
+        else delete nextPresence.activeJobId;
+        if (updated.activeAssignmentId) {
+          nextPresence.activeAssignmentId = String(updated.activeAssignmentId);
+        } else {
+          delete nextPresence.activeAssignmentId;
+        }
+        if (updated.stale === true) nextPresence.stale = true;
+        const sosUntilIso = this.toIso(updated.sosActiveUntil);
+        if (sosUntilIso) nextPresence.sosActiveUntil = sosUntilIso;
+        else delete nextPresence.sosActiveUntil;
+        if (updated.sosEventId) nextPresence.sosEventId = String(updated.sosEventId);
+        else delete nextPresence.sosEventId;
+        if (Array.isArray(updated.sosZoneIds) && updated.sosZoneIds.length > 0) {
+          nextPresence.sosZoneIds = updated.sosZoneIds.map(String).slice(0, 20);
+        } else {
+          delete nextPresence.sosZoneIds;
+        }
+        if (
+          updated.lastSeq !== undefined &&
+          updated.lastSeq !== null &&
+          Number.isFinite(Number(updated.lastSeq))
+        ) {
+          nextPresence.seq = Number(updated.lastSeq);
+        }
+        if (Number.isFinite(Number(updated.version))) {
+          nextPresence.version = Number(updated.version);
+        }
+      }
+      const saved = await presenceSvc
+        .savePresence(nextPresence, { previous: cachedPresence, env })
+        .catch(() => false);
+      if (!saved && !persisted) {
+        // Redis failed mid-request: fall back to DB-authoritative writes.
+        updated = plain(
+          await this.availabilities.findOneAndUpdate(filter, updateDoc, {
+            new: true,
+            upsert: !availabilityExists,
+          }),
+        );
+        if (!updated) {
+          await this.persistLocationRecord(
+            baseRecord,
+            false,
+            DELIVERY_LOCATION_REASON_CODES.outOfOrder,
+            recordAt,
+            now,
+          );
+          this.deliveryMetrics?.inc('delivery_location_pings_total', {
+            result: 'rejected',
+            reason: DELIVERY_LOCATION_REASON_CODES.outOfOrder,
+          });
+          return {
+            accepted: false,
+            stale: false,
+            reasonCode: DELIVERY_LOCATION_REASON_CODES.outOfOrder,
+            nextPingAfterSec,
+          };
+        }
+        await this.persistLocationRecord(baseRecord, true, undefined, recordAt, now);
+        if (effectiveJobId) {
+          await this.persistJobLocationSnapshot({
+            companyId,
+            jobId: effectiveJobId,
+            riderId,
+            displayLat,
+            displayLng,
+            lat,
+            lng,
+            heading,
+            speedKph,
+            accuracyM,
+            batteryPct,
+            platform,
+            seq,
+            pingAt,
+            now,
+            smoothedLocation,
+          });
+        }
+      }
+      if (!updated) updated = presenceSnapshotToAvailabilityRow(nextPresence);
+      hotPresence = nextPresence;
+    } else {
+      updated = plain(
+        await this.availabilities.findOneAndUpdate(filter, updateDoc, {
+          new: true,
+          upsert: !availabilityExists,
+        }),
+      );
+      if (!updated) {
+        await this.persistLocationRecord(
+          baseRecord,
+          false,
+          DELIVERY_LOCATION_REASON_CODES.outOfOrder,
+          recordAt,
+          now,
+        );
+        this.deliveryMetrics?.inc('delivery_location_pings_total', {
+          result: 'rejected',
+          reason: DELIVERY_LOCATION_REASON_CODES.outOfOrder,
+        });
+        return {
+          accepted: false,
+          stale: false,
+          reasonCode: DELIVERY_LOCATION_REASON_CODES.outOfOrder,
+          nextPingAfterSec,
+        };
+      }
+
+      await this.persistLocationRecord(baseRecord, true, undefined, recordAt, now);
+
+      if (effectiveJobId) {
+        await this.persistJobLocationSnapshot({
+          companyId,
+          jobId: effectiveJobId,
+          riderId,
+          displayLat,
+          displayLng,
+          lat,
+          lng,
+          heading,
+          speedKph,
+          accuracyM,
+          batteryPct,
+          platform,
+          seq,
+          pingAt,
+          now,
+          smoothedLocation,
+        });
+      }
+      if (presenceHot && presenceSvc && !cachedPresence) {
+        const snapshot = availabilityRowToPresenceSnapshot(companyId, riderId, updated, {
+          riderExists: true,
+          persistedAt: now,
+        });
+        await presenceSvc.savePresence(snapshot, { previous: null, env }).catch(() => false);
       }
     }
 
@@ -661,12 +977,14 @@ export class RiderLocationService implements OnModuleInit, OnModuleDestroy {
     // Chunk 5.3: while an SOS location-share window is active, mirror accepted
     // location updates to the rider's ops/admin zone rooms (never customer
     // rooms) so support tracks live location until the share deadline.
-    const sosUntil = asDate(availability.sosActiveUntil);
+    const sosAvailability =
+      presenceHot && hotPresence ? presenceSnapshotToAvailabilityRow(hotPresence) : availability;
+    const sosUntil = asDate(sosAvailability.sosActiveUntil);
     if (sosUntil && sosUntil.getTime() > now.getTime()) {
-      const sosZoneIds: string[] = Array.isArray(availability.sosZoneIds)
+      const sosZoneIds: string[] = Array.isArray(sosAvailability.sosZoneIds)
         ? Array.from(
             new Set<string>(
-              availability.sosZoneIds
+              sosAvailability.sosZoneIds
                 .map((entry: any) => String(entry ?? '').trim())
                 .filter((entry: string) => Boolean(entry)),
             ),
@@ -676,7 +994,7 @@ export class RiderLocationService implements OnModuleInit, OnModuleDestroy {
         await this.safePublish(() =>
           this.realtime.publishToZone(zoneId, 'rider:sos_location', {
             riderId,
-            sosEventId: availability.sosEventId ? String(availability.sosEventId) : null,
+            sosEventId: sosAvailability.sosEventId ? String(sosAvailability.sosEventId) : null,
             ...(effectiveJobId ? { jobId: effectiveJobId } : {}),
             lat: displayLat,
             lng: displayLng,
@@ -717,6 +1035,69 @@ export class RiderLocationService implements OnModuleInit, OnModuleDestroy {
       nextPingAfterSec,
       seq,
     };
+  }
+
+  private toIso(value: unknown): string | undefined {
+    const date = asDate(value);
+    return date ? date.toISOString() : undefined;
+  }
+
+  private async persistJobLocationSnapshot(input: {
+    companyId: string;
+    jobId: string;
+    riderId: string;
+    displayLat: number;
+    displayLng: number;
+    lat: number;
+    lng: number;
+    heading?: number;
+    speedKph?: number;
+    accuracyM: number;
+    batteryPct?: number;
+    platform: 'pwa' | 'android' | 'ios';
+    seq: number;
+    pingAt: Date;
+    now: Date;
+    smoothedLocation?: Record<string, any>;
+  }): Promise<void> {
+    try {
+      await this.jobs.updateOne(
+        { companyId: input.companyId, jobId: input.jobId },
+        {
+          $set: {
+            riderLocation: {
+              riderId: input.riderId,
+              lat: input.displayLat,
+              lng: input.displayLng,
+              rawLat: input.lat,
+              rawLng: input.lng,
+              heading: input.heading ?? null,
+              speedKph: input.speedKph ?? null,
+              accuracyM: input.accuracyM,
+              batteryPct: input.batteryPct ?? null,
+              platform: input.platform,
+              seq: input.seq,
+              updatedAt: input.pingAt,
+              recordedAt: input.now,
+              stale: false,
+              ...(input.smoothedLocation
+                ? {
+                    smoothed: true,
+                    snapped: Boolean(input.smoothedLocation.snapped),
+                    snapDistanceM: Number(input.smoothedLocation.snapDistanceM ?? 0),
+                    ...(input.smoothedLocation.routeSource
+                      ? { routeSource: input.smoothedLocation.routeSource }
+                      : {}),
+                  }
+                : {}),
+            },
+            updatedAt: input.now,
+          },
+        },
+      );
+    } catch (error: any) {
+      this.logger.warn(`job riderLocation snapshot update failed: ${error?.message || error}`);
+    }
   }
 
   /**
@@ -770,6 +1151,25 @@ export class RiderLocationService implements OnModuleInit, OnModuleDestroy {
         ),
       );
       if (!updated) continue;
+      if (this.presence?.isReady?.()) {
+        try {
+          await this.presence.syncAvailability(
+            companyId,
+            riderId,
+            {
+              status: 'OFFLINE',
+              acceptingJobs: false,
+              stale: true,
+              autoOfflineFromStatus: previousStatus,
+              persistedAt: now.toISOString(),
+              updatedAt: now.toISOString(),
+            },
+            { env },
+          );
+        } catch {
+          /* stale sweep continues; DB transition is authoritative */
+        }
+      }
 
       const lastHeartbeatAt = asDate(row.lastHeartbeatAt);
       const presence = {

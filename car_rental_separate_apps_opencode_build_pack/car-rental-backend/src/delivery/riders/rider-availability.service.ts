@@ -38,6 +38,7 @@ import {
   RiderDocumentRecordDocument,
 } from './schemas/rider-document.schema';
 import { RiderVehicle, RiderVehicleDocument } from './schemas/rider-vehicle.schema';
+import { RidesPresenceService } from '../../rides/presence/rides-presence.service';
 
 export interface RiderAvailabilityOptions {
   now?: Date;
@@ -90,6 +91,7 @@ export class RiderAvailabilityService {
     private readonly assignments: Model<DeliveryAssignmentDocument>,
     private readonly realtime: DeliveryRealtimeGateway,
     @Optional() private readonly audit?: AuditLogService,
+    @Optional() private readonly presence?: RidesPresenceService,
   ) {}
 
   private now(options: RiderAvailabilityOptions): Date {
@@ -410,6 +412,52 @@ export class RiderAvailabilityService {
         ...setFields,
         version: 1,
       };
+
+    // Phase 8.1: mirror the DB-authoritative shift state into the Redis
+    // presence hot path and refresh the cached eligibility projection. The
+    // availability state machine stays DB-authoritative; Redis failures are
+    // additive and never block the shift response.
+    if (this.presence?.isReady?.()) {
+      try {
+        if (action === 'offline') {
+          await this.presence.removePresence(companyId, riderId, env);
+        } else {
+          const seededLat = Number(updated.lat ?? seed?.lat);
+          const seededLng = Number(updated.lng ?? seed?.lng);
+          await this.presence.syncAvailability(
+            companyId,
+            riderId,
+            {
+              status: nextStatus,
+              acceptingJobs: nextAccepting,
+              riderExists: true,
+              ...(updated.version !== undefined ? { version: Number(updated.version) } : {}),
+              since: iso(updated.since),
+              lastHeartbeatAt: iso(updated.lastHeartbeatAt),
+              lastLocationAt: iso(updated.lastLocationAt),
+              ...(Number.isFinite(seededLat) ? { lat: seededLat } : {}),
+              ...(Number.isFinite(seededLng) ? { lng: seededLng } : {}),
+              ...(Number.isFinite(Number(updated.accuracyM))
+                ? { accuracyM: Number(updated.accuracyM) }
+                : {}),
+              ...(updated.h3r8 ? { h3r8: String(updated.h3r8) } : {}),
+              ...(updated.h3r9 ? { h3r9: String(updated.h3r9) } : {}),
+              activeJobId: updated.activeJobId ? String(updated.activeJobId) : null,
+              activeAssignmentId: updated.activeAssignmentId
+                ? String(updated.activeAssignmentId)
+                : null,
+              stale: false,
+              persistedAt: now.toISOString(),
+              updatedAt: now.toISOString(),
+            },
+            { env },
+          );
+          await this.presence.refreshEligibilityProjection(companyId, riderId, { env, now });
+        }
+      } catch (error: any) {
+        this.logger.warn(`availability presence sync failed: ${error?.message || error}`);
+      }
+    }
 
     const updatedJobId = updated.activeJobId ? String(updated.activeJobId) : activeJob.activeJobId;
     const heartbeatAt = iso(updated.lastHeartbeatAt);
