@@ -82,7 +82,8 @@ export type RideCancellationWaiverReason =
   | 'FREE_WINDOW'
   | 'DRIVER_NOT_MOVED'
   | 'DRIVER_MOVING_AWAY'
-  | 'DRIVER_CANCEL';
+  | 'DRIVER_CANCEL'
+  | 'PASS_FREE_CANCELLATION';
 
 export interface RideDriverMovementEvidence {
   tracked?: boolean;
@@ -469,6 +470,44 @@ export function evaluateRideCancellation(
     },
     waiting: waitingEvidence.snapshot,
     evidence,
+  };
+}
+
+/**
+ * Phase 6.2: apply a WheelHouse Pass zero-penalty cancellation waiver. The
+ * customer pays no cancellation/pickup/waiting fee, the full paid amount is
+ * refundable and driver compensation is cleared (same accounting as a policy
+ * waiver). Evidence and policy snapshots are preserved unchanged.
+ */
+export function applyRidePassFreeCancellation(
+  evaluation: RideCancellationEvaluation,
+  input: { amountPaidPaise: number },
+): RideCancellationEvaluation {
+  if (evaluation.waived || evaluation.feePaise <= 0) return evaluation;
+  const rawPaid = Number(input?.amountPaidPaise);
+  const amountPaid = Number.isFinite(rawPaid) && rawPaid > 0 ? Math.trunc(rawPaid) : 0;
+  return {
+    ...evaluation,
+    feePaise: 0,
+    refundDuePaise: amountPaid,
+    driverCompensationPaise: 0,
+    waived: true,
+    waiverReason: 'PASS_FREE_CANCELLATION',
+    chargeBreakdown: {
+      ...evaluation.chargeBreakdown,
+      cancellationFeePaise: 0,
+      pickupChargePaise: 0,
+      waitingChargePaise: 0,
+      payableBeforeCapPaise: 0,
+      capApplied: false,
+      chargedPaise: 0,
+    },
+    pickupCharge: {
+      ...evaluation.pickupCharge,
+      applied: false,
+      feeType: 'none',
+      chargePaise: 0,
+    },
   };
 }
 

@@ -17,6 +17,7 @@ export { RIDE_PAYMENT_MODES };
 export interface RideCreateQuoteSnapshot {
   quoteId: string;
   companyId: string;
+  customerId?: string;
   zoneId: string;
   vehicleClass: string;
   paymentMode?: string;

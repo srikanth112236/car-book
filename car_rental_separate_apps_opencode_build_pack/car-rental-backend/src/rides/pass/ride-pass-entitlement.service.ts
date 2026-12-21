@@ -14,14 +14,21 @@ import {
   buildRidePassEntitlementsView,
   buildRidePassUsageId,
   evaluateRidePassBenefit,
+  evaluateRidePassDeliveryInsuranceClaim,
+  evaluateRidePassRentalCoupon,
+  evaluateRidePassSurgeCap,
   normalizeRidePassPlanSnapshot,
   normalizeRidePassUsageCounters,
   resolveRideIstMonthBounds,
   resolveRidePassPlanConfig,
   type RidePassBenefitEvaluation,
+  type RidePassBenefitHookReasonCode,
   type RidePassBenefitMetric,
+  type RidePassDeliveryInsuranceEvaluation,
   type RidePassEntitlementsView,
   type RidePassPlanConfig,
+  type RidePassRentalCouponEvaluation,
+  type RidePassSurgeCapEvaluation,
   type RidePassUsageCounters,
 } from './ride-pass.rules';
 import { CustomerPass, type CustomerPassDocument } from './schemas/customer-pass.schema';
@@ -82,6 +89,24 @@ export interface RidePassBenefitConsumeResult {
   replayed: boolean;
   reasonCode?: 'RIDE_PASS_NOT_ACTIVE' | 'PASS_LIMIT_REACHED';
   evaluation: RidePassBenefitEvaluation;
+  usage: RidePassUsageRow;
+}
+
+export interface RidePassRentalCouponConsumeResult {
+  allowed: boolean;
+  applied: boolean;
+  replayed: boolean;
+  reasonCode?: RidePassBenefitHookReasonCode;
+  evaluation: RidePassRentalCouponEvaluation;
+  usage: RidePassUsageRow;
+}
+
+export interface RidePassDeliveryInsuranceConsumeResult {
+  allowed: boolean;
+  applied: boolean;
+  replayed: boolean;
+  reasonCode?: RidePassBenefitHookReasonCode;
+  evaluation: RidePassDeliveryInsuranceEvaluation;
   usage: RidePassUsageRow;
 }
 
@@ -462,6 +487,331 @@ export class RidePassEntitlementService {
       },
       usage: result.usage,
     };
+  }
+
+  private async resolvePassBenefitContext(
+    companyId: string,
+    customerId: string,
+    now: Date,
+    env: NodeJS.ProcessEnv,
+  ): Promise<{
+    pass: any | null;
+    plan: RidePassPlanConfig;
+    usage: RidePassUsageRow;
+  }> {
+    const pass = await this.findActivePass(companyId, customerId, now);
+    const plan = pass?.planSnapshot
+      ? normalizeRidePassPlanSnapshot(pass.planSnapshot, env)
+      : resolveRidePassPlanConfig(env);
+    const usage = await this.getUsage(companyId, customerId, { now });
+    return { pass, plan, usage };
+  }
+
+  /** Read-only rental-coupon entitlement evaluation (Phase 6.2). */
+  async evaluateRentalCoupon(input: {
+    companyId: string;
+    customerId: string;
+    bookingSubtotalPaise: number;
+    now?: Date;
+    env?: NodeJS.ProcessEnv;
+  }): Promise<{
+    evaluation: RidePassRentalCouponEvaluation;
+    usage: RidePassUsageRow;
+    pass: any | null;
+    plan: RidePassPlanConfig;
+  }> {
+    const { companyId, customerId } = this.assertIdentity(input.companyId, input.customerId);
+    const now = normalizeNow(input.now);
+    const env = input.env ?? process.env;
+    const { pass, plan, usage } = await this.resolvePassBenefitContext(
+      companyId,
+      customerId,
+      now,
+      env,
+    );
+    const evaluation = evaluateRidePassRentalCoupon({
+      plan,
+      pass,
+      usage,
+      bookingSubtotalPaise: input.bookingSubtotalPaise,
+      now,
+    });
+    return { evaluation, usage, pass, plan };
+  }
+
+  /**
+   * Consume the monthly pass rental coupon once per booking reference. A
+   * replay of an already-applied reference stays allowed even at the limit.
+   */
+  async consumeRentalCoupon(input: {
+    companyId: string;
+    customerId: string;
+    bookingSubtotalPaise: number;
+    referenceId?: string;
+    idempotencyKey?: string;
+    now?: Date;
+    env?: NodeJS.ProcessEnv;
+    actorId?: string;
+  }): Promise<RidePassRentalCouponConsumeResult> {
+    const { companyId, customerId } = this.assertIdentity(input.companyId, input.customerId);
+    const now = normalizeNow(input.now);
+    const env = input.env ?? process.env;
+    const { pass, plan, usage } = await this.resolvePassBenefitContext(
+      companyId,
+      customerId,
+      now,
+      env,
+    );
+    const refKey = referenceKeyFor('rental_coupon', input.referenceId, input.idempotencyKey);
+    const baseEvaluation = evaluateRidePassRentalCoupon({
+      plan,
+      pass,
+      usage,
+      bookingSubtotalPaise: input.bookingSubtotalPaise,
+      now,
+    });
+    if (!baseEvaluation.active) {
+      return {
+        allowed: false,
+        applied: false,
+        replayed: false,
+        reasonCode: 'RIDE_PASS_NOT_ACTIVE',
+        evaluation: baseEvaluation,
+        usage,
+      };
+    }
+    if (refKey && usage.appliedReferences.includes(refKey)) {
+      if (
+        baseEvaluation.reasonCode === 'PASS_COUPON_MIN_BOOKING_NOT_MET' ||
+        baseEvaluation.reasonCode === 'PASS_COUPON_NOT_CONFIGURED'
+      ) {
+        return {
+          allowed: false,
+          applied: false,
+          replayed: false,
+          reasonCode: baseEvaluation.reasonCode,
+          evaluation: baseEvaluation,
+          usage,
+        };
+      }
+      const discountPaise = Math.min(
+        Math.max(0, Math.trunc(Number(plan.rentalCouponPaise) || 0)),
+        Math.max(0, Math.trunc(Number(baseEvaluation.bookingSubtotalPaise) || 0)),
+      );
+      return {
+        allowed: true,
+        applied: false,
+        replayed: true,
+        evaluation: { ...baseEvaluation, allowed: true, reasonCode: undefined, discountPaise },
+        usage,
+      };
+    }
+    if (!baseEvaluation.allowed) {
+      return {
+        allowed: false,
+        applied: false,
+        replayed: false,
+        reasonCode: baseEvaluation.reasonCode,
+        evaluation: baseEvaluation,
+        usage,
+      };
+    }
+    const result = await this.recordUsage({
+      companyId,
+      customerId,
+      metric: 'rental_coupon',
+      delta: 1,
+      referenceId: input.referenceId,
+      idempotencyKey: input.idempotencyKey,
+      now,
+      actorId: input.actorId,
+    });
+    const used = Number(result.usage.rentalCouponsUsed) || 0;
+    return {
+      allowed: true,
+      applied: result.applied,
+      replayed: result.replayed,
+      evaluation: {
+        ...baseEvaluation,
+        allowed: true,
+        reasonCode: undefined,
+        used,
+        remaining: Math.max(0, baseEvaluation.limit - used),
+      },
+      usage: result.usage,
+    };
+  }
+
+  /** Read-only delivery-insurance cover-hook evaluation (Phase 6.2). */
+  async evaluateDeliveryInsuranceClaim(input: {
+    companyId: string;
+    customerId: string;
+    claimPaise: number;
+    now?: Date;
+    env?: NodeJS.ProcessEnv;
+  }): Promise<{
+    evaluation: RidePassDeliveryInsuranceEvaluation;
+    usage: RidePassUsageRow;
+    pass: any | null;
+    plan: RidePassPlanConfig;
+  }> {
+    const { companyId, customerId } = this.assertIdentity(input.companyId, input.customerId);
+    const now = normalizeNow(input.now);
+    const env = input.env ?? process.env;
+    const { pass, plan, usage } = await this.resolvePassBenefitContext(
+      companyId,
+      customerId,
+      now,
+      env,
+    );
+    const evaluation = evaluateRidePassDeliveryInsuranceClaim({
+      plan,
+      pass,
+      usage,
+      claimPaise: input.claimPaise,
+      now,
+    });
+    return { evaluation, usage, pass, plan };
+  }
+
+  /**
+   * Record one delivery-insurance cover-hook claim (capped at the plan cover
+   * per IST month; idempotent per claim reference). Never activates live
+   * insurance; delivery D8 sign-off remains pending.
+   */
+  async consumeDeliveryInsuranceClaim(input: {
+    companyId: string;
+    customerId: string;
+    claimPaise: number;
+    referenceId?: string;
+    idempotencyKey?: string;
+    now?: Date;
+    env?: NodeJS.ProcessEnv;
+    actorId?: string;
+  }): Promise<RidePassDeliveryInsuranceConsumeResult> {
+    const { companyId, customerId } = this.assertIdentity(input.companyId, input.customerId);
+    const now = normalizeNow(input.now);
+    const env = input.env ?? process.env;
+    const { pass, plan, usage } = await this.resolvePassBenefitContext(
+      companyId,
+      customerId,
+      now,
+      env,
+    );
+    const refKey = referenceKeyFor(
+      'delivery_insurance_claim',
+      input.referenceId,
+      input.idempotencyKey,
+    );
+    const baseEvaluation = evaluateRidePassDeliveryInsuranceClaim({
+      plan,
+      pass,
+      usage,
+      claimPaise: input.claimPaise,
+      now,
+    });
+    if (!baseEvaluation.active) {
+      return {
+        allowed: false,
+        applied: false,
+        replayed: false,
+        reasonCode: 'RIDE_PASS_NOT_ACTIVE',
+        evaluation: baseEvaluation,
+        usage,
+      };
+    }
+    if (refKey && usage.appliedReferences.includes(refKey)) {
+      if (baseEvaluation.reasonCode === 'PASS_INSURANCE_COVER_NOT_CONFIGURED') {
+        return {
+          allowed: false,
+          applied: false,
+          replayed: false,
+          reasonCode: baseEvaluation.reasonCode,
+          evaluation: baseEvaluation,
+          usage,
+        };
+      }
+      const coverPaise = Math.max(0, Math.trunc(Number(plan.deliveryInsuranceCoverPaise) || 0));
+      const claimPaise = Math.max(0, Math.trunc(Number(baseEvaluation.claimPaise) || 0));
+      const approvedPaise = Math.min(claimPaise, coverPaise);
+      return {
+        allowed: true,
+        applied: false,
+        replayed: true,
+        evaluation: {
+          ...baseEvaluation,
+          allowed: true,
+          reasonCode: undefined,
+          approvedPaise,
+          uncoveredPaise: claimPaise - approvedPaise,
+        },
+        usage,
+      };
+    }
+    if (!baseEvaluation.allowed) {
+      return {
+        allowed: false,
+        applied: false,
+        replayed: false,
+        reasonCode: baseEvaluation.reasonCode,
+        evaluation: baseEvaluation,
+        usage,
+      };
+    }
+    const result = await this.recordUsage({
+      companyId,
+      customerId,
+      metric: 'delivery_insurance_claim',
+      delta: 1,
+      referenceId: input.referenceId,
+      idempotencyKey: input.idempotencyKey,
+      now,
+      actorId: input.actorId,
+    });
+    const used = Number(result.usage.deliveryInsuranceClaimsUsed) || 0;
+    return {
+      allowed: true,
+      applied: result.applied,
+      replayed: result.replayed,
+      evaluation: {
+        ...baseEvaluation,
+        allowed: true,
+        reasonCode: undefined,
+        used,
+        remaining: Math.max(0, baseEvaluation.limit - used),
+      },
+      usage: result.usage,
+    };
+  }
+
+  /** Read-only surge-cap hook evaluation (inactive until surge pricing exists). */
+  async evaluateSurgeCap(input: {
+    companyId: string;
+    customerId: string;
+    requestedSurgeBps: number;
+    now?: Date;
+    env?: NodeJS.ProcessEnv;
+  }): Promise<{
+    evaluation: RidePassSurgeCapEvaluation;
+    pass: any | null;
+    plan: RidePassPlanConfig;
+  }> {
+    const { companyId, customerId } = this.assertIdentity(input.companyId, input.customerId);
+    const now = normalizeNow(input.now);
+    const env = input.env ?? process.env;
+    const { pass, plan } = await this.resolvePassBenefitContext(
+      companyId,
+      customerId,
+      now,
+      env,
+    );
+    const evaluation = evaluateRidePassSurgeCap({
+      plan,
+      pass,
+      requestedSurgeBps: input.requestedSurgeBps,
+      now,
+    });
+    return { evaluation, pass, plan };
   }
 
   /** Entitlement snapshot for `GET /portal/pass` / quote/cancel hooks (P6.2). */

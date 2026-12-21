@@ -1,7 +1,7 @@
 # Local Rides API Contracts (Phase 0 lock)
 
 Date: 20 Dec 2026
-Status: **Phase 6.1 complete** - contract now 66 operations / 58 paths / 82 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
+Status: **Phase 6.2 complete** - contract stays 66 operations / 58 paths / 82 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
 
 Sources of truth:
 
@@ -178,7 +178,7 @@ taxPaise, passThroughPaise, totalChargePaise, currency: "INR"
 
 `RideQuoteResponseDto`: `quoteId`, `quoteToken`, `expiresAt`, `zoneId`, `vehicleClass`, `distanceKm`, `durationMin`, `approximate`, `fare`, `rateCardId`, `rateCardVersion`, `passApplied`, `allowedPaymentModes`, `cancellationPolicy`, `contractVersion`.
 
-`RideCreateRequestDto`: `quoteToken` (required), `paymentMode?`, `pickupNote?`, `dropNote?`. Server revalidates token single-use + TTL + zone + payment mode + pass.
+`RideCreateRequestDto`: `quoteToken` (required), `paymentMode?`, `pickupNote?`, `dropNote?`. Server revalidates token single-use + TTL + zone + payment mode + pass. Phase 6.2: `POST /public/rides/quote` optionally accepts a customer bearer JWT; when the same-company customer has an active WheelHouse Pass with fee-waiver quota, the quote applies the platform-fee waiver (`passApplied:true`, `platformFeeChargePaise:0`) and is bound to that customer. Ride creation consumes the `fee_waived_ride` entitlement atomically (40/IST month); a pass-waived quote redeemed by another customer fails `403 RIDE_FORBIDDEN` (`PASS_QUOTE_CUSTOMER_MISMATCH`) and stale quota/expiry fails `422 RIDE_PASS_NOT_ACTIVE` (`PASS_LIMIT_REACHED|RIDE_PASS_NOT_ACTIVE`). Customer cancellation consumes up to 2 `free_cancellation` waivers/IST month (`PASS_FREE_CANCELLATION` + `passWaiver` snapshot).
 
 ### Ride
 
@@ -200,7 +200,8 @@ taxPaise, passThroughPaise, totalChargePaise, currency: "INR"
 - `RidePaymentFailureGuidanceDto`: `failed`, `failedAttempts`, `retryAllowed`, `changeModeAllowed`, `recommendedActions` (`retry|change_mode`), optional `lastFailureReason`/`lastFailedAt`, `message`
 - `RideReceiptDto` / `RideReceiptRefundDto`: deterministic customer receipt with locked fare, fare breakdown, payment/provider disclosure facts, `tipPaise:0`, `tipPrompted:false`, personal-QR warning, guardrails and optional refund summary (`refundId`, `amountPaise`, `status`, `providerRefundStatus?`, `processedAt?`)
 - `RidePassReceiptDto`: deterministic pass receipt (`planId`, amount, period, `paid|pending|failed|refunded`, `live`/`devMode`/disclosure, `tipPaise:0`); `RidePassStatusDto.latestReceipt?`; `GET /portal/pass/receipts` returns all customer receipts newest-first.
-- `RidePassStatusDto` (Phase 6.1 additive): `active`, `status` (`none|active|cancelled_at_period_end|expired`), `pricePaise`, optional `periodStart/periodEnd`, `feeWaivedRidesUsed/Limit`, optional `freeCancellationsUsed/Limit`, `entitlements` (plan config, IST month bounds/key, usage counters, limits, benefits with used/limit/remaining/eligible, disclosure), `latestReceipt?`, additive `planId?`, `plan?`, `autoRenew?`, `cancelledAt?`, `pendingPayment?` (`RidePassPaymentOrderDto`: `paymentId`, `passId`, `planId`, `provider`, `providerOrderId`, `amountPaise`, `currency`, `status pending|paid|failed|cancelled`, `periodStart?`, `periodEnd?`, `renewal?`, `live`, `devMode`, `disclosure`, `checkout?`, `createdAt?`).
+- `RidePassStatusDto` (Phase 6.1 additive): `active`, `status` (`none|active|cancelled_at_period_end|expired`), `pricePaise`, optional `periodStart/periodEnd`, `feeWaivedRidesUsed/Limit`, optional `freeCancellationsUsed/Limit`, `entitlements` (plan config, IST month bounds/key, usage counters, limits, benefits with used/limit/remaining/eligible, disclosure; Phase 6.2 additive `benefits.rentalCoupon.code: 'WHEELHOUSE_PASS_RENTAL'`, `benefits.deliveryInsurance.insuranceActive: false` + `disclosure`), `latestReceipt?`, additive `planId?`, `plan?`, `autoRenew?`, `cancelledAt?`, `pendingPayment?` (`RidePassPaymentOrderDto`: `paymentId`, `passId`, `planId`, `provider`, `providerOrderId`, `amountPaise`, `currency`, `status pending|paid|failed|cancelled`, `periodStart?`, `periodEnd?`, `renewal?`, `live`, `devMode`, `disclosure`, `checkout?`, `createdAt?`).
+- Phase 6.2 rental coupon hook (outside rides contract): reserved booking coupon code `WHEELHOUSE_PASS_RENTAL` resolves via the existing rental quote/booking coupon endpoints (`BookingsService`/`FinanceService`) from pass entitlement (Rs 100 off one rental > Rs 1,500/IST month); snapshot source `wheelhouse_pass`; consumed once at booking creation.
 
 ### Rider finance / compliance
 
@@ -241,7 +242,7 @@ From `car-rental-backend`:
 
 ```powershell
 npm run openapi:rides                     # regenerate docs/rides/openapi-rides.json
-npx jest --runInBand "src/rides"          # 86 suites / 507 tests (Phase 6.1)
+npx jest --runInBand "src/rides"          # 88 suites / 518 tests (Phase 6.2)
 npx tsc --noEmit
 npx eslint "src/rides/**/*.ts" --quiet
 ```

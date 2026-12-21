@@ -13,6 +13,7 @@ import { AuditLogService } from '../../common/audit/audit-log.service';
 import type { RideCreateRequestDto } from '../contracts/ride.dto';
 import { RideQuotesService } from '../quotes/ride-quotes.service';
 import { RideZonesService } from '../zones/ride-zones.service';
+import { RidePassEntitlementService } from '../pass/ride-pass-entitlement.service';
 import { isRideZoneResolutionFailure } from '../zones/ride-zone.rules';
 import {
   buildRideCreateDocument,
@@ -67,6 +68,7 @@ export class RideCreateService {
     private readonly zones: RideZonesService,
     @Optional() private readonly dispatch?: RideDispatchService,
     @Optional() private readonly audit?: AuditLogService,
+    @Optional() private readonly passes?: RidePassEntitlementService,
   ) {}
 
   private newRideId(now: Date): string {
@@ -92,6 +94,22 @@ export class RideCreateService {
     const quote = await this.quotes.verifyQuoteToken(quoteToken, { now, env });
     if (String(quote.companyId) !== companyId) {
       throw new ForbiddenException({ code: 'RIDE_FORBIDDEN', message: 'Quote belongs to another company' });
+    }
+    // Phase 6.2: a pass-waived quote is bound to the customer it was issued to
+    // and cannot be redeemed by another customer.
+    if (quote.customerId && String(quote.customerId) !== customerId) {
+      throw new ForbiddenException({
+        code: 'RIDE_FORBIDDEN',
+        reasonCode: 'PASS_QUOTE_CUSTOMER_MISMATCH',
+        message: 'Pass-entitled quote belongs to another customer',
+      });
+    }
+    if (quote.passApplied === true && this.passes && !quote.customerId) {
+      throw new ForbiddenException({
+        code: 'RIDE_FORBIDDEN',
+        reasonCode: 'PASS_QUOTE_CUSTOMER_MISMATCH',
+        message: 'Pass-entitled quote is not bound to a customer; request a fresh quote',
+      });
     }
 
     // Revalidate current zone capability (zone may have changed since quoting).
@@ -121,6 +139,36 @@ export class RideCreateService {
     });
 
     const rideId = this.newRideId(now);
+    // Phase 6.2: atomically consume one platform-fee-waived ride for the
+    // IST calendar month. If the pass expired or the 40-ride quota ran out
+    // (e.g. a concurrent ride consumed the last slot after this quote was
+    // issued), fail closed and ask for a fresh quote instead of honouring an
+    // unentitled waiver. The reference is the ride id, so retries are idempotent.
+    if (quote.passApplied === true && this.passes) {
+      const consumed = await this.passes.consumeBenefit({
+        companyId,
+        customerId,
+        metric: 'fee_waived_ride',
+        referenceId: rideId,
+        now,
+        env,
+        actorId: customerId,
+      });
+      if (!consumed.allowed) {
+        throw new UnprocessableEntityException({
+          code: 'RIDE_PASS_NOT_ACTIVE',
+          reasonCode: consumed.reasonCode || 'RIDE_PASS_NOT_ACTIVE',
+          message:
+            consumed.reasonCode === 'PASS_LIMIT_REACHED'
+              ? 'WheelHouse Pass monthly fee-waiver limit reached; request a fresh quote'
+              : 'WheelHouse Pass is no longer active; request a fresh quote',
+          ...(consumed.evaluation?.passId ? { passId: consumed.evaluation.passId } : {}),
+          ...(consumed.evaluation?.istMonthKey
+            ? { istMonthKey: consumed.evaluation.istMonthKey }
+            : {}),
+        });
+      }
+    }
     const policy = resolveRideDispatchPolicy(env);
     const wave3 = rideWaveDefinition(policy, 3);
     const searchExpiresAt = new Date(now.getTime() + (Number(wave3?.endSec ?? 60) || 60) * 1000);

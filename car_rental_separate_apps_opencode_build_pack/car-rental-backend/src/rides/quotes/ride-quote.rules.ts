@@ -20,6 +20,8 @@ export interface RideQuoteTokenPayload {
   v: 1;
   quoteId: string;
   companyId: string;
+  /** Set only when a pass-entitled quote is bound to a specific customer. */
+  customerId?: string;
   zoneId: string;
   vehicleClass: string;
   paymentMode?: string;
@@ -123,6 +125,7 @@ export function isValidRideQuoteTokenPayload(parsed: unknown): parsed is RideQuo
     return false;
   }
   if (p.paymentMode !== undefined && !isNonEmptyString(p.paymentMode)) return false;
+  if (p.customerId !== undefined && !isNonEmptyString(p.customerId)) return false;
   for (const key of numeric) {
     if (!Number.isFinite(Number(p[key]))) return false;
   }

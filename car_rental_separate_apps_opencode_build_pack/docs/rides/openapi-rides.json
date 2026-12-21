@@ -176,7 +176,7 @@
         ],
         "operationId": "ridesPublicQuote",
         "summary": "All-in upfront ride quote with itemized paise breakdown and signed quote token",
-        "description": "Quote token TTL default 300s (max 600s), single-use, HMAC-verified; all money fields are integer paise.",
+        "description": "Quote token TTL default 300s (max 600s), single-use, HMAC-verified; all money fields are integer paise. Optional customer bearer enables the active WheelHouse Pass platform-fee waiver (quote bound to that customer; entitlement consumed atomically at ride creation, fail-closed if quota/expiry changed).",
         "x-auth-namespace": "public",
         "x-idempotency": "none",
         "responses": {
@@ -720,7 +720,7 @@
         ],
         "operationId": "ridesCustomerCreate",
         "summary": "Create a local ride from a signed quote token and start driver search",
-        "description": "Revalidates quote token (single-use, TTL), zone capability, payment mode allow-list and pass entitlements.",
+        "description": "Revalidates quote token (single-use, TTL), zone capability, payment mode allow-list and pass entitlements. Pass-waived quotes are customer-bound and consume one of the 40 monthly fee-waived rides atomically; stale quota/expiry fails closed with 422 RIDE_PASS_NOT_ACTIVE.",
         "x-auth-namespace": "customerBearer",
         "x-feature-flag": "RIDES_ENABLED",
         "x-idempotency": "required",
@@ -1151,7 +1151,7 @@
         ],
         "operationId": "ridesCustomerCancel",
         "summary": "Cancel my ride with policy fee/refund snapshot",
-        "description": "No customer fee when driver has not moved toward pickup for 3+ minutes or is moving away (GPS evidence).",
+        "description": "No customer fee when driver has not moved toward pickup for 3+ minutes or is moving away (GPS evidence). Active WheelHouse Pass waives up to 2 fee-bearing customer cancellations per IST month (passWaiver snapshot recorded; third+ charged normally).",
         "x-auth-namespace": "customerBearer",
         "x-idempotency": "required",
         "parameters": [

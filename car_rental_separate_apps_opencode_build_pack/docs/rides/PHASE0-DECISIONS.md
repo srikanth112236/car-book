@@ -51,7 +51,7 @@ Source of truth in code:
 | D2 | Rounding | Commission = half-up integer rounding `floor((basePaise * rateBps + 5000) / 10000)`; line items sum from integer paise | LOCKED | Eng / Finance note |
 | D3 | Commission base | Driver fare subtotal: base + distance + time + night + waiting + pickup compensation + extra-stop. Excludes platform fee, GST/taxes, tolls/parking pass-through, pass discounts | LOCKED (needs CA ack) | Finance |
 | D4 | Commission slabs | Marginal per completed ride per driver per IST calendar day: 1-10 = 15% (1500 bps), 11-20 = 12% (1200 bps), 21+ = 10% (1000 bps); locked at completion, never retroactive | LOCKED | Product / Finance |
-| D5 | Platform fee | Rs 3 (300 paise) additive customer charge; never deducted from driver fare. Pass waives up to 40 rides/IST month | LOCKED | Product / Finance |
+| D5 | Platform fee | Rs 3 (300 paise) additive customer charge; never deducted from driver fare. Pass waives up to 40 rides/IST month (server-enforced at quote/create in Phase 6.2; 40th waived, 41st charged) | LOCKED | Product / Finance |
 | D6 | IST day boundary | Slab counter key is `(riderId, istDayKey YYYY-MM-DD)` using fixed UTC+05:30 | LOCKED | Eng |
 | D7 | Ride state machine | 16 statuses / locked transition table; `closed` is the only terminal; active statuses occupy driver + vehicle | LOCKED | Product / Eng |
 | D8 | Payment modes | `online`, `company_qr`, `cash` (cash includes driver personal QR) | LOCKED | Product |
@@ -59,9 +59,9 @@ Source of truth in code:
 | D10 | Cash dues | Cash ride debits `cash_collected` = full cash customer charge; dues = commission + fee + tax + pass-through (zero-tax/toll case = commission + fee) | LOCKED | Finance |
 | D11 | Online rule | Rolling 10 completed rides, min sample 10; below 40% -> `online_only`; recovery at >= 45% (hysteresis) | LOCKED (config da) | Product / Ops |
 | D12 | Negative caps | Bike/Auto: soft 10000 / hard 15000 paise. Cabs: soft 25000 / hard 35000 paise. Cash blocked if projected dues > hard cap | LOCKED (config by zone later) | Finance / Ops |
-| D13 | Pass defaults | 9900 paise/month; 40 fee-waived rides; 2 free cancellations; 10000 paise rental coupon over 150000 paise; 200000 paise delivery insurance; surge cap 12000 bps | LOCKED | Product / Finance |
+| D13 | Pass defaults | 9900 paise/month; 40 fee-waived rides; 2 free cancellations; 10000 paise rental coupon over 150000 paise; 200000 paise delivery insurance; surge cap 12000 bps. Phase 6.2 enforces fee waiver, free cancellations, rental coupon (`WHEELHOUSE_PASS_RENTAL`), delivery-insurance cover hook (`insuranceActive:false` until D8) and surge-cap hook (inactive until surge exists) per IST calendar month | LOCKED | Product / Finance |
 | D14 | Instant payout | 1 free instant/day above 30000 paise net, clean dues + >=40% online; extra instant fee 500 paise (configurable) | LOCKED default | Finance |
-| D15 | API contract | 66 operations / 58 paths / 82 schemas in manifest + generated OpenAPI (Phase 6.1); idempotency required on all money/state mutations | LOCKED | Eng |
+| D15 | API contract | 66 operations / 58 paths / 82 schemas in manifest + generated OpenAPI (Phase 6.2); idempotency required on all money/state mutations | LOCKED | Eng |
 | D16 | Auth namespaces | public `/api/v1/public/rides/*`; customer `/api/v1/portal/rides/*` + `/portal/pass*`; rider `/api/v1/rider/rides/*`; admin `/api/v1/admin/rides/*`; webhooks `/webhook/rides/*` | LOCKED | Eng / Security |
 | D17 | Feature flags | `RIDES_ENABLED`, `RIDES_CASH_MODE_ENABLED`, `RIDES_SPLIT_SETTLEMENT_ENABLED`, `RIDES_PASS_ENABLED`, `RIDES_INSTANT_PAYOUT_ENABLED` (all default off) | LOCKED | Eng / Ops |
 | D18 | Settlement modes | `disabled` (default), `prepaid_direct` (online-only pilot), `route_split`, `route_split_instant`; production refuses Route modes without eligibility + finance + GST refs | LOCKED gate rules | Eng / Finance |

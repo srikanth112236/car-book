@@ -74,6 +74,8 @@ import { Discount, DiscountDocument } from '../finance/schemas/discount.schema';
 import { DepositTransaction, DepositTransactionDocument } from '../finance/schemas/deposit-transaction.schema';
 import { ServiceOfferingsService } from '../catalog/service-offerings.service';
 import type { BookabilityInput, BookabilityResolution } from '../catalog/bookability';
+import { RidePassEntitlementService } from '../rides/pass/ride-pass-entitlement.service';
+import { RIDE_PASS_RENTAL_COUPON_CODE } from '../rides/pass/ride-pass.rules';
 import { mergeDedicatedTripDetails, sanitizeDedicatedTripDetails } from '../catalog/trip-details';
 import {
   defaultEventChecklist,
@@ -127,6 +129,7 @@ export class BookingsService implements OnModuleInit {
     private readonly storage: StorageProvider,
     private readonly localeResolver: LocaleResolverService,
     @Optional() private readonly serviceOfferings?: ServiceOfferingsService,
+    @Optional() private readonly passEntitlements?: RidePassEntitlementService,
   ) {}
 
   async onModuleInit() {
@@ -212,6 +215,59 @@ export class BookingsService implements OnModuleInit {
    * The only place a discount amount is allowed to enter a quote or booking.
    * The client may send a coupon code; it may never send the amount.
    */
+  /**
+   * WheelHouse Pass rental coupon hook (Phase 6.2): reserved coupon code for
+   * pass holders, Rs 100 off one eligible rental > Rs 1,500 per IST month.
+   * Server-authoritative; quoted read-only here, consumed once per booking.
+   */
+  private async resolvePassRentalCouponDiscount(
+    companyId: string,
+    subtotal: number,
+    ctx: { customerId?: string },
+  ): Promise<{ discount: number; snapshot?: Record<string, any> }> {
+    const customerId = String(ctx?.customerId || '').trim();
+    if (!this.passEntitlements || !customerId) {
+      throw new BadRequestException(
+        'WheelHouse Pass rental coupon requires a signed-in customer with an active pass',
+      );
+    }
+    const amount = Number(subtotal);
+    const subtotalPaise = Math.round(amount * 100);
+    if (!Number.isFinite(amount) || !Number.isSafeInteger(subtotalPaise) || subtotalPaise < 0) {
+      throw new BadRequestException('Invalid booking subtotal for pass rental coupon');
+    }
+    const result = await this.passEntitlements.evaluateRentalCoupon({
+      companyId,
+      customerId,
+      bookingSubtotalPaise: subtotalPaise,
+      env: process.env,
+    });
+    if (!result.evaluation.allowed) {
+      throw new BadRequestException(
+        `WheelHouse Pass rental coupon is not eligible (${result.evaluation.reasonCode || 'PASS_COUPON_NOT_ELIGIBLE'})`,
+      );
+    }
+    const discount = round2(result.evaluation.discountPaise / 100);
+    if (discount <= 0) {
+      throw new BadRequestException('WheelHouse Pass rental coupon has no discount configured');
+    }
+    return {
+      discount,
+      snapshot: {
+        code: RIDE_PASS_RENTAL_COUPON_CODE,
+        source: 'wheelhouse_pass',
+        kind: 'fixed',
+        value: discount,
+        computedAmount: discount,
+        subtotal: amount,
+        passId: result.evaluation.passId,
+        istMonthKey: result.evaluation.istMonthKey,
+        planId: result.evaluation.planId,
+        resolvedAt: new Date().toISOString(),
+      },
+    };
+  }
+
   private async resolveCouponDiscount(
     companyId: string,
     code: string | undefined,
@@ -220,6 +276,9 @@ export class BookingsService implements OnModuleInit {
   ): Promise<{ discount: number; snapshot?: Record<string, any> }> {
     const normalized = String(code || '').trim().toUpperCase();
     if (!normalized) return { discount: 0 };
+    if (normalized === RIDE_PASS_RENTAL_COUPON_CODE) {
+      return this.resolvePassRentalCouponDiscount(companyId, subtotal, ctx);
+    }
     const d: any = await this.discounts
       .findOne({ companyId, code: normalized, active: true })
       .lean();
@@ -1623,6 +1682,52 @@ export class BookingsService implements OnModuleInit {
       if (bookingUsageTerms) pricingSnapshot.usageTerms = bookingUsageTerms;
     }
 
+    // Phase 6.2: WheelHouse Pass rental coupon pre-validation. The coupon
+    // snapshot must originate from the pass entitlement hook (never a client
+    // echo); quota consumption happens once inside the booking transaction.
+    let passRentalCouponContext:
+      | { customerId: string; subtotalPaise: number; referenceId: string }
+      | undefined;
+    if (
+      discountSnapshot &&
+      String(discountSnapshot.code || '').trim().toUpperCase() === RIDE_PASS_RENTAL_COUPON_CODE
+    ) {
+      if (String(discountSnapshot.source || '') !== 'wheelhouse_pass') {
+        throw new BadRequestException('WheelHouse Pass rental coupon snapshot is invalid');
+      }
+      const appliedCustomerId = String(dto.customerId ?? (quote as any)?.customerId ?? '').trim();
+      if (!appliedCustomerId) {
+        throw new BadRequestException('WheelHouse Pass rental coupon requires a customer');
+      }
+      if (!this.passEntitlements) {
+        throw new BadRequestException('WheelHouse Pass rental coupon is not available');
+      }
+      const subtotalPaise = Math.round(
+        Number(discountSnapshot.subtotal ?? pricingSnapshot.subtotal ?? 0) * 100,
+      );
+      if (!Number.isSafeInteger(subtotalPaise) || subtotalPaise < 0) {
+        throw new BadRequestException('Invalid booking subtotal for pass rental coupon');
+      }
+      const eligibility = await this.passEntitlements.evaluateRentalCoupon({
+        companyId: user.companyId,
+        customerId: appliedCustomerId,
+        bookingSubtotalPaise: subtotalPaise,
+        env: process.env,
+      });
+      if (!eligibility.evaluation.allowed) {
+        throw new BadRequestException(
+          `WheelHouse Pass rental coupon is not eligible (${eligibility.evaluation.reasonCode || 'PASS_COUPON_NOT_ELIGIBLE'})`,
+        );
+      }
+      passRentalCouponContext = {
+        customerId: appliedCustomerId,
+        subtotalPaise,
+        referenceId: quote
+          ? `quote:${String(quote._id)}`
+          : `booking_intent:${crypto.randomBytes(8).toString('hex')}`,
+      };
+    }
+
     // Doorstep handover and damage waiver are server-priced add-ons. Both are
     // taxable services, so keep subtotal, tax and total consistent for invoices.
     const rentalSubtotal = Number(pricingSnapshot.subtotal || 0);
@@ -1943,6 +2048,22 @@ export class BookingsService implements OnModuleInit {
       // return verifiers; those require the purpose-bound token above.
       const qrPassToken = `PASS-${bookingNumber}-${hmac}`;
 
+      if (passRentalCouponContext && this.passEntitlements) {
+        const consumed = await this.passEntitlements.consumeRentalCoupon({
+          companyId: user.companyId,
+          customerId: passRentalCouponContext.customerId,
+          bookingSubtotalPaise: passRentalCouponContext.subtotalPaise,
+          referenceId: passRentalCouponContext.referenceId,
+          env: process.env,
+          actorId: user.sub,
+          now: new Date(),
+        });
+        if (!consumed.allowed) {
+          throw new BadRequestException(
+            `WheelHouse Pass rental coupon is not eligible (${consumed.reasonCode || 'PASS_COUPON_NOT_ELIGIBLE'})`,
+          );
+        }
+      }
       const bookingLocale = await this.localeResolver.resolve(user.companyId, String(targetBranchId));
       const [booking] = await this.bookings.create([{
         bookingNumber,

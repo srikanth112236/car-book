@@ -18,6 +18,90 @@ export interface RideCustomerPrincipal {
 
 const STAFF_ROLES = new Set(['admin', 'super_admin', 'staff', 'owner', 'manager', 'branch_manager', 'agent']);
 
+/** Verify a customer-namespace bearer token and return its principal. */
+export async function verifyRideCustomerBearerToken(
+  token: string,
+  jwt: JwtService,
+  config?: ConfigService,
+): Promise<RideCustomerPrincipal> {
+  if (!token) throw new UnauthorizedException('Customer bearer token is required');
+  const secret =
+    config?.get<string>('app.jwtAccessSecret') ||
+    process.env.JWT_ACCESS_SECRET ||
+    'wheelhouse-dev-secret-change-me';
+  let payload: any;
+  try {
+    payload = await jwt.verifyAsync(token, { secret });
+  } catch {
+    throw new UnauthorizedException('Invalid or expired customer token');
+  }
+
+  const role = String(payload?.role || payload?.userType || '').trim().toLowerCase();
+  const kind = String(payload?.kind || payload?.tokenType || '').trim().toLowerCase();
+  const roles = Array.isArray(payload?.roles)
+    ? payload.roles.map((entry: any) => String(entry ?? '').trim().toLowerCase())
+    : [];
+
+  if (
+    kind === 'rider' ||
+    kind === 'delivery_rider' ||
+    role === 'rider' ||
+    role === 'delivery_rider' ||
+    roles.includes('rider') ||
+    roles.includes('delivery_rider')
+  ) {
+    throw new ForbiddenException('Rider tokens cannot access customer routes');
+  }
+
+  const isCustomer =
+    kind === 'customer' ||
+    kind === 'customer_portal' ||
+    role === 'customer' ||
+    roles.includes('customer') ||
+    payload?.isCustomer === true;
+  const staffLike = STAFF_ROLES.has(role) || roles.some((entry: string) => STAFF_ROLES.has(entry));
+  const customerId = String(payload?.customerId || payload?.customer_id || '').trim();
+  if (!isCustomer) {
+    if (staffLike || !customerId) {
+      throw new ForbiddenException('Staff or non-customer tokens cannot access customer routes');
+    }
+  }
+  if (staffLike && !isCustomer) {
+    throw new ForbiddenException('Staff tokens cannot access customer routes');
+  }
+  const companyId = String(payload?.companyId || '').trim();
+  if (!customerId || !companyId) {
+    throw new ForbiddenException('Customer token is missing customerId or companyId');
+  }
+  return {
+    customerId,
+    companyId,
+    ...(payload?.sub ? { userId: String(payload.sub) } : {}),
+    ...(payload?.phone ? { phone: String(payload.phone) } : {}),
+  };
+}
+
+/**
+ * Optional customer identity for public routes that enrich responses when a
+ * customer bearer is present (e.g. pass-aware quotes). Never throws: absent,
+ * invalid, rider-namespace or staff tokens simply yield `null` so the public
+ * response is returned without customer-specific entitlements.
+ */
+export async function tryResolveRideCustomerFromAuthorization(
+  authorization: string | undefined,
+  jwt: JwtService,
+  config?: ConfigService,
+): Promise<RideCustomerPrincipal | null> {
+  if (typeof authorization !== 'string' || !/^Bearer\s+/i.test(authorization)) return null;
+  const token = authorization.replace(/^Bearer\s+/i, '').trim();
+  if (!token) return null;
+  try {
+    return await verifyRideCustomerBearerToken(token, jwt, config);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Local Rides customer-namespace bearer authentication (Phase 2.3).
  *
@@ -40,61 +124,7 @@ export class RideCustomerBearerGuard implements CanActivate {
     }
     const token = header.replace(/^Bearer\s+/i, '').trim();
     if (!token) throw new UnauthorizedException('Customer bearer token is required');
-
-    const secret =
-      this.config?.get<string>('app.jwtAccessSecret') ||
-      process.env.JWT_ACCESS_SECRET ||
-      'wheelhouse-dev-secret-change-me';
-    let payload: any;
-    try {
-      payload = await this.jwt.verifyAsync(token, { secret });
-    } catch {
-      throw new UnauthorizedException('Invalid or expired customer token');
-    }
-
-    const role = String(payload?.role || payload?.userType || '').trim().toLowerCase();
-    const kind = String(payload?.kind || payload?.tokenType || '').trim().toLowerCase();
-    const roles = Array.isArray(payload?.roles)
-      ? payload.roles.map((entry: any) => String(entry ?? '').trim().toLowerCase())
-      : [];
-
-    if (
-      kind === 'rider' ||
-      kind === 'delivery_rider' ||
-      role === 'rider' ||
-      role === 'delivery_rider' ||
-      roles.includes('rider') ||
-      roles.includes('delivery_rider')
-    ) {
-      throw new ForbiddenException('Rider tokens cannot access customer routes');
-    }
-
-    const isCustomer =
-      kind === 'customer' ||
-      kind === 'customer_portal' ||
-      role === 'customer' ||
-      roles.includes('customer') ||
-      payload?.isCustomer === true;
-    const staffLike = STAFF_ROLES.has(role) || roles.some((entry: string) => STAFF_ROLES.has(entry));
-    const customerId = String(payload?.customerId || payload?.customer_id || '').trim();
-    if (!isCustomer) {
-      if (staffLike || !customerId) {
-        throw new ForbiddenException('Staff or non-customer tokens cannot access customer routes');
-      }
-    }
-    if (staffLike && !isCustomer) {
-      throw new ForbiddenException('Staff tokens cannot access customer routes');
-    }
-    const companyId = String(payload?.companyId || '').trim();
-    if (!customerId || !companyId) {
-      throw new ForbiddenException('Customer token is missing customerId or companyId');
-    }
-    const principal: RideCustomerPrincipal = {
-      customerId,
-      companyId,
-      ...(payload?.sub ? { userId: String(payload.sub) } : {}),
-      ...(payload?.phone ? { phone: String(payload.phone) } : {}),
-    };
+    const principal = await verifyRideCustomerBearerToken(token, this.jwt, this.config);
     req.rideCustomer = principal;
     return true;
   }

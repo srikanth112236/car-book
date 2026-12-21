@@ -38,6 +38,8 @@ import { BookingStateService } from '../bookings/booking-state.service';
 import { CatalogueProjectionService } from '../catalogue/catalogue-projection.service';
 import { Expense, ExpenseDocument } from './schemas/expense.schema';
 import { Customer, CustomerDocument } from '../crm/schemas/customer.schema';
+import { RidePassEntitlementService } from '../rides/pass/ride-pass-entitlement.service';
+import { RIDE_PASS_RENTAL_COUPON_CODE } from '../rides/pass/ride-pass.rules';
 import {
   billingPeriodForBooking,
   buildCorporateInvoiceDraft,
@@ -73,6 +75,7 @@ export class FinanceService {
     private localeResolver: LocaleResolverService,
     private readonly catalogue: CatalogueProjectionService,
     @Optional() @InjectModel(Customer.name) private customers?: Model<CustomerDocument>,
+    @Optional() private readonly passEntitlements?: RidePassEntitlementService,
   ) {}
 
   private audit(companyId: string, action: string, entityId?: string, entityType?: string, detail?: any, actor?: string) {
@@ -179,8 +182,17 @@ export class FinanceService {
       // echo the code but can never invent one. Validate against the pre-tax
       // subtotal, then redeem atomically once per booking.
       const bookingCoupon = String(booking.discountSnapshot?.code || '').trim().toUpperCase();
+      const bookingCouponSource = String(booking.discountSnapshot?.source || '').trim();
       const couponCode = String((dto as any).couponCode || bookingCoupon || '').trim().toUpperCase();
-      if (couponCode) {
+      // Phase 6.2: the WheelHouse Pass rental coupon is not a Discount row; its
+      // quota was consumed once at booking creation and its snapshot is the
+      // authority. Reject any payment-side attempt to apply it retroactively.
+      const bookingHasPassCoupon =
+        bookingCoupon === RIDE_PASS_RENTAL_COUPON_CODE && bookingCouponSource === 'wheelhouse_pass';
+      if (couponCode === RIDE_PASS_RENTAL_COUPON_CODE && !bookingHasPassCoupon) {
+        throw new BadRequestException('WheelHouse Pass rental coupon is not applied to this booking');
+      }
+      if (couponCode && !bookingHasPassCoupon) {
         const couponBase = Number(booking.discountSnapshot?.subtotal ?? total);
         await this.assertCouponUsable(
           user.companyId,
@@ -245,7 +257,7 @@ export class FinanceService {
         await booking.save();
       }
       await this.syncInvoiceForBooking(booking, session);
-      if (couponCode && payment.customerId && !couponAlreadyRedeemed) {
+      if (couponCode && payment.customerId && !couponAlreadyRedeemed && !bookingHasPassCoupon) {
         const claimed = await this.bookings.updateOne(
           { _id: booking._id, couponRedeemedAt: { $exists: false } },
           { $set: { couponRedeemedAt: new Date(), couponCode } },
@@ -1862,8 +1874,48 @@ export class FinanceService {
 
   /** Returns eligibility + reason + discount + final total. Never mutates. */
   async validateCoupon(companyId: string, dto: ValidateCouponDto) {
+    const normalizedCode = String(dto.code || '').trim().toUpperCase();
+    if (normalizedCode === RIDE_PASS_RENTAL_COUPON_CODE) {
+      const amount = Number(dto.amount);
+      if (!Number.isFinite(amount) || amount < 0) {
+        return { eligible: false, reason: 'Invalid amount', discount: 0, total: amount };
+      }
+      const customerId = String(dto.customerId || '').trim();
+      if (!this.passEntitlements || !customerId) {
+        return {
+          eligible: false,
+          reason: 'WheelHouse Pass rental coupon requires a signed-in customer with an active pass',
+          discount: 0,
+          total: amount,
+        };
+      }
+      const evaluation = await this.passEntitlements
+        .evaluateRentalCoupon({
+          companyId,
+          customerId,
+          bookingSubtotalPaise: Math.round(amount * 100),
+          env: process.env,
+        })
+        .then((result) => result.evaluation)
+        .catch(() => null);
+      if (!evaluation || !evaluation.allowed) {
+        return {
+          eligible: false,
+          reason: `WheelHouse Pass rental coupon is not eligible (${evaluation?.reasonCode || 'PASS_COUPON_NOT_ELIGIBLE'})`,
+          discount: 0,
+          total: amount,
+        };
+      }
+      const discount = round2(evaluation.discountPaise / 100);
+      return {
+        eligible: true,
+        reason: 'OK',
+        discount,
+        total: round2(amount - discount),
+      };
+    }
     const d: any = await this.discounts
-      .findOne({ companyId, code: dto.code.toUpperCase(), active: true })
+      .findOne({ companyId, code: normalizedCode, active: true })
       .lean();
     if (!d) return { eligible: false, reason: 'Invalid coupon', discount: 0, total: dto.amount };
     const now = new Date();

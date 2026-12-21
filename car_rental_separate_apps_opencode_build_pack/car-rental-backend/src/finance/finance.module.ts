@@ -25,6 +25,7 @@ import { RazorpayService } from '../payments/razorpay.service';
 import { SettingsModule } from '../settings/settings.module';
 import { ApprovalsModule } from '../common/approvals/approvals.module';
 import { BookingStateModule } from '../bookings/booking-state.module';
+import { RidePassModule } from '../rides/pass/ride-pass.module';
 
 @Module({
   imports: [
@@ -49,6 +50,7 @@ import { BookingStateModule } from '../bookings/booking-state.module';
     SettingsModule,
     ApprovalsModule,
     BookingStateModule,
+    RidePassModule,
   ],
   providers: [FinanceService, ExpensesService, CounterService, RazorpayService],
   controllers: [FinanceController, ExpensesController],

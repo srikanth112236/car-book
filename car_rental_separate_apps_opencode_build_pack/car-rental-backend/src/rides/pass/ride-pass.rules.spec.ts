@@ -1,4 +1,4 @@
-import { addRidePassOneMonthIst, buildRidePassEntitlementsView, buildRidePassUsageId, deterministicRidePassPaymentId, evaluateRidePassBenefit, istMonthKey, normalizeRidePassPlanSnapshot, normalizeRidePassSubscribeInput, resolveRideIstMonthBounds, resolveRidePassPlanConfig, resolveRidePassPublicStatus } from './ride-pass.rules';
+import { addRidePassOneMonthIst, buildRidePassEntitlementsView, buildRidePassUsageId, deterministicRidePassPaymentId, evaluateRidePassBenefit, evaluateRidePassDeliveryInsuranceClaim, evaluateRidePassRentalCoupon, evaluateRidePassSurgeCap, istMonthKey, normalizeRidePassPlanSnapshot, normalizeRidePassSubscribeInput, resolveRideIstMonthBounds, resolveRidePassPlanConfig, resolveRidePassPublicStatus } from './ride-pass.rules';
 
 describe('ride pass product rules (Phase 6.1)', () => {
   it('resolves locked Rs 99 plan defaults and clamps env overrides', () => {
@@ -275,5 +275,112 @@ describe('ride pass product rules (Phase 6.1)', () => {
       paymentOrderId: 'rpp_1',
     });
     expect(() => normalizeRidePassSubscribeInput({ autoRenew: 'yes' })).toThrow();
+  });
+
+  it('evaluates rental coupon (> Rs 1,500), delivery insurance cover (<= Rs 2,000) and surge-cap hooks', () => {
+    const plan = resolveRidePassPlanConfig({});
+    const now = new Date('2026-12-21T07:00:00.000Z');
+    const pass = {
+      passId: 'ps_1',
+      status: 'active',
+      autoRenew: true,
+      periodStart: '2026-12-21T07:00:00.000Z',
+      periodEnd: '2027-01-21T07:00:00.000Z',
+    };
+
+    // Rental coupon: strictly greater than Rs 1,500 (150000 paise).
+    expect(
+      evaluateRidePassRentalCoupon({ plan, pass, usage: {}, bookingSubtotalPaise: 150000, now }),
+    ).toMatchObject({
+      allowed: false,
+      reasonCode: 'PASS_COUPON_MIN_BOOKING_NOT_MET',
+      discountPaise: 0,
+      code: 'WHEELHOUSE_PASS_RENTAL',
+      minBookingPaise: 150000,
+    });
+    expect(
+      evaluateRidePassRentalCoupon({ plan, pass, usage: {}, bookingSubtotalPaise: 150100, now }),
+    ).toMatchObject({
+      allowed: true,
+      discountPaise: 10000,
+      code: 'WHEELHOUSE_PASS_RENTAL',
+      used: 0,
+      limit: 1,
+      remaining: 1,
+      istMonthKey: '2026-12',
+    });
+    expect(
+      evaluateRidePassRentalCoupon({ plan, pass, usage: { rentalCouponsUsed: 1 }, bookingSubtotalPaise: 200000, now }),
+    ).toMatchObject({ allowed: false, reasonCode: 'PASS_LIMIT_REACHED', discountPaise: 0 });
+    expect(
+      evaluateRidePassRentalCoupon({ plan, pass: null, usage: {}, bookingSubtotalPaise: 200000, now }),
+    ).toMatchObject({ allowed: false, reasonCode: 'RIDE_PASS_NOT_ACTIVE' });
+    expect(
+      evaluateRidePassRentalCoupon({
+        plan: { ...plan, rentalCouponPaise: 0 },
+        pass,
+        usage: {},
+        bookingSubtotalPaise: 200000,
+        now,
+      }),
+    ).toMatchObject({ allowed: false, reasonCode: 'PASS_COUPON_NOT_CONFIGURED' });
+
+    // Delivery insurance hook: capped at Rs 2,000 cover, never claims live insurance.
+    expect(
+      evaluateRidePassDeliveryInsuranceClaim({ plan, pass, usage: {}, claimPaise: 250000, now }),
+    ).toMatchObject({
+      allowed: true,
+      claimPaise: 250000,
+      approvedPaise: 200000,
+      uncoveredPaise: 50000,
+      coverPaise: 200000,
+      insuranceActive: false,
+      used: 0,
+      limit: 1,
+    });
+    expect(
+      evaluateRidePassDeliveryInsuranceClaim({ plan, pass, usage: {}, claimPaise: 120000, now }),
+    ).toMatchObject({ allowed: true, approvedPaise: 120000, uncoveredPaise: 0 });
+    expect(
+      evaluateRidePassDeliveryInsuranceClaim({
+        plan,
+        pass,
+        usage: { deliveryInsuranceClaimsUsed: 1 },
+        claimPaise: 100000,
+        now,
+      }),
+    ).toMatchObject({ allowed: false, reasonCode: 'PASS_LIMIT_REACHED', approvedPaise: 0 });
+    expect(
+      evaluateRidePassDeliveryInsuranceClaim({ plan, pass: null, usage: {}, claimPaise: 100000, now }),
+    ).toMatchObject({ allowed: false, reasonCode: 'RIDE_PASS_NOT_ACTIVE' });
+    expect(() =>
+      evaluateRidePassDeliveryInsuranceClaim({ plan, pass, usage: {}, claimPaise: 0, now }),
+    ).toThrow();
+
+    // Surge cap hook: active pass caps at 1.2x; inactive until a surge engine exists.
+    expect(
+      evaluateRidePassSurgeCap({ plan, pass, requestedSurgeBps: 15000, now }),
+    ).toMatchObject({
+      passActive: true,
+      capBps: 12000,
+      requestedSurgeBps: 15000,
+      effectiveSurgeBps: 12000,
+      capped: true,
+      surgePricingActive: false,
+    });
+    expect(
+      evaluateRidePassSurgeCap({ plan, pass, requestedSurgeBps: 11000, now }),
+    ).toMatchObject({ capped: false, effectiveSurgeBps: 11000, surgePricingActive: false });
+    expect(
+      evaluateRidePassSurgeCap({ plan, pass: null, requestedSurgeBps: 15000, now }),
+    ).toMatchObject({
+      passActive: false,
+      effectiveSurgeBps: 15000,
+      capped: false,
+      surgePricingActive: false,
+    });
+    expect(() =>
+      evaluateRidePassSurgeCap({ plan, pass, requestedSurgeBps: -1, now }),
+    ).toThrow();
   });
 });

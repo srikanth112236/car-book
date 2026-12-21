@@ -62,7 +62,7 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     operationId: 'ridesPublicQuote', summary: 'All-in upfront ride quote with itemized paise breakdown and signed quote token',
     requestDto: 'RideQuoteRequestDto', responseDto: 'RideQuoteResponseDto',
     successStatus: 200, idempotency: 'none',
-    notes: 'Quote token TTL default 300s (max 600s), single-use, HMAC-verified; all money fields are integer paise.',
+    notes: 'Quote token TTL default 300s (max 600s), single-use, HMAC-verified; all money fields are integer paise. Optional customer bearer enables the active WheelHouse Pass platform-fee waiver (quote bound to that customer; entitlement consumed atomically at ride creation, fail-closed if quota/expiry changed).',
   },
   {
     method: 'GET', path: `${PUB}/track/{token}`, tag: 'rides-public', auth: 'public',
@@ -91,7 +91,7 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     operationId: 'ridesCustomerCreate', summary: 'Create a local ride from a signed quote token and start driver search',
     requestDto: 'RideCreateRequestDto', responseDto: 'RideDto',
     successStatus: 201, idempotency: 'required', featureFlag: 'RIDES_ENABLED',
-    notes: 'Revalidates quote token (single-use, TTL), zone capability, payment mode allow-list and pass entitlements.',
+    notes: 'Revalidates quote token (single-use, TTL), zone capability, payment mode allow-list and pass entitlements. Pass-waived quotes are customer-bound and consume one of the 40 monthly fee-waived rides atomically; stale quota/expiry fails closed with 422 RIDE_PASS_NOT_ACTIVE.',
   },
   {
     method: 'GET', path: CUSTOMER, tag: 'rides-customer', auth: 'customerBearer',
@@ -108,7 +108,7 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     operationId: 'ridesCustomerCancel', summary: 'Cancel my ride with policy fee/refund snapshot',
     requestDto: 'RideCancelRequestDto', responseDto: 'RideCancellationResultDto',
     successStatus: 200, idempotency: 'required',
-    notes: 'No customer fee when driver has not moved toward pickup for 3+ minutes or is moving away (GPS evidence).',
+    notes: 'No customer fee when driver has not moved toward pickup for 3+ minutes or is moving away (GPS evidence). Active WheelHouse Pass waives up to 2 fee-bearing customer cancellations per IST month (passWaiver snapshot recorded; third+ charged normally).',
   },
   {
     method: 'POST', path: `${CUSTOMER}/{id}/rate`, tag: 'rides-customer', auth: 'customerBearer',

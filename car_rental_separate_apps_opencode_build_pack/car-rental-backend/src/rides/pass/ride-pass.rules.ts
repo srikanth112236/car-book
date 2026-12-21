@@ -52,6 +52,15 @@ export const RIDE_PASS_IST_OFFSET_MINUTES = 330;
 export const RIDE_PASS_DISCLOSURE =
   'WheelHouse Pass: monthly plan (default Rs 99/month) with 40 platform-fee-waived rides/IST month, 2 free cancellations/IST month, rental coupon, delivery insurance cover hook and surge cap; entitlement/usage is server-enforced per IST calendar month. Auto-renew never charges silently: renewal requires a verified gateway payment.';
 
+/** Reserved coupon code for the monthly pass rental coupon (> Rs 1,500 booking). */
+export const RIDE_PASS_RENTAL_COUPON_CODE = 'WHEELHOUSE_PASS_RENTAL';
+
+export const RIDE_PASS_DELIVERY_INSURANCE_HOOK_DISCLOSURE =
+  'WheelHouse Pass delivery-insurance cover hook: up to the configured cover (default Rs 2,000) per IST month; actual delivery insurance activation remains pending legal/insurer sign-off (D8), so this hook records only pass entitlement usage and never claims live coverage.';
+
+export const RIDE_PASS_SURGE_CAP_HOOK_DISCLOSURE =
+  'WheelHouse Pass surge-cap hook: caps any future surge multiplier at the configured bps (default 1.2x); launch has no surge pricing, so the hook is inactive until a surge engine exists.';
+
 export const RIDE_PASS_PLAN_ENV = {
   planId: 'RIDE_PASS_PLAN_ID',
   pricePaise: 'RIDE_PASS_PRICE_PAISE',
@@ -147,9 +156,12 @@ export interface RidePassEntitlementsView {
     rentalCoupon: RidePassBenefitBenefitView & {
       discountPaise: number;
       minBookingPaise: number;
+      code: string;
     };
     deliveryInsurance: RidePassBenefitBenefitView & {
       coverPaise: number;
+      insuranceActive: false;
+      disclosure: string;
     };
     surgeCap: {
       bps: number;
@@ -508,10 +520,13 @@ export function buildRidePassEntitlementsView(input: {
         ...rental,
         discountPaise: plan.rentalCouponPaise,
         minBookingPaise: plan.rentalCouponMinBookingPaise,
+        code: RIDE_PASS_RENTAL_COUPON_CODE,
       },
       deliveryInsurance: {
         ...insurance,
         coverPaise: plan.deliveryInsuranceCoverPaise,
+        insuranceActive: false as const,
+        disclosure: RIDE_PASS_DELIVERY_INSURANCE_HOOK_DISCLOSURE,
       },
       surgeCap: {
         bps: plan.surgeCapBps,
@@ -602,6 +617,267 @@ export function evaluateRidePassBenefit(input: {
     status: state.status,
     ...(input.pass?.passId ? { passId: String(input.pass.passId) } : {}),
     istMonthKey: month.monthKey,
+  };
+}
+
+export type RidePassBenefitHookReasonCode =
+  | 'RIDE_PASS_NOT_ACTIVE'
+  | 'PASS_LIMIT_REACHED'
+  | 'PASS_COUPON_MIN_BOOKING_NOT_MET'
+  | 'PASS_COUPON_NOT_CONFIGURED'
+  | 'PASS_INSURANCE_COVER_NOT_CONFIGURED';
+
+export interface RidePassRentalCouponEvaluation {
+  metric: 'rental_coupon';
+  code: typeof RIDE_PASS_RENTAL_COUPON_CODE;
+  allowed: boolean;
+  reasonCode?: RidePassBenefitHookReasonCode;
+  discountPaise: number;
+  bookingSubtotalPaise: number;
+  minBookingPaise: number;
+  used: number;
+  limit: number;
+  remaining: number;
+  active: boolean;
+  status: RidePassPublicStatus;
+  passId?: string;
+  istMonthKey: string;
+  planId: string;
+}
+
+function assertNonNegativePaise(value: unknown, label: string): number {
+  const num = Number(value);
+  if (!Number.isSafeInteger(num) || num < 0) {
+    throw new BadRequestException({
+      code: 'RIDE_PASS_NOT_ACTIVE',
+      message: `${label} must be a non-negative integer paise amount`,
+    });
+  }
+  return num;
+}
+
+/**
+ * Evaluate the monthly pass rental coupon for a rental booking subtotal.
+ * The booking must be strictly greater than `rentalCouponMinBookingPaise`
+ * (default Rs 1,500 = 150000 paise) and the customer must have an active
+ * pass with unused monthly rental-coupon quota. Read-only; `consumeRentalCoupon`
+ * in the entitlement service records the idempotent usage increment.
+ */
+export function evaluateRidePassRentalCoupon(input: {
+  plan: RidePassPlanConfig;
+  pass?: Record<string, any> | null;
+  usage?: unknown;
+  bookingSubtotalPaise: number;
+  now?: Date | string;
+}): RidePassRentalCouponEvaluation {
+  const now = asValidDate(input.now) ?? new Date();
+  const state = resolveRidePassPublicStatus(input.pass, now);
+  const month = resolveRideIstMonthBounds(now);
+  const usage = normalizeRidePassUsageCounters(input.usage);
+  const used = usage.rentalCouponsUsed;
+  const limit = Math.max(0, Math.trunc(Number(input.plan.rentalCouponsPerMonth) || 0));
+  const remaining = Math.max(0, limit - used);
+  const minBookingPaise = Math.max(
+    0,
+    Math.trunc(Number(input.plan.rentalCouponMinBookingPaise) || 0),
+  );
+  const couponPaise = Math.max(0, Math.trunc(Number(input.plan.rentalCouponPaise) || 0));
+  const bookingSubtotalPaise = assertNonNegativePaise(
+    input.bookingSubtotalPaise,
+    'bookingSubtotalPaise',
+  );
+  const base = {
+    metric: 'rental_coupon' as const,
+    code: RIDE_PASS_RENTAL_COUPON_CODE as typeof RIDE_PASS_RENTAL_COUPON_CODE,
+    bookingSubtotalPaise,
+    minBookingPaise,
+    used,
+    limit,
+    remaining,
+    active: state.active,
+    status: state.status,
+    ...(input.pass?.passId ? { passId: String(input.pass.passId) } : {}),
+    istMonthKey: month.monthKey,
+    planId: input.plan.planId,
+  };
+  if (!state.active) {
+    return { ...base, allowed: false, reasonCode: 'RIDE_PASS_NOT_ACTIVE', discountPaise: 0 };
+  }
+  if (bookingSubtotalPaise <= minBookingPaise) {
+    return {
+      ...base,
+      allowed: false,
+      reasonCode: 'PASS_COUPON_MIN_BOOKING_NOT_MET',
+      discountPaise: 0,
+    };
+  }
+  if (used >= limit) {
+    return { ...base, allowed: false, reasonCode: 'PASS_LIMIT_REACHED', discountPaise: 0 };
+  }
+  if (couponPaise <= 0) {
+    return { ...base, allowed: false, reasonCode: 'PASS_COUPON_NOT_CONFIGURED', discountPaise: 0 };
+  }
+  return {
+    ...base,
+    allowed: true,
+    discountPaise: Math.min(couponPaise, bookingSubtotalPaise),
+  };
+}
+
+export interface RidePassDeliveryInsuranceEvaluation {
+  metric: 'delivery_insurance_claim';
+  allowed: boolean;
+  reasonCode?: RidePassBenefitHookReasonCode;
+  claimPaise: number;
+  approvedPaise: number;
+  uncoveredPaise: number;
+  coverPaise: number;
+  used: number;
+  limit: number;
+  remaining: number;
+  active: boolean;
+  status: RidePassPublicStatus;
+  passId?: string;
+  istMonthKey: string;
+  planId: string;
+  insuranceActive: false;
+  disclosure: string;
+}
+
+/**
+ * Evaluate the delivery-insurance cover hook up to the configured cover
+ * (default 200000 paise = Rs 2,000) per IST month. The hook never claims live
+ * insurance: actual delivery insurance activation stays pending D8 sign-off.
+ */
+export function evaluateRidePassDeliveryInsuranceClaim(input: {
+  plan: RidePassPlanConfig;
+  pass?: Record<string, any> | null;
+  usage?: unknown;
+  claimPaise: number;
+  now?: Date | string;
+}): RidePassDeliveryInsuranceEvaluation {
+  const now = asValidDate(input.now) ?? new Date();
+  const state = resolveRidePassPublicStatus(input.pass, now);
+  const month = resolveRideIstMonthBounds(now);
+  const usage = normalizeRidePassUsageCounters(input.usage);
+  const used = usage.deliveryInsuranceClaimsUsed;
+  const limit = Math.max(
+    0,
+    Math.trunc(Number(input.plan.deliveryInsuranceClaimsPerMonth) || 0),
+  );
+  const remaining = Math.max(0, limit - used);
+  const coverPaise = Math.max(
+    0,
+    Math.trunc(Number(input.plan.deliveryInsuranceCoverPaise) || 0),
+  );
+  const claimPaise = assertNonNegativePaise(input.claimPaise, 'claimPaise');
+  if (claimPaise <= 0) {
+    throw new BadRequestException({
+      code: 'RIDE_PASS_NOT_ACTIVE',
+      message: 'claimPaise must be a positive integer paise amount',
+    });
+  }
+  const base = {
+    metric: 'delivery_insurance_claim' as const,
+    claimPaise,
+    coverPaise,
+    used,
+    limit,
+    remaining,
+    active: state.active,
+    status: state.status,
+    ...(input.pass?.passId ? { passId: String(input.pass.passId) } : {}),
+    istMonthKey: month.monthKey,
+    planId: input.plan.planId,
+    insuranceActive: false as const,
+    disclosure: RIDE_PASS_DELIVERY_INSURANCE_HOOK_DISCLOSURE,
+  };
+  if (!state.active) {
+    return {
+      ...base,
+      allowed: false,
+      reasonCode: 'RIDE_PASS_NOT_ACTIVE',
+      approvedPaise: 0,
+      uncoveredPaise: 0,
+    };
+  }
+  if (used >= limit) {
+    return {
+      ...base,
+      allowed: false,
+      reasonCode: 'PASS_LIMIT_REACHED',
+      approvedPaise: 0,
+      uncoveredPaise: 0,
+    };
+  }
+  if (coverPaise <= 0) {
+    return {
+      ...base,
+      allowed: false,
+      reasonCode: 'PASS_INSURANCE_COVER_NOT_CONFIGURED',
+      approvedPaise: 0,
+      uncoveredPaise: 0,
+    };
+  }
+  const approvedPaise = Math.min(claimPaise, coverPaise);
+  return {
+    ...base,
+    allowed: true,
+    approvedPaise,
+    uncoveredPaise: claimPaise - approvedPaise,
+  };
+}
+
+export interface RidePassSurgeCapEvaluation {
+  metric: 'surge_cap';
+  passActive: boolean;
+  status: RidePassPublicStatus;
+  passId?: string;
+  planId: string;
+  istMonthKey: string;
+  capBps: number;
+  requestedSurgeBps: number;
+  effectiveSurgeBps: number;
+  capped: boolean;
+  surgePricingActive: false;
+}
+
+/**
+ * Surge-cap hook: when a pass is active, any future surge multiplier above
+ * `surgeCapBps` (default 12000 bps = 1.2x) is capped to the plan value. Launch
+ * has no surge pricing yet, so `surgePricingActive` is always false and the
+ * fare engine is unchanged until a surge engine exists.
+ */
+export function evaluateRidePassSurgeCap(input: {
+  plan: RidePassPlanConfig;
+  pass?: Record<string, any> | null;
+  requestedSurgeBps: number;
+  now?: Date | string;
+}): RidePassSurgeCapEvaluation {
+  const requested = Number(input.requestedSurgeBps);
+  if (!Number.isSafeInteger(requested) || requested < 0 || requested > 100_000) {
+    throw new BadRequestException({
+      code: 'RIDE_PASS_NOT_ACTIVE',
+      message: 'requestedSurgeBps must be an integer between 0 and 100000',
+    });
+  }
+  const now = asValidDate(input.now) ?? new Date();
+  const state = resolveRidePassPublicStatus(input.pass, now);
+  const month = resolveRideIstMonthBounds(now);
+  const capBps = Math.max(10_000, Math.trunc(Number(input.plan.surgeCapBps) || 10_000));
+  const capped = state.active && requested > capBps;
+  return {
+    metric: 'surge_cap',
+    passActive: state.active,
+    status: state.status,
+    ...(input.pass?.passId ? { passId: String(input.pass.passId) } : {}),
+    planId: input.plan.planId,
+    istMonthKey: month.monthKey,
+    capBps,
+    requestedSurgeBps: requested,
+    effectiveSurgeBps: capped ? capBps : requested,
+    capped,
+    surgePricingActive: false,
   };
 }
 

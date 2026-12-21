@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -19,6 +20,9 @@ import { RideRateCard, RideRateCardDocument } from '../ratecards/schemas/ride-ra
 import { RideZonesService } from '../zones/ride-zones.service';
 import { isRideZoneResolutionFailure } from '../zones/ride-zone.rules';
 import { assertRideZonePaymentModeAllowedForCreate } from '../finance/ride-launch-gating.rules';
+import { RIDES_FEATURE_FLAGS } from '../contracts/ride-domain';
+import { isRideFeatureEnabled } from '../security/rides-feature-flags';
+import { RidePassEntitlementService } from '../pass/ride-pass-entitlement.service';
 import { DeliveryDistanceService } from '../../delivery/address/delivery-distance.service';
 import { RideQuote, RideQuoteDocument } from './schemas/ride-quote.schema';
 import {
@@ -40,6 +44,12 @@ export interface CreateRideQuoteOptions {
   passApplied?: boolean;
   platformFeeWaived?: boolean;
   createdBy?: string;
+  /**
+   * Verified customer principal when a customer bearer accompanies the quote
+   * request (Phase 6.2). Only same-company customers are evaluated for the
+   * active pass platform-fee waiver; the quote is bound to the customer id.
+   */
+  customer?: { companyId: string; customerId: string };
 }
 
 export interface RideQuoteVerifyOptions {
@@ -55,6 +65,7 @@ export interface ConsumeRideQuoteOptions extends RideQuoteVerifyOptions {
 export interface VerifiedRideQuote {
   quoteId: string;
   companyId: string;
+  customerId?: string;
   zoneId: string;
   cityTier?: string;
   vehicleClass: string;
@@ -118,6 +129,7 @@ export class RideQuotesService {
     @InjectModel(RideRateCard.name) private readonly rateCards: Model<RideRateCardDocument>,
     private readonly zones: RideZonesService,
     private readonly distance: DeliveryDistanceService,
+    @Optional() private readonly passes?: RidePassEntitlementService,
   ) {}
 
   private newQuoteId(now: Date): string {
@@ -283,8 +295,29 @@ export class RideQuotesService {
       });
     }
     const rateCardSnapshot = this.snapshotRateCard(card);
-    const platformFeeWaived = options.platformFeeWaived === true;
-    const passApplied = options.passApplied === true || platformFeeWaived;
+    let platformFeeWaived = options.platformFeeWaived === true;
+    let passApplied = options.passApplied === true || platformFeeWaived;
+    let quoteCustomerId: string | undefined;
+    if (options.customer && String(options.customer.companyId) === String(companyId)) {
+      if (passApplied) quoteCustomerId = String(options.customer.customerId);
+      // Phase 6.2: evaluate the active pass fee-waiver quota at quote time.
+      // The entitlement is consumed atomically at ride creation (the quote is
+      // only an estimate); create fails closed if the quota was used/expired.
+      if (this.passes && isRideFeatureEnabled(RIDES_FEATURE_FLAGS.pass, env)) {
+        const benefit = await this.passes.evaluateBenefit({
+          companyId,
+          customerId: options.customer.customerId,
+          metric: 'fee_waived_ride',
+          now,
+          env,
+        });
+        if (benefit.evaluation.allowed) {
+          passApplied = true;
+          platformFeeWaived = true;
+          quoteCustomerId = String(options.customer.customerId);
+        }
+      }
+    }
     const calculation = calculateRideFare({
       rateCard: rateCardSnapshot as any,
       roadKm: distanceKm,
@@ -304,6 +337,7 @@ export class RideQuotesService {
       v: 1,
       quoteId,
       companyId,
+      ...(quoteCustomerId ? { customerId: quoteCustomerId } : {}),
       zoneId,
       vehicleClass,
       ...(paymentMode ? { paymentMode } : {}),
@@ -324,6 +358,7 @@ export class RideQuotesService {
       quoteId,
       tokenHash,
       companyId,
+      ...(quoteCustomerId ? { customerId: quoteCustomerId } : {}),
       zoneId,
       cityTier: zone.tier,
       vehicleClass,
@@ -372,6 +407,7 @@ export class RideQuotesService {
     return {
       quoteId: record.quoteId,
       companyId: record.companyId,
+      ...(record.customerId ? { customerId: String(record.customerId) } : {}),
       zoneId: record.zoneId,
       ...(record.cityTier ? { cityTier: record.cityTier } : {}),
       vehicleClass: record.vehicleClass,
@@ -415,6 +451,7 @@ export class RideQuotesService {
     if (a.length !== b.length || !timingSafeEqual(a, b)) throw invalidQuote();
     const mismatch =
       String(record.companyId) !== String(payload.companyId) ||
+      String(record.customerId || '') !== String(payload.customerId || '') ||
       String(record.zoneId) !== String(payload.zoneId) ||
       String(record.vehicleClass) !== String(payload.vehicleClass) ||
       String(record.rateCardId) !== String(payload.rateCardId) ||

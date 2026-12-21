@@ -16,11 +16,13 @@ import type { RideCustomerPrincipal } from '../security/ride-customer-auth';
 import type { RideRiderPrincipal } from '../security/ride-rider-auth';
 import { planRideTransition } from './ride-state';
 import {
+  applyRidePassFreeCancellation,
   buildRideCancellationSnapshot,
   evaluateRideCancellation,
   type RideCancellationActor,
   type RideDriverMovementEvidence,
 } from './ride-cancel.rules';
+import { RidePassEntitlementService } from '../pass/ride-pass-entitlement.service';
 import { buildRideDriverMovementEvidence } from './ride-charge-evidence.rules';
 import { RideRefundService } from '../finance/ride-refund.service';
 import { RideSettlementTransferService } from '../finance/ride-settlement-transfer.service';
@@ -90,6 +92,7 @@ export class RideCancelService {
     @Optional() private readonly refunds?: RideRefundService,
     @Optional() private readonly gateway?: RidesPaymentProviderService,
     @Optional() private readonly settlement?: RideSettlementTransferService,
+    @Optional() private readonly passes?: RidePassEntitlementService,
   ) {}
 
   async cancelByCustomer(
@@ -303,7 +306,7 @@ export class RideCancelService {
         ? { lat: Number(dto?.lat), lng: Number(dto?.lng) }
         : null;
 
-    const evaluation = evaluateRideCancellation({
+    let evaluation = evaluateRideCancellation({
       ride,
       cancelledBy,
       now,
@@ -312,14 +315,61 @@ export class RideCancelService {
       driverMovement: movementEvidence as any,
       ...(requestLocation ? { requestLocation } : {}),
     });
+    const amountPaidPaise = Math.max(0, Math.trunc(Number(ride.amountPaidPaise) || 0));
+    // Phase 6.2: customer cancellation fees can be waived by an active pass
+    // (2 zero-penalty cancellations per IST calendar month). Only consume the
+    // benefit when a fee would otherwise be charged; the ride id makes the
+    // consumption idempotent across retries.
+    let passCancellationWaiver: Record<string, any> | undefined;
+    if (
+      cancelledBy === 'customer' &&
+      evaluation.feePaise > 0 &&
+      !evaluation.waived &&
+      this.passes &&
+      String(ride.customerId || '').trim()
+    ) {
+      const consumed = await this.passes.consumeBenefit({
+        companyId,
+        customerId: String(ride.customerId),
+        metric: 'free_cancellation',
+        referenceId: String(ride.rideId),
+        now,
+        env,
+        actorId,
+      });
+      if (consumed.allowed) {
+        evaluation = applyRidePassFreeCancellation(evaluation, { amountPaidPaise });
+        passCancellationWaiver = {
+          metric: 'free_cancellation',
+          applied: true,
+          replayed: consumed.replayed,
+          ...(consumed.evaluation?.passId ? { passId: consumed.evaluation.passId } : {}),
+          istMonthKey: consumed.evaluation?.istMonthKey,
+          used: consumed.usage?.freeCancellationsUsed,
+          limit: consumed.evaluation?.limit,
+          appliedAt: now.toISOString(),
+        };
+      } else if (consumed.evaluation?.active === true) {
+        passCancellationWaiver = {
+          metric: 'free_cancellation',
+          applied: false,
+          reasonCode: consumed.reasonCode,
+          ...(consumed.evaluation?.passId ? { passId: consumed.evaluation.passId } : {}),
+          istMonthKey: consumed.evaluation?.istMonthKey,
+          used: consumed.usage?.freeCancellationsUsed,
+          limit: consumed.evaluation?.limit,
+          evaluatedAt: now.toISOString(),
+        };
+      }
+    }
     const snapshot = buildRideCancellationSnapshot(evaluation, {
       reasonCode,
       ...(note ? { note } : {}),
       actorId,
       now,
     });
+    if (passCancellationWaiver) snapshot.passWaiver = passCancellationWaiver;
 
-    const amountPaidPaise = Math.max(0, Math.trunc(Number(ride.amountPaidPaise) || 0));
     const totalChargePaise = Math.max(
       0,
       Math.trunc(
@@ -558,6 +608,7 @@ export class RideCancelService {
             driverCompensationPaise: evaluation.driverCompensationPaise,
             waived: evaluation.waived,
             ...(evaluation.waiverReason ? { waiverReason: evaluation.waiverReason } : {}),
+            ...(passCancellationWaiver ? { passWaiver: passCancellationWaiver } : {}),
             chargeBreakdown: evaluation.chargeBreakdown,
             ...(evaluation.evidence?.driverMovement
               ? {

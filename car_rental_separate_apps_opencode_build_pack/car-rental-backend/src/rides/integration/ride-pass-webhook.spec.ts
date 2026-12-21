@@ -363,4 +363,106 @@ describe('rides pass purchase/renew/refund webhook sandbox integration (Phase 6.
     });
     expect(status.pendingPayment).toBeUndefined();
   });
+
+  it('revokes an active pass and blocks entitlements on a verified chargeback payment webhook (replay-safe)', async () => {
+    const h = setup();
+    const subscribed = await h.passService.subscribe(CUSTOMER, { autoRenew: true }, { now: NOW, env: ENV });
+    const pending = subscribed.pendingPayment!;
+    const passId = pending.passId;
+    const orderId = pending.providerOrderId;
+    const timestamp = String(Math.floor(NOW.getTime() / 1000));
+    const captureBody = JSON.stringify({
+      event: 'payment.captured',
+      id: 'evt_pass_cb_capture',
+      companyId: 'comp_a',
+      passId,
+      customerId: 'cust_1',
+      planId: 'wheelhouse_pass_monthly',
+      providerOrderId: orderId,
+      providerPaymentId: 'pay_pass_cb_1',
+      amountPaise: 9900,
+      currency: 'INR',
+    });
+    await h.webhookService.ingest(
+      {
+        rawBody: captureBody,
+        ridesSignature: signRides(captureBody, timestamp),
+        timestamp,
+        env: ENV,
+        now: NOW,
+      },
+      { process: false },
+    );
+    expect(await h.webhookService.drain({ env: ENV, now: NOW })).toMatchObject({
+      processed: 1,
+      dead: 0,
+    });
+    expect(h.passes.rows[0]).toMatchObject({ status: 'active', isActive: true });
+
+    const chargebackAt = new Date(NOW.getTime() + 5000);
+    const chargebackTs = String(Math.floor(chargebackAt.getTime() / 1000));
+    const chargebackBody = JSON.stringify({
+      event: 'chargeback.created',
+      id: 'evt_pass_chargeback_1',
+      companyId: 'comp_a',
+      passId,
+      customerId: 'cust_1',
+      planId: 'wheelhouse_pass_monthly',
+      providerOrderId: orderId,
+      providerPaymentId: 'pay_pass_cb_1',
+      refundId: 'rfnd_chargeback_1',
+      amountPaise: 9900,
+      currency: 'INR',
+      payload: { payment: { entity: { status: 'chargeback_accepted' } } },
+    });
+    await h.webhookService.ingest(
+      {
+        rawBody: chargebackBody,
+        ridesSignature: signRides(chargebackBody, chargebackTs),
+        timestamp: chargebackTs,
+        env: ENV,
+        now: chargebackAt,
+      },
+      { process: false },
+    );
+    expect(await h.webhookService.drain({ env: ENV, now: chargebackAt })).toMatchObject({
+      processed: 1,
+      ignored: 0,
+      dead: 0,
+    });
+    expect(h.passes.rows[0]).toMatchObject({
+      status: 'refunded',
+      isActive: false,
+      autoRenew: false,
+      refundId: 'rfnd_chargeback_1',
+      refundStatus: 'chargeback_accepted',
+      refundedPaise: 9900,
+      receipts: [expect.objectContaining({ status: 'refunded' })],
+    });
+    // Chargeback revokes entitlement immediately.
+    const blocked = await h.entitlements.consumeBenefit({
+      companyId: 'comp_a',
+      customerId: 'cust_1',
+      metric: 'fee_waived_ride',
+      referenceId: 'rd_after_chargeback',
+      now: chargebackAt,
+      env: ENV,
+    });
+    expect(blocked).toMatchObject({ allowed: false, reasonCode: 'RIDE_PASS_NOT_ACTIVE' });
+
+    // Duplicate delivery of the same chargeback event id is deduped with no mutation.
+    const duplicate = await h.webhookService.ingest(
+      {
+        rawBody: chargebackBody,
+        ridesSignature: signRides(chargebackBody, chargebackTs),
+        timestamp: chargebackTs,
+        env: ENV,
+        now: chargebackAt,
+      },
+      { process: false },
+    );
+    expect(duplicate).toMatchObject({ received: true, duplicate: true, eventId: 'evt_pass_chargeback_1' });
+    expect(await h.webhookService.drain({ env: ENV, now: chargebackAt })).toMatchObject({ processed: 0 });
+    expect(h.passes.rows[0].receipts).toHaveLength(1);
+  });
 });

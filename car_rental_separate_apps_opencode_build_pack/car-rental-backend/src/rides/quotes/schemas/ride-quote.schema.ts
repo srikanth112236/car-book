@@ -16,6 +16,8 @@ export class RideQuote {
   @Prop({ required: true }) quoteId: string;
   @Prop({ required: true }) tokenHash: string;
   @Prop({ required: true }) companyId: string;
+  /** Set when the quote is bound to a pass-entitled customer (Phase 6.2). */
+  @Prop() customerId?: string;
   @Prop({ required: true }) zoneId: string;
   @Prop() cityTier?: string;
   @Prop({ required: true, enum: RIDE_VEHICLE_CLASSES }) vehicleClass: string;

@@ -38,6 +38,7 @@ import { RateCardService } from './rate-card.service';
 import { BookingTemplateService } from './booking-templates.service';
 import { RateCardController } from './rate-card.controller';
 import { CatalogModule } from '../catalog/catalog.module';
+import { RidePassModule } from '../rides/pass/ride-pass.module';
 
 @Module({
   imports: [
@@ -70,6 +71,7 @@ import { CatalogModule } from '../catalog/catalog.module';
     UploadsModule,
     BookingStateModule,
     CatalogModule,
+    RidePassModule,
   ],
   providers: [BookingsService, PricingService, CounterService, RateCardService, BookingTemplateService, WaitlistService, RecurringBookingService],
   controllers: [BookingsController, RateCardController],

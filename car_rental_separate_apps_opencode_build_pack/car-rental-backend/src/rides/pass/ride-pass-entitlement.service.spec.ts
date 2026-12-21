@@ -384,4 +384,150 @@ describe('RidePassEntitlementService (Phase 6.1)', () => {
       benefits: { feeWaivedRides: { eligible: false } },
     });
   });
+
+  it('enforces rental coupon > Rs 1,500 and delivery insurance <= Rs 2,000 hooks with replay-safe consumption', async () => {
+    const h = setup();
+    // No active pass -> both hooks blocked.
+    const noPassRental = await h.service.consumeRentalCoupon({
+      companyId: 'comp_a',
+      customerId: 'cust_1',
+      bookingSubtotalPaise: 200000,
+      referenceId: 'quote_1',
+      now: NOW,
+    });
+    expect(noPassRental).toMatchObject({ allowed: false, reasonCode: 'RIDE_PASS_NOT_ACTIVE' });
+    seedPass(h);
+
+    // Below threshold (Rs 1,500 exactly is not > Rs 1,500).
+    const belowMin = await h.service.consumeRentalCoupon({
+      companyId: 'comp_a',
+      customerId: 'cust_1',
+      bookingSubtotalPaise: 150000,
+      referenceId: 'quote_below',
+      now: NOW,
+    });
+    expect(belowMin).toMatchObject({
+      allowed: false,
+      applied: false,
+      reasonCode: 'PASS_COUPON_MIN_BOOKING_NOT_MET',
+    });
+
+    // Eligible booking consumes once, Rs 100 off.
+    const rental = await h.service.consumeRentalCoupon({
+      companyId: 'comp_a',
+      customerId: 'cust_1',
+      bookingSubtotalPaise: 200000,
+      referenceId: 'quote_1',
+      now: NOW,
+    });
+    expect(rental).toMatchObject({
+      allowed: true,
+      applied: true,
+      replayed: false,
+      evaluation: {
+        discountPaise: 10000,
+        used: 1,
+        limit: 1,
+        remaining: 0,
+        code: 'WHEELHOUSE_PASS_RENTAL',
+      },
+      usage: { rentalCouponsUsed: 1 },
+    });
+    // Replay of the same booking reference stays allowed at the limit.
+    const rentalReplay = await h.service.consumeRentalCoupon({
+      companyId: 'comp_a',
+      customerId: 'cust_1',
+      bookingSubtotalPaise: 200000,
+      referenceId: 'quote_1',
+      now: NOW,
+    });
+    expect(rentalReplay).toMatchObject({
+      allowed: true,
+      applied: false,
+      replayed: true,
+      evaluation: { discountPaise: 10000 },
+    });
+    expect(h.usages.rows[0].rentalCouponsUsed).toBe(1);
+    // A second rental in the same IST month hits the limit.
+    const rentalSecond = await h.service.consumeRentalCoupon({
+      companyId: 'comp_a',
+      customerId: 'cust_1',
+      bookingSubtotalPaise: 200000,
+      referenceId: 'quote_2',
+      now: NOW,
+    });
+    expect(rentalSecond).toMatchObject({ allowed: false, reasonCode: 'PASS_LIMIT_REACHED' });
+
+    // Delivery insurance hook caps approval at Rs 2,000 and records one claim.
+    const insurance = await h.service.consumeDeliveryInsuranceClaim({
+      companyId: 'comp_a',
+      customerId: 'cust_1',
+      claimPaise: 250000,
+      referenceId: 'delivery_claim_1',
+      now: NOW,
+    });
+    expect(insurance).toMatchObject({
+      allowed: true,
+      applied: true,
+      replayed: false,
+      evaluation: {
+        approvedPaise: 200000,
+        uncoveredPaise: 50000,
+        coverPaise: 200000,
+        insuranceActive: false,
+        used: 1,
+        limit: 1,
+        remaining: 0,
+      },
+      usage: { deliveryInsuranceClaimsUsed: 1 },
+    });
+    const insuranceReplay = await h.service.consumeDeliveryInsuranceClaim({
+      companyId: 'comp_a',
+      customerId: 'cust_1',
+      claimPaise: 250000,
+      referenceId: 'delivery_claim_1',
+      now: NOW,
+    });
+    expect(insuranceReplay).toMatchObject({
+      allowed: true,
+      applied: false,
+      replayed: true,
+      evaluation: { approvedPaise: 200000, uncoveredPaise: 50000 },
+    });
+    const insuranceSecond = await h.service.consumeDeliveryInsuranceClaim({
+      companyId: 'comp_a',
+      customerId: 'cust_1',
+      claimPaise: 100000,
+      referenceId: 'delivery_claim_2',
+      now: NOW,
+    });
+    expect(insuranceSecond).toMatchObject({ allowed: false, reasonCode: 'PASS_LIMIT_REACHED' });
+
+    // Surge cap hook: active pass caps > 1.2x, never reports live surge pricing.
+    const surge = await h.service.evaluateSurgeCap({
+      companyId: 'comp_a',
+      customerId: 'cust_1',
+      requestedSurgeBps: 15000,
+      now: NOW,
+    });
+    expect(surge.evaluation).toMatchObject({
+      passActive: true,
+      effectiveSurgeBps: 12000,
+      capped: true,
+      surgePricingActive: false,
+    });
+    // Next IST month gets fresh coupons/claims.
+    const nextMonthRental = await h.service.consumeRentalCoupon({
+      companyId: 'comp_a',
+      customerId: 'cust_1',
+      bookingSubtotalPaise: 160000,
+      referenceId: 'quote_jan_1',
+      now: NEXT_MONTH,
+    });
+    expect(nextMonthRental).toMatchObject({
+      allowed: true,
+      applied: true,
+      evaluation: { istMonthKey: '2027-01', used: 1 },
+    });
+  });
 });
