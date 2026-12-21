@@ -16,6 +16,8 @@ import { RideSettlementTransferSchema } from '../finance/schemas/ride-settlement
 import { RideSettlementProviderEntrySchema } from '../finance/schemas/ride-settlement-provider-entry.schema';
 import { RideSettlementBankCreditSchema } from '../finance/schemas/ride-settlement-bank-credit.schema';
 import { RideManualPayoutBatchSchema } from '../finance/schemas/ride-manual-payout-batch.schema';
+import { CustomerPassSchema } from '../pass/schemas/customer-pass.schema';
+import { CustomerPassUsageSchema } from '../pass/schemas/customer-pass-usage.schema';
 import { buildRideCollectionSpecs } from '../schemas/rides-index-manifest';
 import { RideZoneSchema } from './schemas/ride-zone.schema';
 
@@ -126,5 +128,13 @@ describe('rides mongoose schema index sync with manifest (Phase 1.1)', () => {
 
   it('RideManualPayoutBatch schema uses collection settlement_manual_payout_batches with manifest indexes (Phase 5.6)', () => {
     assertSchemaMatchesManifest(RideManualPayoutBatchSchema, 'settlement_manual_payout_batches');
+  });
+
+  it('CustomerPass schema uses collection customer_passes with manifest indexes (Phase 6.1)', () => {
+    assertSchemaMatchesManifest(CustomerPassSchema, 'customer_passes');
+  });
+
+  it('CustomerPassUsage schema uses collection customer_pass_usages with manifest indexes (Phase 6.1)', () => {
+    assertSchemaMatchesManifest(CustomerPassUsageSchema, 'customer_pass_usages');
   });
 });

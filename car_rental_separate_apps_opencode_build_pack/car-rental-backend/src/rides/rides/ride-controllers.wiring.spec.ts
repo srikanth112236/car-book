@@ -14,6 +14,8 @@ import { RideDisputesModule } from '../disputes/ride-disputes.module';
 import { RideLedgerAdminController } from '../finance/ride-ledger-admin.controller';
 import { RideLinkedAccountAdminController } from '../finance/ride-linked-account.admin.controller';
 import { RideSettlementAdminController } from '../finance/ride-settlement.admin.controller';
+import { RidePassController } from '../pass/ride-pass.controller';
+import { RidePassModule } from '../pass/ride-pass.module';
 import { RideWebhookController } from '../webhooks/ride-webhook.controller';
 import { RideWebhooksModule } from '../webhooks/ride-webhooks.module';
 import { RideCustomerBearerGuard } from '../security/ride-customer-auth';
@@ -41,6 +43,28 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RideCustomerController.prototype.getPaymentStatus).toBe('function');
     expect(typeof RideCustomerController.prototype.getReceipt).toBe('function');
     expect(typeof RideCustomerController.prototype.openDispute).toBe('function');
+  });
+
+  it('wires customer WheelHouse Pass controller with customer bearer guard and pass flag on subscribe (Phase 6.1)', () => {
+    expect(Reflect.getMetadata(PATH_METADATA, RidePassController)).toBe('portal/pass');
+    expect(Reflect.getMetadata(RIDE_FEATURE_FLAG_KEY, RidePassController)).toBe(
+      RIDES_FEATURE_FLAGS.ridesEnabled,
+    );
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, RidePassController)).toBe(true);
+    expect(Reflect.getMetadata('__guards__', RidePassController)).toEqual([
+      expect.any(Function),
+      RideCustomerBearerGuard,
+    ]);
+    expect(Reflect.getMetadata(RIDE_FEATURE_FLAG_KEY, RidePassController.prototype.subscribe)).toBe(
+      RIDES_FEATURE_FLAGS.pass,
+    );
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, RidePassController.prototype.subscribe)).toBe(201);
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, RidePassController.prototype.cancel)).toBe(200);
+    expect(typeof RidePassController.prototype.get).toBe('function');
+    expect(typeof RidePassController.prototype.receipts).toBe('function');
+    expect(typeof RidePassController.prototype.subscribe).toBe('function');
+    expect(typeof RidePassController.prototype.cancel).toBe('function');
+    expect(RidePassModule).toBeDefined();
   });
 
   it('wires rider ride-mode controller to contract path, public + rider bearer guard and rides flag', () => {

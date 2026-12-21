@@ -26,6 +26,7 @@ const EXPECTED_COLLECTIONS = [
   'ride_daily_counters',
   'rider_compliance_states',
   'customer_passes',
+  'customer_pass_usages',
   'settlement_transfers',
   'settlement_provider_report_entries',
   'settlement_bank_credits',
@@ -52,6 +53,7 @@ describe('local rides data/index migration manifest (Phase 0.4)', () => {
       'mobility_ledger_entries',
       'rider_compliance_states',
       'customer_passes',
+      'customer_pass_usages',
       'settlement_transfers',
     ]) {
       expect(names).toContain(required);

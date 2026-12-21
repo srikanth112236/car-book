@@ -464,6 +464,9 @@ export interface NormalizedRidePaymentWebhook {
   eventKind: RideWebhookEventKind;
   companyId: string;
   rideId: string;
+  passId: string;
+  customerId: string;
+  planId: string;
   providerOrderId: string;
   paymentId: string;
   providerPaymentId: string;
@@ -521,6 +524,23 @@ export function normalizeRidePaymentWebhook(
     ).slice(0, 32)}`;
   const companyId = firstText(root.companyId, root.company_id, notes.companyId, notes.company_id);
   const rideId = firstText(root.rideId, root.ride_id, notes.rideId, notes.ride_id);
+  const passId = firstText(
+    root.passId,
+    root.pass_id,
+    notes.passId,
+    notes.pass_id,
+    body.passId,
+    body.pass_id,
+  );
+  const customerId = firstText(
+    root.customerId,
+    root.customer_id,
+    notes.customerId,
+    notes.customer_id,
+    body.customerId,
+    body.customer_id,
+  );
+  const planId = firstText(root.planId, root.plan_id, notes.planId, notes.plan_id, body.planId, body.plan_id);
   const providerOrderId = firstText(
     paymentEntity.order_id,
     refundEntity.order_id,
@@ -643,6 +663,9 @@ export function normalizeRidePaymentWebhook(
     eventKind,
     companyId,
     rideId,
+    passId,
+    customerId,
+    planId,
     providerOrderId,
     paymentId,
     providerPaymentId,
@@ -691,6 +714,9 @@ const RIDE_WEBHOOK_DEFER_REASON_CODES = new Set([
   'RIDE_CHANGED',
   'TRANSFER_NOT_FOUND',
   'RIDE_SETTLEMENT_TRANSFER_NOT_FOUND',
+  'PASS_NOT_FOUND',
+  'PASS_PAYMENT_NOT_CAPTURED',
+  'PASS_CHANGED',
 ]);
 
 export interface RideWebhookErrorClassification {

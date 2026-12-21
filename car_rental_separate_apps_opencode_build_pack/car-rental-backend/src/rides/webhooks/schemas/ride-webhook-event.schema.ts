@@ -31,6 +31,9 @@ export class RideWebhookEvent {
   @Prop({ required: true, enum: RIDE_WEBHOOK_EVENT_STATUSES, default: 'queued' }) status: string;
   @Prop() companyId?: string;
   @Prop() rideId?: string;
+  @Prop() passId?: string;
+  @Prop() customerId?: string;
+  @Prop() planId?: string;
   @Prop() providerOrderId?: string;
   @Prop() paymentId?: string;
   @Prop() providerPaymentId?: string;

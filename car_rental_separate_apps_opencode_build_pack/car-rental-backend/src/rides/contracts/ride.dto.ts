@@ -453,6 +453,26 @@ export class RidePaymentStatusDto {
 // Passenger pass
 // ---------------------------------------------------------------------------
 
+export class RidePassPaymentOrderDto {
+  @ApiProperty() @IsString() paymentId: string;
+  @ApiProperty() @IsString() passId: string;
+  @ApiProperty() @IsString() @MaxLength(64) planId: string;
+  @ApiProperty() @IsString() provider: string;
+  @ApiProperty() @IsString() providerOrderId: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(1) amountPaise: number;
+  @ApiProperty({ enum: ['INR'] }) @IsString() @IsIn(['INR']) currency: string;
+  @ApiProperty({ enum: ['pending', 'paid', 'failed', 'cancelled'] })
+  @IsString() @IsIn(['pending', 'paid', 'failed', 'cancelled']) status: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() periodStart?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() periodEnd?: string;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() renewal?: boolean;
+  @ApiProperty() @IsBoolean() live: boolean;
+  @ApiProperty() @IsBoolean() devMode: boolean;
+  @ApiProperty() @IsString() @MaxLength(500) disclosure: string;
+  @ApiPropertyOptional() @IsOptional() @IsObject() checkout?: Record<string, any>;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() createdAt?: string;
+}
+
 export class RidePassStatusDto {
   @ApiProperty() @IsBoolean() active: boolean;
   @ApiProperty({ enum: ['none', 'active', 'cancelled_at_period_end', 'expired'] })
@@ -467,6 +487,18 @@ export class RidePassStatusDto {
   @ApiPropertyOptional() @IsOptional() @IsObject() entitlements?: Record<string, any>;
   @ApiPropertyOptional({ type: RidePassReceiptDto })
   @IsOptional() @ValidateNested() @Type(() => RidePassReceiptDto) latestReceipt?: RidePassReceiptDto;
+  @ApiPropertyOptional({ description: 'Plan id (default wheelhouse_pass_monthly)' })
+  @IsOptional() @IsString() @MaxLength(64) planId?: string;
+  @ApiPropertyOptional({ type: Object, description: 'Resolved pass plan config snapshot/pricing/benefits' })
+  @IsOptional() @IsObject() plan?: Record<string, any>;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() autoRenew?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() cancelledAt?: string;
+  @ApiPropertyOptional({
+    type: RidePassPaymentOrderDto,
+    description: 'Pending gateway payment order for a purchase or renewal',
+  })
+  @IsOptional() @ValidateNested() @Type(() => RidePassPaymentOrderDto)
+  pendingPayment?: RidePassPaymentOrderDto;
 }
 
 export class RidePassSubscribeRequestDto {

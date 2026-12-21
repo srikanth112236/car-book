@@ -341,6 +341,32 @@ export function buildRideCollectionSpecs(env: NodeJS.ProcessEnv = process.env): 
         { name: 'ix_customer_passes_company_status_period_end', key: { companyId: 1, status: 1, periodEnd: 1 }, purpose: 'Renewal/expiry sweeps by status/period end' },
       ],
     },
+    {
+      name: 'customer_pass_usages',
+      domain: 'customer',
+      tenantScoped: true,
+      retention:
+        'WheelHouse Pass per-IST-month usage counters + idempotency references retained 8 years for pass/finance audit; never stores payment card data.',
+      indexes: [
+        {
+          name: 'ux_customer_pass_usages_usage_id',
+          key: { usageId: 1 },
+          unique: true,
+          purpose: 'Deterministic monthly usage row lookup / idempotent upsert',
+        },
+        {
+          name: 'ux_customer_pass_usages_company_customer_month',
+          key: { companyId: 1, customerId: 1, istMonthKey: 1 },
+          unique: true,
+          purpose: 'One usage counter row per customer per IST calendar month',
+        },
+        {
+          name: 'ix_customer_pass_usages_company_month_updated',
+          key: { companyId: 1, istMonthKey: 1, updatedAt: -1 },
+          purpose: 'Tenant monthly pass usage reporting',
+        },
+      ],
+    },
     // ---------------------------------------------------------------------
     // Settlement transfers + disputes + idempotency
     // ---------------------------------------------------------------------

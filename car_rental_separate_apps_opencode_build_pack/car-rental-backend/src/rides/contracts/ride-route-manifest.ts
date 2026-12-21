@@ -38,7 +38,7 @@ const ADMIN = `${RIDES_API_PREFIX}/admin/rides`;
 const WEBHOOK = '/webhook/rides';
 
 /**
- * Canonical local rides API contract (Phase 0 lock, 65 operations after Phase 5.6).
+ * Canonical local rides API contract (Phase 0 lock, 66 operations after Phase 6.1).
  * Phase 1+ controllers must implement these paths/methods/auth/idempotency;
  * additive fields stay in v1, breaking changes require /v2.
  *
@@ -148,23 +148,32 @@ export const RIDE_ROUTES: RideRouteContract[] = [
   },
 
   // -------------------------------------------------------------------------
-  // Customer WheelHouse Pass (3) - customer JWT only
+  // Customer WheelHouse Pass (4) - customer JWT only
   // -------------------------------------------------------------------------
   {
     method: 'GET', path: PASS, tag: 'rides-pass', auth: 'customerBearer',
     operationId: 'ridesPassGet', summary: 'Get current WheelHouse Pass status, entitlements and usage',
     responseDto: 'RidePassStatusDto', successStatus: 200, idempotency: 'none',
+    notes: 'Active pass period/status/autoRenew, pending gateway payment order, plan config, per-IST-calendar-month usage counters and benefit limits/remaining; expired/pending/refunded mapped honestly; never fabricates active entitlement.',
   },
   {
     method: 'POST', path: `${PASS}/subscribe`, tag: 'rides-pass', auth: 'customerBearer',
     operationId: 'ridesPassSubscribe', summary: 'Purchase or renew the monthly WheelHouse Pass (Rs 99)',
     requestDto: 'RidePassSubscribeRequestDto', responseDto: 'RidePassStatusDto',
     successStatus: 201, idempotency: 'required', featureFlag: 'RIDES_PASS_ENABLED',
+    notes: 'Creates a server-priced gateway order via the shared payment provider (dev non-prod no-op / Razorpay; prod fail-closed); pass activates/renews only on verified payment webhook; active renewal extends periodEnd from current periodEnd and appends a receipt.',
   },
   {
     method: 'POST', path: `${PASS}/cancel`, tag: 'rides-pass', auth: 'customerBearer',
     operationId: 'ridesPassCancel', summary: 'Cancel Pass auto-renew at period end',
     responseDto: 'RidePassStatusDto', successStatus: 200, idempotency: 'required',
+    notes: 'Sets autoRenew=false and status cancelled_at_period_end while entitlement remains active until periodEnd (then expires); pending renewal order cancelled locally; audited.',
+  },
+  {
+    method: 'GET', path: `${PASS}/receipts`, tag: 'rides-pass', auth: 'customerBearer',
+    operationId: 'ridesPassReceipts', summary: 'List deterministic WheelHouse Pass receipts from verified payments',
+    responseDto: 'RidePassReceiptDto[]', successStatus: 200, idempotency: 'none',
+    notes: 'Each receipt is built from verified gateway payment facts (purchase/renewal/refund state); no tips or hidden fees.',
   },
 
   // -------------------------------------------------------------------------

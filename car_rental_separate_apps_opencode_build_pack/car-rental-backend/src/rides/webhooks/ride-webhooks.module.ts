@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { RideFinanceModule } from '../finance/ride-finance.module';
+import { RidePassModule } from '../pass/ride-pass.module';
 import { RidePaymentWebhookService } from './ride-payment-webhook.service';
 import { RideWebhookController } from './ride-webhook.controller';
 import { RideWebhookEvent, RideWebhookEventSchema } from './schemas/ride-webhook-event.schema';
@@ -15,6 +16,7 @@ import { RideWebhookEvent, RideWebhookEventSchema } from './schemas/ride-webhook
 @Module({
   imports: [
     RideFinanceModule,
+    RidePassModule,
     MongooseModule.forFeature([
       { name: RideWebhookEvent.name, schema: RideWebhookEventSchema },
     ]),

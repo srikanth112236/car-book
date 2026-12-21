@@ -1,7 +1,7 @@
 # Local Rides API Contracts (Phase 0 lock)
 
 Date: 20 Dec 2026
-Status: **Phase 5.6 complete** - contract now 65 operations / 57 paths / 81 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
+Status: **Phase 6.1 complete** - contract now 66 operations / 58 paths / 82 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
 
 Sources of truth:
 
@@ -48,7 +48,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 
 ---
 
-## 3. Route inventory (65 operations / 57 paths)
+## 3. Route inventory (66 operations / 58 paths)
 
 ### Public (5)
 
@@ -75,13 +75,14 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | GET | `/api/v1/portal/rides/{id}/payment` | none | Payment status / receipt reference (includes UX guardrails, zone-derived mode availability, failure retry/change-mode guidance) |
 | GET | `/api/v1/portal/rides/{id}/receipt` | none | Deterministic customer ride receipt (locked fare, payment/refund facts, no tips, provider disclosure) |
 
-### Customer WheelHouse Pass (3)
+### Customer WheelHouse Pass (4)
 
 | Method | Path | Idempotency | Purpose |
 |---|---|---|---|
-| GET | `/api/v1/portal/pass` | none | Pass status, entitlements, usage |
-| POST | `/api/v1/portal/pass/subscribe` | required | Purchase/renew Rs 99 pass (`RIDES_PASS_ENABLED`) |
-| POST | `/api/v1/portal/pass/cancel` | required | Cancel auto-renew at period end |
+| GET | `/api/v1/portal/pass` | none | Pass status, plan config, IST-month usage/limits/benefits, pending gateway order, latest receipt |
+| GET | `/api/v1/portal/pass/receipts` | none | Deterministic pass receipts from verified payments |
+| POST | `/api/v1/portal/pass/subscribe` | required | Purchase/renew via gateway order (`RIDES_PASS_ENABLED` + `RIDES_ENABLED`); activation only on verified webhook |
+| POST | `/api/v1/portal/pass/cancel` | required | Cancel auto-renew at period end (entitlement until periodEnd, no silent renewal charge) |
 
 ### Rider ride mode (16)
 
@@ -151,10 +152,10 @@ Note: `{id}` detail route is last in the manifest so literal admin prefixes reso
 
 ## 4. Shared DTO classes and error catalogue (Phase 0.3)
 
-All 81 schemas referenced by the 65-operation manifest are real class-validator DTO classes registered in `RIDE_DTO_REGISTRY`; the OpenAPI document is generated from class-validator metadata (not a hand-written schema map). Validation is covered by `ride-dto-validation.spec.ts`.
+All 82 schemas referenced by the 66-operation manifest are real class-validator DTO classes registered in `RIDE_DTO_REGISTRY`; the OpenAPI document is generated from class-validator metadata (not a hand-written schema map). Validation is covered by `ride-dto-validation.spec.ts`.
 
 - `common.dto.ts`: `PageQueryDto`, `RideGeoPointDto`, `RideFareBreakdownDto`, `RideDriverSnapshotDto`, `RideActionAckDto`, `RideApiError`, `RideDynamicQrDto`, realtime/tracking envelopes (`RideRealtimeEnvelopeDto`, `RideTrackResumeQueryDto`, `RideTrackPollResponseDto`).
-- `ride.dto.ts`: serviceability, quote, create, `RideDto`, cancel/rate/dispute/share-link, payment order/status, `RidePaymentGuardrailsDto` / `RidePaymentModeAvailabilityDto` / `RidePaymentFailureGuidanceDto`, `RideReceiptDto` / `RideReceiptRefundDto`, pass status/subscribe, `RidePassReceiptDto`, track read model.
+- `ride.dto.ts`: serviceability, quote, create, `RideDto`, cancel/rate/dispute/share-link, payment order/status, `RidePaymentGuardrailsDto` / `RidePaymentModeAvailabilityDto` / `RidePaymentFailureGuidanceDto`, `RideReceiptDto` / `RideReceiptRefundDto`, pass status/subscribe, `RidePassPaymentOrderDto`, `RidePassReceiptDto`, track read model.
 - `rider-ride.dto.ts`: offer/decline/assignment, arrival, OTP verify, payment mode select, QR request, `RideCashCollectionConfirmDto` (optional note only; client amounts rejected), finance summary, ledger entry, compliance + update, ledger adjustment, linked account onboarding (`RiderLinkedAccountOnboardDto`) + masked status (`RiderLinkedAccountDto`).
 - `admin-ride.dto.ts`: zone DTO/upsert (+ optional `launchConfig`), rate card DTO/query/upsert, live ops snapshot, settlement transfer/query/exception/reconcile, daily settlement report/query/exception/DTOs, provider-report + bank-credit import DTOs + CSV DTO, launch gate readiness DTO, manual payout batch create/response/item DTOs, ride detail, reassign, webhook DTOs + ack.
 
@@ -162,7 +163,7 @@ Validation rules exercised by tests: required nested objects (`IsDefined` + `Val
 
 Errors: 33 locked codes in `RIDE_ERROR_CODES` (`ride-domain.ts`) documented in `docs/rides/ERROR-CATALOGUE.md`; `RideApiError.code` validates against the code list and the catalogue doc is checked against code/status drift by the DTO validation spec.
 
-## 4.1 Core DTO shapes (see generated OpenAPI for all 81 schemas)
+## 4.1 Core DTO shapes (see generated OpenAPI for all 82 schemas)
 
 ### Quote
 
@@ -198,7 +199,8 @@ taxPaise, passThroughPaise, totalChargePaise, currency: "INR"
 - `RidePaymentModeAvailabilityDto`: `mode`, `available`, optional `reasonCode` (`NOT_CONFIGURED_IN_ZONE|PROVIDER_NOT_CONFIGURED|UPI_QR_PROVIDER_NOT_CONFIGURED|CASH_MODE_DISABLED|SETTLEMENT_MODE_DISABLED|CASH_MODE_GATE_BLOCKED` plus Phase 5.6 zone launch blockers such as `ZONE_LAUNCH_CONFIG_MISSING|ZONE_LAUNCH_DISABLED|ZONE_FINANCE_SIGNOFF_REF_REQUIRED|ZONE_ROUTE_PA_APPROVAL_REF_REQUIRED|ZONE_CASH_PERSONAL_QR_DISABLED|ZONE_COMPANY_QR_DISABLED|ZONE_SPLIT_SETTLEMENT_DISABLED|ZONE_INSTANT_PAYOUT_DISABLED`), `label`
 - `RidePaymentFailureGuidanceDto`: `failed`, `failedAttempts`, `retryAllowed`, `changeModeAllowed`, `recommendedActions` (`retry|change_mode`), optional `lastFailureReason`/`lastFailedAt`, `message`
 - `RideReceiptDto` / `RideReceiptRefundDto`: deterministic customer receipt with locked fare, fare breakdown, payment/provider disclosure facts, `tipPaise:0`, `tipPrompted:false`, personal-QR warning, guardrails and optional refund summary (`refundId`, `amountPaise`, `status`, `providerRefundStatus?`, `processedAt?`)
-- `RidePassReceiptDto`: deterministic pass receipt (`planId`, amount, period, `paid|pending|failed|refunded`, `live`/`devMode`/disclosure, `tipPaise:0`); `RidePassStatusDto.latestReceipt?`
+- `RidePassReceiptDto`: deterministic pass receipt (`planId`, amount, period, `paid|pending|failed|refunded`, `live`/`devMode`/disclosure, `tipPaise:0`); `RidePassStatusDto.latestReceipt?`; `GET /portal/pass/receipts` returns all customer receipts newest-first.
+- `RidePassStatusDto` (Phase 6.1 additive): `active`, `status` (`none|active|cancelled_at_period_end|expired`), `pricePaise`, optional `periodStart/periodEnd`, `feeWaivedRidesUsed/Limit`, optional `freeCancellationsUsed/Limit`, `entitlements` (plan config, IST month bounds/key, usage counters, limits, benefits with used/limit/remaining/eligible, disclosure), `latestReceipt?`, additive `planId?`, `plan?`, `autoRenew?`, `cancelledAt?`, `pendingPayment?` (`RidePassPaymentOrderDto`: `paymentId`, `passId`, `planId`, `provider`, `providerOrderId`, `amountPaise`, `currency`, `status pending|paid|failed|cancelled`, `periodStart?`, `periodEnd?`, `renewal?`, `live`, `devMode`, `disclosure`, `checkout?`, `createdAt?`).
 
 ### Rider finance / compliance
 
@@ -239,12 +241,12 @@ From `car-rental-backend`:
 
 ```powershell
 npm run openapi:rides                     # regenerate docs/rides/openapi-rides.json
-npx jest --runInBand "src/rides"          # 82 suites / 483 tests (Phase 5.6)
+npx jest --runInBand "src/rides"          # 86 suites / 507 tests (Phase 6.1)
 npx tsc --noEmit
 npx eslint "src/rides/**/*.ts" --quiet
 ```
 
-Expected: `Wrote 65 rides contract routes (57 paths, 81 schemas)`, tests pass, zero TS/ESLint errors.
+Expected: `Wrote 66 rides contract routes (58 paths, 82 schemas)`, tests pass, zero TS/ESLint errors.
 
 ## 7. Change process
 

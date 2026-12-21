@@ -2190,6 +2190,7 @@
         ],
         "operationId": "ridesPassGet",
         "summary": "Get current WheelHouse Pass status, entitlements and usage",
+        "description": "Active pass period/status/autoRenew, pending gateway payment order, plan config, per-IST-calendar-month usage counters and benefit limits/remaining; expired/pending/refunded mapped honestly; never fabricates active entitlement.",
         "x-auth-namespace": "customerBearer",
         "x-idempotency": "none",
         "responses": {
@@ -2315,6 +2316,7 @@
         ],
         "operationId": "ridesPassSubscribe",
         "summary": "Purchase or renew the monthly WheelHouse Pass (Rs 99)",
+        "description": "Creates a server-priced gateway order via the shared payment provider (dev non-prod no-op / Razorpay; prod fail-closed); pass activates/renews only on verified payment webhook; active renewal extends periodEnd from current periodEnd and appends a receipt.",
         "x-auth-namespace": "customerBearer",
         "x-feature-flag": "RIDES_PASS_ENABLED",
         "x-idempotency": "required",
@@ -2463,6 +2465,7 @@
         ],
         "operationId": "ridesPassCancel",
         "summary": "Cancel Pass auto-renew at period end",
+        "description": "Sets autoRenew=false and status cancelled_at_period_end while entitlement remains active until periodEnd (then expires); pending renewal order cancelled locally; audited.",
         "x-auth-namespace": "customerBearer",
         "x-idempotency": "required",
         "parameters": [
@@ -2501,6 +2504,135 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RidePassStatusDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/portal/pass/receipts": {
+      "get": {
+        "tags": [
+          "rides-pass"
+        ],
+        "operationId": "ridesPassReceipts",
+        "summary": "List deterministic WheelHouse Pass receipts from verified payments",
+        "description": "Each receipt is built from verified gateway payment facts (purchase/renewal/refund state); no tips or hidden fees.",
+        "x-auth-namespace": "customerBearer",
+        "x-idempotency": "none",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RidePassReceiptDto"
+                  }
                 }
               }
             }
@@ -11172,6 +11304,89 @@
         ],
         "additionalProperties": false
       },
+      "RidePassPaymentOrderDto": {
+        "type": "object",
+        "properties": {
+          "paymentId": {
+            "type": "string"
+          },
+          "passId": {
+            "type": "string"
+          },
+          "planId": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "provider": {
+            "type": "string"
+          },
+          "providerOrderId": {
+            "type": "string"
+          },
+          "amountPaise": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "currency": {
+            "enum": [
+              "INR"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "paid",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "renewal": {
+            "type": "boolean"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "devMode": {
+            "type": "boolean"
+          },
+          "disclosure": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "checkout": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "paymentId",
+          "passId",
+          "planId",
+          "provider",
+          "providerOrderId",
+          "amountPaise",
+          "currency",
+          "status",
+          "live",
+          "devMode",
+          "disclosure"
+        ],
+        "additionalProperties": false
+      },
       "RidePassStatusDto": {
         "type": "object",
         "properties": {
@@ -11221,6 +11436,24 @@
           },
           "latestReceipt": {
             "$ref": "#/components/schemas/RidePassReceiptDto"
+          },
+          "planId": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "plan": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "autoRenew": {
+            "type": "boolean"
+          },
+          "cancelledAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "pendingPayment": {
+            "$ref": "#/components/schemas/RidePassPaymentOrderDto"
           }
         },
         "required": [

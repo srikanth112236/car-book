@@ -19,6 +19,7 @@ import {
   RidePaymentOrderRequestDto,
   RidePaymentQrRequestDto,
   RidePaymentStatusDto,
+  RidePassPaymentOrderDto,
   RidePassReceiptDto,
   RidePassStatusDto,
   RideQuoteRequestDto,
@@ -413,6 +414,23 @@ describe('local rides DTO catalogue (Phase 0.3)', () => {
     expect(propertyErrors(RidePassReceiptDto, { ...passReceipt, kind: 'ride', status: 'unknown', tipPaise: -1 }).sort()).toEqual(
       ['kind', 'status', 'tipPaise'].sort(),
     );
+    const passPendingPayment = {
+      paymentId: 'rpp_0123456789abcdef0123',
+      passId: 'ps_1',
+      planId: 'wheelhouse_pass_monthly',
+      provider: 'rides-dev-gateway',
+      providerOrderId: 'dev_order_0123456789abcdef0123',
+      amountPaise: 9900,
+      currency: 'INR',
+      status: 'pending',
+      live: false,
+      devMode: true,
+      disclosure: 'Dev pass order.',
+    };
+    expect(propertyErrors(RidePassPaymentOrderDto, passPendingPayment)).toEqual([]);
+    expect(
+      propertyErrors(RidePassPaymentOrderDto, { ...passPendingPayment, amountPaise: 0, status: 'bogus' }).sort(),
+    ).toEqual(['amountPaise', 'status'].sort());
     expect(
       propertyErrors(RidePassStatusDto, {
         active: true,
@@ -421,6 +439,10 @@ describe('local rides DTO catalogue (Phase 0.3)', () => {
         feeWaivedRidesUsed: 0,
         feeWaivedRidesLimit: 10,
         latestReceipt: passReceipt,
+        planId: 'wheelhouse_pass_monthly',
+        plan: { pricePaise: 9900 },
+        autoRenew: true,
+        pendingPayment: passPendingPayment,
       }),
     ).toEqual([]);
   });

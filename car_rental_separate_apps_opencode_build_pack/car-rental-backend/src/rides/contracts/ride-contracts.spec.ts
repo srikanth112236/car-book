@@ -34,9 +34,9 @@ import {
 } from '../security/ride-rbac.matrix';
 
 describe('rides API contract manifest (Phase 0 lock)', () => {
-  it('locks 65 unique operations with unique method+path pairs', () => {
-    expect(RIDE_ROUTE_COUNT).toBe(65);
-    expect(RIDE_ROUTES).toHaveLength(65);
+  it('locks 66 unique operations with unique method+path pairs', () => {
+    expect(RIDE_ROUTE_COUNT).toBe(66);
+    expect(RIDE_ROUTES).toHaveLength(66);
     const ids = RIDE_ROUTES.map((r) => r.operationId);
     expect(new Set(ids).size).toBe(ids.length);
     const pairs = RIDE_ROUTES.map((r) => `${r.method} ${r.path}`);
@@ -71,6 +71,7 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['GET', '/api/v1/portal/rides/{id}/payment'],
       ['GET', '/api/v1/portal/rides/{id}/receipt'],
       ['GET', '/api/v1/portal/pass'],
+      ['GET', '/api/v1/portal/pass/receipts'],
       ['POST', '/api/v1/portal/pass/subscribe'],
       ['GET', '/api/v1/rider/rides/offers'],
       ['POST', '/api/v1/rider/rides/offers/{id}/accept'],

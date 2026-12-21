@@ -5,6 +5,7 @@ import { AuditLogService } from '../../common/audit/audit-log.service';
 import { RidePaymentIntentService } from '../finance/ride-payment-intent.service';
 import { RidePaymentService } from '../finance/ride-payment.service';
 import { RideSettlementTransferService } from '../finance/ride-settlement-transfer.service';
+import { RidePassService } from '../pass/ride-pass.service';
 import {
   createDoc,
   findOneAndUpdateLean,
@@ -121,6 +122,7 @@ export class RidePaymentWebhookService {
     @Optional() private readonly audit?: AuditLogService,
     @Optional() private readonly options: RideWebhookServiceOptions = {},
     @Optional() private readonly settlement?: RideSettlementTransferService,
+    @Optional() private readonly passes?: RidePassService,
   ) {}
 
   private env(inputEnv?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -195,6 +197,9 @@ export class RidePaymentWebhookService {
         status: 'queued',
         companyId: normalized.companyId || undefined,
         rideId: normalized.rideId || undefined,
+        passId: normalized.passId || undefined,
+        customerId: normalized.customerId || undefined,
+        planId: normalized.planId || undefined,
         providerOrderId: normalized.providerOrderId || undefined,
         paymentId: normalized.paymentId || undefined,
         providerPaymentId: normalized.providerPaymentId || undefined,
@@ -445,6 +450,108 @@ export class RidePaymentWebhookService {
           transferStatus: outcome.transfer?.status ?? outcome.result?.transferStatus ?? null,
         },
       };
+    }
+    // Phase 6.1: WheelHouse Pass purchase/renewal/refund webhooks route to the
+    // pass service (notes carry passId/customerId/planId). Only verified
+    // webhook payment facts may activate/renew/refund a pass.
+    const passIdRaw = String(row.passId ?? '').trim();
+    const providerOrderIdRaw = String(row.providerOrderId ?? '').trim();
+    const paymentIdRaw = String(row.paymentId ?? '').trim();
+    if (
+      this.passes &&
+      (passIdRaw || (!String(row.rideId ?? '').trim() && (providerOrderIdRaw || paymentIdRaw)))
+    ) {
+      const passRow = await this.passes.findPassForWebhook({
+        ...(passIdRaw ? { passId: passIdRaw } : {}),
+        ...(paymentIdRaw ? { paymentId: paymentIdRaw } : {}),
+        ...(providerOrderIdRaw ? { providerOrderId: providerOrderIdRaw } : {}),
+      });
+      if (passRow || passIdRaw) {
+        const mapPassOutcome = (outcome: Awaited<ReturnType<RidePassService['confirmPassPayment']>>): RideWebhookProcessOutcome => {
+          const common = {
+            ...(outcome.companyId || row.companyId
+              ? { companyId: String(outcome.companyId || row.companyId) }
+              : {}),
+            ...(outcome.passId || passIdRaw
+              ? { result: { passId: String(outcome.passId || passIdRaw) } }
+              : {}),
+          };
+          const result: Record<string, any> = {
+            ...(common.result ?? {}),
+            ...(outcome.result ?? {}),
+          };
+          if (outcome.status === 'deferred') {
+            return { ...(outcome.companyId ? { companyId: outcome.companyId } : {}), status: 'deferred', reason: outcome.reason || 'PASS_NOT_FOUND' };
+          }
+          if (outcome.status === 'ignored') {
+            return {
+              ...(outcome.companyId ? { companyId: outcome.companyId } : {}),
+              status: 'ignored',
+              ...(outcome.reason ? { reason: outcome.reason } : {}),
+              result,
+            };
+          }
+          return {
+            ...(outcome.companyId ? { companyId: outcome.companyId } : {}),
+            status: 'processed',
+            ...(outcome.reason ? { reason: outcome.reason } : {}),
+            result: {
+              ...result,
+              replayed: outcome.status === 'replayed' || Boolean(result.replayed),
+            },
+          };
+        };
+        if (row.eventKind === 'captured') {
+          if (!Number.isSafeInteger(Number(row.amountPaise)) || Number(row.amountPaise) <= 0) {
+            return { status: 'dead', reason: 'AMOUNT_REQUIRED' };
+          }
+          const outcome = await this.passes.confirmPassPayment({
+            ...(passIdRaw ? { passId: passIdRaw } : {}),
+            ...(paymentIdRaw ? { paymentId: paymentIdRaw } : {}),
+            ...(providerOrderIdRaw ? { providerOrderId: providerOrderIdRaw } : {}),
+            ...(row.providerPaymentId ? { providerPaymentId: String(row.providerPaymentId) } : {}),
+            amountPaise: Number(row.amountPaise),
+            ...(row.currency ? { currency: String(row.currency) } : {}),
+            eventId: String(row.eventId ?? ''),
+            actorId: 'payment_webhook',
+            now,
+            env,
+          });
+          return mapPassOutcome(outcome);
+        }
+        if (row.eventKind === 'failed') {
+          const outcome = await this.passes.recordPassPaymentFailure({
+            ...(passIdRaw ? { passId: passIdRaw } : {}),
+            ...(paymentIdRaw ? { paymentId: paymentIdRaw } : {}),
+            ...(providerOrderIdRaw ? { providerOrderId: providerOrderIdRaw } : {}),
+            reason: String(row.failureReason ?? ''),
+            eventId: String(row.eventId ?? ''),
+            actorId: 'payment_webhook',
+            now,
+            env,
+          });
+          return mapPassOutcome(outcome);
+        }
+        if (row.eventKind === 'refunded') {
+          const outcome = await this.passes.recordPassPaymentRefund({
+            ...(passIdRaw ? { passId: passIdRaw } : {}),
+            ...(paymentIdRaw ? { paymentId: paymentIdRaw } : {}),
+            ...(providerOrderIdRaw ? { providerOrderId: providerOrderIdRaw } : {}),
+            refundId: String(row.refundId || row.eventId || ''),
+            ...(row.amountPaise !== undefined && row.amountPaise !== null
+              ? { amountPaise: Number(row.amountPaise) }
+              : {}),
+            ...(row.providerPaymentId ? { providerPaymentId: String(row.providerPaymentId) } : {}),
+            ...(row.providerPaymentStatus ? { providerStatus: String(row.providerPaymentStatus) } : {}),
+            eventId: String(row.eventId ?? ''),
+            actorId: 'payment_webhook',
+            now,
+            env,
+          });
+          return mapPassOutcome(outcome);
+        }
+        return { status: 'ignored', reason: 'EVENT_TYPE_IGNORED' };
+      }
     }
     const target = await this.resolveTarget(row);
     if (!target.companyId || !target.rideId) {

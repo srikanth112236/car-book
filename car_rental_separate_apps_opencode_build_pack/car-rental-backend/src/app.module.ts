@@ -80,6 +80,7 @@ import { RideDisputesModule } from './rides/disputes/ride-disputes.module';
 import { RideLifecycleModule } from './rides/rides/ride-lifecycle.module';
 import { RideFinanceModule } from './rides/finance/ride-finance.module';
 import { RideWebhooksModule } from './rides/webhooks/ride-webhooks.module';
+import { RidePassModule } from './rides/pass/ride-pass.module';
 import { DeliveryAddressModule } from './delivery/address/delivery-address.module';
 import { DeliveryServiceabilityModule } from './delivery/serviceability/delivery-serviceability.module';
 import { DeliveryQuoteModule } from './delivery/quotes/delivery-quote.module';
@@ -215,6 +216,7 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
     RideDisputesModule,
     RideLifecycleModule,
     RideFinanceModule,
+    RidePassModule,
     RideWebhooksModule,
     DeliveryAddressModule,
     DeliveryServiceabilityModule,

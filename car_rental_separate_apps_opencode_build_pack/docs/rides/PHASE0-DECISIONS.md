@@ -9,7 +9,7 @@ Source of truth in code:
 - Money rules: `car-rental-backend/src/rides/contracts/ride-money.rules.ts` (+ `ride-money.rules.spec.ts`)
 - Domain enums / state machine / error codes / flags: `car-rental-backend/src/rides/contracts/ride-domain.ts`
 - Headers / auth namespaces: `car-rental-backend/src/rides/contracts/ride-contract-headers.ts`
-- Route manifest (65 operations after Phase 5.6): `car-rental-backend/src/rides/contracts/ride-route-manifest.ts`
+- Route manifest (66 operations after Phase 6.1): `car-rental-backend/src/rides/contracts/ride-route-manifest.ts`
 - OpenAPI builder + schemas: `car-rental-backend/src/rides/contracts/ride-openapi.ts`
 - Generated OpenAPI: `docs/rides/openapi-rides.json` (`npm run openapi:rides`)
 - RBAC matrix: `car-rental-backend/src/rides/security/ride-rbac.matrix.ts`
@@ -61,7 +61,7 @@ Source of truth in code:
 | D12 | Negative caps | Bike/Auto: soft 10000 / hard 15000 paise. Cabs: soft 25000 / hard 35000 paise. Cash blocked if projected dues > hard cap | LOCKED (config by zone later) | Finance / Ops |
 | D13 | Pass defaults | 9900 paise/month; 40 fee-waived rides; 2 free cancellations; 10000 paise rental coupon over 150000 paise; 200000 paise delivery insurance; surge cap 12000 bps | LOCKED | Product / Finance |
 | D14 | Instant payout | 1 free instant/day above 30000 paise net, clean dues + >=40% online; extra instant fee 500 paise (configurable) | LOCKED default | Finance |
-| D15 | API contract | 65 operations / 57 paths / 81 schemas in manifest + generated OpenAPI (Phase 5.6); idempotency required on all money/state mutations | LOCKED | Eng |
+| D15 | API contract | 66 operations / 58 paths / 82 schemas in manifest + generated OpenAPI (Phase 6.1); idempotency required on all money/state mutations | LOCKED | Eng |
 | D16 | Auth namespaces | public `/api/v1/public/rides/*`; customer `/api/v1/portal/rides/*` + `/portal/pass*`; rider `/api/v1/rider/rides/*`; admin `/api/v1/admin/rides/*`; webhooks `/webhook/rides/*` | LOCKED | Eng / Security |
 | D17 | Feature flags | `RIDES_ENABLED`, `RIDES_CASH_MODE_ENABLED`, `RIDES_SPLIT_SETTLEMENT_ENABLED`, `RIDES_PASS_ENABLED`, `RIDES_INSTANT_PAYOUT_ENABLED` (all default off) | LOCKED | Eng / Ops |
 | D18 | Settlement modes | `disabled` (default), `prepaid_direct` (online-only pilot), `route_split`, `route_split_instant`; production refuses Route modes without eligibility + finance + GST refs | LOCKED gate rules | Eng / Finance |
@@ -202,7 +202,7 @@ External sign-off table:
 
 ## 7. API + RBAC + flags lock (D15 - D17)
 
-- 65 operations / 57 paths / 81 schemas in `docs/rides/openapi-rides.json`, generated from the route manifest (`npm run openapi:rides`).
+- 66 operations / 58 paths / 82 schemas in `docs/rides/openapi-rides.json`, generated from the route manifest (`npm run openapi:rides`).
 - Every money/state mutation requires `Idempotency-Key` (24h TTL, `^[A-Za-z0-9._:-]{8,128}$`).
 - Public tracking uses ride-scoped expiring signed token; tracking endpoints are public only by token.
 - Proposed admin permissions (`rides.zones.manage`, `rides.ratecards.manage`, `rides.ops.manage`, `rides.compliance.manage`, `rides.settlements.manage`, `rides.disputes.manage`) are in the RBAC matrix; they are **not yet registered** in the global permission catalogue. Phase 1 (first rides admin controller) must register them together with role seeds and the route-permission test.

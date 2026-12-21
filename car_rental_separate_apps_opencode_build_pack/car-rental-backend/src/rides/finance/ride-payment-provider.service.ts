@@ -79,6 +79,19 @@ export interface RideGatewayOrderResult {
   checkout?: Record<string, any>;
 }
 
+export interface CreateRidePassGatewayOrderInput {
+  companyId: string;
+  customerId: string;
+  passId: string;
+  planId: string;
+  amountPaise: number;
+  receipt?: string;
+  idempotencyKey?: string;
+  notes?: Record<string, string>;
+  env?: NodeJS.ProcessEnv;
+  now?: Date;
+}
+
 export interface CreateRideGatewayRefundInput {
   companyId: string;
   rideId: string;
@@ -288,6 +301,108 @@ export class RidesPaymentProviderService {
     const responseAmount = Number(result?.amountPaise);
     const responseCurrency = String(result?.currency || '').trim().toUpperCase();
     if (!orderId || !Number.isSafeInteger(responseAmount) || responseAmount !== amountPaise || responseCurrency !== 'INR') {
+      throw rideGatewayUnavailable('INVALID_ORDER_RESPONSE', { provider: gateway.providerName });
+    }
+
+    const checkout =
+      gateway.key === 'razorpay'
+        ? {
+            provider: 'razorpay',
+            keyId: String(env?.RAZORPAY_KEY_ID || '').trim(),
+            orderId,
+            amountPaise,
+            currency: 'INR',
+          }
+        : undefined;
+
+    return {
+      provider: gateway.providerName,
+      providerOrderId: orderId,
+      amountPaise,
+      currency: 'INR',
+      gatewayMode: gateway.gatewayMode,
+      live: gateway.live,
+      devMode: gateway.devMode,
+      disclosure: gateway.disclosure,
+      ...(checkout ? { checkout } : {}),
+    };
+  }
+
+  /**
+   * Create a provider order for a WheelHouse Pass purchase/renewal (Phase
+   * 6.1). Amount is server-locked from the pass plan config; notes carry
+   * `kind: 'pass'`, company/customer/pass/plan ids so payment webhooks route
+   * to the pass engine without a rideId. Production fail-closed on missing
+   * gateway credentials; no state is changed on provider failure.
+   */
+  async createPassOrder(input: CreateRidePassGatewayOrderInput): Promise<RideGatewayOrderResult> {
+    if (!input || typeof input !== 'object') {
+      throw new BadRequestException('pass payment order input is required');
+    }
+    const companyId = String(input.companyId || '').trim();
+    const customerId = String(input.customerId || '').trim();
+    const passId = String(input.passId || '').trim();
+    const planId = String(input.planId || '').trim();
+    if (!companyId || !customerId || !passId || !planId) {
+      throw new BadRequestException('companyId, customerId, passId and planId are required');
+    }
+    const amountPaise = Number(input.amountPaise);
+    if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
+      throw new BadRequestException('amountPaise must be a positive integer paise amount');
+    }
+    const env = input.env ?? process.env;
+    const gateway = this.describe(env);
+    const receipt = String(input.receipt || `pass_${passId}`).trim().slice(0, 40);
+    const idempotencyKey =
+      String(input.idempotencyKey || '').trim() ||
+      `${companyId}|${customerId}|${passId}|${planId}|${amountPaise}`;
+    const notes: Record<string, string> = {};
+    for (const [key, value] of Object.entries({
+      kind: 'pass',
+      companyId,
+      customerId,
+      passId,
+      planId,
+      paymentId: String(input.notes?.paymentId ?? '').trim() || undefined,
+      ...(input.notes || {}),
+    })) {
+      if (value === undefined || value === null) continue;
+      notes[String(key).slice(0, 64)] = String(value).slice(0, 256);
+    }
+    if (!notes.paymentId && input.notes?.paymentId !== undefined) delete notes.paymentId;
+
+    let result: CreatePaymentOrderResult;
+    try {
+      result = await gateway.provider.createOrder({
+        amountPaise,
+        currency: 'INR',
+        receipt,
+        notes,
+        idempotencyKey: idempotencyKey.slice(0, 120),
+      });
+    } catch (error: any) {
+      const response = error?.getResponse?.() ?? {};
+      if (response?.code === 'RIDE_PAYMENT_PROVIDER_UNAVAILABLE') throw error;
+      const reason = safeReason(
+        response?.reason || response?.reasonCode || response?.code || 'PROVIDER_ERROR',
+      );
+      throw rideGatewayUnavailable(reason, {
+        provider: gateway.providerName,
+        ...(Number.isFinite(Number(response?.providerStatus))
+          ? { providerStatus: Number(response.providerStatus) }
+          : {}),
+      });
+    }
+
+    const orderId = String(result?.orderId || '').trim();
+    const responseAmount = Number(result?.amountPaise);
+    const responseCurrency = String(result?.currency || '').trim().toUpperCase();
+    if (
+      !orderId ||
+      !Number.isSafeInteger(responseAmount) ||
+      responseAmount !== amountPaise ||
+      responseCurrency !== 'INR'
+    ) {
       throw rideGatewayUnavailable('INVALID_ORDER_RESPONSE', { provider: gateway.providerName });
     }
 
