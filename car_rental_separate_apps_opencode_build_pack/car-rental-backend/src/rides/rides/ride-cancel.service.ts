@@ -23,6 +23,7 @@ import {
 } from './ride-cancel.rules';
 import { buildRideDriverMovementEvidence } from './ride-charge-evidence.rules';
 import { RideRefundService } from '../finance/ride-refund.service';
+import { RideSettlementTransferService } from '../finance/ride-settlement-transfer.service';
 import { RidesPaymentProviderService } from '../finance/ride-payment-provider.service';
 import { isRidePaymentProduction } from '../finance/ride-payment.rules';
 import {
@@ -88,6 +89,7 @@ export class RideCancelService {
     @Optional() private readonly dispatch?: RideDispatchService,
     @Optional() private readonly refunds?: RideRefundService,
     @Optional() private readonly gateway?: RidesPaymentProviderService,
+    @Optional() private readonly settlement?: RideSettlementTransferService,
   ) {}
 
   async cancelByCustomer(
@@ -516,6 +518,26 @@ export class RideCancelService {
             },
           },
         );
+      }
+    }
+
+    // Phase 5.3: cancel un-paid split transfers / reverse paid transfers after
+    // a refund. Never blocks cancellation; failures surface as exceptions.
+    if (this.settlement) {
+      try {
+        await this.settlement.reverseForRide({
+          companyId,
+          rideId: String(ride.rideId),
+          cancelled: true,
+          refundPaise: refundSnapshot.amountPaise,
+          paidPaise: amountPaidPaise,
+          reason: `Cancellation: ${reasonCode}`,
+          actorId,
+          now,
+          env,
+        });
+      } catch {
+        /* settlement reversal never blocks cancellation */
       }
     }
 

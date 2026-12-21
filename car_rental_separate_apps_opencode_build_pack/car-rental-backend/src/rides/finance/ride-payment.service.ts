@@ -39,6 +39,7 @@ import { MobilityLedgerService } from './mobility-ledger.service';
 import { RideFinancialService } from './ride-financial.service';
 import { isOnlineOnlyPolicy } from '../compliance/rider-compliance.rules';
 import { RidePaymentIntentService, type RidePaymentIntentPhase } from './ride-payment-intent.service';
+import { RideSettlementTransferService } from './ride-settlement-transfer.service';
 import { RidesPaymentProviderService } from './ride-payment-provider.service';
 import { RidesUpiQrProviderService } from './ride-upi-qr.provider';
 import { isRidePaymentQrExpired, resolveRidePaymentPollIntervalMs } from './ride-upi-qr.rules';
@@ -203,6 +204,8 @@ interface CompleteWithPaymentInput {
   actorId: string;
   reasonCode: string;
   note: string;
+  /** Prior outstanding rider dues magnitude captured before completion ledger postings. */
+  duesPaise?: number;
   session?: any;
 }
 
@@ -399,6 +402,7 @@ export class RidePaymentService {
   private readonly gateway: RidesPaymentProviderService;
   private readonly intents?: RidePaymentIntentService;
   private readonly qrProvider: RidesUpiQrProviderService;
+  private readonly settlement?: RideSettlementTransferService;
 
   constructor(
     @InjectModel(Ride.name) private readonly rides: Model<RideDocument>,
@@ -411,7 +415,9 @@ export class RidePaymentService {
     @Optional() paymentIntentService?: RidePaymentIntentService,
     @Optional() providerService?: RidesPaymentProviderService,
     @Optional() qrProviderService?: RidesUpiQrProviderService,
+    @Optional() settlementService?: RideSettlementTransferService,
   ) {
+    this.settlement = settlementService;
     this.gateway = providerService ?? new RidesPaymentProviderService();
     this.qrProvider = qrProviderService ?? new RidesUpiQrProviderService();
     this.intents =
@@ -928,6 +934,26 @@ export class RidePaymentService {
       amountPaidPaise: input.amountPaidPaise,
       paidAt: input.paidAt,
     };
+    // Prior dues must be captured before completion ledger postings auto-offset
+    // them against the rider share; the split transfer uses this magnitude.
+    let priorDuesPaise = input.duesPaise;
+    if (isOnlinePaymentMode(input.mode) && priorDuesPaise === undefined && this.settlement) {
+      try {
+        const preRide = await findOneLean(this.rides, {
+          companyId: input.companyId,
+          rideId: input.rideId,
+        });
+        const riderId = String(preRide?.assignment?.riderId ?? preRide?.riderId ?? '').trim();
+        if (riderId) {
+          const balance = await this.ledger.getBalance(input.companyId, riderId);
+          priorDuesPaise = Math.max(0, Math.trunc(Number(balance?.duesPaise) || 0));
+        } else {
+          priorDuesPaise = 0;
+        }
+      } catch {
+        priorDuesPaise = 0;
+      }
+    }
     const work = async (session?: any): Promise<CompleteWithPaymentResult> => {
       const completed = await this.financials.completeRideAndRecordFinancial({
         companyId: input.companyId,
@@ -1004,7 +1030,139 @@ export class RidePaymentService {
         },
       });
     }
+    if (this.settlement && isOnlinePaymentMode(input.mode) && result?.financial) {
+      await this.recordCompletedOnlineTransfer({
+        input,
+        result,
+        duesPaise: Math.max(0, Math.trunc(Number(priorDuesPaise ?? 0) || 0)),
+      });
+    }
     return result;
+  }
+
+  /**
+   * Phase 5.3 capture hook: after an online/company_qr completion creates the
+   * immutable financial snapshot + ledger postings, create the held transfer
+   * and release it immediately when completion/drop OTP is verified. Settlement
+   * failures are recorded by the settlement service and never block completion.
+   */
+  private async recordCompletedOnlineTransfer(args: {
+    input: CompleteWithPaymentInput;
+    result: CompleteWithPaymentResult;
+    duesPaise: number;
+  }): Promise<void> {
+    const { input, result } = args;
+    try {
+      const payment = input.payment ?? {};
+      const paymentId =
+        String(
+          payment.paymentReference ??
+            payment.providerPaymentId ??
+            payment.paymentId ??
+            result.financial?.paymentReference ??
+            '',
+        ).trim() || undefined;
+      const riderId = String(result.financial?.riderId ?? '').trim() || undefined;
+      await this.settlement!.settleCompletion({
+        companyId: input.companyId,
+        rideId: input.rideId,
+        ...(riderId ? { riderId } : {}),
+        financial: result.financial,
+        duesPaise: args.duesPaise,
+        paymentMode: input.mode,
+        ...(paymentId ? { paymentId } : {}),
+        ride: result.ride,
+        completionVerified: String(result.ride?.status ?? '').trim() === 'completed',
+        actorId: input.actorId,
+        now: input.now,
+        env: input.env,
+      });
+    } catch {
+      /* settlement failures never block the completed ride/payment */
+    }
+  }
+
+  /** Replay-safe release of an already-existing transfer for a completed ride. */
+  private async ensureExistingTransferReleased(args: {
+    companyId: string;
+    rideId: string;
+    ride: any;
+    actorId: string;
+    now: Date;
+    env?: NodeJS.ProcessEnv;
+  }): Promise<void> {
+    if (!this.settlement) return;
+    try {
+      const existing = await this.settlement.getTransferForRide(args.companyId, args.rideId);
+      if (!existing) return;
+      await this.settlement.releaseForRide({
+        companyId: args.companyId,
+        rideId: args.rideId,
+        ride: args.ride,
+        completionVerified: String(args.ride?.status ?? '').trim() === 'completed',
+        actorId: args.actorId,
+        now: args.now,
+        env: args.env,
+      });
+    } catch {
+      /* settlement release never blocks payment replay */
+    }
+  }
+
+  /**
+   * Phase 5.3 prepaid capture hook: hold the split transfer while the prepaid
+   * ride is not yet completed; completion/drop OTP releases it later.
+   */
+  private async recordPrepaidCapturedTransfer(args: {
+    companyId: string;
+    rideId: string;
+    ride: any;
+    mode: string;
+    expectedPaise: number;
+    paymentReference?: string;
+    paymentId?: string;
+    now: Date;
+    env?: NodeJS.ProcessEnv;
+    actorId: string;
+  }): Promise<void> {
+    if (!this.settlement || !isOnlinePaymentMode(args.mode) || !args.ride) return;
+    try {
+      const preview = await this.financials.previewFinancialForRide(args.ride, {
+        completedAt: args.now,
+        now: args.now,
+        paymentMode: args.mode,
+        paymentStatus: 'paid',
+      });
+      if (Number(preview.totalChargePaise) !== Number(args.expectedPaise)) return;
+      const paymentReference = String(
+        args.paymentReference ?? args.paymentId ?? preview.paymentReference ?? '',
+      ).trim();
+      if (!paymentReference) return;
+      const riderId = String(args.ride.assignment?.riderId ?? preview.riderId ?? '').trim();
+      if (!riderId) return;
+      const balance = await this.ledger.getBalance(args.companyId, riderId);
+      await this.settlement.createCapturedTransfer({
+        companyId: args.companyId,
+        rideId: args.rideId,
+        riderId,
+        financial: {
+          ...preview,
+          paymentStatus: 'paid',
+          paymentMode: args.mode,
+          paymentReference,
+        },
+        duesPaise: Math.max(0, Math.trunc(Number(balance?.duesPaise) || 0)),
+        paymentMode: args.mode,
+        paymentId: paymentReference,
+        ride: args.ride,
+        completionVerified: false,
+        actorId: args.actorId,
+        now: args.now,
+        env: args.env,
+      });
+    } catch {
+      /* settlement failures never block prepaid capture */
+    }
   }
 
   private async loadComplianceState(companyId: string, riderId: string): Promise<Record<string, any>> {
@@ -2288,6 +2446,14 @@ export class RidePaymentService {
           });
           resultRide = (await findOneLean(this.rides, { companyId, rideId })) ?? ride;
         }
+        await this.ensureExistingTransferReleased({
+          companyId,
+          rideId,
+          ride: resultRide,
+          actorId,
+          now,
+          env,
+        });
         return {
           ...toRidePaymentStatusDto(resultRide, financial, { now, env }),
           replayed: true,
@@ -2384,6 +2550,18 @@ export class RidePaymentService {
             intent,
             paidAt: parseOptionalDate(storedPayment.paidAt) ?? paidAt,
             env,
+          });
+          await this.recordPrepaidCapturedTransfer({
+            companyId,
+            rideId,
+            ride,
+            mode,
+            expectedPaise: expected,
+            paymentReference: storedPayment.paymentReference ?? input.providerPaymentId ?? input.paymentId,
+            paymentId: storedPayment.paymentId,
+            now,
+            env,
+            actorId,
           });
           return {
             ...toRidePaymentStatusDto(ride),
@@ -2488,6 +2666,18 @@ export class RidePaymentService {
             intentId: intent?.intentId ?? payment.intentId ?? null,
             paidAt: paidAt.toISOString(),
           },
+        });
+        await this.recordPrepaidCapturedTransfer({
+          companyId,
+          rideId,
+          ride: updated,
+          mode,
+          expectedPaise: expected,
+          paymentReference,
+          paymentId: payment.paymentId,
+          now,
+          env,
+          actorId,
         });
         if (mode === 'company_qr') {
           await this.ensureRidePaymentChimeEvent({

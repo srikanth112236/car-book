@@ -125,7 +125,7 @@ Both goldens model period settlement where cash dues accrue before the online sp
 - This phase only computes instructions. It never calls Razorpay/payout providers, never posts ledger entries, never changes ride payment state and never moves money.
 - `RideLinkedAccountService.assertPayoutReady` remains the Phase 5.1 fail-closed gate that Phase 5.3 must call before transferring to a rider.
 - `RIDE_SETTLEMENT_NOT_CONFIGURED` / `RIDES_SPLIT_SETTLEMENT_ENABLED` gates and cash-mode production gates remain enforced by existing payment rules; no feature flag or settlement mode was enabled.
-- Phase 5.3 will persist the instruction against `settlement_transfers` using `idempotencyKey`, create/on-hold/release the provider transfer and process transfer webhooks idempotently.
+- Phase 5.3 (landed) persists the instruction against `settlement_transfers` using the same `idempotencyKey`, creates the provider transfer `on_hold`, releases it after verified drop OTP/completion (or immediately where completion is already verified), posts `settlement_payout` once when paid, reverses on full refund and processes transfer webhooks idempotently. See `SETTLEMENT-TRANSFERS.md`. External Route/finance/legal sign-offs and the Phase 5 go/no-go gate remain OPEN; production split transfers fail closed until recorded.
 
 ## Verification
 

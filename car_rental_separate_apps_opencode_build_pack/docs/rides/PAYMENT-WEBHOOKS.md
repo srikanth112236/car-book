@@ -3,11 +3,16 @@
 Date: 20 Dec 2026
 Status: **COMPLETE** (internal pipeline). External sign-offs (Razorpay Route eligibility, CA/GST/TDS notes, escrow/refund policy, aggregator/permit rules, insurance, DPDP) remain open.
 
-## Endpoint
+## Endpoints
 
 ```
-POST /webhook/rides/payment
+POST /webhook/rides/payment     (202 Accepted; payment captured/failed/refunded)
+POST /webhook/rides/settlement  (200 OK; Phase 5.3 transfer/settlement/reversal events)
 ```
+
+Both endpoints share the same raw-body HMAC verification, `ride_webhook_events` dedupe/queue/DLQ/replay and payload sanitization. Settlement events use the same normalized shape plus `transferId` / `providerReference` and event kinds `transfer_created`, `transfer_processing`, `transfer_processed`, `transfer_failed`, `transfer_reversed`, `transfer_cancelled` (classified before payment substring rules). Transfer processing reconciles the locked `settlement_transfers` row and ledger through `RideSettlementTransferService` (idempotent applied-event ids, stale-event downgrade protection, amount mismatch dead-lettered, `paid` posts `settlement_payout` once, `reversed` reverses ledger once). See `SETTLEMENT-TRANSFERS.md`.
+
+### Payment endpoint
 
 - Mounted at the root (outside `/api/v1`), version-neutral, `@Public()` — the provider signature is the authentication.
 - Raw body bytes are preserved by the global JSON `verify` hook in `src/main.ts` for every `/webhook/*` path.

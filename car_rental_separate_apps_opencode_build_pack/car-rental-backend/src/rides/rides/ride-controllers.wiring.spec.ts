@@ -13,6 +13,7 @@ import { RideDisputesAdminController } from '../disputes/ride-disputes.admin.con
 import { RideDisputesModule } from '../disputes/ride-disputes.module';
 import { RideLedgerAdminController } from '../finance/ride-ledger-admin.controller';
 import { RideLinkedAccountAdminController } from '../finance/ride-linked-account.admin.controller';
+import { RideSettlementAdminController } from '../finance/ride-settlement.admin.controller';
 import { RideWebhookController } from '../webhooks/ride-webhook.controller';
 import { RideWebhooksModule } from '../webhooks/ride-webhooks.module';
 import { RideCustomerBearerGuard } from '../security/ride-customer-auth';
@@ -148,6 +149,31 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
       RIDES_FEATURE_FLAGS.ridesEnabled,
     );
     expect(typeof RideLedgerAdminController.prototype.adjust).toBe('function');
+  });
+
+  it('wires webhook settlement endpoint at root, public, 200 ack (Phase 5.3)', () => {
+    expect(Reflect.getMetadata(PATH_METADATA, RideWebhookController)).toBe('webhook/rides');
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, RideWebhookController.prototype.settlement)).toBe(true);
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, RideWebhookController.prototype.settlement)).toBe(200);
+    expect(typeof RideWebhookController.prototype.settlement).toBe('function');
+  });
+
+  it('wires admin settlement controller with rides.settlements.manage + rides flag (Phase 5.3)', () => {
+    expect(Reflect.getMetadata(PATH_METADATA, RideSettlementAdminController)).toBe(
+      'admin/rides/settlements',
+    );
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, RideSettlementAdminController)).toEqual([
+      'rides.settlements.manage',
+    ]);
+    expect(Reflect.getMetadata(RIDE_FEATURE_FLAG_KEY, RideSettlementAdminController)).toBe(
+      RIDES_FEATURE_FLAGS.ridesEnabled,
+    );
+    expect(typeof RideSettlementAdminController.prototype.list).toBe('function');
+    expect(typeof RideSettlementAdminController.prototype.exceptions).toBe('function');
+    expect(typeof RideSettlementAdminController.prototype.reconcile).toBe('function');
+    expect(
+      Reflect.getMetadata(HTTP_CODE_METADATA, RideSettlementAdminController.prototype.reconcile),
+    ).toBe(200);
   });
 
   it('wires admin linked-account status controller with rides.compliance.manage + rides flag (Phase 5.1)', () => {

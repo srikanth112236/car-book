@@ -18,6 +18,7 @@ import type {
 } from '../contracts/ride.dto';
 import type { RideCustomerPrincipal } from '../security/ride-customer-auth';
 import { RideRefundService } from '../finance/ride-refund.service';
+import { RideSettlementTransferService } from '../finance/ride-settlement-transfer.service';
 import { buildRideRefundSnapshot } from '../finance/ride-refund.rules';
 import { Ride, type RideDocument } from '../rides/schemas/ride.schema';
 import { buildRideTransitionSet, planRideTransition } from '../rides/ride-state';
@@ -102,6 +103,7 @@ export class RideDisputeService {
     @InjectModel(Ride.name) private readonly rides: Model<RideDocument>,
     private readonly refunds: RideRefundService,
     @Optional() private readonly audit?: AuditLogService,
+    @Optional() private readonly settlement?: RideSettlementTransferService,
   ) {}
 
   private async writeAudit(entry: any): Promise<void> {
@@ -428,6 +430,25 @@ export class RideDisputeService {
         ...disputeSet,
         version: Number(dispute.version ?? 0) + 1,
       };
+    if (this.settlement && evaluation.reverseLedgerEntries && evaluation.refundPaise > 0) {
+      // Phase 5.3: full refunds after transfer reverse the provider transfer;
+      // partial refunds after a paid transfer are flagged as exceptions.
+      try {
+        await this.settlement.reverseForRide({
+          companyId,
+          rideId,
+          refundPaise: evaluation.refundPaise,
+          paidPaise:
+            Math.max(0, Math.trunc(Number(ride.amountPaidPaise) || 0)) || totalChargePaise,
+          cancelled: false,
+          reason: `Dispute ${String(dispute.reasonCode)}: ${evaluation.resolution}`,
+          actorId,
+          now,
+        });
+      } catch {
+        /* settlement reversal never blocks dispute resolution */
+      }
+    }
     await this.writeAudit(planned.audit);
     await this.writeAudit({
       companyId,

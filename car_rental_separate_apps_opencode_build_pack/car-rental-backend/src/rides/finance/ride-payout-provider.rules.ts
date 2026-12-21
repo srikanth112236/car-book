@@ -18,6 +18,10 @@ export const RIDE_PAYOUT_DEV_DISCLOSURE =
   'Dev payout adapter: linked account/KYC were not submitted to a live provider; payouts remain disabled.';
 export const RIDE_PAYOUT_LIVE_DISCLOSURE =
   'Linked account submitted to the configured payout provider; payouts require verified KYC and provider activation.';
+export const RIDE_PAYOUT_DEV_TRANSFER_DISCLOSURE =
+  'Dev payout adapter: settlement transfer recorded as a non-live simulation; no money moved and the dev adapter never reports paid status.';
+export const RIDE_PAYOUT_LIVE_TRANSFER_DISCLOSURE =
+  'Settlement transfer submitted to the configured live payout/Route provider; final status requires provider response/webhook confirmation.';
 export const RIDE_PAYOUT_DEFAULT_TIMEOUT_MS = 15000;
 export const RIDE_PAYOUT_MIN_TIMEOUT_MS = 1000;
 export const RIDE_PAYOUT_MAX_TIMEOUT_MS = 60000;

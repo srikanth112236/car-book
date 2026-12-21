@@ -8,6 +8,7 @@ Related:
 - Decision record: `docs/rides/PHASE0-DECISIONS.md`
 - API contract: `docs/rides/API-CONTRACTS.md`
 - Split instruction builder (Phase 5.2, pure + tested): `docs/rides/SPLIT-INSTRUCTIONS.md`
+- Settlement transfers + hold/release + transfer webhooks + reversals (Phase 5.3): `docs/rides/SETTLEMENT-TRANSFERS.md`
 - Money rules in code: `car-rental-backend/src/rides/contracts/ride-money.rules.ts`
 - Existing delivery payment provider pattern to reuse: `car-rental-backend/src/delivery/providers/razorpay-payment.provider.ts`, `docs/delivery/PAYMENTS-ESCROW-PAYOUTS-COD.md`
 
@@ -55,7 +56,7 @@ Entry types: `ride_fare`, `commission`, `cash_collected`, `settlement_payout`, `
 
 ### Settlement / offset
 
-Phase 5.2 implements these formulas as a pure tested split instruction builder (`src/rides/finance/ride-split.rules.ts`; see `SPLIT-INSTRUCTIONS.md`). It computes instructions only: no gateway transfer, hold/release, ledger posting or payout is executed yet.
+Phase 5.2 implements these formulas as a pure tested split instruction builder (`src/rides/finance/ride-split.rules.ts`; see `SPLIT-INSTRUCTIONS.md`). Phase 5.3 executes those instructions behind the settlement/payout gates (`src/rides/finance/ride-settlement-transfer.*`; see `SETTLEMENT-TRANSFERS.md`): online/QR capture creates a provider transfer `on_hold`, verified drop OTP/completion releases it (immediate where completion is already verified), verified transfer webhooks advance state idempotently, `paid` posts the `settlement_payout` debit once, and full refunds reverse the transfer + ledger; failures require a provider status query before any retry. Dev adapters stay non-live and never report `paid`; production without route_split + split flag + Route eligibility ref fails closed.
 
 | Event | Entries | Balance after |
 |---|---|---|

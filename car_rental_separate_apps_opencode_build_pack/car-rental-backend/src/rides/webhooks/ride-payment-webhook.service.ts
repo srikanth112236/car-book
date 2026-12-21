@@ -4,6 +4,7 @@ import { Model } from 'mongoose';
 import { AuditLogService } from '../../common/audit/audit-log.service';
 import { RidePaymentIntentService } from '../finance/ride-payment-intent.service';
 import { RidePaymentService } from '../finance/ride-payment.service';
+import { RideSettlementTransferService } from '../finance/ride-settlement-transfer.service';
 import {
   createDoc,
   findOneAndUpdateLean,
@@ -16,6 +17,7 @@ import {
   classifyRideWebhookProcessingError,
   computeRideWebhookBackoffMs,
   hashRideWebhookRawBody,
+  isRideWebhookTransferEventKind,
   normalizeRidePaymentWebhook,
   parseRideWebhookJson,
   resolveRideWebhookRetryPolicy,
@@ -118,6 +120,7 @@ export class RidePaymentWebhookService {
     @Optional() private readonly intents?: RidePaymentIntentService,
     @Optional() private readonly audit?: AuditLogService,
     @Optional() private readonly options: RideWebhookServiceOptions = {},
+    @Optional() private readonly settlement?: RideSettlementTransferService,
   ) {}
 
   private env(inputEnv?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -197,6 +200,8 @@ export class RidePaymentWebhookService {
         providerPaymentId: normalized.providerPaymentId || undefined,
         qrId: normalized.qrId || undefined,
         refundId: normalized.refundId || undefined,
+        transferId: normalized.transferId || undefined,
+        providerReference: normalized.providerReference || undefined,
         mode: normalized.mode || undefined,
         amountPaise: normalized.amountPaise,
         currency: normalized.currency || undefined,
@@ -385,6 +390,61 @@ export class RidePaymentWebhookService {
   ): Promise<RideWebhookProcessOutcome> {
     if (row.eventKind === 'ignored') {
       return { status: 'ignored', reason: 'EVENT_TYPE_IGNORED' };
+    }
+    if (isRideWebhookTransferEventKind(row.eventKind)) {
+      if (!this.settlement) {
+        throw new Error('RideSettlementTransferService is not available');
+      }
+      const outcome = await this.settlement.applyTransferWebhook({
+        ...(String(row.companyId ?? '').trim() ? { companyId: String(row.companyId).trim() } : {}),
+        ...(String(row.rideId ?? '').trim() ? { rideId: String(row.rideId).trim() } : {}),
+        ...(String(row.transferId ?? '').trim() ? { transferId: String(row.transferId).trim() } : {}),
+        ...(String(row.providerReference ?? '').trim()
+          ? { providerReference: String(row.providerReference).trim() }
+          : {}),
+        eventId: String(row.eventId ?? ''),
+        eventType: String(row.eventType ?? ''),
+        eventKind: String(row.eventKind),
+        ...(String(row.providerPaymentStatus ?? '').trim()
+          ? { providerStatus: String(row.providerPaymentStatus).trim() }
+          : {}),
+        ...(row.amountPaise !== undefined && row.amountPaise !== null
+          ? { amountPaise: Number(row.amountPaise) }
+          : {}),
+        ...(row.failureReason ? { failureReason: String(row.failureReason) } : {}),
+        actorId: 'settlement_webhook',
+        now,
+        env,
+      });
+      const common = {
+        ...(outcome.companyId ? { companyId: outcome.companyId } : {}),
+        ...(outcome.rideId ? { rideId: outcome.rideId } : {}),
+      };
+      if (outcome.status === 'deferred') {
+        return {
+          ...common,
+          status: 'deferred',
+          reason: outcome.reason || 'TRANSFER_NOT_FOUND',
+        };
+      }
+      if (outcome.status === 'ignored') {
+        return {
+          ...common,
+          status: 'ignored',
+          ...(outcome.reason ? { reason: outcome.reason } : {}),
+          result: outcome.result ?? {},
+        };
+      }
+      return {
+        ...common,
+        status: 'processed',
+        ...(outcome.reason ? { reason: outcome.reason } : {}),
+        result: {
+          ...(outcome.result ?? {}),
+          replayed: outcome.status === 'replayed',
+          transferStatus: outcome.transfer?.status ?? outcome.result?.transferStatus ?? null,
+        },
+      };
     }
     const target = await this.resolveTarget(row);
     if (!target.companyId || !target.rideId) {

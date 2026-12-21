@@ -30,6 +30,7 @@ import {
   extractRideGeoPoint,
   type RideArrivalEvidence,
 } from './ride-trip.rules';
+import { RideSettlementTransferService } from '../finance/ride-settlement-transfer.service';
 
 export interface RideTripOptions {
   now?: Date;
@@ -87,6 +88,7 @@ export class RideTripService {
     @InjectModel(RideAssignment.name) private readonly assignments: Model<RideAssignmentDocument>,
     @Optional() @InjectModel(RiderAvailability.name) private readonly availabilities?: Model<any>,
     @Optional() private readonly audit?: AuditLogService,
+    @Optional() private readonly settlement?: RideSettlementTransferService,
   ) {}
 
   private riderIdentity(rider: RideRiderPrincipal): { companyId: string; riderId: string } {
@@ -454,6 +456,24 @@ export class RideTripService {
     });
     await this.persistTransition(ride, planned, companyId, rideId);
     await this.writeAudit(planned.audit);
+    if (stage === 'drop' && this.settlement) {
+      // Phase 5.3: verified drop OTP releases any held split transfer (e.g.
+      // prepaid capture). Best-effort: release failures are persisted by the
+      // settlement service and never block drop verification.
+      try {
+        await this.settlement.releaseForRide({
+          companyId,
+          rideId,
+          dropOtpVerifiedAt: now,
+          ride: planned.ride,
+          actorId: riderId,
+          now,
+          env,
+        });
+      } catch {
+        /* settlement release failures never block the trip flow */
+      }
+    }
     return toRideDto(planned.ride);
   }
 

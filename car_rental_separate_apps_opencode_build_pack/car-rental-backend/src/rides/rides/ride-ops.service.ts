@@ -25,6 +25,7 @@ import { resolveRideAssignmentLeaseTtlSeconds } from '../dispatch/ride-accept.se
 import { toRideDto } from './ride-view';
 import { buildRideTransitionSet, planRideTransition } from './ride-state';
 import { evaluateRideWaitingCharge, extractRideGeoPoint } from '../trip/ride-trip.rules';
+import { RideSettlementTransferService } from '../finance/ride-settlement-transfer.service';
 import { Ride, type RideDocument } from './schemas/ride.schema';
 import {
   asDate,
@@ -103,6 +104,7 @@ export class RideOpsService {
     @Optional() @InjectModel(RiderAvailability.name) private readonly availabilities?: Model<any>,
     @Optional() @InjectModel(RiderVehicle.name) private readonly vehicles?: Model<any>,
     @Optional() private readonly audit?: AuditLogService,
+    @Optional() private readonly settlement?: RideSettlementTransferService,
   ) {}
 
   private async writeAudit(entry: any): Promise<void> {
@@ -494,6 +496,15 @@ export class RideOpsService {
       ...(ride.dispute && typeof ride.dispute === 'object' ? { dispute: ride.dispute } : {}),
       waiting: ride.waiting ?? {},
     };
+    let settlement: Record<string, any> | undefined;
+    if (this.settlement) {
+      try {
+        const transfer = await this.settlement.getTransferForRide(companyId, rideId);
+        if (transfer) settlement = this.settlement.toTransferDto(transfer);
+      } catch {
+        /* settlement read is additive; ride detail still succeeds */
+      }
+    }
     return {
       ride: toRideDto(ride),
       financial,
@@ -502,6 +513,7 @@ export class RideOpsService {
       timeline: Array.isArray(ride.timeline) ? ride.timeline : [],
       events: Array.isArray(ride.events) ? ride.events : [],
       ledgerEntries: [],
+      ...(settlement ? { settlement } : {}),
     };
   }
 

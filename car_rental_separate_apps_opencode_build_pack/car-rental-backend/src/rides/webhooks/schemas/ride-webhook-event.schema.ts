@@ -36,6 +36,8 @@ export class RideWebhookEvent {
   @Prop() providerPaymentId?: string;
   @Prop() qrId?: string;
   @Prop() refundId?: string;
+  @Prop() transferId?: string;
+  @Prop() providerReference?: string;
   @Prop() mode?: string;
   @Prop() providerPaymentStatus?: string;
   @Prop({ min: 0 }) amountPaise?: number;

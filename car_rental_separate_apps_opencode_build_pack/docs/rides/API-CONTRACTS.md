@@ -137,7 +137,7 @@ Note: `{id}` detail route is last in the manifest so literal admin prefixes reso
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/webhook/rides/payment` | Payment captured/failed/refunded (orders, dynamic QR, pass purchase); idempotent by provider event id; amount/order/currency verified before state change |
-| POST | `/webhook/rides/settlement` | Route-style transfer/settlement/reversal events; reconciled against ride financial + ledger |
+| POST | `/webhook/rides/settlement` | Route-style transfer/settlement/reversal events; verified raw-body signature, 200 ack, dedupe by event id, idempotent reconciliation with `settlement_transfers`, ride financial + ledger (Phase 5.3) |
 
 ---
 

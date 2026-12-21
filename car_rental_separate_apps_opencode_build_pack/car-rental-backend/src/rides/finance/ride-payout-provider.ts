@@ -17,11 +17,17 @@ import {
 } from './ride-linked-account.rules';
 import {
   RIDE_PAYOUT_DEV_DISCLOSURE,
+  RIDE_PAYOUT_DEV_TRANSFER_DISCLOSURE,
   RIDE_PAYOUT_LIVE_DISCLOSURE,
+  RIDE_PAYOUT_LIVE_TRANSFER_DISCLOSURE,
   resolveRidePayoutProviderSelection,
   resolveRidePayoutTimeoutMs,
   validateRidePayoutHttpConfig,
 } from './ride-payout-provider.rules';
+import {
+  normalizeRideTransferProviderLookupStatus,
+  type RideTransferProviderStatus,
+} from './ride-settlement-transfer.rules';
 
 /**
  * Local Rides payout / linked-account provider adapters (Phase 5.1).
@@ -76,11 +82,62 @@ export interface RidePayoutOnboardingResult {
   disclosure: string;
 }
 
+export interface RidePayoutTransferCreateInput {
+  companyId: string;
+  riderId: string;
+  transferId: string;
+  idempotencyKey: string;
+  providerAccountId?: string;
+  amountPaise: number;
+  currency?: string;
+  rideId?: string;
+  paymentId?: string;
+  env?: NodeJS.ProcessEnv;
+  now?: Date;
+}
+
+export interface RidePayoutTransferQueryInput {
+  companyId?: string;
+  riderId?: string;
+  transferId: string;
+  providerReference?: string;
+  amountPaise?: number;
+  env?: NodeJS.ProcessEnv;
+  now?: Date;
+}
+
+export interface RidePayoutTransferActionInput {
+  companyId: string;
+  riderId: string;
+  transferId: string;
+  providerReference: string;
+  idempotencyKey: string;
+  amountPaise?: number;
+  reason?: string;
+  env?: NodeJS.ProcessEnv;
+  now?: Date;
+}
+
+export interface RidePayoutTransferResult {
+  provider: string;
+  providerReference: string;
+  status: RideTransferProviderStatus;
+  live: boolean;
+  devMode: boolean;
+  disclosure: string;
+  failureReason?: string;
+}
+
 export interface RidePayoutAdapter {
   readonly name: string;
   readonly live: boolean;
   readonly devMode: boolean;
   onboardLinkedAccount(input: RidePayoutOnboardingInput): Promise<RidePayoutOnboardingResult>;
+  createTransfer(input: RidePayoutTransferCreateInput): Promise<RidePayoutTransferResult>;
+  queryTransferStatus(input: RidePayoutTransferQueryInput): Promise<RidePayoutTransferResult>;
+  releaseTransfer(input: RidePayoutTransferActionInput): Promise<RidePayoutTransferResult>;
+  reverseTransfer(input: RidePayoutTransferActionInput): Promise<RidePayoutTransferResult>;
+  cancelTransfer(input: RidePayoutTransferActionInput): Promise<RidePayoutTransferResult>;
 }
 
 export interface ResolvedRidePayoutProvider {
@@ -172,9 +229,80 @@ function validateOnboardingInput(input: RidePayoutOnboardingInput): {
   };
 }
 
+function validateTransferCreateInput(input: RidePayoutTransferCreateInput): {
+  companyId: string;
+  riderId: string;
+  transferId: string;
+  amountPaise: number;
+  currency: string;
+  idempotencyKey: string;
+} {
+  if (!input || typeof input !== 'object') {
+    throw new BadRequestException('Transfer input is required');
+  }
+  const companyId = clean(input.companyId);
+  const riderId = clean(input.riderId);
+  const transferId = clean(input.transferId);
+  if (!companyId || !riderId || !transferId) {
+    throw new BadRequestException('companyId, riderId and transferId are required');
+  }
+  const amountPaise = Number(input.amountPaise);
+  if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
+    throw new BadRequestException('amountPaise must be a positive safe integer paise amount');
+  }
+  const currency = clean(input.currency || 'INR').toUpperCase();
+  if (currency !== 'INR') {
+    throw new BadRequestException('currency must be INR');
+  }
+  const idempotencyKey =
+    clean(input.idempotencyKey) ||
+    `ride_transfer:${companyId}:${riderId}:${transferId}`;
+  return { companyId, riderId, transferId, amountPaise, currency, idempotencyKey };
+}
+
+function validateTransferActionInput(input: RidePayoutTransferActionInput): {
+  companyId: string;
+  riderId: string;
+  transferId: string;
+  providerReference: string;
+  idempotencyKey: string;
+} {
+  if (!input || typeof input !== 'object') {
+    throw new BadRequestException('Transfer action input is required');
+  }
+  const companyId = clean(input.companyId);
+  const riderId = clean(input.riderId);
+  const transferId = clean(input.transferId);
+  const providerReference = clean(input.providerReference);
+  if (!companyId || !riderId || !transferId || !providerReference) {
+    throw new BadRequestException('companyId, riderId, transferId and providerReference are required');
+  }
+  const idempotencyKey =
+    clean(input.idempotencyKey) || `ride_transfer_action:${transferId}:${providerReference}`;
+  return { companyId, riderId, transferId, providerReference, idempotencyKey };
+}
+
+/** Non-production deterministic simulated transfer state (never `paid`). */
+const devTransferStates = new Map<string, RideTransferProviderStatus>();
+
+function devTransferReference(input: {
+  companyId: string;
+  riderId: string;
+  transferId: string;
+  idempotencyKey?: string;
+}): string {
+  const digest = createHash('sha256')
+    .update(
+      `${input.companyId}|${input.riderId}|${input.transferId}|${input.idempotencyKey ?? ''}`,
+    )
+    .digest('hex');
+  return `dev_stf_${digest.slice(0, 24)}`;
+}
+
 /**
  * Deterministic dev payout adapter (non-production only). It never marks KYC
- * verified, never reports live, and never moves money.
+ * verified, never reports live, never moves money and never reports a
+ * settlement transfer as paid.
  */
 export class RidesDevPayoutAdapter implements RidePayoutAdapter {
   readonly name = 'dev-payout';
@@ -197,6 +325,56 @@ export class RidesDevPayoutAdapter implements RidePayoutAdapter {
       devMode: true,
       disclosure: RIDE_PAYOUT_DEV_DISCLOSURE,
     };
+  }
+
+  private devResult(providerReference: string, status: RideTransferProviderStatus): RidePayoutTransferResult {
+    // Defensive: the dev adapter must never claim a transfer is paid.
+    const safeStatus: RideTransferProviderStatus = status === 'paid' ? 'processing' : status;
+    return {
+      provider: this.name,
+      providerReference,
+      status: safeStatus,
+      live: false,
+      devMode: true,
+      disclosure: RIDE_PAYOUT_DEV_TRANSFER_DISCLOSURE,
+    };
+  }
+
+  async createTransfer(input: RidePayoutTransferCreateInput): Promise<RidePayoutTransferResult> {
+    const parsed = validateTransferCreateInput(input);
+    const providerReference = devTransferReference(parsed);
+    devTransferStates.set(providerReference, 'on_hold');
+    return this.devResult(providerReference, 'on_hold');
+  }
+
+  async queryTransferStatus(input: RidePayoutTransferQueryInput): Promise<RidePayoutTransferResult> {
+    const transferId = clean(input?.transferId);
+    if (!transferId) throw new BadRequestException('transferId is required');
+    const providerReference = clean(input?.providerReference) || devTransferReference({
+      companyId: clean(input?.companyId) || 'dev',
+      riderId: clean(input?.riderId) || 'dev',
+      transferId,
+    });
+    const status = devTransferStates.get(providerReference) ?? 'on_hold';
+    return this.devResult(providerReference, status);
+  }
+
+  async releaseTransfer(input: RidePayoutTransferActionInput): Promise<RidePayoutTransferResult> {
+    const parsed = validateTransferActionInput(input);
+    devTransferStates.set(parsed.providerReference, 'processing');
+    return this.devResult(parsed.providerReference, 'processing');
+  }
+
+  async reverseTransfer(input: RidePayoutTransferActionInput): Promise<RidePayoutTransferResult> {
+    const parsed = validateTransferActionInput(input);
+    devTransferStates.set(parsed.providerReference, 'reversed');
+    return this.devResult(parsed.providerReference, 'reversed');
+  }
+
+  async cancelTransfer(input: RidePayoutTransferActionInput): Promise<RidePayoutTransferResult> {
+    const parsed = validateTransferActionInput(input);
+    devTransferStates.set(parsed.providerReference, 'cancelled');
+    return this.devResult(parsed.providerReference, 'cancelled');
   }
 }
 
@@ -234,26 +412,32 @@ export class HTTPRidesPayoutAdapter implements RidePayoutAdapter {
 
   private async request(
     path: string,
-    body: Record<string, any>,
+    body: Record<string, any> | null,
     idempotencyKey?: string,
+    options: { method?: 'GET' | 'POST'; allowNotFound?: boolean } = {},
   ): Promise<any> {
     this.assertConfigured();
     if (!this.fetchImpl) throw payoutProviderUnavailable('PAYOUT_FETCH_UNAVAILABLE');
-    const serialized = JSON.stringify(body);
+    const method = options.method ?? 'POST';
+    const serialized = body ? JSON.stringify(body) : null;
     const key =
       clean(idempotencyKey).slice(0, 120) ||
-      `ride_payout_${createHash('sha256').update(serialized).digest('hex').slice(0, 24)}`;
+      `ride_payout_${createHash('sha256')
+        .update(`${method}:${path}:${serialized ?? ''}`)
+        .digest('hex')
+        .slice(0, 24)}`;
+    const headers: Record<string, string> = {
+      authorization: `Bearer ${this.apiKey}`,
+      'x-idempotency-key': key,
+    };
+    if (serialized !== null) headers['content-type'] = 'application/json';
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
       const response = (await this.fetchImpl(`${this.baseUrl}${path}`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${this.apiKey}`,
-          'x-idempotency-key': key,
-        },
-        body: serialized,
+        method,
+        headers,
+        ...(serialized !== null ? { body: serialized } : {}),
         signal: controller.signal,
       })) as RidePayoutFetchResponse;
       const text =
@@ -269,11 +453,13 @@ export class HTTPRidesPayoutAdapter implements RidePayoutAdapter {
         data = null;
       }
       if (!response?.ok) {
+        const status = Number(response?.status) || 0;
+        if (status === 404 && options.allowNotFound === true) return null;
         throw payoutProviderUnavailable(
-          `HTTP_${Number(response?.status) || 0}:${safeProviderCode(
+          `HTTP_${status}:${safeProviderCode(
             data?.error?.code ?? data?.error?.reason ?? data?.code,
           )}`,
-          { providerStatus: Number(response?.status) || 0 },
+          { providerStatus: status },
         );
       }
       if (!data || typeof data !== 'object' || Array.isArray(data)) {
@@ -287,6 +473,89 @@ export class HTTPRidesPayoutAdapter implements RidePayoutAdapter {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  private parseTransferResult(
+    data: Record<string, any>,
+    expected: {
+      companyId: string;
+      riderId: string;
+      amountPaise?: number;
+      providerReference?: string;
+      requireReference?: boolean;
+      allowedStatuses?: RideTransferProviderStatus[];
+    },
+  ): RidePayoutTransferResult {
+    const providerReference = clean(
+      data.providerReference ??
+        data.transferReference ??
+        data.transfer_reference ??
+        data.id ??
+        expected.providerReference,
+    );
+    if (expected.requireReference !== false && !providerReference) {
+      throw payoutProviderUnavailable('INVALID_PROVIDER_RESPONSE', {
+        reason: 'PROVIDER_TRANSFER_REFERENCE_MISSING',
+      });
+    }
+    if (providerReference.length > 160) {
+      throw payoutProviderUnavailable('INVALID_PROVIDER_RESPONSE', {
+        reason: 'PROVIDER_TRANSFER_REFERENCE_INVALID',
+      });
+    }
+    if (data.companyId !== undefined && clean(data.companyId) !== expected.companyId) {
+      throw payoutProviderUnavailable('INVALID_PROVIDER_RESPONSE', {
+        reason: 'TRANSFER_COMPANY_MISMATCH',
+      });
+    }
+    if (data.riderId !== undefined && clean(data.riderId) !== expected.riderId) {
+      throw payoutProviderUnavailable('INVALID_PROVIDER_RESPONSE', {
+        reason: 'TRANSFER_RIDER_MISMATCH',
+      });
+    }
+    if (expected.amountPaise !== undefined) {
+      const rawAmount = data.amountPaise ?? data.amount_paise ?? data.amount;
+      if (rawAmount !== undefined && rawAmount !== null && rawAmount !== '') {
+        const amount = Number(rawAmount);
+        if (!Number.isSafeInteger(amount) || amount !== expected.amountPaise) {
+          throw payoutProviderUnavailable('INVALID_PROVIDER_RESPONSE', {
+            reason: 'TRANSFER_AMOUNT_MISMATCH',
+            expectedAmountPaise: expected.amountPaise,
+          });
+        }
+      }
+    }
+    const statusRaw =
+      data.transferStatus ?? data.transfer_status ?? data.status ?? data.state;
+    const status = normalizeRideTransferProviderLookupStatus(statusRaw);
+    if (!status || (status === 'not_found' && expected.requireReference !== false)) {
+      throw payoutProviderUnavailable('INVALID_PROVIDER_RESPONSE', {
+        reason: 'TRANSFER_STATUS_INVALID',
+      });
+    }
+    if (expected.allowedStatuses && !expected.allowedStatuses.includes(status)) {
+      throw payoutProviderUnavailable('INVALID_PROVIDER_RESPONSE', {
+        reason: 'TRANSFER_STATUS_UNEXPECTED',
+        providerStatus: status,
+      });
+    }
+    const failureRaw =
+      data.failureReason ??
+      data.failure_reason ??
+      data.error?.description ??
+      data.error?.reason ??
+      data.error_reason ??
+      data.reason;
+    const failureReason = failureRaw ? clean(failureRaw).slice(0, 200) : undefined;
+    return {
+      provider: clean(data.provider).slice(0, 80) || this.name,
+      providerReference,
+      status,
+      live: true,
+      devMode: false,
+      disclosure: RIDE_PAYOUT_LIVE_TRANSFER_DISCLOSURE,
+      ...(failureReason ? { failureReason } : {}),
+    };
   }
 
   async onboardLinkedAccount(input: RidePayoutOnboardingInput): Promise<RidePayoutOnboardingResult> {
@@ -353,6 +622,140 @@ export class HTTPRidesPayoutAdapter implements RidePayoutAdapter {
       devMode: false,
       disclosure: RIDE_PAYOUT_LIVE_DISCLOSURE,
     };
+  }
+
+  async createTransfer(input: RidePayoutTransferCreateInput): Promise<RidePayoutTransferResult> {
+    this.assertConfigured();
+    const parsed = validateTransferCreateInput(input);
+    const body: Record<string, any> = {
+      companyId: parsed.companyId,
+      riderId: parsed.riderId,
+      transferId: parsed.transferId,
+      amountPaise: parsed.amountPaise,
+      currency: parsed.currency,
+      hold: true,
+      ...(clean(input.providerAccountId) ? { providerAccountId: clean(input.providerAccountId) } : {}),
+      ...(clean(input.rideId) ? { rideId: clean(input.rideId) } : {}),
+      ...(clean(input.paymentId) ? { paymentId: clean(input.paymentId) } : {}),
+      idempotencyKey: parsed.idempotencyKey,
+    };
+    const data = await this.request('/transfers', body, parsed.idempotencyKey);
+    const result = this.parseTransferResult(data, {
+      companyId: parsed.companyId,
+      riderId: parsed.riderId,
+      amountPaise: parsed.amountPaise,
+      requireReference: true,
+      allowedStatuses: ['on_hold'],
+    });
+    return result;
+  }
+
+  async queryTransferStatus(input: RidePayoutTransferQueryInput): Promise<RidePayoutTransferResult> {
+    this.assertConfigured();
+    const transferId = clean(input?.transferId);
+    if (!transferId) throw new BadRequestException('transferId is required');
+    const companyId = clean(input?.companyId) || 'unknown';
+    const riderId = clean(input?.riderId) || 'unknown';
+    const providerReference = clean(input?.providerReference);
+    const path = providerReference
+      ? `/transfers/${encodeURIComponent(providerReference)}`
+      : `/transfers/by-transfer-id/${encodeURIComponent(transferId)}`;
+    const data = await this.request(
+      path,
+      null,
+      `ride_transfer_query:${providerReference || transferId}`,
+      { method: 'GET', allowNotFound: true },
+    );
+    if (data === null) {
+      return {
+        provider: this.name,
+        providerReference: providerReference || '',
+        status: 'not_found',
+        live: true,
+        devMode: false,
+        disclosure: RIDE_PAYOUT_LIVE_TRANSFER_DISCLOSURE,
+      };
+    }
+    return this.parseTransferResult(data, {
+      companyId,
+      riderId,
+      ...(input?.amountPaise !== undefined ? { amountPaise: Number(input.amountPaise) } : {}),
+      ...(providerReference ? { providerReference } : {}),
+      requireReference: false,
+      allowedStatuses: ['on_hold', 'processing', 'paid', 'failed', 'reversed', 'cancelled'],
+    });
+  }
+
+  async releaseTransfer(input: RidePayoutTransferActionInput): Promise<RidePayoutTransferResult> {
+    this.assertConfigured();
+    const parsed = validateTransferActionInput(input);
+    const data = await this.request(
+      `/transfers/${encodeURIComponent(parsed.providerReference)}/release`,
+      {
+        companyId: parsed.companyId,
+        riderId: parsed.riderId,
+        transferId: parsed.transferId,
+        amountPaise: Number(input.amountPaise) || undefined,
+        idempotencyKey: parsed.idempotencyKey,
+      },
+      parsed.idempotencyKey,
+    );
+    return this.parseTransferResult(data, {
+      companyId: parsed.companyId,
+      riderId: parsed.riderId,
+      providerReference: parsed.providerReference,
+      ...(input?.amountPaise !== undefined ? { amountPaise: Number(input.amountPaise) } : {}),
+      requireReference: false,
+      allowedStatuses: ['on_hold', 'processing', 'paid', 'failed', 'reversed', 'cancelled'],
+    });
+  }
+
+  async reverseTransfer(input: RidePayoutTransferActionInput): Promise<RidePayoutTransferResult> {
+    this.assertConfigured();
+    const parsed = validateTransferActionInput(input);
+    const data = await this.request(
+      `/transfers/${encodeURIComponent(parsed.providerReference)}/reverse`,
+      {
+        companyId: parsed.companyId,
+        riderId: parsed.riderId,
+        transferId: parsed.transferId,
+        amountPaise: Number(input.amountPaise) || undefined,
+        reason: clean(input.reason).slice(0, 200) || 'ride_settlement_reversal',
+        idempotencyKey: parsed.idempotencyKey,
+      },
+      parsed.idempotencyKey,
+    );
+    return this.parseTransferResult(data, {
+      companyId: parsed.companyId,
+      riderId: parsed.riderId,
+      providerReference: parsed.providerReference,
+      ...(input?.amountPaise !== undefined ? { amountPaise: Number(input.amountPaise) } : {}),
+      requireReference: false,
+      allowedStatuses: ['paid', 'processing', 'failed', 'reversed', 'cancelled'],
+    });
+  }
+
+  async cancelTransfer(input: RidePayoutTransferActionInput): Promise<RidePayoutTransferResult> {
+    this.assertConfigured();
+    const parsed = validateTransferActionInput(input);
+    const data = await this.request(
+      `/transfers/${encodeURIComponent(parsed.providerReference)}/cancel`,
+      {
+        companyId: parsed.companyId,
+        riderId: parsed.riderId,
+        transferId: parsed.transferId,
+        reason: clean(input.reason).slice(0, 200) || 'ride_settlement_cancelled',
+        idempotencyKey: parsed.idempotencyKey,
+      },
+      parsed.idempotencyKey,
+    );
+    return this.parseTransferResult(data, {
+      companyId: parsed.companyId,
+      riderId: parsed.riderId,
+      providerReference: parsed.providerReference,
+      requireReference: false,
+      allowedStatuses: ['cancelled', 'reversed', 'failed', 'on_hold', 'processing', 'paid'],
+    });
   }
 }
 
@@ -433,5 +836,124 @@ export class RidesPayoutProviderService {
       devMode: result.devMode === true || resolved.devMode === true,
       disclosure: clean(result.disclosure) || resolved.disclosure,
     };
+  }
+
+  private validateTransferResult(
+    result: RidePayoutTransferResult,
+    resolved: ResolvedRidePayoutProvider,
+  ): RidePayoutTransferResult {
+    const status = normalizeRideTransferProviderLookupStatus(result?.status);
+    if (!status) {
+      throw payoutProviderUnavailable('INVALID_PROVIDER_RESPONSE', {
+        reason: 'TRANSFER_STATUS_INVALID',
+      });
+    }
+    const live = result.live === true && resolved.live === true;
+    const devMode = result.devMode === true || resolved.devMode === true || !live;
+    // Dev/non-live adapters must never claim a transfer is paid.
+    if (status === 'paid' && !live) {
+      throw payoutProviderUnavailable('INVALID_PROVIDER_RESPONSE', {
+        reason: 'NON_LIVE_PROVIDER_CANNOT_REPORT_PAID',
+      });
+    }
+    if (status !== 'not_found' && !clean(result.providerReference)) {
+      throw payoutProviderUnavailable('INVALID_PROVIDER_RESPONSE', {
+        reason: 'PROVIDER_TRANSFER_REFERENCE_MISSING',
+      });
+    }
+    return {
+      provider: clean(result.provider).slice(0, 80) || resolved.providerName,
+      providerReference: clean(result.providerReference),
+      status,
+      live,
+      devMode,
+      disclosure:
+        clean(result.disclosure) || (devMode ? RIDE_PAYOUT_DEV_TRANSFER_DISCLOSURE : RIDE_PAYOUT_LIVE_TRANSFER_DISCLOSURE),
+      ...(result.failureReason ? { failureReason: clean(result.failureReason).slice(0, 200) } : {}),
+    };
+  }
+
+  private async callTransferAdapter(
+    input: { env?: NodeJS.ProcessEnv },
+    run: (adapter: RidePayoutAdapter, env: NodeJS.ProcessEnv, resolved: ResolvedRidePayoutProvider) => Promise<RidePayoutTransferResult>,
+  ): Promise<RidePayoutTransferResult> {
+    const env = input?.env ?? process.env;
+    const resolved = this.describe(env);
+    let result: RidePayoutTransferResult;
+    try {
+      result = await run(resolved.adapter, env, resolved);
+    } catch (error: any) {
+      if (error instanceof ServiceUnavailableException) throw error;
+      if (error instanceof BadRequestException) throw error;
+      throw payoutProviderUnavailable('PAYOUT_PROVIDER_ERROR');
+    }
+    return this.validateTransferResult(result, resolved);
+  }
+
+  async createTransfer(input: RidePayoutTransferCreateInput): Promise<RidePayoutTransferResult> {
+    if (!input || typeof input !== 'object') {
+      throw new BadRequestException('Transfer input is required');
+    }
+    const parsed = validateTransferCreateInput(input);
+    return this.callTransferAdapter(input, (adapter, env, resolved) =>
+      adapter.createTransfer({
+        ...input,
+        companyId: parsed.companyId,
+        riderId: parsed.riderId,
+        transferId: parsed.transferId,
+        amountPaise: parsed.amountPaise,
+        currency: parsed.currency,
+        idempotencyKey: parsed.idempotencyKey,
+        env,
+        now: normalizeNow(input.now),
+      }).then((result) => {
+        if (result?.status !== 'on_hold') {
+          throw payoutProviderUnavailable('INVALID_PROVIDER_RESPONSE', {
+            reason: 'TRANSFER_NOT_HELD',
+            live: resolved.live,
+          });
+        }
+        return result;
+      }),
+    );
+  }
+
+  async queryTransferStatus(input: RidePayoutTransferQueryInput): Promise<RidePayoutTransferResult> {
+    if (!input || typeof input !== 'object' || !clean(input.transferId)) {
+      throw new BadRequestException('transferId is required');
+    }
+    return this.callTransferAdapter(input, (adapter, env) =>
+      adapter.queryTransferStatus({ ...input, env, now: normalizeNow(input.now) }),
+    );
+  }
+
+  async releaseTransfer(input: RidePayoutTransferActionInput): Promise<RidePayoutTransferResult> {
+    if (!input || typeof input !== 'object') {
+      throw new BadRequestException('Transfer action input is required');
+    }
+    const parsed = validateTransferActionInput(input);
+    return this.callTransferAdapter(input, (adapter, env) =>
+      adapter.releaseTransfer({ ...input, ...parsed, env, now: normalizeNow(input.now) }),
+    );
+  }
+
+  async reverseTransfer(input: RidePayoutTransferActionInput): Promise<RidePayoutTransferResult> {
+    if (!input || typeof input !== 'object') {
+      throw new BadRequestException('Transfer action input is required');
+    }
+    const parsed = validateTransferActionInput(input);
+    return this.callTransferAdapter(input, (adapter, env) =>
+      adapter.reverseTransfer({ ...input, ...parsed, env, now: normalizeNow(input.now) }),
+    );
+  }
+
+  async cancelTransfer(input: RidePayoutTransferActionInput): Promise<RidePayoutTransferResult> {
+    if (!input || typeof input !== 'object') {
+      throw new BadRequestException('Transfer action input is required');
+    }
+    const parsed = validateTransferActionInput(input);
+    return this.callTransferAdapter(input, (adapter, env) =>
+      adapter.cancelTransfer({ ...input, ...parsed, env, now: normalizeNow(input.now) }),
+    );
   }
 }

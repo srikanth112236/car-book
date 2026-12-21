@@ -12,6 +12,7 @@ import { RideDailyCounterSchema } from '../finance/schemas/ride-daily-counter.sc
 import { MobilityLedgerEntrySchema } from '../finance/schemas/mobility-ledger-entry.schema';
 import { RideDisputeSchema } from '../disputes/schemas/ride-dispute.schema';
 import { RiderLinkedAccountSchema } from '../finance/schemas/rider-linked-account.schema';
+import { RideSettlementTransferSchema } from '../finance/schemas/ride-settlement-transfer.schema';
 import { buildRideCollectionSpecs } from '../schemas/rides-index-manifest';
 import { RideZoneSchema } from './schemas/ride-zone.schema';
 
@@ -103,5 +104,9 @@ describe('rides mongoose schema index sync with manifest (Phase 1.1)', () => {
 
   it('RiderLinkedAccount schema uses collection rider_linked_accounts with manifest indexes', () => {
     assertSchemaMatchesManifest(RiderLinkedAccountSchema, 'rider_linked_accounts');
+  });
+
+  it('RideSettlementTransfer schema uses collection settlement_transfers with manifest indexes (Phase 5.3)', () => {
+    assertSchemaMatchesManifest(RideSettlementTransferSchema, 'settlement_transfers');
   });
 });

@@ -48,8 +48,31 @@ export const RIDE_WEBHOOK_EVENT_STATUSES = [
 ] as const;
 export type RideWebhookEventStatus = (typeof RIDE_WEBHOOK_EVENT_STATUSES)[number];
 
-export const RIDE_WEBHOOK_EVENT_KINDS = ['captured', 'failed', 'refunded', 'ignored'] as const;
+export const RIDE_WEBHOOK_TRANSFER_EVENT_KINDS = [
+  'transfer_created',
+  'transfer_processing',
+  'transfer_processed',
+  'transfer_failed',
+  'transfer_reversed',
+  'transfer_cancelled',
+] as const;
+export type RideWebhookTransferEventKind = (typeof RIDE_WEBHOOK_TRANSFER_EVENT_KINDS)[number];
+
+export const RIDE_WEBHOOK_EVENT_KINDS = [
+  'captured',
+  'failed',
+  'refunded',
+  'ignored',
+  ...RIDE_WEBHOOK_TRANSFER_EVENT_KINDS,
+] as const;
 export type RideWebhookEventKind = (typeof RIDE_WEBHOOK_EVENT_KINDS)[number];
+
+export function isRideWebhookTransferEventKind(value: unknown): value is RideWebhookTransferEventKind {
+  return (
+    typeof value === 'string' &&
+    (RIDE_WEBHOOK_TRANSFER_EVENT_KINDS as readonly string[]).includes(value)
+  );
+}
 
 export const RIDE_WEBHOOK_CAPTURED_TYPES = new Set([
   'payment.captured',
@@ -83,6 +106,48 @@ export const RIDE_WEBHOOK_REFUNDED_TYPES = new Set([
 export function classifyRidePaymentWebhookEvent(type: unknown): RideWebhookEventKind {
   const value = String(type ?? '').trim().toLowerCase();
   if (!value) return 'ignored';
+  // Phase 5.3: Route/settlement transfer events must be classified before the
+  // payment substring rules (e.g. `transfer.processed` is not a payment
+  // capture and `transfer.reversed` is not a customer payment refund).
+  if (
+    value.includes('transfer') ||
+    value.includes('settlement') ||
+    value.startsWith('route.')
+  ) {
+    if (value.includes('cancel')) return 'transfer_cancelled';
+    if (
+      value.includes('revers') ||
+      value.includes('refund') ||
+      value.includes('chargeback')
+    ) {
+      return 'transfer_reversed';
+    }
+    if (value.includes('fail') || value.includes('reject') || value.includes('declin')) {
+      return 'transfer_failed';
+    }
+    if (
+      value.includes('processing') ||
+      value.includes('in_transit') ||
+      value.includes('initiated') ||
+      value.includes('released')
+    ) {
+      return 'transfer_processing';
+    }
+    if (
+      value.includes('process') ||
+      value.includes('settled') ||
+      value.includes('settle') ||
+      value.includes('paid') ||
+      value.includes('complet') ||
+      value.includes('success')
+    ) {
+      return 'transfer_processed';
+    }
+    if (value.includes('creat') || value.includes('hold') || value.includes('initiat')) {
+      return 'transfer_created';
+    }
+    return 'ignored';
+  }
   if (RIDE_WEBHOOK_FAILED_TYPES.has(value) || value.includes('fail')) return 'failed';
   if (
     RIDE_WEBHOOK_REFUNDED_TYPES.has(value) ||
@@ -404,6 +469,8 @@ export interface NormalizedRidePaymentWebhook {
   providerPaymentId: string;
   qrId: string;
   refundId: string;
+  transferId: string;
+  providerReference: string;
   amountPaise?: number;
   currency: string;
   failureReason: string;
@@ -428,11 +495,15 @@ export function normalizeRidePaymentWebhook(
   const orderEntity = objectOf(objectOf(body.order).entity);
   const refundEntity = objectOf(objectOf(body.refund).entity);
   const qrEntity = objectOf(objectOf(body.qr_code).entity || objectOf(body.qr).entity);
+  const transferEntity = objectOf(objectOf(body.transfer).entity);
+  const settlementEntity = objectOf(objectOf(body.settlement).entity);
   const notes = {
     ...objectOf(orderEntity.notes),
     ...objectOf(paymentEntity.notes),
     ...objectOf(refundEntity.notes),
     ...objectOf(qrEntity.notes),
+    ...objectOf(transferEntity.notes),
+    ...objectOf(settlementEntity.notes),
     ...objectOf(root.notes),
   };
   const eventType = firstText(root.event, root.type, root.eventType, root.event_type).toLowerCase();
@@ -496,21 +567,44 @@ export function normalizeRidePaymentWebhook(
     refundEntity.refund_id,
     body.refundId,
   );
+  const transferId = firstText(
+    notes.transferId,
+    notes.transfer_id,
+    root.transferId,
+    root.transfer_id,
+    transferEntity.transferId,
+  );
+  const providerReference = firstText(
+    transferEntity.id,
+    settlementEntity.transfer_id,
+    root.providerReference,
+    root.provider_reference,
+    root.transferReference,
+    root.transfer_reference,
+  );
+  const isTransferKind = isRideWebhookTransferEventKind(eventKind);
   const rawAmount =
     eventKind === 'refunded'
       ? refundEntity.amount ?? root.refundAmountPaise ?? root.refund_amount_paise ?? root.amountPaise ?? root.amount
-      : paymentEntity.amount ??
-        refundEntity.amount ??
-        orderEntity.amount_paid ??
-        orderEntity.amount ??
-        qrEntity.payment_amount ??
-        qrEntity.payments_amount_received ??
-        qrEntity.amount ??
-        root.amountPaise ??
-        root.amount;
+      : isTransferKind
+        ? transferEntity.amount ??
+          settlementEntity.amount ??
+          root.amountPaise ??
+          root.amount
+        : paymentEntity.amount ??
+          refundEntity.amount ??
+          orderEntity.amount_paid ??
+          orderEntity.amount ??
+          qrEntity.payment_amount ??
+          qrEntity.payments_amount_received ??
+          qrEntity.amount ??
+          root.amountPaise ??
+          root.amount;
   const amountPaise = parseAmountPaise(rawAmount);
   const currency = firstText(
     refundEntity.currency,
+    transferEntity.currency,
+    settlementEntity.currency,
     paymentEntity.currency,
     orderEntity.currency,
     qrEntity.currency,
@@ -519,14 +613,25 @@ export function normalizeRidePaymentWebhook(
   const failureReason = firstText(
     root.failureReason,
     root.failure_reason,
+    transferEntity.failureReason,
+    transferEntity.failure_reason,
+    settlementEntity.failureReason,
+    settlementEntity.failure_reason,
     root.reason,
     paymentEntity.error_description,
     paymentEntity.error_reason,
+    transferEntity.error_description,
+    transferEntity.error_reason,
+    objectOf(transferEntity.error).description,
+    objectOf(transferEntity.error).reason,
     objectOf(paymentEntity.error).description,
     objectOf(paymentEntity.error).reason,
   ).slice(0, 300);
   const mode = firstText(root.mode, notes.mode).toLowerCase();
   const providerPaymentStatus = firstText(
+    isTransferKind ? transferEntity.status : undefined,
+    isTransferKind ? settlementEntity.status : undefined,
+    isTransferKind ? root.transferStatus : undefined,
     paymentEntity.status,
     refundEntity.status,
     orderEntity.status,
@@ -543,6 +648,8 @@ export function normalizeRidePaymentWebhook(
     providerPaymentId,
     qrId,
     refundId,
+    transferId,
+    providerReference,
     ...(amountPaise !== undefined ? { amountPaise } : {}),
     currency,
     failureReason,
@@ -569,6 +676,7 @@ const RIDE_WEBHOOK_PERMANENT_ERROR_CODES = new Set([
   'RIDE_WEBHOOK_PAYLOAD_INVALID',
   'RIDE_WEBHOOK_SIGNATURE_INVALID',
   'RIDE_FORBIDDEN',
+  'RIDE_SETTLEMENT_TRANSFER_INVALID',
 ]);
 
 /**
@@ -581,6 +689,8 @@ const RIDE_WEBHOOK_DEFER_REASON_CODES = new Set([
   'PAYMENT_INTENT_NOT_FOUND',
   'PAYMENT_NOT_CAPTURED',
   'RIDE_CHANGED',
+  'TRANSFER_NOT_FOUND',
+  'RIDE_SETTLEMENT_TRANSFER_NOT_FOUND',
 ]);
 
 export interface RideWebhookErrorClassification {
