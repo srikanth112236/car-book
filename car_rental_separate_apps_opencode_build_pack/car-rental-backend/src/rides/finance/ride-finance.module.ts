@@ -29,6 +29,15 @@ import { RideLinkedAccountAdminController } from './ride-linked-account.admin.co
 import { RideSettlementTransfer, RideSettlementTransferSchema } from './schemas/ride-settlement-transfer.schema';
 import { RideSettlementTransferService } from './ride-settlement-transfer.service';
 import { RideSettlementAdminController } from './ride-settlement.admin.controller';
+import {
+  RideSettlementProviderEntry,
+  RideSettlementProviderEntrySchema,
+} from './schemas/ride-settlement-provider-entry.schema';
+import {
+  RideSettlementBankCredit,
+  RideSettlementBankCreditSchema,
+} from './schemas/ride-settlement-bank-credit.schema';
+import { RideSettlementReconciliationService } from './ride-settlement-reconciliation.service';
 
 @Module({
   imports: [
@@ -46,6 +55,8 @@ import { RideSettlementAdminController } from './ride-settlement.admin.controlle
       { name: Rider.name, schema: RiderSchema },
       { name: RiderLinkedAccount.name, schema: RiderLinkedAccountSchema },
       { name: RideSettlementTransfer.name, schema: RideSettlementTransferSchema },
+      { name: RideSettlementProviderEntry.name, schema: RideSettlementProviderEntrySchema },
+      { name: RideSettlementBankCredit.name, schema: RideSettlementBankCreditSchema },
     ]),
   ],
   controllers: [
@@ -59,6 +70,7 @@ import { RideSettlementAdminController } from './ride-settlement.admin.controlle
     RidesPayoutProviderService,
     RideLinkedAccountService,
     RideSettlementTransferService,
+    RideSettlementReconciliationService,
     RidePaymentIntentService,
     RideFinancialService,
     MobilityLedgerService,
@@ -74,6 +86,7 @@ import { RideSettlementAdminController } from './ride-settlement.admin.controlle
     RidesPayoutProviderService,
     RideLinkedAccountService,
     RideSettlementTransferService,
+    RideSettlementReconciliationService,
     RidePaymentIntentService,
     RideFinancialService,
     MobilityLedgerService,

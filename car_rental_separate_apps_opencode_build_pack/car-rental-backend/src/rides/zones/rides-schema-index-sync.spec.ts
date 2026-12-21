@@ -13,6 +13,8 @@ import { MobilityLedgerEntrySchema } from '../finance/schemas/mobility-ledger-en
 import { RideDisputeSchema } from '../disputes/schemas/ride-dispute.schema';
 import { RiderLinkedAccountSchema } from '../finance/schemas/rider-linked-account.schema';
 import { RideSettlementTransferSchema } from '../finance/schemas/ride-settlement-transfer.schema';
+import { RideSettlementProviderEntrySchema } from '../finance/schemas/ride-settlement-provider-entry.schema';
+import { RideSettlementBankCreditSchema } from '../finance/schemas/ride-settlement-bank-credit.schema';
 import { buildRideCollectionSpecs } from '../schemas/rides-index-manifest';
 import { RideZoneSchema } from './schemas/ride-zone.schema';
 
@@ -108,5 +110,16 @@ describe('rides mongoose schema index sync with manifest (Phase 1.1)', () => {
 
   it('RideSettlementTransfer schema uses collection settlement_transfers with manifest indexes (Phase 5.3)', () => {
     assertSchemaMatchesManifest(RideSettlementTransferSchema, 'settlement_transfers');
+  });
+
+  it('RideSettlementProviderEntry schema uses collection settlement_provider_report_entries with manifest indexes (Phase 5.5)', () => {
+    assertSchemaMatchesManifest(
+      RideSettlementProviderEntrySchema,
+      'settlement_provider_report_entries',
+    );
+  });
+
+  it('RideSettlementBankCredit schema uses collection settlement_bank_credits with manifest indexes (Phase 5.5)', () => {
+    assertSchemaMatchesManifest(RideSettlementBankCreditSchema, 'settlement_bank_credits');
   });
 });

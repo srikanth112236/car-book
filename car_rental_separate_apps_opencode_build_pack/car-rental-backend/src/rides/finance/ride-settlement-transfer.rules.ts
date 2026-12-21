@@ -605,6 +605,7 @@ export interface RideSettlementTransferLike {
   duesOffsetPaise?: number;
   platformSharePaise?: number;
   riderTransferPaise?: number;
+  providerReference?: string;
   payoutSpeed?: string;
   payoutFeePaise?: number;
   netPayoutPaise?: number;
@@ -622,6 +623,8 @@ export interface RideSettlementExceptionShape {
   exceptionId: string;
   type: string;
   severity: 'low' | 'medium' | 'high';
+  /** IST report date (YYYY-MM-DD) for daily reconciliation queue exceptions. */
+  date?: string;
   rideId?: string;
   transferId?: string;
   expectedPaise?: number;

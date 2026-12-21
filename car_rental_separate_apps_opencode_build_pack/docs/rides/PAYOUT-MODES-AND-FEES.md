@@ -89,5 +89,5 @@ UI uses this data (never client-computed amounts) to show the default free gatew
 ## Remaining open items
 
 - Real Razorpay Route test-mode staging E2E with provider instant/same-day enablement and credentials remains OPEN.
-- Phase 5.5 provider settlement report/CSV reconciliation + admin ops page and Phase 5.6 compliance-gated rollout/manual payout path remain pending.
+- Phase 5.5 daily provider settlement report/CSV reconciliation + admin ops page landed (`DAILY-SETTLEMENT-RECONCILIATION.md`); real provider/bank statement ingestion automation remains OPEN. Phase 5.6 compliance-gated rollout/manual payout path remains pending.
 - External finance/legal sign-off on payout fee pass-through (flat vs percentage cap), free-instant policy and GST treatment remains OPEN; accelerated speeds stay disabled by default until recorded.

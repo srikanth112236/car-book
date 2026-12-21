@@ -38,7 +38,7 @@ const ADMIN = `${RIDES_API_PREFIX}/admin/rides`;
 const WEBHOOK = '/webhook/rides';
 
 /**
- * Canonical local rides API contract (Phase 0 lock, 57 operations).
+ * Canonical local rides API contract (Phase 0 lock, 62 operations after Phase 5.5).
  * Phase 1+ controllers must implement these paths/methods/auth/idempotency;
  * additive fields stay in v1, breaking changes require /v2.
  *
@@ -337,6 +337,41 @@ export const RIDE_ROUTES: RideRouteContract[] = [
     operationId: 'ridesAdminSettlementReconcile', summary: 'Run settlement/ledger/gateway reconciliation for a period',
     requestDto: 'RideSettlementReconcileRequestDto', responseDto: 'RideSettlementReconcileResultDto',
     successStatus: 200, idempotency: 'required',
+  },
+  {
+    method: 'POST', path: `${ADMIN}/settlements/provider-report`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminSettlementProviderReportImport', summary: 'Import normalized daily provider settlement report rows (idempotent)',
+    requestDto: 'RideProviderSettlementReportImportDto', responseDto: 'RideProviderSettlementReportImportResultDto',
+    successStatus: 200, idempotency: 'required',
+    notes: 'rides.settlements.manage + RIDES_ENABLED; validates gross - fee = net and INR; deterministic reportEntryId per provider row; identical replays are duplicates, conflicting replays fail closed without partial inserts; audited.',
+  },
+  {
+    method: 'POST', path: `${ADMIN}/settlements/bank-credits`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminSettlementBankCreditsImport', summary: 'Import bank credit statement rows for daily settlement reconciliation (idempotent)',
+    requestDto: 'RideBankCreditImportDto', responseDto: 'RideBankCreditImportResultDto',
+    successStatus: 200, idempotency: 'required',
+    notes: 'rides.settlements.manage + RIDES_ENABLED; one row per company bank reference/UTR; identical replays are duplicates, conflicting replays fail closed without partial inserts; audited.',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/settlements/daily`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminSettlementDailyReport', summary: 'Daily provider settlement report vs ride financials vs ledger vs bank credits variance report',
+    queryDto: 'RideSettlementDailyQueryDto', responseDto: 'RideSettlementDailyReconciliationDto',
+    successStatus: 200, idempotency: 'none',
+    notes: 'Read-only tenant-scoped variance report for one IST date (default today); matches provider rows by reference/transfer/ride, ledger settlement_payout+payout_fee, ride financials and bank credits by UTR/provider reference; returns line rows, variances, exception queue, matched flag and unexplainedVariancePaise.',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/settlements/daily/exceptions`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminSettlementDailyExceptions', summary: 'Daily settlement exception queue for a date or bounded date range',
+    queryDto: 'RideSettlementDailyExceptionQueryDto', responseDto: 'RideSettlementExceptionDto[]',
+    successStatus: 200, idempotency: 'none',
+    notes: 'Tenant-scoped deterministic exception queue (date or from/to range max 31 days): daily variance exceptions plus P5.3 transfer exceptions for the daily transfer set; severity/type/id sorted.',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/settlements/daily/csv`, tag: 'rides-admin', auth: 'bearerAuth',
+    operationId: 'ridesAdminSettlementDailyCsv', summary: 'Export daily settlement reconciliation variance report as CSV',
+    queryDto: 'RideSettlementDailyQueryDto', responseDto: 'RideSettlementDailyCsvDto',
+    successStatus: 200, idempotency: 'none',
+    notes: 'RFC-4180 line-level CSV with CRLF; column sums equal the daily report totals (provider/transfer/ledger/bank credits); audited rides.settlement.daily_csv_exported.',
   },
   {
     method: 'GET', path: `${ADMIN}/disputes`, tag: 'rides-admin', auth: 'bearerAuth',

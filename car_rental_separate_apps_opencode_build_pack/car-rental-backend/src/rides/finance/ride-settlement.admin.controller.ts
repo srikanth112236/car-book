@@ -13,12 +13,17 @@ import { CurrentUser, type AuthUser } from '../../common/decorators/current-user
 import { RequirePermissions } from '../../common/decorators/auth.decorators';
 import { RIDES_FEATURE_FLAGS } from '../contracts/ride-domain';
 import {
+  RideBankCreditImportDto,
+  RideProviderSettlementReportImportDto,
+  RideSettlementDailyExceptionQueryDto,
+  RideSettlementDailyQueryDto,
   RideSettlementQueryDto,
   RideSettlementReconcileRequestDto,
 } from '../contracts/admin-ride.dto';
 import { RideContractHeadersInterceptor } from '../contracts/ride-contract-headers.interceptor';
 import { RideIdempotencyInterceptor } from '../idempotency/ride-idempotency.interceptor';
 import { RequireRideFlag, RidesFeatureGuard } from '../security/rides-feature-flags';
+import { RideSettlementReconciliationService } from './ride-settlement-reconciliation.service';
 import { RideSettlementTransferService } from './ride-settlement-transfer.service';
 
 /**
@@ -39,7 +44,10 @@ import { RideSettlementTransferService } from './ride-settlement-transfer.servic
 @UseInterceptors(RideContractHeadersInterceptor)
 @Controller('admin/rides/settlements')
 export class RideSettlementAdminController {
-  constructor(private readonly settlement: RideSettlementTransferService) {}
+  constructor(
+    private readonly settlement: RideSettlementTransferService,
+    private readonly reconciliation: RideSettlementReconciliationService,
+  ) {}
 
   @Get()
   list(@CurrentUser() user: AuthUser, @Query() query: RideSettlementQueryDto) {
@@ -59,5 +67,43 @@ export class RideSettlementAdminController {
     @Body() dto: RideSettlementReconcileRequestDto,
   ) {
     return this.settlement.reconcile(user, dto);
+  }
+
+  @Post('provider-report')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  importProviderReport(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: RideProviderSettlementReportImportDto,
+  ) {
+    return this.reconciliation.importProviderReport(user, dto);
+  }
+
+  @Post('bank-credits')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  importBankCredits(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: RideBankCreditImportDto,
+  ) {
+    return this.reconciliation.importBankCredits(user, dto);
+  }
+
+  @Get('daily')
+  dailyReport(@CurrentUser() user: AuthUser, @Query() query: RideSettlementDailyQueryDto) {
+    return this.reconciliation.getDailyReport(user, query);
+  }
+
+  @Get('daily/exceptions')
+  dailyExceptions(
+    @CurrentUser() user: AuthUser,
+    @Query() query: RideSettlementDailyExceptionQueryDto,
+  ) {
+    return this.reconciliation.listDailyExceptions(user, query);
+  }
+
+  @Get('daily/csv')
+  dailyCsv(@CurrentUser() user: AuthUser, @Query() query: RideSettlementDailyQueryDto) {
+    return this.reconciliation.exportDailyCsv(user, query);
   }
 }

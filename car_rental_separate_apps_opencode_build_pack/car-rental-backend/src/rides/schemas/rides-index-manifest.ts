@@ -364,6 +364,73 @@ export function buildRideCollectionSpecs(env: NodeJS.ProcessEnv = process.env): 
       ],
     },
     {
+      name: 'settlement_provider_report_entries',
+      domain: 'settlement',
+      tenantScoped: true,
+      retention:
+        'Provider daily settlement report rows retained 8 years for finance/tax/reconciliation; no raw bank/card data stored.',
+      indexes: [
+        {
+          name: 'ux_settlement_provider_report_entries_entry',
+          key: { reportEntryId: 1 },
+          unique: true,
+          purpose: 'Deterministic provider report row id / idempotent import',
+        },
+        {
+          name: 'ux_settlement_provider_report_entries_provider_row',
+          key: { companyId: 1, provider: 1, providerEntryId: 1 },
+          unique: true,
+          purpose: 'One row per provider statement row id (duplicate import detection)',
+        },
+        {
+          name: 'ix_settlement_provider_report_entries_company_date',
+          key: { companyId: 1, reportDate: 1, status: 1 },
+          purpose: 'Daily provider settlement report lookup by IST date/status',
+        },
+        {
+          name: 'ix_settlement_provider_report_entries_company_reference',
+          key: { companyId: 1, providerReference: 1 },
+          purpose: 'Match provider reference to internal settlement transfer',
+        },
+        {
+          name: 'ix_settlement_provider_report_entries_company_transfer',
+          key: { companyId: 1, transferId: 1 },
+          purpose: 'Match provider report rows to internal transfer id',
+        },
+      ],
+    },
+    {
+      name: 'settlement_bank_credits',
+      domain: 'settlement',
+      tenantScoped: true,
+      retention:
+        'Imported bank credit statement lines retained 8 years for finance/tax/reconciliation; only bank reference/amount/date (never raw account numbers).',
+      indexes: [
+        {
+          name: 'ux_settlement_bank_credits_credit_id',
+          key: { bankCreditId: 1 },
+          unique: true,
+          purpose: 'Deterministic bank credit row id / idempotent import',
+        },
+        {
+          name: 'ux_settlement_bank_credits_company_reference',
+          key: { companyId: 1, bankReference: 1 },
+          unique: true,
+          purpose: 'One bank credit per company bank reference (UTR)',
+        },
+        {
+          name: 'ix_settlement_bank_credits_company_date',
+          key: { companyId: 1, creditDate: 1 },
+          purpose: 'Daily bank credits lookup by IST credit date',
+        },
+        {
+          name: 'ix_settlement_bank_credits_company_provider_reference',
+          key: { companyId: 1, providerReference: 1 },
+          purpose: 'Match bank credit provider reference to provider report rows',
+        },
+      ],
+    },
+    {
       name: 'ride_disputes',
       domain: 'rides',
       tenantScoped: true,

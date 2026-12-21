@@ -6697,6 +6697,734 @@
         }
       }
     },
+    "/api/v1/admin/rides/settlements/provider-report": {
+      "post": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminSettlementProviderReportImport",
+        "summary": "Import normalized daily provider settlement report rows (idempotent)",
+        "description": "rides.settlements.manage + RIDES_ENABLED; validates gross - fee = net and INR; deterministic reportEntryId per provider row; identical replays are duplicates, conflicting replays fail closed without partial inserts; audited.",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideProviderSettlementReportImportResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideProviderSettlementReportImportDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rides/settlements/bank-credits": {
+      "post": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminSettlementBankCreditsImport",
+        "summary": "Import bank credit statement rows for daily settlement reconciliation (idempotent)",
+        "description": "rides.settlements.manage + RIDES_ENABLED; one row per company bank reference/UTR; identical replays are duplicates, conflicting replays fail closed without partial inserts; audited.",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideBankCreditImportResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideBankCreditImportDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rides/settlements/daily": {
+      "get": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminSettlementDailyReport",
+        "summary": "Daily provider settlement report vs ride financials vs ledger vs bank credits variance report",
+        "description": "Read-only tenant-scoped variance report for one IST date (default today); matches provider rows by reference/transfer/ride, ledger settlement_payout+payout_fee, ride financials and bank credits by UTR/provider reference; returns line rows, variances, exception queue, matched flag and unexplainedVariancePaise.",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "none",
+        "parameters": [
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideSettlementDailyReconciliationDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/rides/settlements/daily/exceptions": {
+      "get": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminSettlementDailyExceptions",
+        "summary": "Daily settlement exception queue for a date or bounded date range",
+        "description": "Tenant-scoped deterministic exception queue (date or from/to range max 31 days): daily variance exceptions plus P5.3 transfer exceptions for the daily transfer set; severity/type/id sorted.",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "none",
+        "parameters": [
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RideSettlementExceptionDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/rides/settlements/daily/csv": {
+      "get": {
+        "tags": [
+          "rides-admin"
+        ],
+        "operationId": "ridesAdminSettlementDailyCsv",
+        "summary": "Export daily settlement reconciliation variance report as CSV",
+        "description": "RFC-4180 line-level CSV with CRLF; column sums equal the daily report totals (provider/transfer/ledger/bank credits); audited rides.settlement.daily_csv_exported.",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "none",
+        "parameters": [
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every rides response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideSettlementDailyCsvDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong namespace or ownership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / expired / invalid transition)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, online-only, dues cap, amount mismatch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider/feature unavailable (fail closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RideApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/rides/disputes": {
       "get": {
         "tags": [
@@ -11454,6 +12182,10 @@
           "severity": {
             "type": "string"
           },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
           "rideId": {
             "type": "string"
           },
@@ -11479,6 +12211,433 @@
           "exceptionId",
           "type",
           "message"
+        ],
+        "additionalProperties": false
+      },
+      "RideProviderSettlementReportEntryInputDto": {
+        "type": "object",
+        "properties": {
+          "providerEntryId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "providerReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "transferId": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "rideId": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "riderId": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "grossPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "feePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "netPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "currency": {
+            "enum": [
+              "INR"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "utr": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "settledAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "providerEntryId",
+          "providerReference",
+          "grossPaise"
+        ],
+        "additionalProperties": false
+      },
+      "RideProviderSettlementReportImportDto": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "statementId": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "reportDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/RideProviderSettlementReportEntryInputDto"
+            },
+            "type": "array",
+            "maxItems": 5000,
+            "minItems": 1
+          }
+        },
+        "required": [
+          "reportDate",
+          "entries"
+        ],
+        "additionalProperties": false
+      },
+      "RideProviderSettlementReportImportResultDto": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "statementId": {
+            "type": "string"
+          },
+          "reportDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "receivedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "importedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "duplicateCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalGrossPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalFeePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalNetPaise": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "provider",
+          "reportDate",
+          "receivedCount",
+          "importedCount",
+          "duplicateCount",
+          "totalGrossPaise",
+          "totalFeePaise",
+          "totalNetPaise"
+        ],
+        "additionalProperties": false
+      },
+      "RideBankCreditEntryInputDto": {
+        "type": "object",
+        "properties": {
+          "bankReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "amountPaise": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "providerReference": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "narration": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "currency": {
+            "enum": [
+              "INR"
+            ],
+            "type": "string"
+          },
+          "creditedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "bankReference",
+          "amountPaise"
+        ],
+        "additionalProperties": false
+      },
+      "RideBankCreditImportDto": {
+        "type": "object",
+        "properties": {
+          "statementId": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "creditDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/RideBankCreditEntryInputDto"
+            },
+            "type": "array",
+            "maxItems": 5000,
+            "minItems": 1
+          }
+        },
+        "required": [
+          "creditDate",
+          "entries"
+        ],
+        "additionalProperties": false
+      },
+      "RideBankCreditImportResultDto": {
+        "type": "object",
+        "properties": {
+          "statementId": {
+            "type": "string"
+          },
+          "creditDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "receivedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "importedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "duplicateCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalAmountPaise": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "creditDate",
+          "receivedCount",
+          "importedCount",
+          "duplicateCount",
+          "totalAmountPaise"
+        ],
+        "additionalProperties": false
+      },
+      "RideSettlementDailyQueryDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideSettlementDailyExceptionQueryDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RideSettlementVarianceDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "expectedPaise": {
+            "type": "integer"
+          },
+          "actualPaise": {
+            "type": "integer"
+          },
+          "variancePaise": {
+            "type": "integer"
+          },
+          "severity": {
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label",
+          "expectedPaise",
+          "actualPaise",
+          "variancePaise",
+          "severity"
+        ],
+        "additionalProperties": false
+      },
+      "RideSettlementDailyReconciliationDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "currency": {
+            "enum": [
+              "INR"
+            ],
+            "type": "string"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "providerReport": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "rideFinancials": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "transfers": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "ledger": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "bankCredits": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "variances": {
+            "items": {
+              "$ref": "#/components/schemas/RideSettlementVarianceDto"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "type": "array"
+          },
+          "exceptions": {
+            "items": {
+              "$ref": "#/components/schemas/RideSettlementExceptionDto"
+            },
+            "type": "array"
+          },
+          "exceptionCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unexplainedVariancePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "matched": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "date",
+          "currency",
+          "providerReport",
+          "rideFinancials",
+          "transfers",
+          "ledger",
+          "bankCredits",
+          "variances",
+          "rows",
+          "exceptions",
+          "exceptionCount",
+          "unexplainedVariancePaise",
+          "matched"
+        ],
+        "additionalProperties": false
+      },
+      "RideSettlementDailyCsvDto": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "rowCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "csv": {
+            "type": "string"
+          },
+          "totals": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "filename",
+          "contentType",
+          "date",
+          "rowCount",
+          "csv",
+          "totals"
         ],
         "additionalProperties": false
       },

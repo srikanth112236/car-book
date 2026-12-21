@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -31,6 +32,7 @@ import {
 
 const CITY_TIERS = ['tier_1', 'tier_2', 'tier_3'] as const;
 const SETTLEMENT_STATUSES = ['pending', 'on_hold', 'processing', 'paid', 'failed', 'reversed', 'cancelled'] as const;
+const REPORT_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 // ---------------------------------------------------------------------------
 // Zones
@@ -213,12 +215,141 @@ export class RideSettlementExceptionDto {
   @ApiProperty() @IsString() exceptionId: string;
   @ApiProperty() @IsString() type: string;
   @ApiPropertyOptional() @IsOptional() @IsString() severity?: string;
+  @ApiPropertyOptional({ description: 'IST report date (YYYY-MM-DD) for daily reconciliation exceptions' })
+  @IsOptional() @IsString() @Matches(REPORT_DATE_PATTERN) date?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() rideId?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() transferId?: string;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() expectedPaise?: number;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() actualPaise?: number;
   @ApiProperty() @IsString() @MaxLength(500) message: string;
   @ApiPropertyOptional() @IsOptional() @IsDateString() createdAt?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Settlement daily reconciliation (Phase 5.5)
+// ---------------------------------------------------------------------------
+
+export class RideProviderSettlementReportEntryInputDto {
+  @ApiProperty({ maxLength: 120 }) @IsString() @Length(1, 120) providerEntryId: string;
+  @ApiProperty({ maxLength: 160 }) @IsString() @Length(1, 160) providerReference: string;
+  @ApiPropertyOptional({ maxLength: 160 }) @IsOptional() @IsString() @MaxLength(160) transferId?: string;
+  @ApiPropertyOptional({ maxLength: 120 }) @IsOptional() @IsString() @MaxLength(120) rideId?: string;
+  @ApiPropertyOptional({ maxLength: 120 }) @IsOptional() @IsString() @MaxLength(120) riderId?: string;
+  @ApiProperty({ minimum: 0 }) @Type(() => Number) @IsInt() @Min(0) grossPaise: number;
+  @ApiPropertyOptional({ minimum: 0 }) @IsOptional() @Type(() => Number) @IsInt() @Min(0) feePaise?: number;
+  @ApiPropertyOptional({ minimum: 0 }) @IsOptional() @Type(() => Number) @IsInt() @Min(0) netPaise?: number;
+  @ApiPropertyOptional({ enum: ['INR'] }) @IsOptional() @IsString() @IsIn(['INR']) currency?: string;
+  @ApiPropertyOptional({ enum: ['settled', 'pending', 'failed', 'reversed'] })
+  @IsOptional() @IsString() @MaxLength(40) status?: string;
+  @ApiPropertyOptional({ maxLength: 120 }) @IsOptional() @IsString() @MaxLength(120) utr?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() settledAt?: string;
+}
+
+export class RideProviderSettlementReportImportDto {
+  @ApiPropertyOptional({ maxLength: 40 }) @IsOptional() @IsString() @MaxLength(40) provider?: string;
+  @ApiPropertyOptional({ maxLength: 120 }) @IsOptional() @IsString() @MaxLength(120) statementId?: string;
+  @ApiProperty({ description: 'IST report date YYYY-MM-DD' })
+  @IsString() @Matches(REPORT_DATE_PATTERN) reportDate: string;
+  @ApiProperty({ type: [RideProviderSettlementReportEntryInputDto] })
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(5000)
+  @ValidateNested({ each: true }) @Type(() => RideProviderSettlementReportEntryInputDto)
+  entries: RideProviderSettlementReportEntryInputDto[];
+}
+
+export class RideProviderSettlementReportImportResultDto {
+  @ApiProperty() @IsString() provider: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() statementId?: string;
+  @ApiProperty() @IsString() @Matches(REPORT_DATE_PATTERN) reportDate: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) receivedCount: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) importedCount: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) duplicateCount: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) totalGrossPaise: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) totalFeePaise: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) totalNetPaise: number;
+}
+
+export class RideBankCreditEntryInputDto {
+  @ApiProperty({ maxLength: 160 }) @IsString() @Length(1, 160) bankReference: string;
+  @ApiProperty({ minimum: 1 }) @Type(() => Number) @IsInt() @Min(1) amountPaise: number;
+  @ApiPropertyOptional({ maxLength: 160 }) @IsOptional() @IsString() @MaxLength(160) providerReference?: string;
+  @ApiPropertyOptional({ maxLength: 200 }) @IsOptional() @IsString() @MaxLength(200) narration?: string;
+  @ApiPropertyOptional({ enum: ['INR'] }) @IsOptional() @IsString() @IsIn(['INR']) currency?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() creditedAt?: string;
+}
+
+export class RideBankCreditImportDto {
+  @ApiPropertyOptional({ maxLength: 120 }) @IsOptional() @IsString() @MaxLength(120) statementId?: string;
+  @ApiProperty({ description: 'IST bank credit date YYYY-MM-DD' })
+  @IsString() @Matches(REPORT_DATE_PATTERN) creditDate: string;
+  @ApiProperty({ type: [RideBankCreditEntryInputDto] })
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(5000)
+  @ValidateNested({ each: true }) @Type(() => RideBankCreditEntryInputDto)
+  entries: RideBankCreditEntryInputDto[];
+}
+
+export class RideBankCreditImportResultDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() statementId?: string;
+  @ApiProperty() @IsString() @Matches(REPORT_DATE_PATTERN) creditDate: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) receivedCount: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) importedCount: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) duplicateCount: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) totalAmountPaise: number;
+}
+
+export class RideSettlementDailyQueryDto {
+  @ApiPropertyOptional({ description: 'IST report date YYYY-MM-DD (defaults to today IST)' })
+  @IsOptional() @IsString() @Matches(REPORT_DATE_PATTERN) date?: string;
+}
+
+export class RideSettlementDailyExceptionQueryDto {
+  @ApiPropertyOptional({ description: 'Single IST date YYYY-MM-DD' })
+  @IsOptional() @IsString() @Matches(REPORT_DATE_PATTERN) date?: string;
+  @ApiPropertyOptional({ description: 'Range start IST date YYYY-MM-DD (with to; max 31 days)' })
+  @IsOptional() @IsString() @Matches(REPORT_DATE_PATTERN) from?: string;
+  @ApiPropertyOptional({ description: 'Range end IST date YYYY-MM-DD (with from; max 31 days)' })
+  @IsOptional() @IsString() @Matches(REPORT_DATE_PATTERN) to?: string;
+}
+
+export class RideSettlementVarianceDto {
+  @ApiProperty() @IsString() code: string;
+  @ApiProperty() @IsString() label: string;
+  @ApiProperty() @Type(() => Number) @IsInt() expectedPaise: number;
+  @ApiProperty() @Type(() => Number) @IsInt() actualPaise: number;
+  @ApiProperty({ description: 'Signed paise: actual - expected' })
+  @Type(() => Number) @IsInt() variancePaise: number;
+  @ApiProperty({ enum: ['low', 'medium', 'high'] }) @IsString() @IsIn(['low', 'medium', 'high']) severity: string;
+}
+
+export class RideSettlementDailyReconciliationDto {
+  @ApiProperty() @IsString() @Matches(REPORT_DATE_PATTERN) date: string;
+  @ApiProperty({ enum: ['INR'] }) @IsString() @IsIn(['INR']) currency: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() generatedAt?: string;
+  @ApiProperty({ type: Object }) @IsObject() providerReport: Record<string, any>;
+  @ApiProperty({ type: Object }) @IsObject() rideFinancials: Record<string, any>;
+  @ApiProperty({ type: Object }) @IsObject() transfers: Record<string, any>;
+  @ApiProperty({ type: Object }) @IsObject() ledger: Record<string, any>;
+  @ApiProperty({ type: Object }) @IsObject() bankCredits: Record<string, any>;
+  @ApiProperty({ type: [RideSettlementVarianceDto] })
+  @IsArray() @ValidateNested({ each: true }) @Type(() => RideSettlementVarianceDto)
+  variances: RideSettlementVarianceDto[];
+  @ApiProperty({ type: [Object], description: 'Line-level matched/unmatched rows (CSV export rows)' })
+  @IsArray() rows: Record<string, any>[];
+  @ApiProperty({ type: [RideSettlementExceptionDto] })
+  @IsArray() @ValidateNested({ each: true }) @Type(() => RideSettlementExceptionDto)
+  exceptions: RideSettlementExceptionDto[];
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) exceptionCount: number;
+  @ApiProperty({ description: 'Sum of absolute variance amounts; 0 for green reconciliation' })
+  @Type(() => Number) @IsInt() @Min(0) unexplainedVariancePaise: number;
+  @ApiProperty() @IsBoolean() matched: boolean;
+}
+
+export class RideSettlementDailyCsvDto {
+  @ApiProperty() @IsString() filename: string;
+  @ApiProperty() @IsString() contentType: string;
+  @ApiProperty() @IsString() @Matches(REPORT_DATE_PATTERN) date: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) rowCount: number;
+  @ApiProperty({ description: 'RFC-4180 CSV text (CRLF line endings)' }) @IsString() csv: string;
+  @ApiProperty({ type: Object }) @IsObject() totals: Record<string, any>;
 }
 
 export class RideSettlementReconcileRequestDto {

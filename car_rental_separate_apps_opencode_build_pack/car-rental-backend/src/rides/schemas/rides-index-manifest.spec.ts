@@ -27,6 +27,8 @@ const EXPECTED_COLLECTIONS = [
   'rider_compliance_states',
   'customer_passes',
   'settlement_transfers',
+  'settlement_provider_report_entries',
+  'settlement_bank_credits',
   'ride_disputes',
   'rider_linked_accounts',
   'ride_idempotency_keys',

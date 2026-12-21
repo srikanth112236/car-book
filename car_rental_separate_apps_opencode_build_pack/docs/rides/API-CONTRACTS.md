@@ -1,7 +1,7 @@
 # Local Rides API Contracts (Phase 0 lock)
 
 Date: 20 Dec 2026
-Status: **Phase 5.1 complete** - contract now 57 operations / 50 paths / 66 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
+Status: **Phase 5.5 complete** - contract now 62 operations / 55 paths / 77 schemas (route manifest + generated OpenAPI + tests green). Contract locked in Phase 0; phases 1+ implement to this manifest.
 
 Sources of truth:
 
@@ -48,7 +48,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 
 ---
 
-## 3. Route inventory (57 operations / 50 paths)
+## 3. Route inventory (62 operations / 55 paths)
 
 ### Public (5)
 
@@ -104,7 +104,7 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | GET | `/api/v1/rider/rides/linked-account` | none | Masked payout linked-account/KYC status + fail-closed readiness blockers (missing row -> `not_onboarded`, `payoutReady:false`) |
 | POST | `/api/v1/rider/rides/linked-account` | required | Onboard bank/UPI linked account via `RIDES_PAYOUT_PROVIDER`; KYC status recorded; identifiers encrypted at rest and masked in responses/audits; prod provider failures fail closed |
 
-### Admin / ops (20)
+### Admin / ops (25)
 
 | Method | Path | Idempotency | Permission (proposed) |
 |---|---|---|---|
@@ -120,6 +120,11 @@ Reused rider endpoints NOT duplicated in the rides manifest: `/api/v1/rider/me`,
 | GET | `/api/v1/admin/rides/settlements` | none | `rides.settlements.manage` |
 | GET | `/api/v1/admin/rides/settlements/exceptions` | none | `rides.settlements.manage` |
 | POST | `/api/v1/admin/rides/settlements/reconcile` | required | `rides.settlements.manage` |
+| POST | `/api/v1/admin/rides/settlements/provider-report` | required | `rides.settlements.manage` — idempotent daily provider settlement report import (gross - fee = net; conflicts fail closed) |
+| POST | `/api/v1/admin/rides/settlements/bank-credits` | required | `rides.settlements.manage` — idempotent bank credit statement import (one row per company bank reference/UTR) |
+| GET | `/api/v1/admin/rides/settlements/daily` | none | `rides.settlements.manage` — daily variance report (`date=YYYY-MM-DD` IST, default today) |
+| GET | `/api/v1/admin/rides/settlements/daily/exceptions` | none | `rides.settlements.manage` — exception queue (`date` or `from`/`to`, max 31 days) |
+| GET | `/api/v1/admin/rides/settlements/daily/csv` | none | `rides.settlements.manage` — line-level CSV export (column sums equal report totals; audited) |
 | GET | `/api/v1/admin/rides/disputes` | none | `rides.disputes.manage` |
 | PATCH | `/api/v1/admin/rides/disputes/{id}` | required | `rides.disputes.manage` |
 | GET | `/api/v1/admin/rides/riders/{riderId}/compliance` | none | `rides.compliance.manage` |
@@ -143,18 +148,18 @@ Note: `{id}` detail route is last in the manifest so literal admin prefixes reso
 
 ## 4. Shared DTO classes and error catalogue (Phase 0.3)
 
-All 66 schemas referenced by the 57-operation manifest are real class-validator DTO classes registered in `RIDE_DTO_REGISTRY`; the OpenAPI document is generated from class-validator metadata (not a hand-written schema map). Validation is covered by `ride-dto-validation.spec.ts`.
+All 77 schemas referenced by the 62-operation manifest are real class-validator DTO classes registered in `RIDE_DTO_REGISTRY`; the OpenAPI document is generated from class-validator metadata (not a hand-written schema map). Validation is covered by `ride-dto-validation.spec.ts`.
 
 - `common.dto.ts`: `PageQueryDto`, `RideGeoPointDto`, `RideFareBreakdownDto`, `RideDriverSnapshotDto`, `RideActionAckDto`, `RideApiError`, `RideDynamicQrDto`, realtime/tracking envelopes (`RideRealtimeEnvelopeDto`, `RideTrackResumeQueryDto`, `RideTrackPollResponseDto`).
 - `ride.dto.ts`: serviceability, quote, create, `RideDto`, cancel/rate/dispute/share-link, payment order/status, `RidePaymentGuardrailsDto` / `RidePaymentModeAvailabilityDto` / `RidePaymentFailureGuidanceDto`, `RideReceiptDto` / `RideReceiptRefundDto`, pass status/subscribe, `RidePassReceiptDto`, track read model.
 - `rider-ride.dto.ts`: offer/decline/assignment, arrival, OTP verify, payment mode select, QR request, `RideCashCollectionConfirmDto` (optional note only; client amounts rejected), finance summary, ledger entry, compliance + update, ledger adjustment, linked account onboarding (`RiderLinkedAccountOnboardDto`) + masked status (`RiderLinkedAccountDto`).
-- `admin-ride.dto.ts`: zone DTO/upsert, rate card DTO/query/upsert, live ops snapshot, settlement transfer/query/exception/reconcile, ride detail, reassign, webhook DTOs + ack.
+- `admin-ride.dto.ts`: zone DTO/upsert, rate card DTO/query/upsert, live ops snapshot, settlement transfer/query/exception/reconcile, daily settlement report/query/exception/DTOs, provider-report + bank-credit import DTOs + CSV DTO, ride detail, reassign, webhook DTOs + ack.
 
 Validation rules exercised by tests: required nested objects (`IsDefined` + `ValidateNested`), enum membership from code constants, pincode `^[1-9][0-9]{5}$`, OTP `^[0-9]{4,6}$`, bounded page/limit, integer paise (`@IsInt`, non-negative for charges, signed for adjustments), bank account `^[0-9]{6,18}$`, IFSC `^[A-Za-z]{4}0[A-Za-z0-9]{6}$`, UPI `^[A-Za-z0-9._-]{2,80}@[A-Za-z0-9.-]{2,80}$`, unknown fields rejected with whitelist + forbidNonWhitelisted, webhook DTOs are open raw objects verified before parsing.
 
 Errors: 33 locked codes in `RIDE_ERROR_CODES` (`ride-domain.ts`) documented in `docs/rides/ERROR-CATALOGUE.md`; `RideApiError.code` validates against the code list and the catalogue doc is checked against code/status drift by the DTO validation spec.
 
-## 4.1 Core DTO shapes (see generated OpenAPI for all 66 schemas)
+## 4.1 Core DTO shapes (see generated OpenAPI for all 77 schemas)
 
 ### Quote
 
@@ -207,6 +212,7 @@ taxPaise, passThroughPaise, totalChargePaise, currency: "INR"
 - `RideSettlementTransferDto`: `transferId`, `rideId`, `riderId`, `paymentMode`, `grossChargePaise`, `commissionPaise`, `platformFeePaise`, `duesOffsetPaise`, `platformSharePaise`, `riderTransferPaise`, `settlementMode`, optional Phase 5.4 `payoutSpeed` (`standard|same_day|instant`), `payoutFeePaise`, `netPayoutPaise`, `freeInstantApplied`, `status`, `providerReference`, `createdAt`
 - `RidePaymentModeSelectDto` optional `payoutSpeed` (`standard|same_day|instant`; online/company_qr only; default `standard`); `RidePaymentStatusDto` echoes `payoutSpeed` when selected.
 - `RideSettlementReconcileResultDto`: period bounds, matched/exception counts, totals (commission, fee, dues offset, rider transfer), `ledgerDriftPaise`
+- Daily settlement reconciliation (Phase 5.5): `RideProviderSettlementReportImportDto` (`provider?`, `statementId?`, `reportDate`, `entries[]` with `providerEntryId`, `providerReference`, optional `transferId/rideId/riderId`, `grossPaise`, `feePaise?`, `netPaise?`, `currency?`, `status?`, `utr?`, `settledAt?`), `RideProviderSettlementReportImportResultDto`; `RideBankCreditImportDto` (`statementId?`, `creditDate`, `entries[]` with `bankReference`, `amountPaise`, optional `providerReference/narration/currency/creditedAt`), `RideBankCreditImportResultDto`; `RideSettlementDailyQueryDto` (`date?`), `RideSettlementDailyExceptionQueryDto` (`date?|from?|to?`), `RideSettlementVarianceDto` (`code`, `label`, `expectedPaise`, `actualPaise`, `variancePaise`, `severity`), `RideSettlementDailyReconciliationDto` (`date`, `currency`, `providerReport`, `rideFinancials`, `transfers`, `ledger`, `bankCredits`, `variances[]`, `rows[]`, `exceptions[]`, `exceptionCount`, `unexplainedVariancePaise`, `matched`), `RideSettlementDailyCsvDto` (`filename`, `contentType`, `date`, `rowCount`, `csv`, `totals`); `RideSettlementExceptionDto` additive optional `date`
 
 ---
 
@@ -234,7 +240,7 @@ npx tsc --noEmit
 npx eslint "src/rides/**/*.ts" --quiet
 ```
 
-Expected: `Wrote 57 rides contract routes (50 paths, 66 schemas)`, tests pass, zero TS/ESLint errors.
+Expected: `Wrote 62 rides contract routes (55 paths, 77 schemas)`, tests pass, zero TS/ESLint errors.
 
 ## 7. Change process
 

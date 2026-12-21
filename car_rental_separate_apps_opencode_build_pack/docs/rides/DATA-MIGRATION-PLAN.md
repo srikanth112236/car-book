@@ -7,7 +7,7 @@ Source of truth: `car-rental-backend/src/rides/schemas/rides-index-manifest.ts`
 Runner: `car-rental-backend/scripts/rides-migrations.js` (`npm run rides:migrate:*`)
 Spec: `src/rides/schemas/rides-index-manifest.spec.ts`
 
-Current manifest: **17 collections / 74 indexes / 91 migration ops** (each collection + index has a matching rollback op). Phase 4.1 added `ride_payment_intents` (5 indexes); Phase 4.2 adds no collection/index (QR state is stored on the existing ride payment snapshot); Phase 4.3 added `ride_webhook_events` (7 indexes: unique `dedupeKey` for exactly-once ingestion, queue claim, tenant listing, ride lookup, provider-order correlation and DLQ sweep); Phase 5.1 added `rider_linked_accounts` (3 indexes: unique `(companyId, riderId)`, provider account lookup, tenant KYC status review).
+Current manifest: **19 collections / 83 indexes / 102 migration ops** (each collection + index has a matching rollback op). Phase 4.1 added `ride_payment_intents` (5 indexes); Phase 4.2 adds no collection/index (QR state is stored on the existing ride payment snapshot); Phase 4.3 added `ride_webhook_events` (7 indexes: unique `dedupeKey` for exactly-once ingestion, queue claim, tenant listing, ride lookup, provider-order correlation and DLQ sweep); Phase 5.1 added `rider_linked_accounts` (3 indexes: unique `(companyId, riderId)`, provider account lookup, tenant KYC status review); Phase 5.5 added `settlement_provider_report_entries` (5 indexes: unique `reportEntryId`, unique `(companyId, provider, providerEntryId)`, tenant date/status, provider reference and transfer lookup) and `settlement_bank_credits` (4 indexes: unique `bankCreditId`, unique `(companyId, bankReference)`, tenant credit date and provider reference lookup).
 
 ---
 
@@ -29,6 +29,8 @@ Current manifest: **17 collections / 74 indexes / 91 migration ops** (each colle
 | `rider_compliance_states` | rider | unique `(companyId, riderId)`; `(companyId, paymentPolicy)`; `(companyId, updatedAt)` |
 | `customer_passes` | customer | unique `passId`; **unique partial** `(companyId, customerId)` where `isActive: true`; `(companyId, customerId, createdAt)`; `(companyId, status, periodEnd)` |
 | `settlement_transfers` | settlement | unique `transferId`; unique `idempotencyKey`; `(companyId, status, createdAt)`; `(companyId, riderId, createdAt)`; `(companyId, rideId)`; `(providerReference)` |
+| `settlement_provider_report_entries` | settlement | unique `reportEntryId`; unique `(companyId, provider, providerEntryId)`; `(companyId, reportDate, status)`; `(companyId, providerReference)`; `(companyId, transferId)` |
+| `settlement_bank_credits` | settlement | unique `bankCreditId`; unique `(companyId, bankReference)`; `(companyId, creditDate)`; `(companyId, providerReference)` |
 | `ride_disputes` | rides | unique `disputeId`; `(companyId, status, createdAt)`; `(companyId, rideId)`; `(companyId, riderId)` |
 | `rider_linked_accounts` | rider | unique `(companyId, riderId)`; `(provider, providerAccountId)`; `(companyId, kycStatus, updatedAt)` — raw bank/UPI/account-holder values encrypted at rest, only masked destination persisted for display |
 | `ride_idempotency_keys` | rides | unique `(scope, keyHash)`; TTL `expiresAt` (0s -> delete at expiry, default 24h, clamp 1-168h via `RIDE_IDEMPOTENCY_TTL_HOURS`); `(createdAt)` |

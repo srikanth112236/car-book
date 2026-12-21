@@ -174,6 +174,17 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(
       Reflect.getMetadata(HTTP_CODE_METADATA, RideSettlementAdminController.prototype.reconcile),
     ).toBe(200);
+    expect(typeof RideSettlementAdminController.prototype.importProviderReport).toBe('function');
+    expect(typeof RideSettlementAdminController.prototype.importBankCredits).toBe('function');
+    expect(typeof RideSettlementAdminController.prototype.dailyReport).toBe('function');
+    expect(typeof RideSettlementAdminController.prototype.dailyExceptions).toBe('function');
+    expect(typeof RideSettlementAdminController.prototype.dailyCsv).toBe('function');
+    expect(
+      Reflect.getMetadata(HTTP_CODE_METADATA, RideSettlementAdminController.prototype.importProviderReport),
+    ).toBe(200);
+    expect(
+      Reflect.getMetadata(HTTP_CODE_METADATA, RideSettlementAdminController.prototype.importBankCredits),
+    ).toBe(200);
   });
 
   it('wires admin linked-account status controller with rides.compliance.manage + rides flag (Phase 5.1)', () => {

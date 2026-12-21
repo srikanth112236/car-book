@@ -47,6 +47,11 @@ export const RIDE_ARRAY_ITEM_OVERRIDES: Record<string, string> = {
   'RideTrackPollResponseDto.events': 'RideRealtimeEnvelopeDto',
   'RidePaymentStatusDto.paymentModeAvailability': 'RidePaymentModeAvailabilityDto',
   'RidePaymentFailureGuidanceDto.recommendedActions': 'string',
+  'RideProviderSettlementReportImportDto.entries': 'RideProviderSettlementReportEntryInputDto',
+  'RideBankCreditImportDto.entries': 'RideBankCreditEntryInputDto',
+  'RideSettlementDailyReconciliationDto.variances': 'RideSettlementVarianceDto',
+  'RideSettlementDailyReconciliationDto.rows': 'object',
+  'RideSettlementDailyReconciliationDto.exceptions': 'RideSettlementExceptionDto',
 };
 
 /** Raw gateway payload schemas (open object by design; raw body is verified before parsing). */
