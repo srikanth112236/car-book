@@ -35,6 +35,7 @@ import { RideCustomerBearerGuard } from '../security/ride-customer-auth';
 import { RideRiderBearerGuard } from '../security/ride-rider-auth';
 import { RidesPresenceModule } from '../presence/rides-presence.module';
 import { RidesBackboneModule } from '../backbone/rides-backbone.module';
+import { RidesRealtimeModule } from '../realtime/rides-realtime.module';
 
 @Module({
   imports: [
@@ -48,6 +49,7 @@ import { RidesBackboneModule } from '../backbone/rides-backbone.module';
     RidePenaltiesModule,
     RidesPresenceModule,
     RidesBackboneModule,
+    RidesRealtimeModule,
     MongooseModule.forFeature([
       { name: Ride.name, schema: RideSchema },
       { name: RideOffer.name, schema: RideOfferSchema },

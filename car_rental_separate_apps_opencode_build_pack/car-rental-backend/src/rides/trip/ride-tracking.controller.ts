@@ -15,6 +15,12 @@ import type { Request, Response } from 'express';
 import { Public } from '../../common/decorators/auth.decorators';
 import { RIDES_FEATURE_FLAGS } from '../contracts/ride-domain';
 import { RideContractHeadersInterceptor } from '../contracts/ride-contract-headers.interceptor';
+import { RidesRealtimePubSubService } from '../realtime/rides-realtime-pubsub.service';
+import {
+  parseRideRealtimeRideMessage,
+  rideRealtimeChannel,
+} from '../realtime/rides-realtime-pubsub.rules';
+import { rideRoom } from '../realtime/rides-realtime.types';
 import { RequireRideFlag, RidesFeatureGuard } from '../security/rides-feature-flags';
 import { RideTrackingService } from './ride-tracking.service';
 
@@ -49,7 +55,10 @@ export function resolveRideTrackingStreamTiming(env: NodeJS.ProcessEnv = process
 @UseInterceptors(RideContractHeadersInterceptor)
 @Controller('public/rides')
 export class RideTrackingController {
-  constructor(private readonly tracking: RideTrackingService) {}
+  constructor(
+    private readonly tracking: RideTrackingService,
+    @Optional() private readonly pubsub?: RidesRealtimePubSubService,
+  ) {}
 
   @Public()
   @Throttle({ auth: { limit: 240, ttl: 60000 } })
@@ -77,11 +86,14 @@ export class RideTrackingController {
     const summary = await this.tracking.authorizeRideSummary(token, { env: process.env });
     const cursor = parseRideTrackingCursor(lastSeq);
     const timing = resolveRideTrackingStreamTiming(process.env);
+    const room = rideRoom(summary.rideId);
+    const channel = rideRealtimeChannel(summary.companyId, summary.rideId);
     let closed = false;
     let lastSentSeq = cursor;
     let polling = false;
     let pollTimer: ReturnType<typeof setInterval> | undefined;
     let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+    let unsubscribe: (() => Promise<void>) | undefined;
 
     const cleanup = () => {
       if (closed) return;
@@ -90,6 +102,9 @@ export class RideTrackingController {
       if (heartbeatTimer) clearInterval(heartbeatTimer);
       pollTimer = undefined;
       heartbeatTimer = undefined;
+      const off = unsubscribe;
+      unsubscribe = undefined;
+      if (off) void Promise.resolve(off()).catch(() => undefined);
       try {
         if (!res.writableEnded) res.end();
       } catch {
@@ -106,10 +121,35 @@ export class RideTrackingController {
         return false;
       }
     };
-    const writeEnvelope = (envelope: any) => {
-      if (!envelope || Number(envelope.seq) <= lastSentSeq) return;
-      lastSentSeq = Number(envelope.seq);
-      write(`data: ${JSON.stringify(envelope)}\n\n`);
+    const writeEvent = (event: any): void => {
+      const seq = Number(event?.seq);
+      if (!Number.isFinite(seq) || seq <= lastSentSeq) return;
+      lastSentSeq = seq;
+      write(`data: ${JSON.stringify(event)}\n\n`);
+    };
+
+    const drain = async (): Promise<void> => {
+      if (polling || closed) return;
+      polling = true;
+      try {
+        for (let guard = 0; guard < 10 && !closed; guard += 1) {
+          const result: any = await this.tracking.pollEvents(token, lastSentSeq, {
+            env: process.env,
+            limit: 500,
+          });
+          for (const event of result.events ?? []) writeEvent(event);
+          if (!result.hasMore) break;
+        }
+      } catch (error: any) {
+        if (
+          error?.response?.code === 'RIDE_TRACKING_TOKEN_EXPIRED' ||
+          error?.getResponse?.()?.code === 'RIDE_TRACKING_TOKEN_EXPIRED'
+        ) {
+          cleanup();
+        }
+      } finally {
+        polling = false;
+      }
     };
 
     res.status(200);
@@ -121,32 +161,55 @@ export class RideTrackingController {
     res.on?.('close', cleanup);
     req.on?.('aborted', cleanup);
 
+    // Live fan-out over the ride's Redis Pub/Sub channel when available. The
+    // polling loop below remains the fallback and gap-recovery mechanism.
+    if (this.pubsub && this.pubsub.isEnabled?.() !== false) {
+      try {
+        unsubscribe = await this.pubsub.subscribe(channel, (rawMessage) => {
+          if (closed) return;
+          const message = parseRideRealtimeRideMessage(rawMessage);
+          if (
+            !message ||
+            message.companyId !== summary.companyId ||
+            message.rideId !== summary.rideId ||
+            message.room !== room
+          ) {
+            return;
+          }
+          const envelope = message.envelope;
+          if (envelope.seq <= lastSentSeq) return;
+          if (envelope.seq > lastSentSeq + 1) {
+            void drain();
+            return;
+          }
+          writeEvent({
+            seq: envelope.seq,
+            rideId: summary.rideId,
+            type: envelope.type,
+            data: envelope.data,
+            sentAt: envelope.ts,
+          });
+        });
+      } catch {
+        unsubscribe = undefined;
+      }
+    }
+    if (closed) {
+      await unsubscribe?.().catch(() => undefined);
+      return;
+    }
+
     const ready = {
       rideId: summary.rideId,
+      room,
       stream: { type: 'ride', id: summary.rideId },
       fromSeq: cursor,
+      transport: unsubscribe ? 'pubsub+poll' : 'poll',
       heartbeatIntervalMs: timing.heartbeatIntervalMs,
+      pollIntervalMs: timing.pollIntervalMs,
       serverTime: new Date().toISOString(),
     };
     write(`event: realtime:ready\ndata: ${JSON.stringify(ready)}\n\n`);
-
-    const drain = async (): Promise<void> => {
-      if (polling || closed) return;
-      polling = true;
-      try {
-        for (let guard = 0; guard < 10 && !closed; guard += 1) {
-          const result: any = await this.tracking.pollEvents(token, lastSentSeq, { env: process.env, limit: 500 });
-          for (const envelope of result.events ?? []) writeEnvelope(envelope);
-          if (!result.hasMore) break;
-        }
-      } catch (error: any) {
-        if (error?.response?.code === 'RIDE_TRACKING_TOKEN_EXPIRED' || error?.getResponse?.()?.code === 'RIDE_TRACKING_TOKEN_EXPIRED') {
-          cleanup();
-        }
-      } finally {
-        polling = false;
-      }
-    };
 
     await drain();
     if (closed) return;

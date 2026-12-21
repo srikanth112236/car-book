@@ -61,5 +61,5 @@ New `src/shared/lib/rides-realtime.ts` (`RidesRealtimeClient`) connects the `/ri
 ## OPEN / not claimed
 
 - Server-side ride push notification dispatch for every ride event (rider/customer subscriptions, provider delivery/pruning/retries) and native push (APNs/FCM) are not added; existing browser push service worker/deep-link handling is hardened and ride deep links are tested.
-- Live multi-instance Redis cluster pub/sub fan-out for `/rides` (current gateway polls persisted `ride.events` per subscription for cross-instance resume); P8.3 scales the channel/replay backbone and load-tests connections.
+- Live multi-instance Redis Pub/Sub fan-out for `/rides` is implemented in P8.3 (`docs/rides/REALTIME-SCALE-AND-PUBSUB.md`): per-ride/zone channels, sequence gap replay, SSE/poll fallback and in-process connection load harness. Real Socket.IO/Redis Cluster network soak/failover remains OPEN (P8.5).
 - Real GPS/geofence quality, device attestation, background/native GPS, live Razorpay/Route/webhook/provider staging E2E, external finance/CA/GST/TDS/escrow/legal/insurance/DPDP sign-offs and customer chat/call/SOS/preferences UI remain OPEN. P7.5 accessibility/responsive/copy E2E matrix for customer/rider rides surfaces is complete (`docs/rides/ACCESSIBILITY-RESPONSIVE-AND-COPY.md`).

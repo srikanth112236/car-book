@@ -300,4 +300,54 @@ describe('RidesBackboneWorkerService (Phase 8.2)', () => {
     expect(streamLen(client)).toBe(0);
     expect(client.pendingIds(key, 'rides-workers')).toEqual([]);
   });
+
+  it('fans consumed ride_event outbox entries out to realtime Pub/Sub best-effort', async () => {
+    const { client, backbone, worker } = harness();
+    await pushEvent(client, {
+      eventId: 'evt_pub_1',
+      kind: 'ride_event',
+      type: 'ride.state_changed',
+      zoneId: 'zone_a',
+      city: 'Hyderabad',
+      payload: {
+        seq: 4,
+        sentAt: '2026-12-21T10:03:00.000Z',
+        data: { from: 'arrived_drop', to: 'payment_pending' },
+      },
+    });
+    const pubsub = { publishRideEvent: jest.fn(async () => ({ published: true })) };
+    const result = await worker.drainAllPartitions({ now: NOW, env: ENV, pubsub });
+    expect(result).toMatchObject({ drained: 1, ok: 1, retried: 0, dlq: 0, errors: 0 });
+    expect(pubsub.publishRideEvent).toHaveBeenCalledWith({
+      companyId: 'comp_a',
+      rideId: 'rd_1',
+      zoneId: 'zone_a',
+      city: 'Hyderabad',
+      event: {
+        seq: 4,
+        type: 'ride.state_changed',
+        sentAt: '2026-12-21T10:03:00.000Z',
+        data: { from: 'arrived_drop', to: 'payment_pending' },
+      },
+    });
+    expect(streamLen(client)).toBe(0);
+
+    // Pub/Sub failure is best-effort: persisted log + polling fallback win,
+    // so the stream entry is still acknowledged without DLQ/retry.
+    await pushEvent(client, {
+      eventId: 'evt_pub_2',
+      kind: 'ride_event',
+      type: 'ride.state_changed',
+      payload: { seq: 5, sentAt: NOW.toISOString(), data: { to: 'completed' } },
+    });
+    const failing = {
+      publishRideEvent: jest.fn(async () => {
+        throw new Error('redis pubsub down');
+      }),
+    };
+    const second = await worker.drainAllPartitions({ now: NOW, env: ENV, pubsub: failing });
+    expect(second).toMatchObject({ drained: 1, ok: 1, retried: 0, dlq: 0, errors: 0 });
+    expect(streamLen(client)).toBe(0);
+    expect(await backbone.listDlq({ partition: PARTITION })).toEqual([]);
+  });
 });

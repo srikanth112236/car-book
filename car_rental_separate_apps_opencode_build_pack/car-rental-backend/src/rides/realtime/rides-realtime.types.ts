@@ -58,6 +58,9 @@ export const RIDE_REALTIME_EVENTS = {
   rideUnsubscribe: 'ride:unsubscribe',
   ridePing: 'ride:ping',
   ridePong: 'ride:pong',
+  zoneSubscribe: 'zone:subscribe',
+  zoneUnsubscribe: 'zone:unsubscribe',
+  zoneEvent: 'zone:event',
 } as const;
 
 function requireRoomId(value: unknown, label: string): string {

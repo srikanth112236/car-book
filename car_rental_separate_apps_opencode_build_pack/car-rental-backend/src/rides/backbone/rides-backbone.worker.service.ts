@@ -119,9 +119,23 @@ export class RidesBackboneWorkerService implements OnApplicationBootstrap, OnMod
     }
   }
 
+  private resolveRealtimePubSub(): any | null {
+    if (!this.moduleRef) return null;
+    try {
+      // Lazy resolution avoids a module cycle: RidesRealtimeModule is an
+      // application-level module; when present, persisted outbox ride events
+      // fan out to gateway pods over per-ride/zone Redis Pub/Sub channels.
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { RidesRealtimePubSubService } = require('../realtime/rides-realtime-pubsub.service');
+      return this.moduleRef.get(RidesRealtimePubSubService, { strict: false }) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   private async processDelayedOrOutboxEvent(
     entry: { id: string; fields: Record<string, string> },
-    options: { now?: Date; env?: NodeJS.ProcessEnv; dispatch?: any } = {},
+    options: { now?: Date; env?: NodeJS.ProcessEnv; dispatch?: any; pubsub?: any } = {},
   ): Promise<{ handled: string; detail?: Record<string, any> }> {
     const fields = entry.fields ?? {};
     const kind = String(fields.kind ?? '').trim();
@@ -139,8 +153,33 @@ export class RidesBackboneWorkerService implements OnApplicationBootstrap, OnMod
         ? options.now
         : new Date();
     if (kind === 'ride_event') {
-      // Persisted ride events are observable on the partition stream; this
-      // release has no downstream side effect beyond stream consumption.
+      // Publish the persisted ride event to gateway pods (best-effort: the
+      // persisted event log and polling fallback remain authoritative).
+      try {
+        const payload =
+          typeof fields.payload === 'string' && fields.payload.trim()
+            ? JSON.parse(fields.payload)
+            : null;
+        const pubsub = options.pubsub ?? this.resolveRealtimePubSub();
+        if (payload && pubsub && typeof pubsub.publishRideEvent === 'function') {
+          await pubsub.publishRideEvent({
+            companyId,
+            rideId,
+            zoneId: fields.zoneId,
+            city: fields.city,
+            event: {
+              seq: payload.seq,
+              type,
+              sentAt: payload.sentAt,
+              data: payload.data,
+            },
+          });
+        }
+      } catch (error: any) {
+        this.logger.warn(
+          `Rides realtime publish skipped for ${rideId}: ${error?.message || error}`,
+        );
+      }
       return { handled: 'outbox_event', detail: { rideId, type } };
     }
     if (kind !== 'delayed_job') {
@@ -221,6 +260,7 @@ export class RidesBackboneWorkerService implements OnApplicationBootstrap, OnMod
       now?: Date;
       env?: NodeJS.ProcessEnv;
       dispatch?: any;
+      pubsub?: any;
       group?: string;
     } = {},
   ): Promise<RideBackboneEntryOutcome> {
@@ -239,6 +279,7 @@ export class RidesBackboneWorkerService implements OnApplicationBootstrap, OnMod
         now,
         env,
         dispatch: options.dispatch,
+        pubsub: options.pubsub,
       });
       if (backbone) {
         const acked = await backbone.ackEntry(partition, group, entry.id);
@@ -346,6 +387,7 @@ export class RidesBackboneWorkerService implements OnApplicationBootstrap, OnMod
       now?: Date;
       env?: NodeJS.ProcessEnv;
       dispatch?: any;
+      pubsub?: any;
       group?: string;
       count?: number;
     } = {},
@@ -392,6 +434,7 @@ export class RidesBackboneWorkerService implements OnApplicationBootstrap, OnMod
         now: options.now,
         env,
         dispatch: options.dispatch,
+        pubsub: options.pubsub,
         group,
       });
       if (outcome.outcome === 'ok') out.ok += 1;
@@ -407,6 +450,7 @@ export class RidesBackboneWorkerService implements OnApplicationBootstrap, OnMod
       now?: Date;
       env?: NodeJS.ProcessEnv;
       dispatch?: any;
+      pubsub?: any;
       group?: string;
       count?: number;
       partition?: string;
@@ -441,6 +485,7 @@ export class RidesBackboneWorkerService implements OnApplicationBootstrap, OnMod
       now?: Date;
       env?: NodeJS.ProcessEnv;
       dispatch?: any;
+      pubsub?: any;
       skipRelay?: boolean;
       skipPromote?: boolean;
       partition?: string;
@@ -486,6 +531,7 @@ export class RidesBackboneWorkerService implements OnApplicationBootstrap, OnMod
         now,
         env,
         dispatch: options.dispatch,
+        pubsub: options.pubsub,
         partition: options.partition,
       });
       summary.partitions = drained.partitions;
