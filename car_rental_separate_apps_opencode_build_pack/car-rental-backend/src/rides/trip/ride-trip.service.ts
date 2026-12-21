@@ -32,6 +32,7 @@ import {
 } from './ride-trip.rules';
 import { RideSettlementTransferService } from '../finance/ride-settlement-transfer.service';
 import { finalizeRideTripCharges } from '../pricing/ride-trip-charges.rules';
+import { RidesBackboneService } from '../backbone/rides-backbone.service';
 
 export interface RideTripOptions {
   now?: Date;
@@ -90,6 +91,7 @@ export class RideTripService {
     @Optional() @InjectModel(RiderAvailability.name) private readonly availabilities?: Model<any>,
     @Optional() private readonly audit?: AuditLogService,
     @Optional() private readonly settlement?: RideSettlementTransferService,
+    @Optional() private readonly backbone?: RidesBackboneService,
   ) {}
 
   private riderIdentity(rider: RideRiderPrincipal): { companyId: string; riderId: string } {
@@ -292,6 +294,19 @@ export class RideTripService {
     });
     await this.persistTransition(ride, planned, companyId, rideId);
     await this.writeAudit(planned.audit);
+    if (stage === 'pickup' && this.backbone?.isReady?.()) {
+      try {
+        const arrivedRide = { ...ride, ...planned.ride, arrivedPickupAt: now };
+        await this.backbone.scheduleWaitingTick(arrivedRide, { now, env, stage: 'pickup' });
+        const freeMinutes = Number((patch.waiting as any)?.freeMinutes ?? 0);
+        const expiryDue = new Date(
+          now.getTime() + Math.max(0, freeMinutes) * 60_000 + 60_000,
+        );
+        await this.backbone.scheduleRideExpiry(arrivedRide, expiryDue, { now, env });
+      } catch {
+        /* delayed waiting/expiry scheduling is additive; lifecycle tick still runs */
+      }
+    }
     return toRideActionAck({
       rideId,
       status: config.targetStatus,

@@ -18,13 +18,20 @@ function buildHarness() {
   const assignments = createInMemoryModel({ name: 'ride_assignments' });
   const availabilities = createInMemoryModel({ name: 'rideravailability' });
   const audit = { write: jest.fn(async () => undefined) };
+  const backbone = {
+    isReady: () => true,
+    scheduleWaitingTick: jest.fn(async () => true),
+    scheduleRideExpiry: jest.fn(async () => true),
+  };
   const service = new RideTripService(
     rides.model,
     assignments.model,
     availabilities.model,
     audit as any,
+    undefined,
+    backbone as any,
   );
-  return { service, rides, assignments, availabilities, audit };
+  return { service, rides, assignments, availabilities, audit, backbone };
 }
 
 async function seedRide(
@@ -153,6 +160,16 @@ describe('RideTripService trip flow (Phase 2.5)', () => {
     });
     expect(h.audit.write).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'rides.ride.transition', entityId: 'rd_1' }),
+    );
+    expect(h.backbone.scheduleWaitingTick).toHaveBeenCalledTimes(1);
+    expect(h.backbone.scheduleWaitingTick).toHaveBeenCalledWith(
+      expect.objectContaining({ rideId: 'rd_1', status: 'arrived_pickup' }),
+      expect.objectContaining({ now: NOW, env: ENV, stage: 'pickup' }),
+    );
+    expect(h.backbone.scheduleRideExpiry).toHaveBeenCalledWith(
+      expect.objectContaining({ rideId: 'rd_1' }),
+      expect.any(Date),
+      expect.objectContaining({ now: NOW, env: ENV }),
     );
 
     // Idempotent repeat arrival returns ack without another event.

@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy, Optional } from '@nestjs/common';
 import { RideDispatchService } from './ride-dispatch.service';
 import { resolveRideLifecycleTickIntervalMs } from './ride-lifecycle.rules';
+import { resolveRidesWorkerMode } from '../backbone/rides-backbone.rules';
 
 /**
  * Local Rides lifecycle ticker (Phase 2.4).
@@ -21,6 +22,12 @@ export class RideLifecycleTickerService implements OnApplicationBootstrap, OnMod
 
   onApplicationBootstrap(): void {
     const env = process.env;
+    if (!resolveRidesWorkerMode(env).runInlineLifecycleTicker) {
+      this.logger.log(
+        `Ride lifecycle ticker not started in this process (worker role=${resolveRidesWorkerMode(env).role}); dedicated worker deployment owns ticking`,
+      );
+      return;
+    }
     const enabledRaw = String(env?.RIDE_LIFECYCLE_TICKER_ENABLED ?? 'true').trim().toLowerCase();
     if (['0', 'false', 'no', 'off'].includes(enabledRaw)) return;
     if (!this.dispatch) return;

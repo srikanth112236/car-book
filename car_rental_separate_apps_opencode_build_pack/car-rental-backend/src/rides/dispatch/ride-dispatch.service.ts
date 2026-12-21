@@ -15,6 +15,7 @@ import { normalizeSlabOverrideRateBps } from '../compliance/rider-compliance.rul
 import { evaluateRideRiderEligibility, type RideEligibilityCandidate, type RideEligibilityDocumentInput, type RideEligibilityResult } from './ride-eligibility';
 import { RidesPresenceService } from '../presence/rides-presence.service';
 import { buildRideEligibilityCandidateFromPresence } from '../presence/rides-presence.rules';
+import { RidesBackboneService } from '../backbone/rides-backbone.service';
 import type { RideVehicleClass } from '../contracts/ride-domain';
 import { buildRideTransitionSet, planRideTransition } from '../rides/ride-state';
 import {
@@ -339,6 +340,7 @@ export class RideDispatchService {
     @Optional() @InjectModel(RiderComplianceState.name) private readonly compliance?: Model<any>,
     @Optional() private readonly audit?: AuditLogService,
     @Optional() private readonly presence?: RidesPresenceService,
+    @Optional() private readonly backbone?: RidesBackboneService,
   ) {}
 
   private async loadRide(input: RideDispatchInput): Promise<any | null> {
@@ -554,6 +556,13 @@ export class RideDispatchService {
       };
       const created = await createDoc(this.offers, offerDoc);
       dispatchedOffers.push(created);
+      if (this.backbone?.isReady?.()) {
+        try {
+          await this.backbone.scheduleOfferExpiry(ride, created, { now, env });
+        } catch {
+          /* delayed backbone is additive; existing expiry tick still covers offers */
+        }
+      }
       await this.writeAudit({
         companyId,
         action: 'rides.offer.sent',

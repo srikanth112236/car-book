@@ -223,6 +223,10 @@ describe('RideDispatchService presence hot path (Phase 8.1)', () => {
       { presence: hotPresence(), projection, distanceKm: 0.28 },
     ]);
     const audit = { write: jest.fn(async () => undefined) };
+    const backboneStub = {
+      isReady: () => true,
+      scheduleOfferExpiry: jest.fn(async () => true),
+    };
     // Rider/availability/vehicle/document/subscription/compliance models are
     // intentionally omitted: the hot path must not need them.
     const service = new RideDispatchService(
@@ -237,6 +241,7 @@ describe('RideDispatchService presence hot path (Phase 8.1)', () => {
       undefined,
       audit as any,
       presenceStub as any,
+      backboneStub as any,
     );
 
     const result = await service.startDispatch({ ride, companyId: 'comp_a', now: NOW, env: {} });
@@ -255,6 +260,12 @@ describe('RideDispatchService presence hot path (Phase 8.1)', () => {
       expect.objectContaining({ heartbeatMaxAgeSec: 45 }),
     );
     expect(presenceStub.ensureEligibilityProjection).not.toHaveBeenCalled();
+    expect(backboneStub.scheduleOfferExpiry).toHaveBeenCalledTimes(1);
+    expect(backboneStub.scheduleOfferExpiry).toHaveBeenCalledWith(
+      ride,
+      expect.objectContaining({ offerId: expect.any(String), riderId: 'rider_hot' }),
+      expect.objectContaining({ now: NOW, env: {} }),
+    );
     expect(models.offers.rows).toHaveLength(1);
   });
 
