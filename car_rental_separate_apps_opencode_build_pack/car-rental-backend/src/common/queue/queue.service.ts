@@ -212,7 +212,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         return webPush.sendToUser(
           String(job.data?.companyId || ''),
           String(job.data?.userId || ''),
-          job.data?.payload || { title: 'WheelHouse update' },
+          job.data?.payload || { title: 'Kwiqdo update' },
         );
       }
       case 'tenant-lifecycle': {
@@ -248,7 +248,8 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       case 'delivery-outbox-replay':
       case 'delivery-payout-reconcile':
       case 'delivery-cod-reconcile':
-      case 'delivery-kyc-maintenance': {
+      case 'delivery-kyc-maintenance':
+      case 'captain-kyc-cleanup': {
         // Lazy require avoids a module cycle: SchedulerService already injects
         // QueueService. The scheduler owns the job implementations, so both
         // the in-process and durable paths run identical code.

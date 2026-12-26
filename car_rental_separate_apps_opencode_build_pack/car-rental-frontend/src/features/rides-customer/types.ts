@@ -121,6 +121,18 @@ export interface RideDynamicQr {
   disclosure?: string;
 }
 
+export interface RideSavingsLine {
+  code?: string;
+  label: string;
+  amountPaise: number;
+  source?: string;
+  walletId?: string;
+  discountId?: string;
+  monthKey?: string;
+  installmentIndex?: number;
+  rideOrdinal?: number;
+}
+
 export interface RideView {
   rideId: string;
   companyId?: string;
@@ -130,12 +142,26 @@ export interface RideView {
   quoteId?: string;
   pickup?: RideGeoPoint;
   drop?: RideGeoPoint;
+  scheduledAt?: string;
+  scheduling?: Record<string, any>;
+  stops?: RideGeoPoint[];
+  currentStopIndex?: number;
+  stopEvents?: Record<string, any>[];
   fare: RideFareBreakdown;
   lineItems?: RideFareLineItem[];
   waiting?: RideWaitingMeter;
   pickupCompensation?: RidePickupCompensation;
   fareFinalization?: Record<string, any>;
   lockedFarePaise?: number;
+  fareBeforeDiscountPaise?: number;
+  totalPayablePaise?: number;
+  cashbackAppliedPaise?: number;
+  discountAppliedPaise?: number;
+  discountRuleLabel?: string;
+  discountMonthlyCapPaise?: number;
+  discountMonthlyUsedPaise?: number;
+  discountMonthlyRemainingPaise?: number;
+  savingsLines?: RideSavingsLine[];
   personalQrWarning?: string;
   paymentMode?: RidePaymentMode | string;
   paymentStatus?: string;
@@ -190,6 +216,8 @@ export interface RideQuoteRequest {
   vehicleClass: RideVehicleClass;
   paymentMode?: RidePaymentMode;
   pickupAt?: string;
+  scheduledAt?: string;
+  stops?: RideGeoPoint[];
 }
 
 export interface RideQuoteResponse {
@@ -205,6 +233,20 @@ export interface RideQuoteResponse {
   rateCardId: string;
   rateCardVersion: number;
   passApplied: boolean;
+  passAvailable?: boolean;
+  passPricePaise?: number;
+  passMonthlyCapRides?: number;
+  cashbackAppliedPaise?: number;
+  savingsLines?: RideSavingsLine[];
+  cashbackWalletId?: string;
+  discountAppliedPaise?: number;
+  discountRuleLabel?: string;
+  discountMonthlyCapPaise?: number;
+  discountMonthlyUsedPaise?: number;
+  discountMonthlyRemainingPaise?: number;
+  payableTotalPaise?: number;
+  scheduledAt?: string;
+  cancellationDisclosure?: string;
   allowedPaymentModes: string[];
   cancellationPolicy?: Record<string, any>;
   contractVersion?: string;
@@ -215,6 +257,7 @@ export interface RideCreateRequest {
   paymentMode?: RidePaymentMode;
   pickupNote?: string;
   dropNote?: string;
+  scheduledAt?: string;
 }
 
 export interface RideCancelRequest {
@@ -280,6 +323,17 @@ export interface RidePaymentStatus {
   payoutSpeed?: string;
   qrStatus?: string;
   lockedFarePaise?: number;
+  fareBeforeDiscountPaise?: number;
+  totalPayablePaise?: number;
+  taxPaise?: number;
+  platformFeePaise?: number;
+  cashbackAppliedPaise?: number;
+  discountAppliedPaise?: number;
+  discountRuleLabel?: string;
+  discountMonthlyCapPaise?: number;
+  discountMonthlyUsedPaise?: number;
+  discountMonthlyRemainingPaise?: number;
+  savingsLines?: RideSavingsLine[];
   personalQrWarning?: string;
   pollIntervalMs?: number;
   pollAfterMs?: number;
@@ -331,6 +385,10 @@ export interface RideReceipt {
   amountPaidPaise: number;
   amountDuePaise: number;
   lockedFarePaise?: number;
+  fareBeforeDiscountPaise?: number;
+  totalPayablePaise?: number;
+  taxPaise?: number;
+  platformFeePaise?: number;
   paidAt?: string;
   paymentReference?: string;
   paymentId?: string;
@@ -343,6 +401,13 @@ export interface RideReceipt {
   personalQrWarning: string;
   guardrails: RidePaymentGuardrails;
   fareBreakdown?: Record<string, any>;
+  cashbackAppliedPaise?: number;
+  discountAppliedPaise?: number;
+  discountRuleLabel?: string;
+  discountMonthlyCapPaise?: number;
+  discountMonthlyUsedPaise?: number;
+  discountMonthlyRemainingPaise?: number;
+  savingsLines?: RideSavingsLine[];
   refund?: RideReceiptRefund;
 }
 
@@ -438,4 +503,185 @@ export interface RideTrackPollResponse {
   events: RideRealtimeEnvelope[];
   nextSeq: number;
   hasMore?: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Customer monthly cashback & savings (Phase 4/7)
+// ---------------------------------------------------------------------------
+
+export interface RideCashbackTier {
+  code: string;
+  title: string;
+  description?: string;
+  requiresPass?: boolean;
+  minRideFarePaise?: number;
+  minRides?: number;
+  rewardValuePaise?: number;
+  maxRides?: number;
+  eligible?: boolean;
+  current?: boolean;
+  qualifyingRides?: number;
+  ridesNeeded?: number;
+}
+
+export interface RideCashbackRedemption {
+  rideId: string;
+  amountPaise: number;
+  status: string;
+  reservedAt?: string;
+  redeemedAt?: string;
+  reversedAt?: string;
+  reversedReason?: string;
+}
+
+export interface RideCashbackWallet {
+  walletId?: string;
+  monthKey?: string;
+  tierCode?: string;
+  grantId?: string;
+  passActive?: boolean;
+  maxRides?: number;
+  totalCashbackPaise?: number;
+  installmentsPaise?: number[];
+  ridesRemaining?: number;
+  usedPaise?: number;
+  settledPaise?: number;
+  status?: string;
+  unlockedAt?: string;
+  expiresAt?: string;
+  settledAt?: string;
+  note?: string;
+  installmentsUsed?: number;
+  nextInstallmentPaise?: number;
+  redemptions?: RideCashbackRedemption[];
+}
+
+export interface RideCustomerDiscountEntry {
+  discountId: string;
+  rideId: string;
+  status: 'reserved' | 'applied' | 'reversed' | string;
+  passActive: boolean;
+  rideOrdinal: number;
+  farePaise: number;
+  rateBps: number;
+  appliedPaise: number;
+  ruleLabel: string;
+  monthKey: string;
+  reservedAt?: string;
+  appliedAt?: string;
+  reversedAt?: string;
+  reversedReason?: string;
+}
+
+export interface RideCustomerDiscountSnapshot {
+  companyId?: string;
+  customerId?: string;
+  asOf?: string;
+  timezone?: string;
+  monthKey: string;
+  monthStart?: string;
+  monthEnd?: string;
+  passActive: boolean;
+  programActive: boolean;
+  completedRides: number;
+  nextRideOrdinal: number;
+  nextRideEligible: boolean;
+  nextRideRuleLabel: string;
+  rateBps: number;
+  perRideCapPaise: number;
+  monthlyCapPaise: number;
+  monthlyUsedPaise: number;
+  monthlyReservedPaise: number;
+  monthlyRemainingPaise: number;
+  referralCreditPaise?: number;
+  funding: string;
+  base: string;
+  recentEntries: RideCustomerDiscountEntry[];
+  generatedAt?: string;
+}
+
+export interface RideCustomerDiscountHistory {
+  items: RideCustomerDiscountEntry[];
+  total: number;
+  page: number;
+  limit: number;
+  appliedTotalPaise: number;
+  reversedTotalPaise: number;
+  asOf?: string;
+}
+
+export interface RideCustomerRewards {
+  asOf?: string;
+  monthKey?: string;
+  monthStart?: string;
+  monthEnd?: string;
+  passActive?: boolean;
+  ridesCount?: number;
+  valueRideCount?: number;
+  passRideCount?: number;
+  passValueRideCount?: number;
+  currentTier?: RideCashbackTier;
+  nextTier?: RideCashbackTier;
+  tiers?: RideCashbackTier[];
+  totalPotentialCashbackPaise?: number;
+  nextRideCashbackPaise?: number;
+  wallet?: RideCashbackWallet;
+  earnedTotalPaise?: number;
+  usedTotalPaise?: number;
+  settledTotalPaise?: number;
+  savedTotalPaise?: number;
+  discount?: RideCustomerDiscountSnapshot;
+  generatedAt?: string;
+}
+
+export interface RideCashbackHistory {
+  items: RideCashbackWallet[];
+  total: number;
+  page: number;
+  limit: number;
+  usedTotalPaise?: number;
+  settledTotalPaise?: number;
+  savedTotalPaise?: number;
+  asOf?: string;
+}
+
+export interface RideReferralEvent {
+  eventId: string;
+  code: string;
+  referrerType: string;
+  refereeType: string;
+  relation: string;
+  status: string;
+  qualificationRule: string;
+  qualificationProgress: number;
+  qualificationRequired: number;
+  referrerRewardPaise: number;
+  refereeRewardPaise: number;
+  qualifiedAt?: string;
+  rewardedAt?: string;
+  rejectionReason?: string;
+  createdAt: string;
+  replayed?: boolean;
+}
+
+export interface RideReferralShare {
+  code: string;
+  deepLink: string;
+  message: string;
+}
+
+export interface RideReferralSummary {
+  code: string;
+  deepLink: string;
+  shareMessage: string;
+  share: RideReferralShare;
+  invitedCount: number;
+  pendingCount: number;
+  qualifiedCount: number;
+  rewardedCount: number;
+  totalRewardedPaise: number;
+  joiningBonusPaise: number;
+  captainQualifyTrips: number;
+  captainQualifyWindowDays: number;
+  events: RideReferralEvent[];
 }

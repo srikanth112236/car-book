@@ -29,7 +29,7 @@ export function InvoiceDocument({
   customerName?: string;
   customerLink?: string;
 }) {
-  const appName = import.meta.env.VITE_APP_NAME ?? 'WheelHouse Ops';
+  const appName = import.meta.env.VITE_APP_NAME ?? 'Kwiqdo Ops';
   // Phase 5 harden: only https:/blob:/data:image/ logos render.
   const safeLogo = isSafeImageUrl(company.logoUrl) ? company.logoUrl : undefined;
 

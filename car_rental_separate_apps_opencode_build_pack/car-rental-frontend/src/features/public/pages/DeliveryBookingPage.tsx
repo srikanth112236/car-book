@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -11,7 +11,7 @@ import {
   ShieldCheck,
   Truck,
 } from 'lucide-react';
-import { deliveryApi } from '../api/deliveryApi';
+import { DeliveryApiError, deliveryApi, restoreDeliveryCustomerSession } from '../api/deliveryApi';
 import { DeliveryBookingCard, DeliveryBookingOverlay } from '../components/delivery/DeliveryBookingCard';
 import { DeliveryBookingForm, type DeliveryPhase } from '../components/delivery/DeliveryBookingForm';
 import { DeliveryQuotePanel } from '../components/delivery/DeliveryQuotePanel';
@@ -31,6 +31,7 @@ import {
 } from '../lib/delivery-booking';
 import type {
   DeliveryBookingResult,
+  DeliveryCustomerProfile,
   DeliveryParcelCategory,
   DeliveryQuoteResult,
   DeliveryServiceabilityResult,
@@ -83,9 +84,44 @@ export function DeliveryBookingPage() {
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [lookupResult, setLookupResult] = useState<DeliveryBookingResult | null>(null);
 
+  // Phase 2 login-to-book: new delivery bookings require a verified customer
+  // portal session; the booking is linked to the authenticated customer account.
+  const location = useLocation();
+  const redirectTo = `${location.pathname}${location.search}`;
+  const loginHref = `/customer/login?redirect=${encodeURIComponent(redirectTo)}`;
+  const registerHref = `/customer/register?redirect=${encodeURIComponent(redirectTo)}`;
+  const [authState, setAuthState] = useState<'checking' | 'signed_out' | 'signed_in'>('checking');
+  const [customerProfile, setCustomerProfile] = useState<DeliveryCustomerProfile | null>(null);
+
   const quoteSeqRef = useRef(0);
   const idempotencyKeyRef = useRef('');
   const bookingInFlightRef = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    restoreDeliveryCustomerSession()
+      .then((profile) => {
+        if (cancelled) return;
+        if (!profile) {
+          setAuthState('signed_out');
+          return;
+        }
+        setCustomerProfile(profile);
+        setAuthState('signed_in');
+        setForm((prev) => ({
+          ...prev,
+          contactName: prev.contactName || profile.name || '',
+          contactPhone: prev.contactPhone || profile.phone || '',
+          contactEmail: prev.contactEmail || profile.email || '',
+        }));
+      })
+      .catch(() => {
+        if (!cancelled) setAuthState('signed_out');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (searchParams.get('tab') === 'track' && typeof document !== 'undefined') {
@@ -239,7 +275,13 @@ export function DeliveryBookingPage() {
       setPhase('idle');
       if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err: any) {
-      setBookingError(deliveryErrorMessage(err));
+      if (err instanceof DeliveryApiError && err.status === 401) {
+        setAuthState('signed_out');
+        setCustomerProfile(null);
+        setBookingError('Session expired. Sign in to your customer account to confirm this booking.');
+      } else {
+        setBookingError(deliveryErrorMessage(err));
+      }
       setPhase('idle');
     } finally {
       bookingInFlightRef.current = false;
@@ -359,58 +401,115 @@ export function DeliveryBookingPage() {
 
         <div className="mt-7 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(300px,0.8fr)] lg:items-start">
           <div className="min-w-0 space-y-5">
-            {booking ? (
-              <>
-                <DeliveryBookingCard
-                  booking={booking}
-                  contactPhone={form.contactPhone}
-                  onTrackHere={() => trackFromBooking(booking)}
-                  onNewBooking={handleReset}
-                />
-                {lookupResult ? (
-                  <DeliveryBookingCard
-                    booking={lookupResult}
-                    title="Latest booking status"
-                    badgeLabel="Booking lookup"
-                    subtitle="Status returned by the booking lookup for your reference and phone."
-                    testId="delivery-lookup-result"
-                  />
-                ) : null}
-              </>
+            {authState === 'checking' ? (
+              <section
+                data-testid="delivery-booking-auth-checking"
+                className="rounded-[24px] border border-[#e2dcd0] bg-[#fffdf9] p-5 text-xs font-semibold text-[#6b746f]"
+              >
+                Checking your customer sign-in...
+              </section>
+            ) : authState === 'signed_out' ? (
+              <section
+                data-testid="delivery-booking-auth-gate"
+                className="rounded-[24px] border border-[#e2dcd0] bg-[#fffdf9] p-5"
+              >
+                <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#0f5e4f]">
+                  <Lock size={12} aria-hidden /> Customer sign-in required
+                </div>
+                <h2 className="mk-display mt-1.5 text-lg font-bold text-[#12201c]">Sign in to book a delivery</h2>
+                <p className="mt-1 text-[11px] leading-relaxed text-[#6b746f]">
+                  Delivery booking is linked to your verified customer account so you can track and manage your bookings.
+                  Sign in to continue, or create a customer account and verify your email first.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Link
+                    to={loginHref}
+                    data-testid="delivery-auth-sign-in"
+                    className="inline-flex rounded-xl bg-[#0f5e4f] px-4 py-2 text-xs font-bold text-white hover:bg-[#0b4a3f]"
+                  >
+                    Sign in
+                  </Link>
+                  <Link
+                    to={registerHref}
+                    data-testid="delivery-auth-register"
+                    className="inline-flex rounded-xl border border-[#0f5e4f] px-4 py-2 text-xs font-bold text-[#0f5e4f] hover:bg-[#eef5f2]"
+                  >
+                    Create customer account
+                  </Link>
+                </div>
+              </section>
             ) : (
               <>
-                <DeliveryBookingForm
-                  form={form}
-                  errors={errors}
-                  phase={phase}
-                  onChange={handleFormChange}
-                  onSubmit={() => void handleCheckServiceability()}
-                />
-                <DeliveryQuotePanel
-                  form={form}
-                  errors={errors}
-                  phase={phase}
-                  serviceability={serviceability}
-                  serviceabilityError={serviceabilityError}
-                  quote={quote}
-                  quoteError={quoteError}
-                  selectedClass={selectedClass}
-                  bookingError={bookingError}
-                  onSelectClass={handleSelectClass}
-                  onRefreshQuote={handleRefreshQuote}
-                  onContactChange={handleContactChange}
-                  onBook={() => void handleBook()}
-                />
-                {lookupResult ? (
-                  <DeliveryBookingCard
-                    booking={lookupResult}
-                    title="Latest booking status"
-                    badgeLabel="Booking lookup"
-                    subtitle="Status returned by the booking lookup for your reference and phone."
-                    testId="delivery-lookup-result"
-                    onNewBooking={handleReset}
-                  />
-                ) : null}
+                <div
+                  data-testid="delivery-booking-signed-in"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#d5e4dd] bg-[#eef5f2] px-3 py-2 text-[11px] text-[#1f4f43]"
+                >
+                  <span>
+                    Signed in as <strong>{customerProfile?.name || 'Customer'}</strong>
+                    {customerProfile?.email ? ` (${customerProfile.email})` : ''}
+                  </span>
+                  <Link
+                    to="/customer/deliveries"
+                    data-testid="delivery-my-bookings-link"
+                    className="font-bold underline underline-offset-2"
+                  >
+                    My delivery bookings
+                  </Link>
+                </div>
+                {booking ? (
+                  <>
+                    <DeliveryBookingCard
+                      booking={booking}
+                      contactPhone={form.contactPhone}
+                      onTrackHere={() => trackFromBooking(booking)}
+                      onNewBooking={handleReset}
+                    />
+                    {lookupResult ? (
+                      <DeliveryBookingCard
+                        booking={lookupResult}
+                        title="Latest booking status"
+                        badgeLabel="Booking lookup"
+                        subtitle="Status returned by the booking lookup for your reference and phone."
+                        testId="delivery-lookup-result"
+                      />
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    <DeliveryBookingForm
+                      form={form}
+                      errors={errors}
+                      phase={phase}
+                      onChange={handleFormChange}
+                      onSubmit={() => void handleCheckServiceability()}
+                    />
+                    <DeliveryQuotePanel
+                      form={form}
+                      errors={errors}
+                      phase={phase}
+                      serviceability={serviceability}
+                      serviceabilityError={serviceabilityError}
+                      quote={quote}
+                      quoteError={quoteError}
+                      selectedClass={selectedClass}
+                      bookingError={bookingError}
+                      onSelectClass={handleSelectClass}
+                      onRefreshQuote={handleRefreshQuote}
+                      onContactChange={handleContactChange}
+                      onBook={() => void handleBook()}
+                    />
+                    {lookupResult ? (
+                      <DeliveryBookingCard
+                        booking={lookupResult}
+                        title="Latest booking status"
+                        badgeLabel="Booking lookup"
+                        subtitle="Status returned by the booking lookup for your reference and phone."
+                        testId="delivery-lookup-result"
+                        onNewBooking={handleReset}
+                      />
+                    ) : null}
+                  </>
+                )}
               </>
             )}
           </div>

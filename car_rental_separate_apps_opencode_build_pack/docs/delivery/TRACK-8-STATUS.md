@@ -5,13 +5,13 @@ Plan: `docs/LOCAL-DELIVERY-RIDER-PLATFORM-PLAN.md` Section 16, Track 8 + Section
 
 | Chunk | Deliverable | Status | Evidence |
 |---|---|---|---|
-| 8.1 | Payment gateway/escrow/payouts/COD | **BLOCKED - code foundations + live HTTP UPI QR/payout adapters + payout destination onboarding + Razorpay test/demo support landed; external closure pending** | `docs/delivery/PAYMENTS-ESCROW-PAYOUTS-COD.md`; external keys/sandbox/live evidence, COD remittance owner, live payout provider/fund-account evidence, finance reconciliation, Finance+GST approval, escrow/refund policy sign-off still required |
-| 8.2 | KYC/KYB/RC/insurance/PUC provider | **BLOCKED - code foundations landed; external closure pending** | `docs/delivery/KYC-KYB-PROVIDER.md`; real provider account/DPA + keys, provider-specific API/webhook mapping, sandbox/production verification evidence, Ops manual-fallback SLA sign-off and legal/DPDP approval still required |
-| 8.3 | Maps/routing/geocoding provider | **BLOCKED - code foundations landed (OSRM/Google/Mapbox routing, OSM/Mapbox map tiles, OSM/Google/Mapbox geocoding, daily call caps + readiness script); external closure pending** | `docs/delivery/MAPS-ROUTING-GEOCODING-PROVIDERS.md`; real provider account/keys/quota, `DELIVERY_MAPS_BUDGET_APPROVAL_REF` + positive call caps, staging/production route matrix/ETA/geocoding evidence, cost-alert/quota monitoring sign-off and legal/attribution terms still required |
-| 8.4 | Push + SMS/WhatsApp DLT | **BLOCKED - code foundations landed (Web Push/FCM/APNs push transports, MSG91/Twilio OTP with DLT/WhatsApp templates, HTTP SMS/WhatsApp fallback transport, readiness script); external closure pending** | `docs/delivery/PUSH-MESSAGING-DLT.md`; real provider accounts/keys/APNs key/VAPID/FCM, registered DLT + WhatsApp templates, `DELIVERY_DLT_TEMPLATE_APPROVAL_REF`, `DELIVERY_PUSH_PROVIDER_ACCOUNT_REF`, real-device push/OTP/fallback delivery + receipt evidence and legal/DPDP approval still required |
-| 8.5 | Rider native app/background GPS | **BLOCKED - client foundations landed (GPS policy/adaptive schedule, PWA foreground tracker, injectable native background bridge contract, shift GPS panel with explicit start/stop, readiness doc); external closure pending** | `docs/delivery/RIDER-NATIVE-BACKGROUND-GPS.md`; Play/App Store accounts, native Android/iOS wrapper project + permissions/foreground service/background modes, signing/build/release pipeline, background-location permission review, real store approval + real-device background tracking test evidence still required |
-| 8.6 | Legal/compliance/insurance | **BLOCKED - readiness/sign-off foundations landed (env reference checks + `verify:delivery-compliance` script, existing prohibited-attestation/insurance-disclosure/DPDP retention/GST hooks linked); external closure pending** | `docs/delivery/LEGAL-COMPLIANCE-INSURANCE.md`; goods-in-transit insurance policy/cover note, final prohibited-items + liability terms, DPDP/data-retention approval, rider contractor agreement/tax terms, GST invoicing approval and consolidated Legal/insurance sign-off refs still required |
-| 8.7 | Production readiness | **NOT STARTED - HA/DR/pen-test/UAT/on-call sign-off required** | Existing production gates remain; no Track 8 launch sign-off claimed |
+| 8.1 | Payment gateway/escrow/payouts/COD | **BLOCKED - code foundations + live HTTP UPI QR/payout adapters + payout destination onboarding + Razorpay test/demo support + unsigned finance/GST sign-off draft landed; external closure pending** | `docs/delivery/PAYMENTS-ESCROW-PAYOUTS-COD.md`; `docs/delivery/SIGNOFF-PACK/LEGAL-FINANCE-INSURANCE-DPDP-CONTRACTOR-DRAFT.md` §1; external keys/sandbox/live evidence, COD remittance owner, live payout provider/fund-account evidence, finance reconciliation, Finance+GST approval, escrow/refund policy sign-off still required |
+| 8.2 | KYC/KYB/RC/insurance/PUC provider | **BLOCKED - code foundations + non-production manual-entry KYC bypass + strict client/server document/vehicle format validation landed; external closure pending** | `docs/delivery/KYC-KYB-PROVIDER.md`; `e2e/delivery-realtime-kyc-manual.spec.ts`; real provider account/DPA + keys, provider-specific API/webhook mapping, sandbox/production verification evidence, Ops manual-fallback SLA sign-off and legal/DPDP approval still required |
+| 8.3 | Maps/routing/geocoding provider | **BLOCKED - code foundations (OSRM/Google/Mapbox routing, OSM/Mapbox/Google map config, OSM/Google/Mapbox geocoding, daily call caps + readiness script) + keyless Google Maps embed/directions frontend integration landed; external closure pending** | `docs/delivery/MAPS-ROUTING-GEOCODING-PROVIDERS.md`; real provider account/keys/quota, `DELIVERY_MAPS_BUDGET_APPROVAL_REF` + positive call caps, staging/production route matrix/ETA/geocoding evidence, cost-alert/quota monitoring sign-off and legal/attribution terms still required |
+| 8.4 | Push + SMS/WhatsApp DLT | **BLOCKED - code foundations (Web Push/FCM/APNs push transports, MSG91/Twilio OTP with DLT/WhatsApp templates, HTTP SMS/WhatsApp fallback transport, readiness script) + local browser Web Push/VAPID enrollment/offer-inbox flow + OTP dev mode verified landed; external closure pending** | `docs/delivery/PUSH-MESSAGING-DLT.md`; `e2e/delivery-realtime-push.spec.ts`; real provider accounts/keys/APNs key/VAPID/FCM (Firebase project creation blocked on Google login), registered DLT + WhatsApp templates, `DELIVERY_DLT_TEMPLATE_APPROVAL_REF`, `DELIVERY_PUSH_PROVIDER_ACCOUNT_REF`, real-device push/OTP/fallback delivery + receipt evidence and legal/DPDP approval still required |
+| 8.5 | Rider native app/background GPS | **BLOCKED - client foundations (GPS policy/adaptive schedule, PWA foreground tracker, injectable native bridge contract, shift GPS panel) + Expo/React Native WebView rider wrapper scaffold with expo-location background task/permissions and local unit tests landed; external closure pending** | `docs/delivery/RIDER-NATIVE-BACKGROUND-GPS.md`; `car-rental-mobile` wrapper files + `bridgePolicy.test.mjs`; Play/App Store accounts, native build/signing/release pipeline, background-location permission review, real store approval + real-device background tracking test evidence still required |
+| 8.6 | Legal/compliance/insurance | **BLOCKED - readiness/sign-off foundations (env reference checks + `verify:delivery-compliance` script, existing prohibited-attestation/insurance-disclosure/DPDP retention/GST hooks) + unsigned legal/finance/insurance/DPDP/contractor sign-off pack drafts landed; external closure pending** | `docs/delivery/LEGAL-COMPLIANCE-INSURANCE.md`; `docs/delivery/SIGNOFF-PACK/LEGAL-FINANCE-INSURANCE-DPDP-CONTRACTOR-DRAFT.md` (DRAFT/UNSIGNED); goods-in-transit insurance policy/cover note, final prohibited-items + liability terms, DPDP/data-retention approval, rider contractor agreement/tax terms, GST invoicing approval and consolidated Legal/insurance sign-off refs still required |
+| 8.7 | Production readiness | **BLOCKED - launch-gate readiness aggregate + local technical drills (backup/restore copy, reduced soak, rollback check, security Jest) + unsigned HA/DR, on-call, rollback, UAT, pen-test readiness and signed-launch checklist templates landed; external closure pending** | `docs/delivery/PRODUCTION-LAUNCH-GATES.md`; `docs/delivery/SIGNOFF-PACK/` incl. `LOCAL-DRILLS-EVIDENCE-2026-12-20.md` (local only); real HA/DR plan/failover drill, provider MongoDB/PITR + private media restore rehearsal, staging 5,000-job/30m soak, external pen-test closure, human UAT sign-off, staffed on-call rota/paging, staging rollback rehearsal and signed `docs/MARKETPLACE-LAUNCH-GATES.md` checklist still required |
 
 ---
 
@@ -48,7 +48,7 @@ Still blocked (external, cannot be faked):
 - Real sandbox/production document + selfie verification evidence, signed webhook delivery/replay evidence, and live recheck run evidence.
 - Ops manual-fallback SLA sign-off/reference and staffed review queue; legal/DPDP/retention approval; D8 insurance/liability policy.
 
-Track 8 progress: **8.1-8.6 code foundations partial - external closure blocked; 8.7 not started. Track 8 NOT complete.**
+Track 8 progress: **8.1-8.7 code foundations partial - all external closure blocked; Track 8 NOT complete.**
 
 ---
 
@@ -114,3 +114,46 @@ Landed (readiness/sign-off foundations; no runtime/API/schema changes):
 
 Still blocked (external, cannot be faked):
 - Goods-in-transit insurance policy/cover note issued by insurer/broker, sum insured/declared-value/exclusions/claims process; final prohibited-items list + customer terms + liability/claims policy; DPDP notice/consent/retention/grievance/DPO approval; rider independent-contractor agreement/TDS/tax terms (D3); GST invoicing approval + templates (shared with 8.1); consolidated Legal/insurance sign-off reference and signed evidence attachments.
+
+---
+
+## Chunk 8.7 summary (partial, not DONE)
+
+Landed (readiness/evidence-reference aggregation only; no runtime/API/schema changes):
+- `car-rental-backend/src/delivery/launch/launch-gates.rules.ts` + `scripts/check-delivery-launch-gates-readiness.js` + npm script `verify:delivery-launch-gates` (`[--json] [--require-live]`): aggregates Chunk 8.1-8.6 readiness reports (`payments` liveReady, `kyc` liveVerificationReady, `maps` liveReady, `messaging` liveReady, `compliance` legalReady) and checks `DELIVERY_ENABLED` plus 8 operational evidence refs: `DELIVERY_HA_DR_PLAN_REF`, `DELIVERY_BACKUP_RESTORE_REHEARSAL_REF`, `DELIVERY_PENTEST_CLOSURE_REF`, `DELIVERY_UAT_SIGN_OFF_REF`, `DELIVERY_ONCALL_RUNBOOK_REF`, `DELIVERY_ROLLBACK_REHEARSAL_REF`, `DELIVERY_STAGING_LOAD_SOAK_REF`, `DELIVERY_LAUNCH_GATE_SIGN_OFF_REF`. Placeholder/blank refs rejected; `sections` summarizes each track; `externalEvidence` booleans only; non-prod exits 0 with warnings/`ok:true, launchReady:false`; production exits 1 until all tracks ready + refs supplied (`launchReady:true`); `--require-live` enforces non-prod failure. Report note states it is not HA/DR/restore/pen-test/UAT/on-call/rollback/soak/launch sign-off evidence and supplements existing production gates/pilot sign-off/launch checklist.
+- `.env.example` adds the 8.7 reference placeholders; `docs/delivery/PRODUCTION-LAUNCH-GATES.md` records implementation, evidence, blockers and limitations; `docs/MARKETPLACE-LAUNCH-GATES.md` cross-links the delivery supplement. No OpenAPI/manifest changes (stays **123 routes / 107 paths / 150 schemas**; **39 collections / 114 indexes / 153 ops**).
+- New `delivery-launch-gates.spec.ts` **1 suite / 6 tests** (incl. full production fixture env `launchReady:true`); backend tsc/build/eslint, full delivery Jest and static gate recorded in `docs/QUALITY-GATE.md`.
+
+Still blocked (external, cannot be faked):
+- Real HA/DR plan + failover drill; real Mongo + private media backup/restore rehearsal; staging benchmark + full 5,000-job/30m soak + chaos/reconciliation report; pen-test report + closure/accepted-risk disposition; pilot UAT owner sign-off; on-call rota/escalation/runbook publication; rollback rehearsal (flag/tag/schema); signed `docs/MARKETPLACE-LAUNCH-GATES.md` checklist and `DELIVERY_LAUNCH_GATE_SIGN_OFF_REF`; plus all 8.1-8.6 external credentials/sign-offs remain open. Track 8 NOT complete.
+
+---
+
+## Local implementation pass (20 Dec 2026) — local/demo only; external closure still blocked
+
+This pass converted the remaining Track 8.1-8.7 external/blocked items into working, tested **local** implementations/materials
+without fabricating provider, legal, pen-test, store, UAT or signature evidence:
+
+- **8.2 Manual-entry KYC bypass + format validation:** `DELIVERY_KYC_PROVIDER=manual_entry` non-production bypass
+  (`manual-entry-kyc`, fails closed in production), explicit UI/admin provider label, strict client+server Aadhaar/PAN/DL/RC/
+  vehicle/insurance/PUC/permit format rules; real browser E2E `delivery-realtime-kyc-manual.spec.ts` passed.
+- **8.3 Google Maps:** backend `DELIVERY_MAP_PROVIDER=google` config/validation provider; frontend keyless Google Maps embed
+  iframe + directions link on tracking map, Google Maps link on marketplace map, CSP `frame-src` allowlist; unit tests plus real
+  browser assertion of embed/link URLs in `ui-delivery-tracking-fallback.spec.ts` (no live Google key).
+- **8.4 Browser push + OTP dev mode:** Web Push/VAPID enrollment helper + `/sw.js` service worker flow + rider shift UI
+  disclosure/status; `wave-dispatch.service.ts` sends `delivery.offer.received` after offers; fixed notification inbox upsert
+  `updatedAt` conflict; real browser E2E `delivery-realtime-push.spec.ts` passed (PushManager mocked in automation; no real push
+  delivery/Firebase project claim). OTP dev mode existing dev code verified locally; production remains fail-closed.
+- **8.5 Native wrapper:** `car-rental-mobile` route `/rider-native` (Expo/React Native WebView) hosting rider PWA, same-origin
+  navigation lock, injected `WheelHouseNative` bridge backed by `expo-location` background task + Expo config plugin permissions;
+  mobile `tsc --noEmit` exit 0, `node --test` bridge policy/injection **5/5 passed**; no device build/store approval claimed.
+- **8.6/8.7 Sign-off pack + local drills:** created `docs/delivery/SIGNOFF-PACK/` with unsigned working drafts/blank signatures
+  for legal/finance/insurance/DPDP/contractor, HA/DR, on-call/rota, UAT, pen-test readiness, rollback, signed launch checklist,
+  and `LOCAL-DRILLS-EVIDENCE-2026-12-20.md` recording actual local backup/restore (152 collections / 97,359 docs twice),
+  rollback manifest check (153/153 ops), reduced soak (500 jobs + 20s, 0 mismatches/invariant failures), security/OTP/provider
+  Jest 29 tests (plus `delivery-rider-auth.spec.ts` 1 suite / 8 tests). All external evidence/signatures remain PENDING/UNSIGNED.
+
+Final local regression after this pass: backend delivery Jest **63 suites / 618 tests passed**; frontend Vitest **54 files / 250
+tests passed**; frontend `tsc`/build, backend build/tsc exit 0; realtime browser E2E **18/18 headless + 18/18 headed**; delivery
+Playwright **24/24** (plus updated tracking-fallback spec 3/3 with Google embed assertions); static quality gate **3/3 green**
+(12/12 checks). Details in `docs/delivery/REALTIME-BROWSER-E2E-REPORT.md`, `docs/QUALITY-GATE.md` and `SIGNOFF-PACK/`.

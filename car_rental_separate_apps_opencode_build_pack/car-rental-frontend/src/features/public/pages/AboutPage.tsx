@@ -56,7 +56,7 @@ export function AboutPage() {
               <div className="pub-about-photo">
                 <img
                   src="https://images.unsplash.com/photo-1502877338535-766e1452684a?auto=format&fit=crop&w=1100&q=85"
-                  alt="A WheelHouse car ready for a journey"
+                  alt="A Kwiqdo car ready for a journey"
                   loading="lazy"
                 />
               </div>
@@ -234,7 +234,7 @@ export function AboutPage() {
           </>
         }
         body="A comparison of the parts customers actually feel."
-        columns={['Moment', 'Typical rental', 'WheelHouse']}
+        columns={['Moment', 'Typical rental', 'Kwiqdo']}
         rows={[
           ['Quote', 'Rate plus extras discovered later', 'Fixed, itemised quote before payment'],
           ['Car condition', 'Clean enough to hand over', 'Serviced, inspected and documented'],
@@ -298,7 +298,7 @@ export function AboutPage() {
         images={[
           {
             src: 'https://images.unsplash.com/photo-1521737604893-d14cc237f11d?auto=format&fit=crop&w=1200&q=85',
-            alt: 'The WheelHouse team working together',
+            alt: 'The Kwiqdo team working together',
             caption: 'The operations team',
           },
           {
@@ -320,7 +320,7 @@ export function AboutPage() {
       />
 
       <FaqSection
-        eyebrow="About WheelHouse"
+        eyebrow="About Kwiqdo"
         title={
           <>
             The questions

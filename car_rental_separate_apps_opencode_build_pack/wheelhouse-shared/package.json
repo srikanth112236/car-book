@@ -1,0 +1,8 @@
+{
+  "name": "@wheelhouse/shared",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Shared TypeScript design tokens, constants, and pure helpers for Kwiqdo Customer & Pilot mobile apps.",
+  "main": "index.ts",
+  "types": "index.ts"
+}

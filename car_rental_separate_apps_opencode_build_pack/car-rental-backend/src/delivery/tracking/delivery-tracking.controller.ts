@@ -161,7 +161,6 @@ export class DeliveryTrackingController {
 
     res.on?.('close', cleanup);
     req.on?.('aborted', cleanup);
-
     unsubscribe = await this.pubsub.subscribe(DELIVERY_REALTIME_CHANNEL, handler);
     if (closed) {
       await unsubscribe().catch(() => undefined);
@@ -177,6 +176,8 @@ export class DeliveryTrackingController {
         stream: { type: 'job', id: jobId },
         fromSeq: cursor,
         latestSeq: Math.max(replay.latestSeq, lastSentSeq),
+        hasGap: replay.truncated,
+        truncated: replay.truncated,
         heartbeatIntervalMs: timing.heartbeatIntervalMs,
         serverTime: new Date().toISOString(),
       })}\n\n`,

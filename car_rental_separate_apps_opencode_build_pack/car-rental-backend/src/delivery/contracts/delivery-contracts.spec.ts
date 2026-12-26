@@ -71,7 +71,12 @@ describe('delivery API contracts (Chunk 0.2)', () => {
     for (const required of [
       'POST /api/v1/public/marketplace/delivery/serviceability',
       'POST /api/v1/public/marketplace/delivery/quote',
-      'POST /api/v1/public/marketplace/delivery/book',
+      'POST /api/v1/public/marketplace/delivery/bookings/lookup',
+      'POST /api/v1/portal/auth/register',
+      'POST /api/v1/portal/marketplace/delivery/book',
+      'GET /api/v1/portal/marketplace/delivery/bookings',
+      'GET /api/v1/portal/marketplace/delivery/bookings/{id}',
+      'GET /api/v1/portal/marketplace/delivery/me',
       'GET /api/v1/public/marketplace/delivery/track/{token}',
       'POST /api/v1/rider/auth/otp/request',
       'POST /api/v1/rider/auth/otp/verify',
@@ -91,9 +96,13 @@ describe('delivery API contracts (Chunk 0.2)', () => {
 
   it('marks money/job-state mutations as idempotent and defines security schemes', () => {
     const byPath = (method: string, path: string) => doc.paths[path][method];
-    const book = byPath('post', '/api/v1/public/marketplace/delivery/book');
+    const book = byPath('post', '/api/v1/portal/marketplace/delivery/book');
     expect(book.parameters.find((p: any) => p.name === 'Idempotency-Key' && p.in === 'header' && p.required)).toBeTruthy();
-    expect(book.security).toEqual([]);
+    expect(book.security).toEqual([{ customerBearer: [] }]);
+    expect(doc.components.securitySchemes.customerBearer).toBeTruthy();
+    expect(doc.paths['/api/v1/public/marketplace/delivery/book']).toBeUndefined();
+    const register = byPath('post', '/api/v1/portal/auth/register');
+    expect(register.security).toEqual([]);
     const accept = byPath('post', '/api/v1/rider/offers/{id}/accept');
     expect(accept.parameters.find((p: any) => p.name === 'Idempotency-Key' && p.required)).toBeTruthy();
     expect(accept.security).toEqual([{ riderBearer: [] }]);

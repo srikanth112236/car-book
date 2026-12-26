@@ -105,7 +105,7 @@ export function RiderAuthScreen({ onSession }: RiderAuthScreenProps) {
           </span>
           <div>
             <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#837b6f]">
-              WheelHouse Rider
+              Kwiqdo Rider
             </p>
             <h1 className="text-lg font-bold">Sign in with phone OTP</h1>
           </div>

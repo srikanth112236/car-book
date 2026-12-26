@@ -21,6 +21,10 @@ import {
   type NotificationChannel,
   type NotificationEventDefinition,
 } from './notification-events';
+import {
+  localizedBuiltInTitle,
+  normalizeNotificationLocale,
+} from './notification-i18n';
 import { AuditLogService } from '../common/audit/audit-log.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 
@@ -139,7 +143,7 @@ export function templateVariablesFor(def: NotificationEventDefinition): string[]
 export function samplePayloadFor(def: NotificationEventDefinition): Record<string, any> {
   const base: Record<string, any> = {
     summary: `Sample: ${def.title}`,
-    companyName: 'WheelHouse Demo',
+    companyName: 'Kwiqdo Demo',
     customerName: 'Asha Rao',
     name: 'Asha Rao',
     phone: '+91 98765 43210',
@@ -330,8 +334,10 @@ export function builtInTemplate(
   locale = DEFAULT_TEMPLATE_LOCALE,
 ): TemplateFields {
   void channel;
-  void locale;
-  return { title: def.title, body: '{{summary}}' };
+  return {
+    title: localizedBuiltInTitle(def.key, def.title, locale),
+    body: '{{summary}}',
+  };
 }
 
 function isSafeDeepLink(value: string): boolean {
@@ -639,7 +645,7 @@ export class NotificationTemplateService implements OnModuleInit {
   ) {
     const def = notificationEventFor(key);
     if (!def) return null;
-    const loc = normalizeTemplateLocale(locale);
+    const loc = normalizeNotificationLocale(normalizeTemplateLocale(locale));
     const platform: any = await this.templates
       .findOne({
         scope: 'platform',

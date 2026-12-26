@@ -18,6 +18,7 @@ import {
   availablePaymentModes,
   canPayOnline,
   canShowCompanyQr,
+  effectiveDiscountPaise,
   formatPaise,
   formatRideDateTime,
   newRideIdempotencyKey,
@@ -58,6 +59,13 @@ export function RidePaymentPanel({ ride, payment, onRefresh }: RidePaymentPanelP
   const mode = payment?.mode ?? ride.paymentMode;
   const amountDuePaise = payment?.amountDuePaise ?? ride.lockedFarePaise ?? ride.fare?.totalChargePaise ?? 0;
   const amountPaidPaise = payment?.amountPaidPaise ?? 0;
+  const discountPaise = effectiveDiscountPaise(payment ?? ride);
+  const discountLabel =
+    payment?.savingsLines?.[0]?.label ||
+    ride.savingsLines?.[0]?.label ||
+    payment?.discountRuleLabel ||
+    ride.discountRuleLabel ||
+    'Ride discount applied';
   const lockedFarePaise = payment?.lockedFarePaise ?? ride.lockedFarePaise;
   const canPay = canPayOnline(ride, payment);
   const showCompanyQr = canShowCompanyQr(ride, payment);
@@ -82,7 +90,7 @@ export function RidePaymentPanel({ ride, payment, onRefresh }: RidePaymentPanelP
             key: checkout.keyId,
             orderId: checkout.orderId,
             amount: Number(order.amountPaise) / 100,
-            name: 'WheelHouse local ride',
+            name: 'Kwiqdo local ride',
             description: `Locked fare for ride ${ride.rideId}`,
             prefillName: '',
             prefillEmail: '',
@@ -147,7 +155,9 @@ export function RidePaymentPanel({ ride, payment, onRefresh }: RidePaymentPanelP
 
       <dl className="mt-4 grid gap-2 sm:grid-cols-3">
         <div className="rounded-xl border border-line/70 bg-brand-50/40 p-3">
-          <dt className="text-[10px] font-bold uppercase tracking-[0.1em] text-ink-mute">Locked fare</dt>
+          <dt className="text-[10px] font-bold uppercase tracking-[0.1em] text-ink-mute">
+            {discountPaise > 0 ? 'Locked fare (before discount)' : 'Locked fare'}
+          </dt>
           <dd className="mt-1 text-lg font-extrabold tabular-nums text-ink">
             {formatPaise(lockedFarePaise ?? amountDuePaise)}
           </dd>
@@ -161,6 +171,14 @@ export function RidePaymentPanel({ ride, payment, onRefresh }: RidePaymentPanelP
           <dd className="mt-1 text-lg font-bold tabular-nums text-ink">{formatPaise(amountPaidPaise)}</dd>
         </div>
       </dl>
+      {discountPaise > 0 ? (
+        <p
+          data-testid="ride-payment-discount"
+          className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-800"
+        >
+          {discountLabel}: −{formatPaise(discountPaise)} (platform-funded)
+        </p>
+      ) : null}
 
       <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-ink-soft">
         <span className="rounded-full border border-line bg-white/70 px-2.5 py-1 font-semibold">

@@ -37,7 +37,18 @@ export type RiderPayoutStatus = (typeof RIDER_PAYOUT_STATUSES)[number];
 export const RIDER_PAYOUT_METHODS = ['bank', 'upi'] as const;
 export type RiderPayoutMethod = (typeof RIDER_PAYOUT_METHODS)[number];
 
-export const RIDER_INCENTIVE_TYPES = ['zone', 'streak', 'peak', 'goodwill', 'other'] as const;
+export const RIDER_INCENTIVE_TYPES = [
+  'zone',
+  'streak',
+  'peak',
+  'goodwill',
+  'other',
+  'milestone_weekly',
+  'milestone_rating',
+  'milestone_monthly',
+  'milestone_streak',
+  'milestone_other',
+] as const;
 export type RiderIncentiveType = (typeof RIDER_INCENTIVE_TYPES)[number];
 
 /** India Standard Time is UTC+05:30 year-round (no DST). */

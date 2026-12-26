@@ -32,7 +32,7 @@ export function FleetDetailPage() {
   useEffect(() => {
     if (!vehicle) return;
     const timer = window.setTimeout(() => {
-      document.title = `${vehicle.name} — self-drive or chauffeur | WheelHouse Mobility`;
+      document.title = `${vehicle.name} — self-drive or chauffeur | Kwiqdo Mobility`;
       const description = document.querySelector('meta[name="description"]');
       if (description) {
         description.setAttribute(

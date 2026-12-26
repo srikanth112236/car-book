@@ -17,8 +17,14 @@
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:delivery": "playwright test e2e/ui-delivery --project=desktop-chrome",
     "test:e2e:delivery-tour": "playwright test e2e/manual-delivery-multi-context-tour.spec.ts --project=desktop-chrome --headed",
+    "test:e2e:realtime": "playwright test -c playwright.realtime.config.ts",
+    "test:e2e:realtime:headed": "playwright test -c playwright.realtime.config.ts --headed",
     "test:e2e:report": "playwright show-report",
-    "load:sockets": "node ../../infra/load/socket-load.mjs"
+    "load:sockets": "node ../../infra/load/socket-load.mjs",
+    "test:e2e:realtime:tour": "playwright test -c playwright.watch.config.ts --project=desktop-chrome",
+    "test:e2e:duo": "playwright test -c playwright.duo.config.ts",
+    "test:e2e:four-gaps": "playwright test -c playwright.four-gaps.config.ts",
+    "test:e2e:watch-all": "playwright test -c playwright.watch-all.config.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",

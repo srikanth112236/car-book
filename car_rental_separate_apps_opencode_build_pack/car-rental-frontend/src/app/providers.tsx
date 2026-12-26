@@ -15,7 +15,14 @@ function SessionHydrator({ children }: { children: ReactNode }) {
   const hydrate = useAuthStore((s) => s.hydrate);
   useEffect(() => {
     void hydrate();
-    const onRefresh = () => void hydrate();
+    // Customer portal shells restore their own volatile token through this
+    // refresh. Re-running hydrate() there would call /auth/refresh and dispatch
+    // wh-session-refresh again, causing an infinite request storm; the
+    // customer notification hook already listens to this event directly.
+    const onRefresh = () => {
+      if (window.location.pathname.startsWith('/customer')) return;
+      void hydrate();
+    };
     // Token truly expired/revoked: show the short notice, then clear.
     const onExpired = () => void endSessionSafely('expired');
     const onStorage = (e: StorageEvent) => {

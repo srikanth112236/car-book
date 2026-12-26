@@ -78,6 +78,67 @@ export interface RiderJobDetailView {
   dropPhotos?: string[];
 }
 
+export interface RiderChatMessageView {
+  messageId?: string;
+  jobId?: string;
+  senderRole?: 'rider' | 'customer' | 'support' | 'system' | string;
+  text: string;
+  quickReply?: string;
+  createdAt?: string;
+}
+
+export interface RiderChatThreadView {
+  messages: RiderChatMessageView[];
+  nextCursor?: string;
+}
+
+export interface RiderCallSessionView {
+  callSessionId: string;
+  maskedNumber: string;
+  expiresAt: string;
+  purpose?: 'pickup' | 'drop' | 'support' | string;
+  provider?: string;
+  devMode?: boolean;
+}
+
+export const RIDER_MASKED_CONTACT_DISCLOSURE =
+  'Chat and call sessions use masked relay identities. Raw personal numbers are never returned by these endpoints.';
+
+export const RIDER_CHAT_OPEN_STATUSES = [
+  'rider_assigned',
+  'en_route_pickup',
+  'arrived_pickup',
+  'picked_up',
+  'in_transit',
+  'arrived_drop',
+  'rto_in_progress',
+] as const;
+
+export function isRiderChatStatusOpen(status: unknown): boolean {
+  return (RIDER_CHAT_OPEN_STATUSES as readonly string[]).includes(
+    String(status ?? '').trim().toLowerCase(),
+  );
+}
+
+export function maskedCallPurposeForStatus(status: unknown): 'pickup' | 'drop' | 'support' {
+  const value = String(status ?? '').trim().toLowerCase();
+  if (
+    ['rider_assigned', 'en_route_pickup', 'arrived_pickup'].includes(value)
+  ) {
+    return 'pickup';
+  }
+  if (['picked_up', 'in_transit', 'arrived_drop'].includes(value)) return 'drop';
+  return 'support';
+}
+
+export function riderChatSenderLabel(role: unknown): string {
+  const value = String(role ?? '').trim().toLowerCase();
+  if (value === 'rider') return 'You';
+  if (value === 'customer') return 'Customer';
+  if (value === 'support') return 'Support';
+  return 'System';
+}
+
 export interface RiderAvailabilityStateView {
   status: string;
 }

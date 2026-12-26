@@ -137,6 +137,17 @@ export const OBSERVABILITY_RUNBOOKS: ObservabilityRunbook[] = [
     ],
   },
   {
+    id: 'rewards-pipeline',
+    title: 'Rewards pipeline lag / grant failure / budget cap',
+    summary: 'Rewards outbox lag, grant failures, budget caps or socket hint latency need attention.',
+    steps: [
+      'Inspect rewards outbox counters/gauges (rewards_outbox_events_total, rewards_outbox_lag_ms, rewards_grant_failures_total) and worker logs.',
+      'Check the milestone engine/reconciler output and the admin Rewards grants/budget page; confirm no duplicate grants and inspect capped grants for budget cap hits.',
+      'For grant failures, verify MongoDB transactions/ledger/credit writes and requeue dead-lettered outbox events only after the fix.',
+      'For socket hint latency, verify Redis Pub/Sub health and /rides subject-room connections; clients fall back to REST polling and must refetch snapshots.',
+    ],
+  },
+  {
     id: 'provider-outage',
     title: 'External provider outage (maps/routing/OTP/KYC/payment)',
     summary: 'A provider fails closed and delivery flows degrade.',
@@ -174,6 +185,10 @@ export interface ObservabilityPolicy {
   outboxDeadAgeMinutes: number;
   notificationRetryWarn: number;
   notificationDlqMax: number;
+  rewardsOutboxLagWarnMs: number;
+  rewardsGrantFailuresWarn: number;
+  rewardsBudgetCapHitsWarn: number;
+  rewardsSocketLatencyP95Ms: number;
 }
 
 export const OBSERVABILITY_DEFAULTS = {
@@ -197,6 +212,10 @@ export const OBSERVABILITY_DEFAULTS = {
   outboxDeadAgeMinutes: 15,
   notificationRetryWarn: 50,
   notificationDlqMax: 0,
+  rewardsOutboxLagWarnMs: 60_000,
+  rewardsGrantFailuresWarn: 1,
+  rewardsBudgetCapHitsWarn: 1,
+  rewardsSocketLatencyP95Ms: 2000,
 } as const;
 
 function clampNumber(value: number, min: number, max: number, fallback: number): number {
@@ -325,6 +344,22 @@ export function resolveObservabilityPolicy(env: NodeJS.ProcessEnv = process.env)
     notificationDlqMax: Math.round(
       envNumber(env, 'DELIVERY_SLO_NOTIFICATION_DLQ_MAX', OBSERVABILITY_DEFAULTS.notificationDlqMax, 0, 1000),
     ),
+    rewardsOutboxLagWarnMs: Math.round(
+      envNumber(env, 'REWARDS_OBS_OUTBOX_LAG_WARN_MS', OBSERVABILITY_DEFAULTS.rewardsOutboxLagWarnMs, 1000, 3_600_000),
+    ),
+    rewardsGrantFailuresWarn: Math.round(
+      envNumber(env, 'REWARDS_OBS_GRANT_FAILURES_WARN', OBSERVABILITY_DEFAULTS.rewardsGrantFailuresWarn, 1, 10_000),
+    ),
+    rewardsBudgetCapHitsWarn: Math.round(
+      envNumber(env, 'REWARDS_OBS_BUDGET_CAP_HITS_WARN', OBSERVABILITY_DEFAULTS.rewardsBudgetCapHitsWarn, 1, 10_000),
+    ),
+    rewardsSocketLatencyP95Ms: envNumber(
+      env,
+      'REWARDS_OBS_SOCKET_LATENCY_P95_MS',
+      OBSERVABILITY_DEFAULTS.rewardsSocketLatencyP95Ms,
+      100,
+      30_000,
+    ),
   };
 }
 
@@ -373,6 +408,22 @@ export interface DeliveryTelemetrySummary {
     duplicateEntries: number;
     reconciliationMismatches: number;
     lastReconciledAt: string | null;
+  };
+  rewards?: {
+    outboxProcessed: number;
+    outboxRetry: number;
+    outboxDeadLetter: number;
+    outboxLagMs: number;
+    outboxPendingEvents: number;
+    grantFailures: number;
+    budgetCapHits: number;
+    grantsCredited: number;
+    grantsIssued: number;
+    pushSent: number;
+    pushFailed: number;
+    realtimePublished: number;
+    socketDeliveryP95Ms: number;
+    socketDeliveryCount: number;
   };
 }
 
@@ -834,6 +885,60 @@ export function evaluateDeliveryAlerts(
       'ledger-mismatch',
     );
   }
+  const rewards = telemetry.rewards;
+  if (rewards) {
+    if (rewards.outboxLagMs >= policy.rewardsOutboxLagWarnMs) {
+      push(
+        'rewards_outbox_lag_high',
+        rewards.outboxLagMs >= policy.rewardsOutboxLagWarnMs * 5 ? 'critical' : 'warning',
+        'Rewards outbox lag high',
+        `Oldest pending reward event is ${Math.round(rewards.outboxLagMs / 1000)}s old (threshold ${Math.round(policy.rewardsOutboxLagWarnMs / 1000)}s).`,
+        'rewards.outbox.lag_ms',
+        rewards.outboxLagMs,
+        policy.rewardsOutboxLagWarnMs,
+        'rewards-pipeline',
+      );
+    }
+    if (rewards.grantFailures >= policy.rewardsGrantFailuresWarn) {
+      push(
+        'rewards_grant_failures',
+        rewards.grantFailures >= policy.rewardsGrantFailuresWarn * 5 ? 'critical' : 'warning',
+        'Rewards grant failures detected',
+        `${rewards.grantFailures} reward outbox event(s) failed processing (threshold ${policy.rewardsGrantFailuresWarn}).`,
+        'rewards.grants.failures',
+        rewards.grantFailures,
+        policy.rewardsGrantFailuresWarn,
+        'rewards-pipeline',
+      );
+    }
+    if (rewards.budgetCapHits >= policy.rewardsBudgetCapHitsWarn) {
+      push(
+        'rewards_budget_cap_hits',
+        rewards.budgetCapHits >= policy.rewardsBudgetCapHitsWarn * 5 ? 'critical' : 'warning',
+        'Rewards monthly budget cap reached',
+        `${rewards.budgetCapHits} reward grant(s) were capped by the monthly company budget (threshold ${policy.rewardsBudgetCapHitsWarn}).`,
+        'rewards.grants.capped',
+        rewards.budgetCapHits,
+        policy.rewardsBudgetCapHitsWarn,
+        'rewards-pipeline',
+      );
+    }
+    if (
+      rewards.socketDeliveryCount >= policy.minSamples &&
+      rewards.socketDeliveryP95Ms > policy.rewardsSocketLatencyP95Ms
+    ) {
+      push(
+        'rewards_socket_latency_high',
+        rewards.socketDeliveryP95Ms > policy.rewardsSocketLatencyP95Ms * 2 ? 'critical' : 'warning',
+        'Rewards socket hint latency high',
+        `Reward hint p95 ${rewards.socketDeliveryP95Ms}ms exceeds ${policy.rewardsSocketLatencyP95Ms}ms target (${rewards.socketDeliveryCount} samples).`,
+        'rewards.socket.delivery_p95_ms',
+        rewards.socketDeliveryP95Ms,
+        policy.rewardsSocketLatencyP95Ms,
+        'rewards-pipeline',
+      );
+    }
+  }
 
   const severityRank: Record<DeliveryAlertResult['severity'], number> = { critical: 0, warning: 1 };
   alerts.sort((a, b) => severityRank[a.severity] - severityRank[b.severity] || a.code.localeCompare(b.code));
@@ -887,5 +992,21 @@ export function emptyTelemetrySummary(): DeliveryTelemetrySummary {
     notifications: { sent: 0, failed: 0, skipped: 0, deduped: 0, retries: 0, deadLettered: 0 },
     realtimeGateway: { connections: 0, disconnects: 0, authFailures: 0, sseFallbacks: 0, pollFallbacks: 0 },
     ledger: { entriesCreated: 0, duplicateEntries: 0, reconciliationMismatches: 0, lastReconciledAt: null },
+    rewards: {
+      outboxProcessed: 0,
+      outboxRetry: 0,
+      outboxDeadLetter: 0,
+      outboxLagMs: 0,
+      outboxPendingEvents: 0,
+      grantFailures: 0,
+      budgetCapHits: 0,
+      grantsCredited: 0,
+      grantsIssued: 0,
+      pushSent: 0,
+      pushFailed: 0,
+      realtimePublished: 0,
+      socketDeliveryP95Ms: 0,
+      socketDeliveryCount: 0,
+    },
   };
 }

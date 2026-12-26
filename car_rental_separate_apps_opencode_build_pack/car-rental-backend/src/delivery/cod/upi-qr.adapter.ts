@@ -182,7 +182,7 @@ export class DevUpiQrAdapter implements UpiQrAdapter {
     const tr = input.reference
       ? encodeURIComponent(String(input.reference).slice(0, 60))
       : qrId;
-    const upiUri = `upi://pay?pa=wheelhouse.dev@upi&pn=WheelHouse&am=${amount}&cu=INR&tr=${tr}`;
+    const upiUri = `upi://pay?pa=wheelhouse.dev@upi&pn=Kwiqdo&am=${amount}&cu=INR&tr=${tr}`;
     return {
       provider: this.name,
       qrId,

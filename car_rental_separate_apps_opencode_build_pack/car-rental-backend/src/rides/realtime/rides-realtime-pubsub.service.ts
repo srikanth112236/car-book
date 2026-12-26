@@ -3,6 +3,7 @@ import Redis from 'ioredis';
 import { RedisService } from '../../redis/redis.service';
 import {
   buildRideRealtimeRideMessage,
+  buildRideRealtimeSubjectMessage,
   buildRideRealtimeZoneMessage,
   parseRidesRealtimePubSubMessage,
   resolveRidesRealtimePubSubPolicy,
@@ -19,6 +20,13 @@ export interface RideRealtimePublishResult {
   ride: boolean;
   zone: boolean;
   channels: string[];
+}
+
+export interface RideRealtimeSubjectPublishResult {
+  published: boolean;
+  channel?: string;
+  room?: string;
+  event?: string;
 }
 
 /**
@@ -266,6 +274,31 @@ export class RidesRealtimePubSubService implements OnModuleDestroy {
       }
     }
     return result;
+  }
+
+  /**
+   * Publish an authenticated subject-room hint event (captain/customer reward
+   * or savings update). Hints only: clients refetch the authoritative REST
+   * snapshot. Invalid/unknown events are ignored.
+   */
+  async publishSubjectEvent(input: {
+    companyId: string;
+    role: 'captain' | 'customer';
+    subjectId: string;
+    event: string;
+    data?: Record<string, any>;
+    now?: Date;
+  }): Promise<RideRealtimeSubjectPublishResult> {
+    if (!this.policy().enabled) return { published: false };
+    const message = buildRideRealtimeSubjectMessage(input);
+    if (!message) return { published: false };
+    const published = await this.publish(message.channel, message);
+    return {
+      published,
+      channel: message.channel,
+      room: message.room,
+      event: message.event,
+    };
   }
 
   async onModuleDestroy(): Promise<void> {

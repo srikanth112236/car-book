@@ -5,7 +5,7 @@ import { RIDE_PASS_INTERNAL_STATUSES } from '../ride-pass.rules';
 export type CustomerPassDocument = HydratedDocument<CustomerPass>;
 
 /**
- * Local Rides WheelHouse Pass purchase/renewal record (Phase 6.1, collection
+ * Local Rides Kwiqdo Pass purchase/renewal record (Phase 6.1, collection
  * `customer_passes`).
  *
  * One document per pass cycle (single current/active pass per customer via
@@ -41,6 +41,8 @@ export class CustomerPass {
   @Prop({ type: Date }) failedAt?: Date;
   @Prop() failureReason?: string;
   @Prop({ type: Date }) cancelledAt?: Date;
+  /** P1.5 failure grace: entitlement stays active until this instant after a failed renewal charge. */
+  @Prop({ type: Date }) graceUntil?: Date;
   @Prop() refundId?: string;
   @Prop({ min: 0 }) refundedPaise?: number;
   @Prop() refundStatus?: string;

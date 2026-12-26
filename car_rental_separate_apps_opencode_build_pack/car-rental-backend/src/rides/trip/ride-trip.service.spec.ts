@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { RideTripService } from './ride-trip.service';
 import { hashRideOtp } from './ride-otp.rules';
 import { createInMemoryModel } from '../rides/ride-test.models';
@@ -13,10 +13,14 @@ function plusMinutes(base: Date, mins: number): Date {
   return new Date(base.getTime() + mins * 60000);
 }
 
-function buildHarness() {
+function buildHarness(options: { notifications?: any } = {}) {
   const rides = createInMemoryModel({ name: 'rides' });
   const assignments = createInMemoryModel({ name: 'ride_assignments' });
   const availabilities = createInMemoryModel({ name: 'rideravailability' });
+  const fraudEvents = createInMemoryModel({
+    name: 'deliveryfraudevents',
+    unique: [{ fields: ['eventId'] }],
+  });
   const audit = { write: jest.fn(async () => undefined) };
   const backbone = {
     isReady: () => true,
@@ -30,8 +34,11 @@ function buildHarness() {
     audit as any,
     undefined,
     backbone as any,
+    undefined,
+    fraudEvents.model,
+    options.notifications as any,
   );
-  return { service, rides, assignments, availabilities, audit, backbone };
+  return { service, rides, assignments, availabilities, fraudEvents, audit, backbone };
 }
 
 async function seedRide(
@@ -629,6 +636,28 @@ describe('RideTripService trip flow (Phase 2.5)', () => {
     });
   });
 
+  it('flags suspicious zero-distance drop completions and records hashed fraud evidence', async () => {
+    const h = buildHarness();
+    await seedRide(h, {
+      drop: PICKUP,
+      status: 'arrived_drop',
+      arrival: { drop: { verified: true } },
+      pickupOtpVerifiedAt: new Date(NOW.getTime() - 10 * 60_000),
+    });
+    const dto = await h.service.verifyDropOtp(RIDER, 'rd_1', { otp: '1234' }, { now: NOW, env: ENV });
+    expect(dto).toMatchObject({ rideId: 'rd_1', status: 'payment_pending' });
+    expect(h.rides.rows[0].fraudSuspected).toBe(true);
+    expect(h.rides.rows[0].fraudFlags).toContain('PICKUP_DROP_TOO_CLOSE');
+    expect(h.fraudEvents.rows).toHaveLength(1);
+    expect(h.fraudEvents.rows[0]).toMatchObject({
+      companyId: 'comp_a',
+      eventType: 'ride_integrity',
+      reasonCode: 'PICKUP_DROP_TOO_CLOSE',
+      blocked: true,
+    });
+    expect(h.fraudEvents.rows[0].identifierHash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
   it('rejects drop arrival outside geofence and drop OTP without configured hash', async () => {
     const outside = buildHarness();
     await seedRide(outside, { status: 'in_progress' });
@@ -651,5 +680,298 @@ describe('RideTripService trip flow (Phase 2.5)', () => {
       .verifyDropOtp(RIDER, 'rd_1', { otp: '1234' }, { now: plusMinutes(NOW, 1), env: ENV })
       .catch((e) => e);
     expect(errorResponse(hashErr)).toMatchObject({ code: 'RIDE_OTP_NOT_ISSUED' });
+  });
+});
+
+describe('RideTripService multi-stop & shared pool (Phase 4)', () => {
+  const CUST = { companyId: 'comp_a', customerId: 'cust_1' };
+
+  it('advances intermediate stops in order and records waitedSeconds', async () => {
+    const h = buildHarness();
+    await seedRide(h, {
+      status: 'in_progress',
+      stops: [
+        { lat: 17.445, lng: 78.45, addressLabel: 'Stop 1' },
+        { lat: 17.448, lng: 78.455, addressLabel: 'Stop 2' },
+      ],
+      currentStopIndex: 0,
+    });
+
+    const outOfOrder = await h.service
+      .advanceStop(RIDER, 'rd_1', 1, 'arrive', { now: NOW, env: ENV })
+      .catch((e) => e);
+    expect(outOfOrder).toBeInstanceOf(ConflictException);
+    expect(errorResponse(outOfOrder)).toMatchObject({ code: 'RIDE_STOP_OUT_OF_ORDER' });
+
+    const arrived = await h.service.advanceStop(RIDER, 'rd_1', 0, 'arrive', { now: NOW, env: ENV });
+    expect(arrived.currentStopIndex).toBe(0);
+    expect(h.rides.rows[0].stopEvents[0]).toMatchObject({ index: 0, arrivedAt: NOW.toISOString() });
+
+    const departAt = plusMinutes(NOW, 2);
+    const departed = await h.service.advanceStop(RIDER, 'rd_1', 0, 'depart', { now: departAt, env: ENV });
+    expect(departed.currentStopIndex).toBe(1);
+    expect(h.rides.rows[0].stopEvents[0]).toMatchObject({
+      index: 0,
+      arrivedAt: NOW.toISOString(),
+      departedAt: departAt.toISOString(),
+      waitedSeconds: 120,
+    });
+
+    const missing = await h.service
+      .advanceStop(RIDER, 'rd_1', 5, 'arrive', { now: departAt, env: ENV })
+      .catch((e) => e);
+    expect(errorResponse(missing)).toMatchObject({ code: 'RIDE_STOP_NOT_FOUND' });
+  });
+
+  it('rejects stop updates when ride is not in progress', async () => {
+    const h = buildHarness();
+    await seedRide(h, {
+      status: 'en_route_pickup',
+      stops: [{ lat: 17.445, lng: 78.45, addressLabel: 'Stop 1' }],
+    });
+    const err = await h.service
+      .advanceStop(RIDER, 'rd_1', 0, 'arrive', { now: NOW, env: ENV })
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(ConflictException);
+    expect(errorResponse(err)).toMatchObject({ code: 'RIDE_INVALID_STATE' });
+  });
+
+  it('handles pool request guards, cancel, and mutual consent accept/decline/expiry', async () => {
+    const h = buildHarness();
+    await seedRide(h, {
+      status: 'in_progress',
+      vehicleClass: 'AUTO',
+      rideType: 'standard',
+      distanceKm: 10,
+      fareSnapshot: { fareSubtotalPaise: 10000, platformFeeChargePaise: 500, totalChargePaise: 10500, currency: 'INR' },
+    });
+
+    // Detour > 1.5km rejected
+    const badDetour = await h.service
+      .requestPoolCoRider(RIDER, 'rd_1', { detourKm: 2.0, seats: 1 }, { now: NOW, env: ENV })
+      .catch((e) => e);
+    expect(badDetour).toBeInstanceOf(UnprocessableEntityException);
+    expect(errorResponse(badDetour)).toMatchObject({ code: 'POOL_GUARD_REJECTED' });
+
+    // Happy path
+    const reqDto = await h.service.requestPoolCoRider(
+      RIDER,
+      'rd_1',
+      { pickupLabel: 'Ameerpet', dropLabel: 'Hitech', seats: 1, detourKm: 0.8 },
+      { now: NOW, env: ENV },
+    );
+    expect(reqDto.poolConsent).toMatchObject({
+      status: 'pending',
+      seats: 1,
+      detourKm: 0.8,
+      pickupLabel: 'Ameerpet',
+      dropLabel: 'Hitech',
+    });
+    const requestId = reqDto.poolConsent.requestId;
+
+    // Wrong customer cannot respond
+    await expect(
+      h.service.respondPoolConsent(
+        { companyId: 'comp_a', customerId: 'cust_other' },
+        'rd_1',
+        { requestId, decision: 'accept' },
+        { now: new Date(NOW.getTime() + 5000), env: ENV },
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    // Accept within 20s creates isolated co-rider record
+    const accepted = await h.service.respondPoolConsent(
+      CUST,
+      'rd_1',
+      { requestId, decision: 'accept' },
+      { now: new Date(NOW.getTime() + 5000), env: ENV },
+    );
+    expect(accepted.poolEnabled).toBe(true);
+    expect(accepted.poolConsent.status).toBe('accepted');
+    expect(accepted.poolCoRiders).toHaveLength(1);
+    expect(accepted.poolCoRiders[0]).toMatchObject({
+      requestId,
+      pickupLabel: 'Ameerpet',
+      dropLabel: 'Hitech',
+      seats: 1,
+      status: 'awaiting_pickup',
+    });
+    expect(accepted.poolCoRiders[0].receiptId).toMatch(/^rcpt_/);
+    expect(accepted.poolCoRiders[0].otpCode).toMatch(/^\d{4}$/);
+
+    // Cancel clears pending request
+    await h.service.requestPoolCoRider(RIDER, 'rd_1', { seats: 1, detourKm: 0.5 }, { now: NOW, env: ENV });
+    const cancelled = await h.service.cancelPoolRequest(RIDER, 'rd_1', { now: new Date(NOW.getTime() + 2000), env: ENV });
+    expect(cancelled.poolConsent.status).toBe('cancelled');
+
+    // Expiry after 20s
+    const expReq = await h.service.requestPoolCoRider(RIDER, 'rd_1', { seats: 1, detourKm: 0.5 }, { now: NOW, env: ENV });
+    const expErr = await h.service
+      .respondPoolConsent(
+        CUST,
+        'rd_1',
+        { requestId: expReq.poolConsent.requestId, decision: 'accept' },
+        { now: new Date(NOW.getTime() + 25000), env: ENV },
+      )
+      .catch((e) => e);
+    expect(expErr).toBeInstanceOf(ConflictException);
+    expect(errorResponse(expErr)).toMatchObject({ code: 'POOL_CONSENT_EXPIRED' });
+    expect(h.rides.rows[0].poolConsent.status).toBe('expired');
+  });
+
+  it('rejects pool requests on bikes and hourly rentals', async () => {
+    const bike = buildHarness();
+    await seedRide(bike, { status: 'in_progress', vehicleClass: 'BIKE', rideType: 'standard' });
+    const bikeErr = await bike.service
+      .requestPoolCoRider(RIDER, 'rd_1', { seats: 1, detourKm: 0.4 }, { now: NOW, env: ENV })
+      .catch((e) => e);
+    expect(bikeErr).toBeInstanceOf(UnprocessableEntityException);
+    expect(errorResponse(bikeErr)).toMatchObject({ code: 'POOL_GUARD_REJECTED' });
+
+    const rental = buildHarness();
+    await seedRide(rental, { status: 'in_progress', vehicleClass: 'CAB_MINI', rideType: 'rental' });
+    const rentalErr = await rental.service
+      .requestPoolCoRider(RIDER, 'rd_1', { seats: 1, detourKm: 0.4 }, { now: NOW, env: ENV })
+      .catch((e) => e);
+    expect(rentalErr).toBeInstanceOf(UnprocessableEntityException);
+    expect(errorResponse(rentalErr)).toMatchObject({ code: 'POOL_NOT_ELIGIBLE' });
+  });
+});
+
+describe('RideTripService hourly rentals (Phase 4)', () => {
+  const RENTAL_SNAPSHOT = {
+    packageId: 'pkg_2h_20km',
+    includedMinutes: 120,
+    includedKm: 20,
+    basePackagePaise: 59900,
+    extraKmPaise: 1400,
+    extraMinPaise: 300,
+  };
+
+  it('gets and sets acceptsHourlyRentals preference and rejects non-boolean values', async () => {
+    const h = buildHarness();
+    await seedRide(h, { rideType: 'rental', rentalSnapshot: RENTAL_SNAPSHOT });
+
+    const initial = await h.service.getRentalPreference(RIDER);
+    expect(initial).toEqual({ ok: true, riderId: 'rider_1', acceptsHourlyRentals: false });
+
+    const updated = await h.service.setRentalPreference(RIDER, { acceptsHourlyRentals: true }, { now: NOW });
+    expect(updated).toEqual({ ok: true, riderId: 'rider_1', acceptsHourlyRentals: true });
+    expect(h.availabilities.rows[0].acceptsHourlyRentals).toBe(true);
+
+    const invalidErr = await h.service
+      .setRentalPreference(RIDER, { acceptsHourlyRentals: 'yes' as any }, { now: NOW })
+      .catch((e) => e);
+    expect(invalidErr).toBeInstanceOf(BadRequestException);
+  });
+
+  it('sets handoverMode for rental rides and rejects invalid mode or non-rental rides', async () => {
+    const h = buildHarness();
+    await seedRide(h, { rideType: 'rental', status: 'in_progress', rentalSnapshot: RENTAL_SNAPSHOT });
+
+    const dto = await h.service.setRentalHandover(RIDER, 'rd_1', { handoverMode: 'owner_delivers' }, { now: NOW });
+    expect(dto.handoverMode).toBe('owner_delivers');
+
+    const dto2 = await h.service.setRentalHandover(RIDER, 'rd_1', { handoverMode: 'customer_pickup' }, { now: NOW });
+    expect(dto2.handoverMode).toBe('customer_pickup');
+
+    const badMode = await h.service
+      .setRentalHandover(RIDER, 'rd_1', { handoverMode: 'drone_drop' }, { now: NOW })
+      .catch((e) => e);
+    expect(badMode).toBeInstanceOf(BadRequestException);
+
+    const std = buildHarness();
+    await seedRide(std, { rideType: 'standard', status: 'in_progress' });
+    const nonRental = await std.service
+      .setRentalHandover(RIDER, 'rd_1', { handoverMode: 'owner_delivers' }, { now: NOW })
+      .catch((e) => e);
+    expect(nonRental).toBeInstanceOf(UnprocessableEntityException);
+    expect(errorResponse(nonRental)).toMatchObject({ code: 'RIDE_NOT_RENTAL' });
+  });
+
+  it('validates odometer sequence, computes overage, and exposes rental fields on DTO', async () => {
+    const h = buildHarness();
+    await seedRide(
+      h,
+      {
+        rideType: 'rental',
+        status: 'in_progress',
+        rentalSnapshot: RENTAL_SNAPSHOT,
+        fareSnapshot: {
+          fareSubtotalPaise: 59900,
+          platformFeeChargePaise: 2000,
+          waitingFarePaise: 0,
+          totalChargePaise: 61900,
+          currency: 'INR',
+        },
+      },
+      { lease: { leaseExpiresAt: plusMinutes(NOW, 240) } },
+    );
+
+    const missingStart = await h.service
+      .recordRentalEndOdometer(RIDER, 'rd_1', { endKm: 120 }, { now: plusMinutes(NOW, 130) })
+      .catch((e) => e);
+    expect(missingStart).toBeInstanceOf(UnprocessableEntityException);
+    expect(errorResponse(missingStart)).toMatchObject({ code: 'RENTAL_START_ODOMETER_MISSING' });
+
+    const startDto = await h.service.recordRentalStartOdometer(RIDER, 'rd_1', { startKm: 100 }, { now: NOW });
+    expect(startDto.odometer).toMatchObject({ startKm: 100 });
+    expect(startDto.rentalTimer).toMatchObject({
+      startedAt: NOW.toISOString(),
+      endsAt: plusMinutes(NOW, 120).toISOString(),
+    });
+
+    const decreasing = await h.service
+      .recordRentalEndOdometer(RIDER, 'rd_1', { endKm: 95 }, { now: plusMinutes(NOW, 10) })
+      .catch((e) => e);
+    expect(decreasing).toBeInstanceOf(BadRequestException);
+    expect(errorResponse(decreasing)).toMatchObject({ code: 'RENTAL_INVALID_ODOMETER' });
+
+    // Driven 25 km (5 km over 20 km included => 5 * 1400 = 7000 paise)
+    // Elapsed 135 min (15 min over 120 min included => 15 * 300 = 4500 paise)
+    // Total overage = 11500 paise
+    const endAt = plusMinutes(NOW, 135);
+    const endDto = await h.service.recordRentalEndOdometer(RIDER, 'rd_1', { endKm: 125 }, { now: endAt });
+    expect(endDto.odometer).toMatchObject({ startKm: 100, endKm: 125, drivenKm: 25 });
+    expect(endDto.rentalTimer).toMatchObject({
+      elapsedMinutes: 135,
+      extraKm: 5,
+      extraMinutes: 15,
+      extraKmChargePaise: 7000,
+      extraMinChargePaise: 4500,
+      overagePaise: 11500,
+    });
+    expect(h.rides.rows[0].amountDuePaise).toBe(61900 + 11500);
+    expect(h.rides.rows[0].fareSnapshot.totalChargePaise).toBe(61900 + 11500);
+  });
+
+  it('dispatches arrived_pickup and in_progress trip transitions through RidePushDispatcherService', async () => {
+    const notifications = { dispatchRideTransition: jest.fn(async () => ({})) };
+    const h = buildHarness({ notifications });
+    await seedRide(h);
+    await h.service.arrivePickup(
+      RIDER,
+      'rd_1',
+      { lat: 17.4403, lng: 78.4402, accuracyM: 20, capturedAt: NOW.toISOString() },
+      { now: NOW, env: ENV },
+    );
+    expect(notifications.dispatchRideTransition).toHaveBeenCalledWith({
+      companyId: 'comp_a',
+      rideId: 'rd_1',
+      seq: 2,
+      toStatus: 'arrived_pickup',
+      now: NOW,
+      env: ENV,
+    });
+    const startAt = plusMinutes(NOW, 10);
+    await h.service.verifyPickupOtp(RIDER, 'rd_1', { otp: '1234' }, { now: startAt, env: ENV });
+    expect(notifications.dispatchRideTransition).toHaveBeenCalledWith({
+      companyId: 'comp_a',
+      rideId: 'rd_1',
+      seq: 3,
+      toStatus: 'in_progress',
+      now: startAt,
+      env: ENV,
+    });
   });
 });

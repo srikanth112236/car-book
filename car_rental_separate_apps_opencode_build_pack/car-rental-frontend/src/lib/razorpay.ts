@@ -60,7 +60,7 @@ export async function triggerRazorpayCheckout(options: {
       key: options.key,
       amount: Math.round(options.amount * 100), // amount in paise
       currency: 'INR',
-      name: options.name || 'WheelHouse Ops — Enterprise SaaS',
+      name: options.name || 'Kwiqdo Ops — Enterprise SaaS',
       description: options.description || 'Subscription & Activation Fee',
       order_id: options.orderId,
       prefill: {
@@ -119,7 +119,7 @@ function showSimulatedRazorpayModal(options: {
       return;
     }
 
-    const merchantName = options.name || 'WheelHouse Ops — Enterprise SaaS';
+    const merchantName = options.name || 'Kwiqdo Ops — Enterprise SaaS';
     const orderDesc = options.description || '7-Day Trial Activation Fee';
     const amountINR = options.amount;
     const userEmail = options.prefillEmail || 'admin@company.com';

@@ -275,6 +275,7 @@ function tourAdminFixtures() {
         vehicleClass: '2W',
         registrationNumber: 'KA01AB1234',
         capacityKg: 20,
+        capacityCbm: 0.2,
         status: 'active',
         documentIds: ['doc_pan_1'],
       },

@@ -46,6 +46,8 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RideCustomerController.prototype.list).toBe('function');
     expect(typeof RideCustomerController.prototype.get).toBe('function');
     expect(typeof RideCustomerController.prototype.cancel).toBe('function');
+    expect(typeof RideCustomerController.prototype.respondPoolConsent).toBe('function');
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, RideCustomerController.prototype.respondPoolConsent)).toBe(200);
     expect(typeof RideCustomerController.prototype.createShareLink).toBe('function');
     expect(typeof RideCustomerController.prototype.createPaymentOrder).toBe('function');
     expect(typeof RideCustomerController.prototype.getPaymentStatus).toBe('function');
@@ -53,7 +55,7 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RideCustomerController.prototype.openDispute).toBe('function');
   });
 
-  it('wires customer WheelHouse Pass controller with customer bearer guard and pass flag on subscribe (Phase 6.1)', () => {
+  it('wires customer Kwiqdo Pass controller with customer bearer guard and pass flag on subscribe (Phase 6.1)', () => {
     expect(Reflect.getMetadata(PATH_METADATA, RidePassController)).toBe('portal/pass');
     expect(Reflect.getMetadata(RIDE_FEATURE_FLAG_KEY, RidePassController)).toBe(
       RIDES_FEATURE_FLAGS.ridesEnabled,
@@ -184,6 +186,14 @@ describe('rides lifecycle controllers/module wiring (Phase 2.3)', () => {
     expect(typeof RideRiderController.prototype.pickupVerify).toBe('function');
     expect(typeof RideRiderController.prototype.arrivedDrop).toBe('function');
     expect(typeof RideRiderController.prototype.dropVerify).toBe('function');
+    expect(typeof RideRiderController.prototype.arriveStop).toBe('function');
+    expect(typeof RideRiderController.prototype.departStop).toBe('function');
+    expect(typeof RideRiderController.prototype.requestPool).toBe('function');
+    expect(typeof RideRiderController.prototype.cancelPool).toBe('function');
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, RideRiderController.prototype.arriveStop)).toBe(200);
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, RideRiderController.prototype.departStop)).toBe(200);
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, RideRiderController.prototype.requestPool)).toBe(200);
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, RideRiderController.prototype.cancelPool)).toBe(200);
     expect(typeof RideRiderController.prototype.selectPaymentMode).toBe('function');
     expect(typeof RideRiderController.prototype.createPaymentQr).toBe('function');
     expect(typeof RideRiderController.prototype.confirmCashCollected).toBe('function');

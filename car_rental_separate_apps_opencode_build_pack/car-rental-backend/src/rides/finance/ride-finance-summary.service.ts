@@ -20,7 +20,17 @@ import {
   commissionSlabForRideNumber,
   istDayKey,
 } from '../contracts/ride-money.rules';
+import {
+  KWIQDO_INFRA_RESERVE_BPS,
+  KWIQDO_PAYMENT_MIX_TARGET,
+  buildKwiqdoPaymentMixSummary,
+  computeKwiqdoReserveSplit,
+  kwiqdoCommissionSlabsForVehicle,
+  resolveKwiqdoPaymentChannel,
+  resolveKwiqdoVehicleCategory,
+} from '../pricing/ride-kwiqdo.rules';
 import { RideComplianceService } from '../compliance/ride-compliance.service';
+import { CommissionSlabService } from '../../delivery/rewards/commission-slab.service';
 import {
   evaluateRideRollingOnlinePolicy,
   isOnlineOnlyPolicy,
@@ -41,6 +51,8 @@ import {
   isRideFreeInstantConsumedStatus,
   resolveRideIstDayBounds,
 } from './ride-payout-policy.rules';
+import { NotificationDispatchService } from '../../push/notification-dispatch.service';
+import { dispatchNotificationBestEffort } from '../../push/notification-dispatch.helper';
 
 /**
  * Local Rides rider finance summary + ledger feed + admin adjustments (Phase 3.6).
@@ -107,6 +119,8 @@ export class RideFinanceSummaryService {
     @Optional() private readonly audit?: AuditLogService,
     @Optional() @InjectModel(RideSettlementTransfer.name)
     private readonly transfers?: Model<RideSettlementTransferDocument>,
+    @Optional() private readonly commissionSlabs?: CommissionSlabService,
+    @Optional() private readonly notifications?: NotificationDispatchService,
   ) {}
 
   private async writeAudit(entry: any): Promise<void> {
@@ -153,23 +167,117 @@ export class RideFinanceSummaryService {
     const todayRideCount = Math.max(Number(counter?.completedRides ?? 0) || 0, todayRows.length);
     let todayCommissionPaise = 0;
     let todayEarningsPaise = 0;
+    let todayGrossFarePaise = 0;
+    let todayChargePaise = 0;
+    let todayReservePaise = 0;
+    let onlinePaymentsToday = 0;
+    let cashUpiDirectPaymentsToday = 0;
+    let vehicleClass: string | undefined;
     for (const row of todayRows) {
       const commission = Math.trunc(Number(row?.commissionPaise) || 0);
       const net =
         row?.riderFareNetPaise !== undefined && row?.riderFareNetPaise !== null
           ? Math.trunc(Number(row.riderFareNetPaise) || 0)
           : Math.trunc(Number(row?.commissionBasePaise) || 0) - commission;
+      const grossBase =
+        row?.commissionBasePaise !== undefined && row?.commissionBasePaise !== null
+          ? Math.trunc(Number(row.commissionBasePaise) || 0)
+          : net + commission;
       todayCommissionPaise += commission;
       todayEarningsPaise += net;
+      todayGrossFarePaise += Math.max(0, grossBase);
+      const charged = Math.max(0, Math.trunc(Number(row?.totalChargePaise) || 0));
+      todayChargePaise += charged;
+      const reserve = Math.trunc(Number(row?.infraReserve?.reservePaise) || 0);
+      todayReservePaise += reserve > 0 ? reserve : computeKwiqdoReserveSplit({ totalPaise: charged }).reservePaise;
+      const channel =
+        row?.paymentChannel === 'online' || row?.paymentChannel === 'cash_upi_direct'
+          ? row.paymentChannel
+          : resolveKwiqdoPaymentChannel(row?.paymentMode);
+      if (channel === 'online') onlinePaymentsToday += 1;
+      else cashUpiDirectPaymentsToday += 1;
+      if (!vehicleClass && row?.vehicleClass) vehicleClass = String(row.vehicleClass);
     }
+    if (!vehicleClass && this.riders && typeof this.riders.findOne === 'function') {
+      try {
+        const riderDoc = await findOneLean(this.riders, { companyId, riderId });
+        const classes = Array.isArray(riderDoc?.vehicleClasses) ? riderDoc.vehicleClasses : [];
+        if (classes[0]) vehicleClass = String(classes[0]);
+      } catch {
+        /* vehicle-class lookup is best-effort */
+      }
+    }
+    if (!vehicleClass) {
+      const recentRide = await findManyLean(
+        this.financials,
+        { companyId, riderId, vehicleClass: { $exists: true, $ne: null } },
+        undefined,
+        { sort: { completedAt: -1 }, limit: 1 },
+      );
+      if (recentRide[0]?.vehicleClass) vehicleClass = String(recentRide[0].vehicleClass);
+    }
+    const vehicleCategory = resolveKwiqdoVehicleCategory(vehicleClass);
     if (todayEarningsPaise < 0) todayEarningsPaise = 0;
     if (todayCommissionPaise < 0) todayCommissionPaise = 0;
+    if (todayGrossFarePaise < 0) todayGrossFarePaise = 0;
 
     const state = await this.compliance.getState(companyId, riderId).catch(() => null);
     const nextRidePosition = todayRideCount + 1;
-    const baseSlab = commissionSlabForRideNumber(nextRidePosition);
+    let resolvedNext: any = null;
+    const defaultSlabs = vehicleCategory
+      ? kwiqdoCommissionSlabsForVehicle(vehicleCategory).map((entry) => ({
+          fromRide: entry.fromRide,
+          toRide: entry.toRide,
+          rateBps: entry.rateBps,
+        }))
+      : RIDE_COMMISSION_SLABS.map((entry) => ({
+          fromRide: entry.fromRide,
+          toRide: entry.toRide,
+          rateBps: entry.rateBps,
+        }));
+    let slabTable: {
+      slabs: Array<{ fromRide: number; toRide: number | null; rateBps: number }>;
+      configVersion?: number;
+    } = {
+      slabs: defaultSlabs,
+    };
+    if (this.commissionSlabs) {
+      try {
+        resolvedNext = await this.commissionSlabs.resolveForTrip({
+          companyId,
+          riderId,
+          tripNumber: nextRidePosition,
+          now,
+          ...(vehicleClass ? { vehicleClass } : {}),
+        });
+        const table = await this.commissionSlabs.getSlabTable(companyId, now, vehicleClass);
+        slabTable = {
+          slabs: table.slabs.map((tier) => ({
+            fromRide: tier.fromRide,
+            toRide: tier.toRide,
+            rateBps: tier.rateBps,
+          })),
+          ...(table.configVersion !== undefined ? { configVersion: table.configVersion } : {}),
+        };
+      } catch {
+        /* fall back to locked/default slabs */
+      }
+    }
+    const baseSlab = resolvedNext
+      ? {
+          slab: resolvedNext.slabNumber,
+          fromRide: resolvedNext.slab.fromRide,
+          toRide: resolvedNext.slab.toRide,
+          rateBps: resolvedNext.baseRateBps,
+        }
+      : commissionSlabForRideNumber(nextRidePosition, vehicleClass);
     const overrideRateBps = normalizeSlabOverrideRateBps(state?.slabOverrideRateBps);
-    const effectiveRateBps = overrideRateBps !== undefined ? overrideRateBps : baseSlab.rateBps;
+    const effectiveRateBps =
+      overrideRateBps !== undefined
+        ? overrideRateBps
+        : resolvedNext
+          ? resolvedNext.rateBps
+          : baseSlab.rateBps;
     const nextSlabRidesRemaining = baseSlab.toRide ? Math.max(0, baseSlab.toRide - todayRideCount) : 0;
 
     const config = resolveRideOnlinePolicyConfig(env);
@@ -208,14 +316,14 @@ export class RideFinanceSummaryService {
       duesCaps.override = { ...state.duesCaps };
     }
 
-    const commissionSlabs = RIDE_COMMISSION_SLABS.map((entry) => ({
-      slab: entry.slab,
+    const commissionSlabs = slabTable.slabs.map((entry, index) => ({
+      slab: index + 1,
       fromRide: entry.fromRide,
       toRide: entry.toRide,
       rateBps: entry.rateBps,
       ratePercent: entry.rateBps / 100,
-      label: `slab_${entry.slab}_${entry.fromRide}-${entry.toRide ?? 'plus'}`,
-      current: entry.slab === baseSlab.slab,
+      label: `slab_${index + 1}_${entry.fromRide}-${entry.toRide ?? 'plus'}`,
+      current: index + 1 === baseSlab.slab,
     }));
 
     let freeInstantUsedToday = 0;
@@ -252,10 +360,24 @@ export class RideFinanceSummaryService {
       payablePaise,
       duesPaise,
       todayEarningsPaise,
+      todayNetEarningsPaise: todayEarningsPaise,
+      todayGrossFarePaise,
       todayRideCount,
       todayCommissionPaise,
+      ...(vehicleClass ? { vehicleClass } : {}),
+      ...(vehicleCategory ? { vehicleCategory } : {}),
       slabNumber: baseSlab.slab,
       rateBps: effectiveRateBps,
+      ...(resolvedNext
+        ? {
+            freeDayActive: resolvedNext.freeDayActive === true,
+            ...(resolvedNext.overrideReason ? { commissionOverrideReason: resolvedNext.overrideReason } : {}),
+            ...(resolvedNext.activationId ? { freeDayActivationId: resolvedNext.activationId } : {}),
+          }
+        : {}),
+      ...(slabTable.configVersion !== undefined
+        ? { commissionConfigVersion: slabTable.configVersion }
+        : {}),
       nextSlabRidesRemaining,
       onlineSharePct,
       rollingWindowRides,
@@ -264,6 +386,21 @@ export class RideFinanceSummaryService {
       duesCaps,
       instantPayout,
       commissionSlabs,
+      paymentMix: {
+        ...buildKwiqdoPaymentMixSummary({
+          onlineCount: onlinePaymentsToday,
+          cashUpiDirectCount: cashUpiDirectPaymentsToday,
+        }),
+        target: { ...KWIQDO_PAYMENT_MIX_TARGET },
+      },
+      infraReserve: {
+        reserveBps: KWIQDO_INFRA_RESERVE_BPS,
+        reservePct: KWIQDO_INFRA_RESERVE_BPS / 100,
+        todayCollectedPaise: todayChargePaise,
+        todayReservePaise,
+        todayDistributablePaise: Math.max(0, todayChargePaise - todayReservePaise),
+        disclosure: '30% of collected ride revenue is reserved for server/infrastructure.',
+      },
       onlinePolicy: {
         ...config,
         minOnlineSharePct: config.minOnlineSharePct,
@@ -370,6 +507,37 @@ export class RideFinanceSummaryService {
           signedBalancePaise: posted.balance.signedBalancePaise,
         },
       });
+      if (type === 'penalty') {
+        await dispatchNotificationBestEffort(this.notifications, {
+          companyId,
+          audience: 'captain',
+          principalId: riderId,
+          event: 'earnings.penalty',
+          data: {
+            penaltyId: effectiveReferenceId,
+            entryId: String(posted.entry.entryId),
+            amountPaise,
+          },
+          dedupeKey: `earnings:penalty:${effectiveReferenceId}`,
+          now,
+          env: process.env,
+        });
+      } else {
+        await dispatchNotificationBestEffort(this.notifications, {
+          companyId,
+          audience: 'captain',
+          principalId: riderId,
+          event: 'earnings.adjustment',
+          data: {
+            entryId: String(posted.entry.entryId),
+            adjustmentType: type,
+            amountPaise,
+          },
+          dedupeKey: `earnings:adjustment:${posted.entry.entryId}`,
+          now,
+          env: process.env,
+        });
+      }
     }
     return toRiderLedgerEntryDto(posted.entry, posted.balance.signedBalancePaise);
   }

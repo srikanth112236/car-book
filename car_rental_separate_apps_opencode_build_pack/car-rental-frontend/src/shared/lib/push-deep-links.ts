@@ -41,10 +41,18 @@ export function resolveSafePushDeepLink(
   raw: unknown,
   originInput?: string,
 ): ResolvePushDeepLinkResult {
-  const rawText = typeof raw === 'string' ? raw.trim() : '';
+  let rawText = typeof raw === 'string' ? raw.trim() : '';
   if (!rawText || rawText.length > 1000) return { ok: false, reason: 'invalid' };
   if (hasUnsafeCharacters(rawText)) {
     return { ok: false, reason: 'unsafe' };
+  }
+  // Native rewards pushes use custom app schemes; map them to the equivalent
+  // same-origin web routes before the same-origin/security checks below.
+  const scheme = rawText.match(/^([a-z][a-z0-9+.-]*):\/\//i)?.[1]?.toLowerCase();
+  if (scheme === 'wheelhouse-captain') {
+    rawText = /free-day/i.test(rawText) ? '/rider/milestones?tab=wallet' : '/rider/milestones';
+  } else if (scheme === 'wheelhouse') {
+    rawText = '/portal/rewards';
   }
   if (/^[a-z][a-z0-9+.-]*:/i.test(rawText) && !/^https?:\/\//i.test(rawText)) {
     return { ok: false, reason: 'unsafe' };

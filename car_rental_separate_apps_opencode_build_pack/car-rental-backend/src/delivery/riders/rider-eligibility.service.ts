@@ -8,6 +8,7 @@ import { Model } from 'mongoose';
 import { DeliveryAssignment, DeliveryAssignmentDocument } from '../dispatch/schemas/delivery-assignment.schema';
 import {
   evaluateRiderEligibility,
+  vehicleClassMatchesJob,
   type EligibilityJobContext,
   type RiderEligibilityInput,
   type RiderEligibilityOptions,
@@ -70,9 +71,9 @@ export function pickVehicle(rows: any[], rider: any, job: EligibilityJobContext)
     return null;
   }
   return (
-    rows.find((row) => row?.status === 'active' && String(row?.vehicleClass) === String(job.vehicleClass)) ??
+    rows.find((row) => row?.status === 'active' && vehicleClassMatchesJob(row?.vehicleClass, job.vehicleClass)) ??
     rows.find((row) => row?.status === 'active') ??
-    rows.find((row) => String(row?.vehicleClass) === String(job.vehicleClass)) ??
+    rows.find((row) => vehicleClassMatchesJob(row?.vehicleClass, job.vehicleClass)) ??
     rows[0] ??
     null
   );

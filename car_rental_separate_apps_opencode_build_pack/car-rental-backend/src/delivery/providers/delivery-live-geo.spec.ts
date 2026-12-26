@@ -424,7 +424,7 @@ describe('live routing, map tile and geocoding providers (Chunk 8.3)', () => {
       expect(calls[0].url).toBe(
         'https://geo.example.test/search?format=jsonv2&q=Bengaluru%20MG%20Road&countrycodes=in&limit=3&addressdetails=0',
       );
-      expect(calls[0].init.headers['user-agent']).toContain('WheelHouse');
+      expect(calls[0].init.headers['user-agent']).toContain('Kwiqdo');
     });
 
     it('geocodes with Google + Mapbox, handles zero results/proximity and fails closed on provider errors', async () => {

@@ -2,6 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapPin, Navigation, Radio } from 'lucide-react';
 import type { DeliveryTrackingResult } from '../../types/delivery';
 import {
+  googleMapsDirectionsLink,
+  googleMapsEmbedDirectionsUrl,
+  googleMapsEmbedPlaceUrl,
+  mapsProvider,
+} from '../../lib/google-maps';
+import {
   buildRoutePolylinePoints,
   createMapProjection,
   easeOutCubic,
@@ -107,6 +113,14 @@ export function DeliveryTrackingMap({ tracking }: { tracking: DeliveryTrackingRe
   const riderPoint = animatedRider ? projection.project(animatedRider) : null;
   const approximate = tracking.routePolyline?.approximate ?? true;
   const routeSource = tracking.routePolyline?.source;
+  const googleEnabled = mapsProvider() === 'google';
+  const googleEmbedUrl = googleEnabled
+    ? googleMapsEmbedDirectionsUrl(tracking.pickupGeo, tracking.dropGeo) ??
+      googleMapsEmbedPlaceUrl(tracking.pickupGeo ?? tracking.dropGeo ?? tracking.riderLocation)
+    : null;
+  const googleDirectionsUrl = googleEnabled
+    ? googleMapsDirectionsLink(tracking.pickupGeo, tracking.dropGeo)
+    : null;
 
   if (routePoints.length < 2 && !pickup && !drop) return null;
 
@@ -136,11 +150,41 @@ export function DeliveryTrackingMap({ tracking }: { tracking: DeliveryTrackingRe
       </div>
 
       <div className="p-3">
+        {googleEmbedUrl && (
+          <div
+            data-testid="google-map-embed"
+            className="mb-3 overflow-hidden rounded-xl border border-[#d5e4dd] bg-white"
+          >
+            <iframe
+              title={`Google Maps route from ${tracking.pickupArea} to ${tracking.dropArea}`}
+              src={googleEmbedUrl}
+              loading="lazy"
+              referrerPolicy="no-referrer-when-downgrade"
+              className="h-52 w-full border-0"
+            />
+          </div>
+        )}
+        {googleDirectionsUrl && (
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold text-[#4d6b62]">
+            <span>
+              Google Maps route preview{approximate ? ' · server distance is approximate' : ''}
+            </span>
+            <a
+              data-testid="google-maps-link"
+              href={googleDirectionsUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-full border border-[#cfe0d9] bg-white px-2.5 py-1 text-[#0f5e4f] underline decoration-[#9ac7b9] underline-offset-2"
+            >
+              Open in Google Maps
+            </a>
+          </div>
+        )}
         <svg
           viewBox="0 0 100 100"
           role="img"
           aria-label={`Delivery route map from ${tracking.pickupArea} to ${tracking.dropArea}`}
-          className="h-52 w-full rounded-xl border border-[#d5e4dd] bg-[#eaf3ee]"
+          className={`${googleEmbedUrl ? 'h-36' : 'h-52'} w-full rounded-xl border border-[#d5e4dd] bg-[#eaf3ee]`}
         >
           <defs>
             <pattern id="delivery-map-grid" width="10" height="10" patternUnits="userSpaceOnUse">

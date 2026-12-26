@@ -20,6 +20,14 @@
       "description": "Separate rider auth namespace (/rider/auth/*)"
     },
     {
+      "name": "delivery-public",
+      "description": "Public delivery serviceability, quote, legacy lookup and tracking"
+    },
+    {
+      "name": "delivery-customer",
+      "description": "Customer signup (public) and authenticated customer delivery booking APIs (customerBearer only)"
+    },
+    {
       "name": "delivery-rider",
       "description": "Rider workspace APIs (riderBearer only)"
     },
@@ -259,136 +267,13 @@
         }
       }
     },
-    "/api/v1/public/marketplace/delivery/book": {
-      "post": {
-        "tags": [
-          "delivery-public"
-        ],
-        "operationId": "deliveryPublicBook",
-        "summary": "Create delivery booking from a signed quote token",
-        "x-auth-namespace": "public",
-        "x-idempotency": "required",
-        "parameters": [
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "description": "Idempotency key (required=true, TTL 24h)",
-            "schema": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Success",
-            "headers": {
-              "X-API-Version": {
-                "description": "Contract major version echoed on every response",
-                "schema": {
-                  "type": "string",
-                  "enum": [
-                    "1"
-                  ]
-                }
-              },
-              "X-Correlation-Id": {
-                "description": "Correlation id for support/audit tracing",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeliveryBookingResponseDto"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Validation error / invalid state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credentials",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden / wrong tenant or capability",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict (already taken / invalid transition / duplicate)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Policy rejection (serviceability, fare, quota, subscription)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "security": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DeliveryBookRequestDto"
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/public/marketplace/delivery/bookings/lookup": {
       "post": {
         "tags": [
           "delivery-public"
         ],
         "operationId": "deliveryPublicLookup",
-        "summary": "Look up a guest booking by reference + phone",
+        "summary": "Legacy guest lookup of a delivery booking by reference + phone",
         "x-auth-namespace": "public",
         "x-idempotency": "none",
         "responses": {
@@ -491,6 +376,806 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/portal/auth/register": {
+      "post": {
+        "tags": [
+          "delivery-customer"
+        ],
+        "operationId": "customerAuthRegister",
+        "summary": "Self-serve customer signup (email verification required before login)",
+        "x-auth-namespace": "public",
+        "x-rate-limit": "10/min",
+        "x-idempotency": "none",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRegisterAckDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerRegisterDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/auth/resend-verification": {
+      "post": {
+        "tags": [
+          "delivery-customer"
+        ],
+        "operationId": "customerAuthResendVerification",
+        "summary": "Resend customer email verification link (generic response)",
+        "x-auth-namespace": "public",
+        "x-rate-limit": "5/min",
+        "x-idempotency": "none",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRegisterAckDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerResendVerificationDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/auth/dev/verification": {
+      "get": {
+        "tags": [
+          "delivery-customer"
+        ],
+        "operationId": "customerAuthDevVerification",
+        "summary": "Dev/test-only outbox reader for customer verification email (404 in production)",
+        "description": "Non-production only. Reads the dev outbox row written when no email provider is configured; production always returns 404.",
+        "x-auth-namespace": "public",
+        "x-idempotency": "none",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDevVerificationDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/portal/marketplace/delivery/me": {
+      "get": {
+        "tags": [
+          "delivery-customer"
+        ],
+        "operationId": "deliveryCustomerMe",
+        "summary": "Authenticated customer profile for delivery booking/contact prefill",
+        "x-auth-namespace": "customerBearer",
+        "x-idempotency": "none",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryCustomerProfileDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/portal/marketplace/delivery/book": {
+      "post": {
+        "tags": [
+          "delivery-customer"
+        ],
+        "operationId": "deliveryCustomerBook",
+        "summary": "Create a delivery booking linked to the authenticated customer account",
+        "x-auth-namespace": "customerBearer",
+        "x-rate-limit": "20/min",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryBookingResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryBookRequestDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/marketplace/delivery/bookings": {
+      "get": {
+        "tags": [
+          "delivery-customer"
+        ],
+        "operationId": "deliveryCustomerBookingsList",
+        "summary": "List the authenticated customer’s own delivery bookings",
+        "x-auth-namespace": "customerBearer",
+        "x-idempotency": "none",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryCustomerBookingListDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/portal/marketplace/delivery/bookings/{id}": {
+      "get": {
+        "tags": [
+          "delivery-customer"
+        ],
+        "operationId": "deliveryCustomerBookingDetail",
+        "summary": "Get one own delivery booking with safe timeline (404 for other customers)",
+        "x-auth-namespace": "customerBearer",
+        "x-idempotency": "none",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryCustomerBookingDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "customerBearer": []
+          }
+        ]
       }
     },
     "/api/v1/public/marketplace/delivery/bookings/{id}/cancel": {
@@ -2779,6 +3464,141 @@
         ]
       }
     },
+    "/api/v1/rider/vehicles/{vehicleId}": {
+      "patch": {
+        "tags": [
+          "delivery-rider"
+        ],
+        "operationId": "riderVehiclesUpdate",
+        "summary": "Update vehicle weight/volume capacity (CBM) and details",
+        "x-auth-namespace": "riderBearer",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "vehicleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiderVehicleDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RiderVehicleUpdateDto"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/rider/availability/online": {
       "post": {
         "tags": [
@@ -3803,6 +4623,345 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RiderJobDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/rider/jobs": {
+      "get": {
+        "tags": [
+          "delivery-rider"
+        ],
+        "operationId": "riderJobHistoryList",
+        "summary": "List rider delivery job history (newest first)",
+        "x-auth-namespace": "riderBearer",
+        "x-idempotency": "none",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RiderJobHistoryItemDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/rider/documents/upload": {
+      "post": {
+        "tags": [
+          "delivery-rider"
+        ],
+        "operationId": "riderDocumentFileUpload",
+        "summary": "Upload a rider KYC document file (multipart)",
+        "x-auth-namespace": "riderBearer",
+        "x-idempotency": "none",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiderDocumentFileUploadDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/rider/dev/kyc-approve": {
+      "post": {
+        "tags": [
+          "delivery-rider"
+        ],
+        "operationId": "riderDevKycApprove",
+        "summary": "Dev/test-only KYC auto-approval (404 in production)",
+        "x-auth-namespace": "riderBearer",
+        "x-idempotency": "none",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiderMeDto"
                 }
               }
             }
@@ -7505,6 +8664,798 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RiderEarningsSummaryDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/rider/milestones": {
+      "get": {
+        "tags": [
+          "delivery-rider"
+        ],
+        "operationId": "riderMilestonesGet",
+        "summary": "Real rider milestone progress and achieved badges from actual delivery counters",
+        "x-auth-namespace": "riderBearer",
+        "x-idempotency": "none",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiderMilestonesDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/rider/rewards": {
+      "get": {
+        "tags": [
+          "delivery-rider"
+        ],
+        "operationId": "riderRewardsGet",
+        "summary": "Captain rewards snapshot: commission slab, rule progress, next targets, free days, recent grants and totals",
+        "x-auth-namespace": "riderBearer",
+        "x-idempotency": "none",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiderRewardsSnapshotDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/rider/rewards/history": {
+      "get": {
+        "tags": [
+          "delivery-rider"
+        ],
+        "operationId": "riderRewardsHistoryList",
+        "summary": "Paginated captain reward grant history (bonuses and free-day credits)",
+        "x-auth-namespace": "riderBearer",
+        "x-idempotency": "none",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardGrantListDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/rider/rewards/free-days": {
+      "get": {
+        "tags": [
+          "delivery-rider"
+        ],
+        "operationId": "riderRewardsFreeDaysGet",
+        "summary": "Commission-free day credit wallet, active day, history and total savings",
+        "x-auth-namespace": "riderBearer",
+        "x-idempotency": "none",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FreeDayWalletDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/rider/rewards/free-day/activate": {
+      "post": {
+        "tags": [
+          "delivery-rider"
+        ],
+        "operationId": "riderRewardsFreeDayActivate",
+        "summary": "Activate one commission-free day credit for today IST (same-day retro refunds)",
+        "x-auth-namespace": "riderBearer",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FreeDayActivationResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/rider/commission/current": {
+      "get": {
+        "tags": [
+          "delivery-rider"
+        ],
+        "operationId": "riderCommissionCurrentGet",
+        "summary": "Today IST qualifying trip count, current slab/rate, next threshold and free-day state",
+        "x-auth-namespace": "riderBearer",
+        "x-idempotency": "none",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiderCommissionCurrentDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "riderBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/rider/incentives": {
+      "get": {
+        "tags": [
+          "delivery-rider"
+        ],
+        "operationId": "riderIncentivesList",
+        "summary": "List real admin-credited incentive ledger entries for the rider (paginated)",
+        "x-auth-namespace": "riderBearer",
+        "x-idempotency": "none",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RiderLedgerEntryDto"
+                  }
                 }
               }
             }
@@ -15621,6 +17572,1667 @@
         ]
       }
     },
+    "/api/v1/admin/rewards/programs": {
+      "get": {
+        "tags": [
+          "delivery-admin"
+        ],
+        "operationId": "adminRewardsProgramsList",
+        "summary": "List reward programs for the tenant",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "none",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RewardProgramDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "delivery-admin"
+        ],
+        "operationId": "adminRewardsProgramsCreate",
+        "summary": "Create a reward program",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardProgramDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RewardProgramUpsertDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rewards/programs/{id}": {
+      "patch": {
+        "tags": [
+          "delivery-admin"
+        ],
+        "operationId": "adminRewardsProgramsUpdate",
+        "summary": "Update reward program status, schedule and budget cap",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardProgramDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RewardProgramUpsertDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rewards/programs/{id}/rules": {
+      "get": {
+        "tags": [
+          "delivery-admin"
+        ],
+        "operationId": "adminRewardsRulesList",
+        "summary": "List captain/customer reward rules for a program",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "none",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RewardRuleDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "delivery-admin"
+        ],
+        "operationId": "adminRewardsRulesCreate",
+        "summary": "Create a reward rule",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardRuleDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RewardRuleUpsertDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rewards/programs/{id}/rules/{ruleId}": {
+      "patch": {
+        "tags": [
+          "delivery-admin"
+        ],
+        "operationId": "adminRewardsRulesUpdate",
+        "summary": "Update a reward rule",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardRuleDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RewardRuleUpsertDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rewards/commission-slabs": {
+      "get": {
+        "tags": [
+          "delivery-admin"
+        ],
+        "operationId": "adminRewardsCommissionSlabsList",
+        "summary": "List versioned commission slab configs for the tenant",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "none",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CommissionSlabConfigDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "delivery-admin"
+        ],
+        "operationId": "adminRewardsCommissionSlabsPublish",
+        "summary": "Publish a new versioned commission slab config",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionSlabConfigDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommissionSlabConfigCreateDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rewards/commission-slabs/{id}": {
+      "patch": {
+        "tags": [
+          "delivery-admin"
+        ],
+        "operationId": "adminRewardsCommissionSlabsUpdate",
+        "summary": "Update commission slab config status/effectiveTo/notes",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionSlabConfigDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommissionSlabConfigPatchDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rewards/simulate": {
+      "post": {
+        "tags": [
+          "delivery-admin"
+        ],
+        "operationId": "adminRewardsSimulate",
+        "summary": "Simulate captain rewards or customer cashback for sample metrics",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "none",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardSimulationDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RewardSimulateDto"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/rewards/budget": {
+      "get": {
+        "tags": [
+          "delivery-admin"
+        ],
+        "operationId": "adminRewardsBudgetGet",
+        "summary": "Monthly reward budget usage for the tenant",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "none",
+        "parameters": [
+          {
+            "name": "monthKey",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardBudgetDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/rewards/grants": {
+      "get": {
+        "tags": [
+          "delivery-admin"
+        ],
+        "operationId": "adminRewardsGrantsList",
+        "summary": "List reward grants for the tenant",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "none",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "audience",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "captain",
+                "customer"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          {
+            "name": "monthKey",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 20
+            }
+          },
+          {
+            "name": "programId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardGrantListDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/rewards/grants/{id}/revoke": {
+      "post": {
+        "tags": [
+          "delivery-admin"
+        ],
+        "operationId": "adminRewardsGrantRevoke",
+        "summary": "Revoke a pending/credited/issued reward grant with audit reason",
+        "x-auth-namespace": "bearerAuth",
+        "x-idempotency": "required",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Idempotency key (required=true, TTL 24h)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-API-Version": {
+                "description": "Contract major version echoed on every response",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                }
+              },
+              "X-Correlation-Id": {
+                "description": "Correlation id for support/audit tracing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardGrantDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error / invalid state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden / wrong tenant or capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already taken / invalid transition / duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Policy rejection (serviceability, fare, quota, subscription)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RewardRevokeGrantDto"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/seller/delivery/jobs": {
       "get": {
         "tags": [
@@ -16115,6 +19727,12 @@
         "bearerFormat": "JWT",
         "description": "Rider-namespace token only; staff cookies/tokens are never accepted."
       },
+      "customerBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Customer portal token only (verified CUSTOMER account); staff and rider tokens are rejected."
+      },
       "webhookSignature": {
         "type": "apiKey",
         "in": "header",
@@ -16237,6 +19855,11 @@
             "type": "number",
             "minimum": 0.01,
             "maximum": 2000
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
           },
           "dimensionsCm": {
             "$ref": "#/components/schemas/ParcelDimensionsDto"
@@ -17097,6 +20720,21 @@
           },
           "receipt": {
             "$ref": "#/components/schemas/DeliveryTrackReceiptDto"
+          },
+          "rating": {
+            "type": "number"
+          },
+          "ratedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cancellation": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "dispute": {
+            "type": "object",
+            "additionalProperties": true
           }
         },
         "required": [
@@ -17395,6 +21033,229 @@
         ],
         "additionalProperties": false
       },
+      "CustomerRegisterDto": {
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 160,
+            "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+          },
+          "phone": {
+            "type": "string",
+            "pattern": "^(\\+?91)?[6-9][0-9]{9}$"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128
+          },
+          "termsAccepted": {
+            "enum": [
+              true
+            ],
+            "type": "number"
+          },
+          "companySlug": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "fullName",
+          "email",
+          "phone",
+          "password",
+          "termsAccepted"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerResendVerificationDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 160,
+            "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+          },
+          "companySlug": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerRegisterAckDto": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "verificationRequired": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "success",
+          "verificationRequired",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerDevVerificationDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "verificationUrl": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "email",
+          "token",
+          "verificationUrl",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "DeliveryCustomerProfileDto": {
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "companyId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "customerId",
+          "name",
+          "phone",
+          "companyId"
+        ],
+        "additionalProperties": false
+      },
+      "DeliveryCustomerBookingDto": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "jobNumber": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "vehicleClass": {
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          },
+          "paymentStatus": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "pickup": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "drop": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "trackingToken": {
+            "type": "string"
+          },
+          "trackingUrl": {
+            "type": "string"
+          },
+          "timeline": {
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "jobId",
+          "jobNumber",
+          "status",
+          "vehicleClass",
+          "total",
+          "paymentStatus",
+          "createdAt",
+          "pickup",
+          "drop"
+        ],
+        "additionalProperties": false
+      },
+      "DeliveryCustomerBookingListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryCustomerBookingDto"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "limit",
+          "total"
+        ],
+        "additionalProperties": false
+      },
       "RiderOtpRequestDto": {
         "type": "object",
         "properties": {
@@ -17487,6 +21348,117 @@
         },
         "additionalProperties": false
       },
+      "RiderPasswordRegisterDto": {
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "phone": {
+            "type": "string",
+            "pattern": "^[6-9][0-9]{9}$"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "deviceId": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 120
+          },
+          "companyId": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "fullName",
+          "phone",
+          "password",
+          "deviceId"
+        ],
+        "additionalProperties": false
+      },
+      "RiderPasswordLoginDto": {
+        "type": "object",
+        "properties": {
+          "emailOrPhone": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 160
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "deviceId": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 120
+          },
+          "companyId": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "emailOrPhone",
+          "password",
+          "deviceId"
+        ],
+        "additionalProperties": false
+      },
+      "RiderForgotPasswordDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 160
+          },
+          "companyId": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "additionalProperties": false
+      },
+      "RiderResetPasswordDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 256
+          },
+          "newPassword": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "token",
+          "newPassword"
+        ],
+        "additionalProperties": false
+      },
       "RiderEmergencyContactDto": {
         "type": "object",
         "properties": {
@@ -17559,6 +21531,16 @@
             "type": "string",
             "maxLength": 80
           },
+          "preferredLanguage": {
+            "enum": [
+              "en",
+              "hi",
+              "te",
+              "kn",
+              "ta"
+            ],
+            "type": "string"
+          },
           "zoneIds": {
             "items": {
               "type": "string"
@@ -17622,7 +21604,16 @@
               "3W",
               "TEMPO",
               "MINI_TRUCK",
-              "TRUCK"
+              "TRUCK",
+              "SCOOTY",
+              "BIKE_LITE",
+              "BIKE",
+              "E_AUTO",
+              "AUTO",
+              "CAB_ECONOMY",
+              "CAB_MINI",
+              "CAB_PRIME",
+              "CAB_SUV"
             ],
             "type": "string"
           },
@@ -17638,8 +21629,15 @@
           },
           "capacityCbm": {
             "type": "number",
-            "minimum": 0,
             "maximum": 100
+          },
+          "seats": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "isAC": {
+            "type": "boolean"
           },
           "make": {
             "type": "string",
@@ -17659,9 +21657,42 @@
         },
         "required": [
           "vehicleClass",
-          "registrationNumber",
-          "capacityKg"
+          "registrationNumber"
         ],
+        "additionalProperties": false
+      },
+      "RiderVehicleUpdateDto": {
+        "type": "object",
+        "properties": {
+          "capacityKg": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 3000
+          },
+          "capacityCbm": {
+            "type": "number",
+            "maximum": 100
+          },
+          "seats": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "isAC": {
+            "type": "boolean"
+          },
+          "make": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
         "additionalProperties": false
       },
       "RiderAvailabilityActionDto": {
@@ -18298,6 +22329,27 @@
           "quickReply": {
             "type": "string",
             "maxLength": 80
+          },
+          "messageId": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "jobId": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "senderRole": {
+            "enum": [
+              "rider",
+              "customer",
+              "support",
+              "system"
+            ],
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [
@@ -19162,7 +23214,12 @@
               "streak",
               "peak",
               "goodwill",
-              "other"
+              "other",
+              "milestone_weekly",
+              "milestone_rating",
+              "milestone_monthly",
+              "milestone_streak",
+              "milestone_other"
             ],
             "type": "string"
           },
@@ -19453,6 +23510,77 @@
         ],
         "additionalProperties": false
       },
+      "RiderOnboardingSummaryDto": {
+        "type": "object",
+        "properties": {
+          "profileComplete": {
+            "type": "boolean"
+          },
+          "vehicleComplete": {
+            "type": "boolean"
+          },
+          "documentsComplete": {
+            "type": "boolean"
+          },
+          "kycComplete": {
+            "type": "boolean"
+          },
+          "completedSteps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalSteps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "blockers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "profileComplete",
+          "vehicleComplete",
+          "documentsComplete",
+          "kycComplete",
+          "completedSteps",
+          "totalSteps"
+        ],
+        "additionalProperties": false
+      },
+      "RiderZoneOptionDto": {
+        "type": "object",
+        "properties": {
+          "zoneId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "pincodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "vehicleClasses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "zoneId",
+          "name"
+        ],
+        "additionalProperties": false
+      },
       "RiderMeDto": {
         "type": "object",
         "properties": {
@@ -19489,9 +23617,25 @@
           "city": {
             "type": "string"
           },
+          "preferredLanguage": {
+            "enum": [
+              "en",
+              "hi",
+              "te",
+              "kn",
+              "ta"
+            ],
+            "type": "string"
+          },
           "zoneIds": {
             "items": {
               "type": "string"
+            },
+            "type": "array"
+          },
+          "availableZones": {
+            "items": {
+              "$ref": "#/components/schemas/RiderZoneOptionDto"
             },
             "type": "array"
           },
@@ -19540,6 +23684,10 @@
           },
           "payoutDestinationOnboarded": {
             "type": "boolean"
+          },
+          "onboarding": {
+            "type": "object",
+            "additionalProperties": true
           }
         },
         "required": [
@@ -19570,6 +23718,9 @@
           },
           "status": {
             "type": "string"
+          },
+          "required": {
+            "type": "boolean"
           },
           "expiresAt": {
             "type": "string",
@@ -19603,12 +23754,16 @@
           },
           "manualReview": {
             "type": "boolean"
+          },
+          "verificationProvider": {
+            "type": "string"
           }
         },
         "required": [
           "documentId",
           "type",
-          "status"
+          "status",
+          "required"
         ],
         "additionalProperties": false
       },
@@ -19624,7 +23779,16 @@
               "3W",
               "TEMPO",
               "MINI_TRUCK",
-              "TRUCK"
+              "TRUCK",
+              "SCOOTY",
+              "BIKE_LITE",
+              "BIKE",
+              "E_AUTO",
+              "AUTO",
+              "CAB_ECONOMY",
+              "CAB_MINI",
+              "CAB_PRIME",
+              "CAB_SUV"
             ],
             "type": "string"
           },
@@ -19632,10 +23796,31 @@
             "type": "string"
           },
           "capacityKg": {
-            "type": "number"
+            "type": "number",
+            "minimum": 1,
+            "maximum": 3000
           },
           "capacityCbm": {
             "type": "number"
+          },
+          "seats": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "isAC": {
+            "type": "boolean"
+          },
+          "documentsVerified": {
+            "type": "boolean"
+          },
+          "documentsExpireAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verifiedAt": {
+            "type": "string",
+            "format": "date-time"
           },
           "status": {
             "type": "string"
@@ -19645,7 +23830,6 @@
           "vehicleId",
           "vehicleClass",
           "registrationNumber",
-          "capacityKg",
           "status"
         ],
         "additionalProperties": false
@@ -20018,6 +24202,57 @@
         ],
         "additionalProperties": false
       },
+      "RiderJobHistoryItemDto": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "packageSize": {
+            "type": "string"
+          },
+          "payoutPaise": {
+            "type": "number"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "jobId",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "RiderDocumentFileUploadDto": {
+        "type": "object",
+        "properties": {
+          "fileReference": {
+            "type": "string"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "fileReference",
+          "fileName",
+          "mimeType",
+          "sizeBytes"
+        ],
+        "additionalProperties": false
+      },
       "RiderChatThreadDto": {
         "type": "object",
         "properties": {
@@ -20049,6 +24284,20 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "purpose": {
+            "enum": [
+              "pickup",
+              "drop",
+              "support"
+            ],
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "devMode": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -20451,6 +24700,121 @@
           "amount",
           "balanceAfter",
           "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "RiderMilestoneDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "metric": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "current": {
+            "type": "number"
+          },
+          "target": {
+            "type": "number"
+          },
+          "progressPct": {
+            "type": "number"
+          },
+          "achieved": {
+            "type": "boolean"
+          },
+          "badge": {
+            "type": "string"
+          },
+          "currentRating": {
+            "type": "number"
+          },
+          "ratingCount": {
+            "type": "number"
+          },
+          "ratingsRequired": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "title",
+          "description",
+          "metric",
+          "unit",
+          "current",
+          "target",
+          "progressPct",
+          "achieved",
+          "badge"
+        ],
+        "additionalProperties": false
+      },
+      "RiderMilestonesSummaryDto": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number"
+          },
+          "achieved": {
+            "type": "number"
+          },
+          "completedJobs": {
+            "type": "number"
+          },
+          "weeklyJobs": {
+            "type": "number"
+          },
+          "rating": {
+            "type": "number"
+          },
+          "ratingCount": {
+            "type": "number"
+          },
+          "nextMilestoneId": {
+            "type": "string"
+          },
+          "nextMilestoneTitle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "total",
+          "achieved",
+          "completedJobs",
+          "weeklyJobs",
+          "ratingCount"
+        ],
+        "additionalProperties": false
+      },
+      "RiderMilestonesDto": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "timezone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "generatedAt",
+          "timezone"
         ],
         "additionalProperties": false
       },
@@ -22695,6 +27059,10 @@
             "type": "object",
             "additionalProperties": true
           },
+          "rewards": {
+            "type": "object",
+            "additionalProperties": true
+          },
           "notifications": {
             "type": "object",
             "additionalProperties": true
@@ -22724,6 +27092,2249 @@
           "notifications",
           "traces",
           "thresholds"
+        ],
+        "additionalProperties": false
+      },
+      "CommissionSlabTierDto": {
+        "type": "object",
+        "properties": {
+          "fromRide": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "toRide": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "rateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": [
+          "fromRide",
+          "rateBps"
+        ],
+        "additionalProperties": false
+      },
+      "RewardProgramUpsertDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9_-]{1,39}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "audience": {
+            "enum": [
+              "captain",
+              "customer",
+              "both"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "active",
+              "paused",
+              "archived"
+            ],
+            "type": "string"
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "effectiveTo": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "monthlyBudgetCapPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "monthlyCashbackBudgetCapPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "parcelMinValuePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "settleRemainderAtMonthEnd": {
+            "type": "boolean"
+          },
+          "creditExpiryDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3650
+          },
+          "customerDiscountNoPassBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "customerDiscountPassBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "customerDiscountNoPassRideOrdinals": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1
+          },
+          "customerDiscountPassAllRides": {
+            "type": "boolean"
+          },
+          "customerDiscountNoPassPerRideCapPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "customerDiscountNoPassMonthlyCapPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "customerDiscountPassPerRideCapPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "customerDiscountPassMonthlyCapPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "customerDiscountFunding": {
+            "enum": [
+              "platform"
+            ],
+            "type": "string"
+          },
+          "customerDiscountBase": {
+            "enum": [
+              "fare_before_tax"
+            ],
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SuperadminRewardProgramUpsertDto": {
+        "type": "object",
+        "properties": {
+          "companyId": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9_-]{1,39}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "audience": {
+            "enum": [
+              "captain",
+              "customer",
+              "both"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "active",
+              "paused",
+              "archived"
+            ],
+            "type": "string"
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "effectiveTo": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "monthlyBudgetCapPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "monthlyCashbackBudgetCapPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "parcelMinValuePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "settleRemainderAtMonthEnd": {
+            "type": "boolean"
+          },
+          "creditExpiryDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3650
+          },
+          "customerDiscountNoPassBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "customerDiscountPassBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "customerDiscountNoPassRideOrdinals": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1
+          },
+          "customerDiscountPassAllRides": {
+            "type": "boolean"
+          },
+          "customerDiscountNoPassPerRideCapPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "customerDiscountNoPassMonthlyCapPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "customerDiscountPassPerRideCapPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "customerDiscountPassMonthlyCapPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "customerDiscountFunding": {
+            "enum": [
+              "platform"
+            ],
+            "type": "string"
+          },
+          "customerDiscountBase": {
+            "enum": [
+              "fare_before_tax"
+            ],
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "companyId"
+        ],
+        "additionalProperties": false
+      },
+      "RewardRuleUpsertDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9_-]{1,47}$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "audience": {
+            "enum": [
+              "captain",
+              "customer"
+            ],
+            "type": "string"
+          },
+          "metric": {
+            "enum": [
+              "completed_trips",
+              "rated_trips",
+              "rating_avg",
+              "active_days",
+              "streak_days",
+              "completed_rides",
+              "value_rides"
+            ],
+            "type": "string"
+          },
+          "serviceScope": {
+            "enum": [
+              "all",
+              "rides",
+              "delivery"
+            ],
+            "type": "string"
+          },
+          "periodType": {
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "quarter",
+              "half_year",
+              "year"
+            ],
+            "type": "string"
+          },
+          "threshold": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minSample": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minRideFarePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rewardType": {
+            "enum": [
+              "bonus_paise",
+              "commission_free_day",
+              "cashback_paise"
+            ],
+            "type": "string"
+          },
+          "rewardValuePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000
+          },
+          "rewardDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 365
+          },
+          "maxRides": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "requiresPass": {
+            "type": "boolean"
+          },
+          "minAcceptanceRateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "maxCancelRateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "creditExpiryDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3650
+          },
+          "maxPerPeriod": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "stackable": {
+            "type": "boolean"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "effectiveTo": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "displayOrder": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9999
+          }
+        },
+        "additionalProperties": false
+      },
+      "CommissionSlabConfigCreateDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "enum": [
+              "marginal_per_ride",
+              "whole_day_retroactive"
+            ],
+            "type": "string"
+          },
+          "slabs": {
+            "items": {
+              "$ref": "#/components/schemas/CommissionSlabTierDto"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "minItems": 1
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "effectiveTo": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "slabs"
+        ],
+        "additionalProperties": false
+      },
+      "SuperadminCommissionSlabConfigCreateDto": {
+        "type": "object",
+        "properties": {
+          "companyId": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "mode": {
+            "enum": [
+              "marginal_per_ride",
+              "whole_day_retroactive"
+            ],
+            "type": "string"
+          },
+          "slabs": {
+            "items": {
+              "$ref": "#/components/schemas/CommissionSlabTierDto"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "minItems": 1
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "effectiveTo": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "companyId",
+          "slabs"
+        ],
+        "additionalProperties": false
+      },
+      "CommissionSlabConfigPatchDto": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "effectiveTo": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "additionalProperties": false
+      },
+      "RewardSimulateDto": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "companyId": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "audience": {
+            "enum": [
+              "captain",
+              "customer"
+            ],
+            "type": "string"
+          },
+          "completedRides": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "completedJobs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "grossMonthlyCommissionPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "acceptanceRateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "cancelRateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "parcelValuesPaise": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "ratedTrips": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ratingAvg": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "activeDays": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "streakDays": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "valueRides": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "passActive": {
+            "type": "boolean"
+          },
+          "tripNumber": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "commissionBasePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "freeDayActive": {
+            "type": "boolean"
+          },
+          "rideOrdinal": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "rideFarePaise": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000
+          },
+          "monthlyDiscountUsedPaise": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "now": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "audience"
+        ],
+        "additionalProperties": false
+      },
+      "RewardGrantsQueryDto": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "audience": {
+            "enum": [
+              "captain",
+              "customer"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "monthKey": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "programId": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "additionalProperties": false
+      },
+      "RewardBudgetQueryDto": {
+        "type": "object",
+        "properties": {
+          "monthKey": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SuperadminRewardsQueryDto": {
+        "type": "object",
+        "properties": {
+          "companyId": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "monthKey": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RewardRevokeGrantDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "RewardProgramDto": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string"
+          },
+          "companyId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "audience": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "effectiveTo": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "monthlyBudgetCapPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "monthlyCashbackBudgetCapPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "parcelMinValuePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "settleRemainderAtMonthEnd": {
+            "type": "boolean"
+          },
+          "creditExpiryDays": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "customerDiscountNoPassBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "customerDiscountPassBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "customerDiscountNoPassRideOrdinals": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "customerDiscountPassAllRides": {
+            "type": "boolean"
+          },
+          "customerDiscountNoPassPerRideCapPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "customerDiscountNoPassMonthlyCapPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "customerDiscountPassPerRideCapPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "customerDiscountPassMonthlyCapPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "customerDiscountFunding": {
+            "type": "string"
+          },
+          "customerDiscountBase": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "ruleCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "programId",
+          "companyId",
+          "code",
+          "name",
+          "audience",
+          "status",
+          "currency",
+          "monthlyBudgetCapPaise",
+          "monthlyCashbackBudgetCapPaise",
+          "parcelMinValuePaise",
+          "settleRemainderAtMonthEnd",
+          "creditExpiryDays",
+          "customerDiscountNoPassBps",
+          "customerDiscountPassBps",
+          "customerDiscountNoPassRideOrdinals",
+          "customerDiscountPassAllRides",
+          "customerDiscountNoPassPerRideCapPaise",
+          "customerDiscountNoPassMonthlyCapPaise",
+          "customerDiscountPassPerRideCapPaise",
+          "customerDiscountPassMonthlyCapPaise",
+          "customerDiscountFunding",
+          "customerDiscountBase",
+          "active",
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "RewardRuleDto": {
+        "type": "object",
+        "properties": {
+          "ruleId": {
+            "type": "string"
+          },
+          "companyId": {
+            "type": "string"
+          },
+          "programId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "audience": {
+            "type": "string"
+          },
+          "metric": {
+            "type": "string"
+          },
+          "serviceScope": {
+            "type": "string"
+          },
+          "periodType": {
+            "type": "string"
+          },
+          "threshold": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minSample": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minRideFarePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rewardType": {
+            "type": "string"
+          },
+          "rewardValuePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rewardDays": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxRides": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "requiresPass": {
+            "type": "boolean"
+          },
+          "minAcceptanceRateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "maxCancelRateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "creditExpiryDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3650
+          },
+          "maxPerPeriod": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "stackable": {
+            "type": "boolean"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "effectiveTo": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "displayOrder": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "ruleId",
+          "companyId",
+          "programId",
+          "code",
+          "title",
+          "audience",
+          "metric",
+          "serviceScope",
+          "periodType",
+          "threshold",
+          "rewardType",
+          "maxPerPeriod",
+          "stackable",
+          "active",
+          "displayOrder",
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "CommissionSlabConfigDto": {
+        "type": "object",
+        "properties": {
+          "configId": {
+            "type": "string"
+          },
+          "companyId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "mode": {
+            "type": "string"
+          },
+          "slabs": {
+            "items": {
+              "$ref": "#/components/schemas/CommissionSlabTierDto"
+            },
+            "type": "array"
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "effectiveTo": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "configId",
+          "companyId",
+          "version",
+          "mode",
+          "slabs",
+          "effectiveFrom",
+          "active"
+        ],
+        "additionalProperties": false
+      },
+      "RewardSimulationRuleDto": {
+        "type": "object",
+        "properties": {
+          "ruleId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "audience": {
+            "type": "string"
+          },
+          "metric": {
+            "type": "string"
+          },
+          "periodType": {
+            "type": "string"
+          },
+          "periodKey": {
+            "type": "string"
+          },
+          "current": {
+            "type": "number"
+          },
+          "target": {
+            "type": "number"
+          },
+          "minSample": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sampleMet": {
+            "type": "boolean"
+          },
+          "progressPct": {
+            "type": "number"
+          },
+          "achieved": {
+            "type": "boolean"
+          },
+          "rewardType": {
+            "type": "string"
+          },
+          "rewardValuePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rewardDays": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxRides": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "requiresPass": {
+            "type": "boolean"
+          },
+          "minAcceptanceRateBps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxCancelRateBps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "acceptanceRateBps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cancelRateBps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "gateMet": {
+            "type": "boolean"
+          },
+          "gateFailureReason": {
+            "type": "string"
+          },
+          "estimatedPayoutPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "estimatedFreeDayCredits": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "code",
+          "title",
+          "audience",
+          "metric",
+          "periodType",
+          "periodKey",
+          "current",
+          "target",
+          "sampleMet",
+          "progressPct",
+          "achieved",
+          "rewardType",
+          "estimatedPayoutPaise",
+          "estimatedFreeDayCredits"
+        ],
+        "additionalProperties": false
+      },
+      "RewardSimulationSlabDto": {
+        "type": "object",
+        "properties": {
+          "tripNumber": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "rateBps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "slab": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "mode": {
+            "type": "string"
+          },
+          "configVersion": {
+            "type": "integer"
+          },
+          "freeDayActive": {
+            "type": "boolean"
+          },
+          "overrideReason": {
+            "type": "string"
+          },
+          "estimatedCommissionPaise": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "tripNumber",
+          "rateBps",
+          "mode",
+          "freeDayActive"
+        ],
+        "additionalProperties": false
+      },
+      "RewardSimulationCashbackDto": {
+        "type": "object",
+        "properties": {
+          "passActive": {
+            "type": "boolean"
+          },
+          "rideCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "valueRideCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "eligibleTierCode": {
+            "type": "string"
+          },
+          "totalCashbackPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "installmentsPaise": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "unlockAfterRides": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "redemptionWindowStartRide": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "redemptionWindowEndRide": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "monthlyCashbackBudgetCapPaise": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "passActive",
+          "rideCount",
+          "valueRideCount",
+          "totalCashbackPaise",
+          "installmentsPaise"
+        ],
+        "additionalProperties": false
+      },
+      "RewardSimulationDiscountDto": {
+        "type": "object",
+        "properties": {
+          "passActive": {
+            "type": "boolean"
+          },
+          "rideOrdinal": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "farePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "rateBps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "perRideCapPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "monthlyCapPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "monthlyUsedPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "monthlyReservedPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "monthlyRemainingPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "appliedPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "monthlyRemainingAfterPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ruleLabel": {
+            "type": "string"
+          },
+          "funding": {
+            "type": "string"
+          },
+          "base": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "passActive",
+          "rideOrdinal",
+          "farePaise",
+          "eligible",
+          "rateBps",
+          "perRideCapPaise",
+          "monthlyCapPaise",
+          "monthlyUsedPaise",
+          "monthlyReservedPaise",
+          "monthlyRemainingPaise",
+          "appliedPaise",
+          "monthlyRemainingAfterPaise",
+          "ruleLabel",
+          "funding",
+          "base"
+        ],
+        "additionalProperties": false
+      },
+      "RewardSimulationDto": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "audience": {
+            "type": "string"
+          },
+          "programId": {
+            "type": "string"
+          },
+          "programCode": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RewardSimulationRuleDto"
+            },
+            "type": "array"
+          },
+          "metrics": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "summary": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "slab": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "cashback": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "discount": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "budget": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "generatedAt",
+          "audience",
+          "timezone",
+          "rules",
+          "metrics",
+          "summary",
+          "budget"
+        ],
+        "additionalProperties": false
+      },
+      "RewardGrantDto": {
+        "type": "object",
+        "properties": {
+          "grantId": {
+            "type": "string"
+          },
+          "companyId": {
+            "type": "string"
+          },
+          "audience": {
+            "type": "string"
+          },
+          "subjectId": {
+            "type": "string"
+          },
+          "ruleId": {
+            "type": "string"
+          },
+          "ruleCode": {
+            "type": "string"
+          },
+          "programId": {
+            "type": "string"
+          },
+          "periodType": {
+            "type": "string"
+          },
+          "periodKey": {
+            "type": "string"
+          },
+          "monthKey": {
+            "type": "string"
+          },
+          "rewardType": {
+            "type": "string"
+          },
+          "rewardValuePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rewardDays": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxRides": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "status": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "ledgerEntryId": {
+            "type": "string"
+          },
+          "voucherId": {
+            "type": "string"
+          },
+          "creditIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "grantedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revokedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revokedBy": {
+            "type": "string"
+          },
+          "revokeReason": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "grantId",
+          "companyId",
+          "audience",
+          "subjectId",
+          "ruleId",
+          "ruleCode",
+          "periodKey",
+          "monthKey",
+          "rewardType",
+          "status",
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "RewardGrantListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RewardGrantDto"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit"
+        ],
+        "additionalProperties": false
+      },
+      "RewardBudgetDto": {
+        "type": "object",
+        "properties": {
+          "companyId": {
+            "type": "string"
+          },
+          "monthKey": {
+            "type": "string"
+          },
+          "capPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "grantedPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pendingPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remainingPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "usedPct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "withinCap": {
+            "type": "boolean"
+          },
+          "grantsCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "grossCommissionPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "captainRewardsPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "captainRewardsPct": {
+            "type": "number",
+            "minimum": 0
+          },
+          "captainRewardsAlert": {
+            "enum": [
+              "ok",
+              "yellow",
+              "red"
+            ],
+            "type": "string"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "companyId",
+          "monthKey",
+          "capPaise",
+          "grantedPaise",
+          "pendingPaise",
+          "remainingPaise",
+          "usedPct",
+          "withinCap",
+          "grantsCount",
+          "generatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "SuperadminRewardBudgetCompanyDto": {
+        "type": "object",
+        "properties": {
+          "companyId": {
+            "type": "string"
+          },
+          "programCode": {
+            "type": "string"
+          },
+          "capPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "grantedPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remainingPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "usedPct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "grantsCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "grossCommissionPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "captainRewardsPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "captainRewardsPct": {
+            "type": "number",
+            "minimum": 0
+          },
+          "captainRewardsAlert": {
+            "enum": [
+              "ok",
+              "yellow",
+              "red"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "companyId",
+          "capPaise",
+          "grantedPaise",
+          "remainingPaise",
+          "usedPct",
+          "grantsCount"
+        ],
+        "additionalProperties": false
+      },
+      "SuperadminRewardBudgetOverviewDto": {
+        "type": "object",
+        "properties": {
+          "monthKey": {
+            "type": "string"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "companies": {
+            "items": {
+              "$ref": "#/components/schemas/SuperadminRewardBudgetCompanyDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "monthKey",
+          "generatedAt",
+          "companies"
+        ],
+        "additionalProperties": false
+      },
+      "FreeDayCreditDto": {
+        "type": "object",
+        "properties": {
+          "creditId": {
+            "type": "string"
+          },
+          "companyId": {
+            "type": "string"
+          },
+          "riderId": {
+            "type": "string"
+          },
+          "sourceRuleId": {
+            "type": "string"
+          },
+          "sourcePeriodKey": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "usedIstDate": {
+            "type": "string"
+          },
+          "commissionSavedPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "grantedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "usedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "creditId",
+          "companyId",
+          "riderId",
+          "status",
+          "grantedAt",
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "FreeDayActivationDto": {
+        "type": "object",
+        "properties": {
+          "activationId": {
+            "type": "string"
+          },
+          "companyId": {
+            "type": "string"
+          },
+          "riderId": {
+            "type": "string"
+          },
+          "istDate": {
+            "type": "string"
+          },
+          "creditId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "activatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "closedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "commissionSavedPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "coveredRideIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "coveredJobIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "activationId",
+          "companyId",
+          "riderId",
+          "istDate",
+          "creditId",
+          "status",
+          "activatedAt",
+          "commissionSavedPaise",
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "FreeDayWalletDto": {
+        "type": "object",
+        "properties": {
+          "companyId": {
+            "type": "string"
+          },
+          "riderId": {
+            "type": "string"
+          },
+          "istDate": {
+            "type": "string"
+          },
+          "availableCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "availableCredits": {
+            "items": {
+              "$ref": "#/components/schemas/FreeDayCreditDto"
+            },
+            "type": "array"
+          },
+          "activeToday": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "activations": {
+            "items": {
+              "$ref": "#/components/schemas/FreeDayActivationDto"
+            },
+            "type": "array"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/FreeDayCreditDto"
+            },
+            "type": "array"
+          },
+          "totalCommissionSavedPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "companyId",
+          "riderId",
+          "istDate",
+          "availableCount",
+          "availableCredits",
+          "activations",
+          "history",
+          "totalCommissionSavedPaise",
+          "generatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "FreeDayActivationResultDto": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "activation": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "credit": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "retroRefundPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "wallet": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "ok",
+          "replayed",
+          "activation",
+          "credit",
+          "retroRefundPaise",
+          "wallet"
+        ],
+        "additionalProperties": false
+      },
+      "RiderCommissionSlabTierDto": {
+        "type": "object",
+        "properties": {
+          "slab": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "fromRide": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "toRide": {
+            "type": "number"
+          },
+          "rateBps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ratePercent": {
+            "type": "number"
+          },
+          "current": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "slab",
+          "fromRide",
+          "rateBps",
+          "ratePercent",
+          "current"
+        ],
+        "additionalProperties": false
+      },
+      "RiderCommissionCurrentDto": {
+        "type": "object",
+        "properties": {
+          "companyId": {
+            "type": "string"
+          },
+          "riderId": {
+            "type": "string"
+          },
+          "istDate": {
+            "type": "string"
+          },
+          "todayCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "todayRideCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "todayQualifyingJobCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "nextTripNumber": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "rateBps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "baseRateBps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "slabNumber": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "slab": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "mode": {
+            "type": "string"
+          },
+          "configVersion": {
+            "type": "integer"
+          },
+          "freeDayActive": {
+            "type": "boolean"
+          },
+          "overrideReason": {
+            "type": "string"
+          },
+          "activationId": {
+            "type": "string"
+          },
+          "freeDayCreditsAvailable": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "slabs": {
+            "items": {
+              "$ref": "#/components/schemas/RiderCommissionSlabTierDto"
+            },
+            "type": "array"
+          },
+          "nextSlabFromRide": {
+            "type": "integer"
+          },
+          "ridesToNextSlab": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "companyId",
+          "riderId",
+          "istDate",
+          "todayCount",
+          "todayRideCount",
+          "todayQualifyingJobCount",
+          "nextTripNumber",
+          "rateBps",
+          "baseRateBps",
+          "slabNumber",
+          "slab",
+          "mode",
+          "freeDayActive",
+          "freeDayCreditsAvailable",
+          "slabs",
+          "generatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "RiderRewardRuleProgressDto": {
+        "type": "object",
+        "properties": {
+          "ruleId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "metric": {
+            "type": "string"
+          },
+          "serviceScope": {
+            "type": "string"
+          },
+          "periodType": {
+            "type": "string"
+          },
+          "periodKey": {
+            "type": "string"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resetsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "countdownSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "current": {
+            "type": "number"
+          },
+          "target": {
+            "type": "number"
+          },
+          "minSample": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sampleMet": {
+            "type": "boolean"
+          },
+          "progressPct": {
+            "type": "number"
+          },
+          "achieved": {
+            "type": "boolean"
+          },
+          "rewardType": {
+            "type": "string"
+          },
+          "rewardValuePaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rewardDays": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxRides": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "requiresPass": {
+            "type": "boolean"
+          },
+          "estimatedPayoutPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "estimatedFreeDayCredits": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "grantId": {
+            "type": "string"
+          },
+          "grantStatus": {
+            "type": "string"
+          },
+          "minAcceptanceRateBps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxCancelRateBps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "acceptanceRateBps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cancelRateBps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "gateMet": {
+            "type": "boolean"
+          },
+          "gateFailureReason": {
+            "type": "string"
+          },
+          "creditExpiryDays": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "ruleId",
+          "code",
+          "title",
+          "metric",
+          "serviceScope",
+          "periodType",
+          "periodKey",
+          "periodStart",
+          "periodEnd",
+          "resetsAt",
+          "countdownSeconds",
+          "current",
+          "target",
+          "sampleMet",
+          "progressPct",
+          "achieved",
+          "rewardType",
+          "estimatedPayoutPaise",
+          "estimatedFreeDayCredits"
+        ],
+        "additionalProperties": false
+      },
+      "RiderRewardsSnapshotDto": {
+        "type": "object",
+        "properties": {
+          "companyId": {
+            "type": "string"
+          },
+          "riderId": {
+            "type": "string"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "programId": {
+            "type": "string"
+          },
+          "programCode": {
+            "type": "string"
+          },
+          "programVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "ruleVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RiderRewardRuleProgressDto"
+            },
+            "type": "array"
+          },
+          "nextTargets": {
+            "items": {
+              "$ref": "#/components/schemas/RiderRewardRuleProgressDto"
+            },
+            "type": "array"
+          },
+          "recentGrants": {
+            "items": {
+              "$ref": "#/components/schemas/RewardGrantDto"
+            },
+            "type": "array"
+          },
+          "bonusEarnedPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "commissionSavedPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalEarnedPaise": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "freeDayActive": {
+            "type": "boolean"
+          },
+          "nextResetAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "companyId",
+          "riderId",
+          "asOf",
+          "timezone",
+          "programVersion",
+          "ruleVersion",
+          "rules",
+          "nextTargets",
+          "recentGrants",
+          "bonusEarnedPaise",
+          "commissionSavedPaise",
+          "totalEarnedPaise",
+          "freeDayActive"
         ],
         "additionalProperties": false
       },

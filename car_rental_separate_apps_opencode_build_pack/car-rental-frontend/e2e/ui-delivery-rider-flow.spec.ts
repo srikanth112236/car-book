@@ -44,6 +44,7 @@ test.describe('rider offer + active job flow E2E (Chunk 5.8)', () => {
   }) => {
     const calls: Array<{ path: string; method: string; key?: string; body?: any }> = [];
     let job: any = null;
+    let chatMessages: any[] = [];
     let offers: any[] = [
       {
         offerId: 'off_expired',
@@ -144,6 +145,38 @@ test.describe('rider offer + active job flow E2E (Chunk 5.8)', () => {
         job = { ...job, status: 'arrived_drop' };
         return route.fulfill(json(200, { ok: true, jobId: JOB_ID, status: 'arrived_drop', otpRequired: true }));
       }
+      if (method === 'GET' && path.endsWith(`/rider/jobs/${JOB_ID}/chat`)) {
+        return route.fulfill(json(200, { messages: chatMessages }));
+      }
+      if (method === 'POST' && path.endsWith(`/rider/jobs/${JOB_ID}/chat`)) {
+        expect(method).toBe('POST');
+        expect(key).toMatch(/^rider-chat-send-/);
+        expect(String(body.text ?? '').trim().length).toBeGreaterThan(0);
+        const message = {
+          messageId: `msg_e2e_${chatMessages.length + 1}`,
+          jobId: JOB_ID,
+          senderRole: 'rider',
+          text: String(body.text).trim(),
+          ...(body.quickReply ? { quickReply: String(body.quickReply) } : {}),
+          createdAt: new Date().toISOString(),
+        };
+        chatMessages = [...chatMessages, message];
+        return route.fulfill(json(201, message));
+      }
+      if (method === 'POST' && path.endsWith(`/rider/jobs/${JOB_ID}/call-session`)) {
+        expect(key).toMatch(/^rider-call-session-/);
+        expect(['pickup', 'drop', 'support']).toContain(body.purpose);
+        return route.fulfill(
+          json(201, {
+            callSessionId: 'call_e2e_1',
+            maskedNumber: '+910000000000',
+            expiresAt: new Date(Date.now() + 900_000).toISOString(),
+            purpose: body.purpose,
+            provider: 'stub-masked-call',
+            devMode: true,
+          }),
+        );
+      }
       if (method === 'POST' && path.endsWith(`/rider/jobs/${JOB_ID}/deliver-verify`)) {
         expect(body.otp).toBe('123456');
         expect(body.photoIds).toEqual(['drop_photo_1']);
@@ -202,6 +235,42 @@ test.describe('rider offer + active job flow E2E (Chunk 5.8)', () => {
     await expect(page.getByTestId('rider-navigation-link')).toHaveAttribute('href', /^geo:12\.9716,77\.5946/);
     const acceptCall = calls.find((call) => call.path.endsWith('/off_live/accept'));
     expect(acceptCall?.key).toMatch(/^rider-offer-accept-/);
+
+    // Masked chat + masked call panel (formerly 404 manifest gaps) now works end-to-end.
+    const comm = page.getByTestId('rider-comm-panel');
+    await expect(comm).toBeVisible();
+    await expect(comm.getByTestId('rider-masked-contact-disclosure')).toContainText('masked relay');
+    await comm.getByTestId('rider-chat-open').click();
+    await expect(comm.getByTestId('rider-chat-thread')).toBeVisible();
+    await expect(comm.getByTestId('rider-chat-empty')).toBeVisible();
+    await comm.getByTestId('rider-chat-input').fill('Reached the pickup gate');
+    await comm.getByTestId('rider-quick-reply').filter({ hasText: 'At the gate' }).click();
+    await comm.getByTestId('rider-chat-send').click();
+    await expect(comm.getByTestId('rider-chat-messages')).toContainText('Reached the pickup gate');
+    await expect(comm.getByTestId('rider-chat-messages')).toContainText('At the gate');
+    await expect(comm.getByTestId('rider-comm-notice')).toContainText('Message sent over masked chat');
+    const chatPost = calls.find(
+      (call) => call.method === 'POST' && call.path.endsWith(`/rider/jobs/${JOB_ID}/chat`),
+    );
+    expect(chatPost?.key).toMatch(/^rider-chat-send-/);
+    expect(chatPost?.body).toEqual({ text: 'Reached the pickup gate', quickReply: 'At the gate' });
+    expect(chatMessages).toHaveLength(1);
+
+    await comm.getByTestId('rider-call-masked').click();
+    const callSession = comm.getByTestId('rider-call-session');
+    await expect(callSession).toBeVisible();
+    await expect(callSession).toHaveAttribute('data-dev-mode', 'true');
+    await expect(comm.getByTestId('rider-call-masked-number')).toContainText('+910000000000');
+    await expect(callSession).toContainText('Dev placeholder relay number');
+    await expect(callSession.getByTestId('rider-call-dial-link')).toHaveCount(0);
+    const callPost = calls.find(
+      (call) => call.method === 'POST' && call.path.endsWith(`/rider/jobs/${JOB_ID}/call-session`),
+    );
+    expect(callPost?.key).toMatch(/^rider-call-session-/);
+    expect(callPost?.body).toEqual({ purpose: 'pickup' });
+    const commText = await comm.innerText();
+    expect(commText).not.toContain('9876543210');
+    expect(commText).not.toContain('9123456780');
 
     await page.getByTestId('rider-mark-arrived-pickup').click();
     await expect(page.getByTestId('rider-active-job-panel')).toHaveAttribute('data-status', 'arrived_pickup');

@@ -47,7 +47,7 @@ export function CustomerQuoteViewPage() {
 
   const trip = quote.trip || {};
   const company = quote.company || {
-    companyName: 'WheelHouse Ops Car Rentals',
+    companyName: 'Kwiqdo Ops Car Rentals',
     contactEmail: 'rentals@wheelhouse.in',
     contactPhone: '+91 98480 22334',
     currency: 'INR',
@@ -93,7 +93,7 @@ export function CustomerQuoteViewPage() {
             </div>
             <div>
               <h1 className="text-base font-bold text-slate-900 tracking-tight">
-                {company.companyName || 'WheelHouse Ops'}
+                {company.companyName || 'Kwiqdo Ops'}
               </h1>
               <p className="text-xs text-slate-500">Official Rental Quotation</p>
             </div>
@@ -284,7 +284,7 @@ export function CustomerQuoteViewPage() {
             </a>.
           </p>
           <p className="text-[11px] text-slate-400">
-            Powered by WheelHouse Mobility Platform • Secure Digital Quotation
+            Powered by Kwiqdo Mobility Platform • Secure Digital Quotation
           </p>
         </div>
       </div>

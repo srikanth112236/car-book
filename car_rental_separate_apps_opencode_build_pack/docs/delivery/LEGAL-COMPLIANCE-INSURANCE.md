@@ -52,11 +52,11 @@ No real values are supplied in the repository, and no readiness pass is claimed.
 
 ## 3. Verification
 
-- `npx jest --runInBand compliance-readiness`: **1 suite / 5 tests passed**.
-- `npx tsc --noEmit`: exit 0.
-- `npm run verify:delivery-compliance` (non-production default env): exit 0, `deliveryEnabled=false ok=true legalReady=false`, warnings for all missing refs and notes; placeholder/blank refs rejected; `NODE_ENV=production` exits 1 with blockers; `--require-live` non-production exits 1.
-- No API/schema/migration changes: OpenAPI stays **123 routes / 107 paths / 150 schemas**; manifest stays **39 collections / 114 indexes / 153 ops**; backend full delivery Jest result recorded in `docs/QUALITY-GATE.md` after run.
-- Static quality gate and changed-file ESLint recorded after run.
+- `npx jest --runInBand compliance-readiness`: **1 suite / 5 tests passed**; full delivery Jest `npx jest --runInBand delivery`: **59 suites / 597 tests passed** (was 58/592).
+- `npx tsc --noEmit` and `npm run build`: exit 0.
+- `npm run verify:delivery-compliance` (non-production default env): exit 0, `deliveryEnabled=false ok=true legalReady=false`, warnings for all missing refs and notes; placeholder/blank refs rejected; `NODE_ENV=production` exits 1 with 8 blockers; `--require-live` non-production exits 1; `--json` exposes `ok/legalReady/externalEvidence`.
+- No API/schema/migration changes: `npm run openapi:delivery:check` exit 0 (**123 routes / 107 paths / 150 schemas**, lint 84 required routes OK); manifest **39 collections / 114 indexes / 153 ops** with rollback check OK.
+- Static quality gate `node scripts/quality-gate.mjs static --no-report`: **3/3 gates green**, **12/12 checks**; backend ESLint 0 errors / 9674 warnings, frontend ESLint 0 errors / 2506 warnings. No frontend files changed in 8.6 (frontend baseline remains 50 files / 237 tests, delivery Playwright 24/24 from 8.5).
 
 ## 4. Still blocked (external, cannot be faked)
 
@@ -72,3 +72,15 @@ No real values are supplied in the repository, and no readiness pass is claimed.
 - The script only verifies configuration references are present and non-placeholder. A passing production run with refs set would still not constitute legal or insurance approval; the signed policy, terms and CA/legal review must be verified manually.
 - No legal text, policy, insurance cover or GST approval is created or modified by this chunk.
 - Track 8.6 remains **BLOCKED** until external sign-offs are evidenced; Track 8.7 (production readiness/launch gates) remains not started.
+
+---
+
+## 6. Sign-off pack and local drill evidence (20 Dec 2026)
+
+- `docs/delivery/SIGNOFF-PACK/LEGAL-FINANCE-INSURANCE-DPDP-CONTRACTOR-DRAFT.md` consolidates the review checklists and
+  blank signature blocks for finance/GST/escrow/refund/COD/payout, KYC manual-fallback SLA, goods-in-transit insurance &
+  liability/prohibited items, DPDP notice/consent/retention/rights/breach, rider contractor terms and consolidated legal
+  sign-off. All are DRAFT/UNSIGNED/PENDING; no legal, tax, insurance or DPDP approval is claimed.
+- `docs/delivery/SIGNOFF-PACK/README.md` registers every Track 8.6/8.7 workstream, owner, env reference and blank
+  signature/evidence column. `LOCAL-DRILLS-EVIDENCE-2026-12-20.md` records local-only drills (backup/restore copy,
+  rollback manifest check, reduced soak, security Jest). These do not replace external review/sign-off.

@@ -383,6 +383,14 @@ const SERVICE_REASON_MESSAGES: Record<string, string> = {
   PROVIDER_NOT_CONFIGURED:
     'Payments are not configured for this environment, so no booking was created and no money was charged.',
   DELIVERY_DISABLED: 'Local delivery is currently disabled for this environment.',
+  TRACKING_TOKEN_REQUIRED: 'This tracking link is missing its secure token. Open the full tracking link again.',
+  TRACKING_TOKEN_INVALID: 'This tracking link is invalid or expired. Open the latest tracking link again.',
+  JOB_ALREADY_CANCELLED: 'This delivery was already cancelled.',
+  CANCELLATION_NOT_ALLOWED: 'Cancellation is not available after pickup. You can report an issue instead.',
+  JOB_NOT_RATEABLE: 'Rating is available only after the delivery is completed.',
+  JOB_ALREADY_RATED: 'This delivery has already been rated.',
+  DISPUTE_NOT_ALLOWED_FOR_STATUS: 'A dispute can be opened only after pickup or delivery.',
+  DISPUTE_ALREADY_OPEN: 'A dispute is already open for this delivery.',
 };
 
 export function reasonCodeMessage(reasonCode: string | undefined | null): string {

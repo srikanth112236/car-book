@@ -17,6 +17,7 @@ import { DeliveryJob, DeliveryJobDocument } from '../jobs/schemas/delivery-job.s
 import { DeliveryStop, DeliveryStopDocument } from '../jobs/schemas/delivery-stop.schema';
 import { extractAddressGeo, haversineMeters } from '../maps/delivery-map.geometry';
 import { DeliveryRealtimeGateway } from '../realtime/delivery-realtime.gateway';
+import { buildTrackingRealtimePatch } from '../tracking/delivery-tracking.service';
 import { RiderAvailability, RiderAvailabilityDocument } from './schemas/rider-availability.schema';
 import { resolveDeliveryLocationPolicy } from './rider-location.policy';
 import type { DeliveryRiderPrincipal } from './rider-bearer.guard';
@@ -413,6 +414,15 @@ export class RiderArrivalService {
     }
 
     const sequence = Number(updated?.eventSequence ?? Number(job.eventSequence ?? 0) + 1);
+    const trackingJob = {
+      ...(updated && typeof updated === 'object' ? updated : job),
+      status: targetStatus,
+      arrival: {
+        ...(job?.arrival && typeof job.arrival === 'object' ? job.arrival : {}),
+        [stage]: { verified: true, distanceM: evidence.distanceM },
+      },
+    };
+    const tracking = buildTrackingRealtimePatch(trackingJob, now);
     await this.safePublish(() =>
       this.realtime.publishToJob(jobId, 'job:state_changed', {
         jobId,
@@ -424,6 +434,8 @@ export class RiderArrivalService {
         seq: sequence,
         version: Number(updated?.version ?? Number(job.version ?? 0) + 1),
         ts: now.toISOString(),
+        tracking,
+        ...(tracking.rider ? { rider: tracking.rider } : {}),
         arrival: {
           stage,
           distanceM: evidence.distanceM,

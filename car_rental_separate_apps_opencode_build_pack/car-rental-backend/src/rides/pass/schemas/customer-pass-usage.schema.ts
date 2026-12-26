@@ -4,7 +4,7 @@ import { HydratedDocument } from 'mongoose';
 export type CustomerPassUsageDocument = HydratedDocument<CustomerPassUsage>;
 
 /**
- * Local Rides WheelHouse Pass usage counters per customer per IST calendar
+ * Local Rides Kwiqdo Pass usage counters per customer per IST calendar
  * month (Phase 6.1, collection `customer_pass_usages`).
  *
  * Counters reset at IST month boundaries (`YYYY-MM`); `appliedReferences`

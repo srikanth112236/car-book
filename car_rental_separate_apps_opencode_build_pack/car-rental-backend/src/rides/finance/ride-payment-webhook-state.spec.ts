@@ -7,7 +7,7 @@ import { createInMemoryModel } from '../rides/ride-test.models';
 
 const NOW = new Date('2026-12-20T07:00:00.000Z');
 
-function buildHarness() {
+function buildHarness(options: { notifications?: any } = {}) {
   const financials = createInMemoryModel({ name: 'ride_financials' });
   const counters = createInMemoryModel({ name: 'ride_daily_counters' });
   const rides = createInMemoryModel({ name: 'rides', unique: [{ fields: ['rideId'] }] });
@@ -39,8 +39,15 @@ function buildHarness() {
     audit as any,
     intents.model,
     intentService,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    options.notifications as any,
   );
-  return { paymentService, rides, intents, audit };
+  return { paymentService, rides, intents, audit, financials, counters, assignments, availabilities };
 }
 
 function paidRide(rideId = 'ride_paid') {
@@ -119,6 +126,31 @@ describe('ride payment webhook state transitions (Phase 4.3)', () => {
     const paid = h.rides.rows.find((row) => row.rideId === 'ride_paid');
     expect(paid.paymentStatus).toBe('paid');
     expect(paid.payment.lastFailure).toBeUndefined();
+  });
+
+  it('notifies the unified dispatcher when a payment failure is recorded', async () => {
+    const notifications = { dispatchPaymentFailed: jest.fn(async () => ({})) };
+    const h = buildHarness({ notifications });
+    await h.rides.model.create(pendingRide());
+    const recorded = await h.paymentService.recordPaymentFailure({
+      companyId: 'comp_a',
+      rideId: 'ride_pending',
+      providerOrderId: 'order_ride_pending',
+      amountPaise: 7400,
+      reason: 'insufficient_funds',
+      now: NOW,
+      env: { NODE_ENV: 'test' } as NodeJS.ProcessEnv,
+    });
+    expect(recorded.status).toBe('recorded');
+    expect(notifications.dispatchPaymentFailed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        companyId: 'comp_a',
+        rideId: 'ride_pending',
+        seq: 1,
+        now: NOW,
+        env: { NODE_ENV: 'test' },
+      }),
+    );
   });
 
   it('defers refunds that arrive before capture and records provider refunds once after capture', async () => {

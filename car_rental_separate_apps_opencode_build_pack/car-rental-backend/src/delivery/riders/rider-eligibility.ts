@@ -74,6 +74,7 @@ export type EligibilityReasonCode =
   | 'RIDER_VEHICLE_CLASS_NOT_ENABLED'
   | 'VEHICLE_COMPANY_MISMATCH'
   | 'VEHICLE_CAPACITY_WEIGHT_EXCEEDED'
+  | 'VEHICLE_CAPACITY_VOLUME_MISSING'
   | 'VEHICLE_CAPACITY_VOLUME_EXCEEDED'
   | 'RIDER_OFFLINE'
   | 'NOT_ACCEPTING_JOBS'
@@ -363,6 +364,16 @@ const ALL_CATEGORIES: EligibilityCategory[] = [
  * category has zero blocking reasons. All failing conditions are collected
  * (so callers can show every reason), in deterministic order.
  */
+export function vehicleClassMatchesJob(candidateClass: unknown, jobClass: unknown): boolean {
+  const c = String(candidateClass ?? '').trim().toUpperCase();
+  const j = String(jobClass ?? '').trim().toUpperCase();
+  if (!c || !j) return false;
+  if (c === j) return true;
+  if (j === '2W') return c === 'BIKE' || c === 'BIKE_LITE' || c === 'SCOOTY';
+  if (j === '3W') return c === 'AUTO' || c === 'E_AUTO';
+  return false;
+}
+
 export function evaluateRiderEligibility(
   input: RiderEligibilityInput,
   job: EligibilityJobContext,
@@ -617,13 +628,13 @@ export function evaluateRiderEligibility(
       });
     }
     const riderClasses = Array.isArray(rider.vehicleClasses) ? rider.vehicleClasses.map(String) : [];
-    if (riderClasses.length > 0 && !riderClasses.includes(String(job.vehicleClass))) {
+    if (riderClasses.length > 0 && !riderClasses.some((cls) => vehicleClassMatchesJob(cls, job.vehicleClass))) {
       add('vehicle', 'RIDER_VEHICLE_CLASS_NOT_ENABLED', `Rider profile does not enable vehicle class ${job.vehicleClass}`, {
         vehicleClass: job.vehicleClass,
         riderClasses,
       });
     }
-    if (String(vehicle.vehicleClass || '') !== String(job.vehicleClass)) {
+    if (!vehicleClassMatchesJob(vehicle.vehicleClass, job.vehicleClass)) {
       add('vehicle', 'VEHICLE_CLASS_MISMATCH', `Vehicle class ${String(vehicle.vehicleClass || 'unknown')} cannot serve ${job.vehicleClass}`, {
         vehicleClass: vehicle.vehicleClass ?? null,
         jobVehicleClass: job.vehicleClass,
@@ -642,10 +653,15 @@ export function evaluateRiderEligibility(
     const volumeCbm = Number(job.parcel?.volumeCbm);
     if (Number.isFinite(volumeCbm) && volumeCbm > 0) {
       const capacityCbm = Number(vehicle.capacityCbm);
-      if (!Number.isFinite(capacityCbm) || capacityCbm < volumeCbm) {
+      if (!Number.isFinite(capacityCbm) || capacityCbm <= 0) {
+        add('vehicle', 'VEHICLE_CAPACITY_VOLUME_MISSING', 'Vehicle volume capacity (CBM) is missing', {
+          volumeCbm,
+          capacityCbm: null,
+        });
+      } else if (capacityCbm < volumeCbm) {
         add('vehicle', 'VEHICLE_CAPACITY_VOLUME_EXCEEDED', 'Vehicle volume capacity is below the parcel volume', {
           volumeCbm,
-          capacityCbm: Number.isFinite(capacityCbm) ? capacityCbm : null,
+          capacityCbm,
         });
       }
     }

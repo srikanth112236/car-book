@@ -5,7 +5,7 @@ import { cn } from '@/lib/cn';
 import { Icon } from '@/shared/components/ui/Icon';
 import { LocaleCurrencyControls } from '@/shared/components/i18n/LocaleCurrencyControls';
 
-const appName = import.meta.env.VITE_APP_NAME ?? 'WheelHouse';
+const appName = import.meta.env.VITE_APP_NAME ?? 'Kwiqdo';
 
 interface DriverNavItem {
   to: string;

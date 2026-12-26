@@ -72,6 +72,7 @@ export interface RideTransitionRule {
 }
 
 const CATEGORY_BY_TARGET: Record<RideStatus, RideTransitionCategory> = {
+  scheduled: 'dispatch',
   searching_driver: 'dispatch',
   driver_assigned: 'dispatch',
   en_route_pickup: 'dispatch',
@@ -614,7 +615,7 @@ export function buildRideCreationArtifacts(input: RideCreationInput): RideCreati
   if (!rideId) throw new BadRequestException('rideId is required');
   if (!companyId) throw new BadRequestException('companyId is required');
   const status = input.status ?? RIDE_INITIAL_STATUS;
-  if (status !== RIDE_INITIAL_STATUS) {
+  if (status !== RIDE_INITIAL_STATUS && status !== 'scheduled') {
     throw new BadRequestException(`Ride must be created in ${RIDE_INITIAL_STATUS} status`);
   }
   const actor = normalizeRideActor(input.actor, { required: true });

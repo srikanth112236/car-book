@@ -818,7 +818,7 @@ export const NOTIFICATION_EVENTS: NotificationEventDefinition[] = [
   defineEvent({
     key: 'superadmin.broadcast_offer',
     category: 'platform',
-    title: 'Special offer from WheelHouse',
+    title: 'Special offer from Kwiqdo',
     audiences: ['assignee'],
     deepLink: () => '/admin/saas-billing',
     notifyOnPublish: false,

@@ -11,6 +11,8 @@ import {
   readPersistedRideZoneLaunchConfig,
 } from '../finance/ride-launch-gating.rules';
 import { buildRideCreationArtifacts, type RideRealtimeEvent } from './ride-state';
+import { RIDE_SCHEDULED_CANCELLATION_DISCLOSURE } from '../scheduling/ride-scheduling.rules';
+import { normalizeRideBookingPaymentMode } from '../finance/ride-booking-split.rules';
 
 export { RIDE_PAYMENT_MODES };
 
@@ -21,8 +23,16 @@ export interface RideCreateQuoteSnapshot {
   zoneId: string;
   vehicleClass: string;
   paymentMode?: string;
+  /** Booking payment structure: split_70_30 (default new bookings) or online_100. */
+  bookingPaymentMode?: string;
+  splitSnapshot?: Record<string, any>;
   pickup: Record<string, any>;
   drop: Record<string, any>;
+  stops?: Record<string, any>[];
+  scheduledAt?: string;
+  rideType?: string;
+  rentalPackageCode?: string;
+  rentalSnapshot?: Record<string, any>;
   distanceKm: number;
   durationMin: number;
   approximate: boolean;
@@ -31,6 +41,8 @@ export interface RideCreateQuoteSnapshot {
   rateCardVersion: number;
   rateCardSnapshot: Record<string, any>;
   fare: Record<string, any>;
+  /** Tuned Kwiqdo transparent fare/slab/milestone/fee breakdown persisted from the quote. */
+  fareBreakdown?: Record<string, any>;
   commissionBasePaise: number;
   applied: Record<string, any>;
   passApplied: boolean;
@@ -160,7 +172,7 @@ export function resolveRideCreateContext(input: ResolveRideCreateContextInput): 
   // legacy-permissive outside production; fail-closed in production).
   assertRideZonePaymentModeAllowedForCreate(paymentMode, zone.launchConfig, env);
   if (quote.passApplied === true && !isRideFeatureEnabled(RIDES_FEATURE_FLAGS.pass, env)) {
-    throw reject('RIDE_PASS_NOT_ACTIVE', 'PASS_FEATURE_DISABLED', 'WheelHouse Pass entitlement is not active');
+    throw reject('RIDE_PASS_NOT_ACTIVE', 'PASS_FEATURE_DISABLED', 'Kwiqdo Pass entitlement is not active');
   }
 
   const launchConfig =
@@ -192,11 +204,27 @@ export interface BuildRideCreateDocumentInput {
   quote: RideCreateQuoteSnapshot;
   zoneSnapshot: ResolvedRideCreateContext['zoneSnapshot'];
   paymentMode: string;
+  /** Optional booking payment structure override (default: quote snapshot). */
+  bookingPaymentMode?: string;
   pickupNote?: string;
   dropNote?: string;
   now?: Date;
   correlationId?: string;
   searchExpiresAt?: Date;
+  /** Phase 4: pass active on the ride date snapshot. */
+  passActive?: boolean;
+  /** Phase 4: server-applied monthly cashback installment. */
+  cashbackAppliedPaise?: number;
+  /** v3: instant customer ride discount applied to this ride. */
+  discountAppliedPaise?: number;
+  discountId?: string;
+  discountRuleLabel?: string;
+  discountMonthlyCapPaise?: number;
+  discountMonthlyUsedPaise?: number;
+  discountMonthlyRemainingPaise?: number;
+  savingsLines?: Record<string, any>[];
+  /** P1.3: scheduled pickup time (falls back to quote.scheduledAt). */
+  scheduledAt?: string | Date;
 }
 
 export interface RideCreateDocumentArtifacts {
@@ -217,12 +245,21 @@ export interface RideCreateDocumentArtifacts {
 export function buildRideCreateDocument(input: BuildRideCreateDocumentInput): RideCreateDocumentArtifacts {
   const now = input.now instanceof Date && Number.isFinite(input.now.getTime()) ? input.now : new Date();
   const quote = input.quote;
+  const scheduledRaw = input.scheduledAt ?? (quote as any).scheduledAt;
+  const scheduledDate =
+    scheduledRaw instanceof Date
+      ? scheduledRaw
+      : scheduledRaw
+        ? new Date(String(scheduledRaw))
+        : undefined;
+  const isScheduled = Boolean(scheduledDate && Number.isFinite(scheduledDate.getTime()));
   const artifacts = buildRideCreationArtifacts({
     rideId: input.rideId,
     companyId: quote.companyId,
     actor: { type: 'customer', id: input.customerId },
     now,
     correlationId: input.correlationId,
+    ...(isScheduled ? { status: 'scheduled' as const } : {}),
     data: {
       vehicleClass: quote.vehicleClass,
       zoneId: quote.zoneId,
@@ -230,6 +267,15 @@ export function buildRideCreateDocument(input: BuildRideCreateDocumentInput): Ri
     },
   });
   const totalChargePaise = Math.max(0, Math.trunc(Number(quote.fare?.totalChargePaise) || 0));
+  const cashbackAppliedPaise = Math.min(
+    totalChargePaise,
+    Math.max(0, Math.trunc(Number(input.cashbackAppliedPaise) || 0)),
+  );
+  const discountAppliedPaise = Math.min(
+    Math.max(0, totalChargePaise - cashbackAppliedPaise),
+    Math.max(0, Math.trunc(Number(input.discountAppliedPaise) || 0)),
+  );
+  const payableTotalPaise = Math.max(0, totalChargePaise - cashbackAppliedPaise - discountAppliedPaise);
   const pickup = {
     ...(quote.pickup ?? {}),
     ...(input.pickupNote ? { note: input.pickupNote } : {}),
@@ -238,6 +284,21 @@ export function buildRideCreateDocument(input: BuildRideCreateDocumentInput): Ri
     ...(quote.drop ?? {}),
     ...(input.dropNote ? { note: input.dropNote } : {}),
   };
+  const stops = Array.isArray(quote.stops) ? quote.stops.map((s: any) => ({ ...s })) : [];
+  const rawBookingPaymentMode = input.bookingPaymentMode ?? quote.bookingPaymentMode;
+  const bookingPaymentMode =
+    rawBookingPaymentMode !== undefined &&
+    rawBookingPaymentMode !== null &&
+    String(rawBookingPaymentMode).trim() !== ''
+      ? normalizeRideBookingPaymentMode(rawBookingPaymentMode)
+      : undefined;
+  const splitSnapshot =
+    bookingPaymentMode &&
+    bookingPaymentMode === normalizeRideBookingPaymentMode(quote.bookingPaymentMode, 'online_100') &&
+    quote.splitSnapshot &&
+    typeof quote.splitSnapshot === 'object'
+      ? { ...quote.splitSnapshot }
+      : undefined;
   const doc: Record<string, any> = {
     rideId: input.rideId,
     ...(input.rideNumber ? { rideNumber: input.rideNumber } : {}),
@@ -247,11 +308,30 @@ export function buildRideCreateDocument(input: BuildRideCreateDocumentInput): Ri
     zoneId: quote.zoneId,
     vehicleClass: quote.vehicleClass,
     paymentMode: input.paymentMode,
+    ...(bookingPaymentMode ? { bookingPaymentMode } : {}),
+    ...(splitSnapshot ? { splitSnapshot } : {}),
     status: artifacts.status,
     paymentStatus: 'pending',
     quoteId: quote.quoteId,
     pickup,
     drop,
+    ...(stops.length ? { stops, currentStopIndex: 0, stopEvents: [] } : {}),
+    ...(isScheduled
+      ? {
+          scheduledAt: scheduledDate,
+          scheduling: {
+            cancellationDisclosure: RIDE_SCHEDULED_CANCELLATION_DISCLOSURE,
+            remindersEnabled: true,
+          },
+        }
+      : {}),
+    ...(quote.rideType === 'rental'
+      ? {
+          rideType: 'rental',
+          ...(quote.rentalPackageCode ? { rentalPackageCode: quote.rentalPackageCode } : {}),
+          ...(quote.rentalSnapshot ? { rentalSnapshot: { ...quote.rentalSnapshot } } : {}),
+        }
+      : { rideType: 'standard' }),
     distanceKm: Number(quote.distanceKm ?? 0),
     durationMin: Number(quote.durationMin ?? 0),
     approximate: quote.approximate === true,
@@ -260,18 +340,45 @@ export function buildRideCreateDocument(input: BuildRideCreateDocumentInput): Ri
     rateCardVersion: Number(quote.rateCardVersion),
     rateCardSnapshot: quote.rateCardSnapshot ?? {},
     fareSnapshot: quote.fare ?? {},
+    ...(quote.fareBreakdown && typeof quote.fareBreakdown === 'object'
+      ? { fareBreakdown: { ...quote.fareBreakdown } }
+      : {}),
     appliedSnapshot: quote.applied ?? {},
     commissionBasePaise: Math.max(0, Math.trunc(Number(quote.commissionBasePaise) || 0)),
     passApplied: quote.passApplied === true,
     platformFeeWaived: quote.platformFeeWaived === true,
+    passActive: input.passActive === true,
+    cashbackAppliedPaise,
+    discountAppliedPaise,
+    ...(input.discountId ? { discountId: input.discountId } : {}),
+    ...(input.discountRuleLabel ? { discountRuleLabel: input.discountRuleLabel } : {}),
+    ...(input.discountMonthlyCapPaise !== undefined
+      ? { discountMonthlyCapPaise: Math.max(0, Math.trunc(Number(input.discountMonthlyCapPaise) || 0)) }
+      : {}),
+    ...(input.discountMonthlyUsedPaise !== undefined
+      ? { discountMonthlyUsedPaise: Math.max(0, Math.trunc(Number(input.discountMonthlyUsedPaise) || 0)) }
+      : {}),
+    ...(input.discountMonthlyRemainingPaise !== undefined
+      ? {
+          discountMonthlyRemainingPaise: Math.max(
+            0,
+            Math.trunc(Number(input.discountMonthlyRemainingPaise) || 0),
+          ),
+        }
+      : {}),
+    savingsLines: Array.isArray(input.savingsLines)
+      ? input.savingsLines.map((line) => ({ ...line }))
+      : [],
     allowedPaymentModes: [...(quote.allowedPaymentModes ?? [])],
     cancellationPolicy: { ...(quote.cancellationPolicy ?? {}) },
-    amountDuePaise: totalChargePaise,
+    amountDuePaise: payableTotalPaise,
     amountPaidPaise: 0,
     payment: {
       mode: input.paymentMode,
       status: 'pending',
-      amountDuePaise: totalChargePaise,
+      amountDuePaise: payableTotalPaise,
+      ...(cashbackAppliedPaise > 0 ? { cashbackAppliedPaise } : {}),
+      ...(discountAppliedPaise > 0 ? { discountAppliedPaise } : {}),
     },
     assignment: {},
     dispatch: {

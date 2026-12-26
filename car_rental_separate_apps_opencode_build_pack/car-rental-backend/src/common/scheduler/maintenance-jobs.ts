@@ -47,6 +47,7 @@ export const MAINTENANCE_JOBS: MaintenanceJob[] = [
   { name: 'delivery-payout-reconcile', every: 60 * 60_000, description: 'Reconcile rider payout batches against the append-only ledger per tenant' },
   { name: 'delivery-cod-reconcile', every: 60 * 60_000, description: 'Reconcile COD collections against remittances per tenant when COD is enabled' },
   { name: 'delivery-kyc-maintenance', every: 15 * 60_000, description: 'Flag delivery manual-review KYC SLA breaches and recheck due/expiring documents' },
+  { name: 'captain-kyc-cleanup', every: 24 * 3600_000, description: 'Purge expired unverified/abandoned pilot KYC records (TTL cleanup)' },
 ];
 
 export const MAINTENANCE_JOB_NAMES = MAINTENANCE_JOBS.map((job) => job.name);

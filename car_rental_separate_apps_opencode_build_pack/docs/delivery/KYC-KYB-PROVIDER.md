@@ -87,3 +87,24 @@ Added to `.env.example` / `docs/delivery/ENV-CHECKLIST.md`:
 - [ ] Manual fallback SLA signed by Ops (staffed queue, review response SLA, escalation path); record `DELIVERY_KYC_MANUAL_FALLBACK_SLA_REF`; confirm admin review workflow in production.
 - [ ] Scheduled live recheck run evidence (verified/expiring docs, provider failure backoff, no status corruption on outage).
 - [ ] Legal/DPDP/retention approval for document references/verification metadata; D8 insurance/liability policy remains Track 8.6.
+
+---
+
+## 8. Manual-entry KYC bypass (non-production) & strict format validation (20 Dec 2026)
+
+- `DELIVERY_KYC_PROVIDER=manual_entry` selects `ManualEntryKycProvider` (`manual-entry-kyc`): a clearly labelled
+  **non-production/demo manual-entry bypass** for rider onboarding tests. In production it fails closed with
+  `DEV_ADAPTER_DISABLED_IN_PRODUCTION` (not selectable); it is distinct from `DELIVERY_KYC_PROVIDER=manual`
+  (production-safe review-only, never auto-approves). Rider UI shows a manual-entry provider label/note, and admin rider
+  detail exposes `verificationProvider: 'manual-entry-kyc'`; valid required KYC docs + vehicle auto-activate a
+  `pending_kyc` rider only when this provider is selected.
+- Strict document/vehicle format validation now runs on both client (`rider-app-view.ts`) and server
+  (`riders/rider-document-format.rules.ts`) for all providers: Aadhaar 12 digits (spaces tolerated), PAN
+  `[A-Z]{5}[0-9]{4}[A-Z]`, DL 12–16 chars matching `^[A-Z]{2}[0-9]{2}[A-Z0-9]{8,12}$`, RC/vehicle registration standard
+  `^[A-Z]{2}[0-9]{1,2}[A-Z]{1,3}[0-9]{4}$` or BH `^[0-9]{2}BH[0-9]{4}[A-Z]{1,2}$`, insurance/PUC/permit 6–30 chars
+  alphanumeric/`-`/`/`.
+- Evidence: backend `rider-profile.spec.ts` / `manual-entry-kyc.spec.ts` / `delivery-providers.spec.ts`; frontend
+  `rider-app-view.test.ts`; real browser E2E `e2e/delivery-realtime-kyc-manual.spec.ts` (invalid client/server refusals,
+  vehicle format, 7 valid manual docs, provider label, admin detail `manual-entry-kyc`, auto-activation, go online/offline).
+- Still blocked: real provider account/DPA, live KYC/KYB/RC/insurance/PUC verification sandbox/production evidence,
+  provider-specific webhook mapping, Ops manual-review SLA sign-off and legal/DPDP approval.

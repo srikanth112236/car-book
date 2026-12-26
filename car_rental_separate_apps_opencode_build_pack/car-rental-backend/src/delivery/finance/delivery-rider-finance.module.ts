@@ -1,11 +1,15 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { PushModule } from '../../push/push.module';
 import { DeliveryIdempotencyModule } from '../idempotency/delivery-idempotency.module';
+import { RewardsCoreModule } from '../rewards/rewards-core.module';
+import { CaptainKycModule } from '../../captain-kyc/captain-kyc.module';
 import { Rider, RiderSchema } from '../riders/schemas/rider.schema';
 import { RiderBearerGuard } from '../riders/rider-bearer.guard';
 import { RiderFinanceController } from './rider-finance.controller';
 import { RiderPayoutAdminController, RiderPenaltyAdminController } from './rider-finance-admin.controller';
 import { RiderLedgerService } from './rider-ledger.service';
+import { RiderMilestonesService } from './rider-milestones.service';
 import { RiderPayoutService } from './rider-payout.service';
 import { RiderPenaltyService } from './rider-penalty.service';
 import {
@@ -27,6 +31,9 @@ import { RiderPayout, RiderPayoutSchema } from './schemas/rider-payout.schema';
 @Module({
   imports: [
     DeliveryIdempotencyModule,
+    RewardsCoreModule,
+    PushModule,
+    CaptainKycModule,
     MongooseModule.forFeature([
       { name: RiderLedgerEntry.name, schema: RiderLedgerEntrySchema },
       { name: RiderPenalty.name, schema: RiderPenaltySchema },
@@ -43,6 +50,7 @@ import { RiderPayout, RiderPayoutSchema } from './schemas/rider-payout.schema';
     RiderLedgerService,
     RiderPenaltyService,
     RiderPayoutService,
+    RiderMilestonesService,
     RiderBearerGuard,
   ],
   exports: [RiderLedgerService, RiderPenaltyService, RiderPayoutService, MongooseModule],

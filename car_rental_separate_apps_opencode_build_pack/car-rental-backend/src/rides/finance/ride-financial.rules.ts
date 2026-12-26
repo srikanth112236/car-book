@@ -14,6 +14,19 @@ import {
   istDayKey,
   type RideCommissionResult,
 } from '../contracts/ride-money.rules';
+import {
+  KWIQDO_PAYMENT_MIX_TARGET,
+  computeKwiqdoReserveSplit,
+  resolveKwiqdoPaymentChannel,
+  resolveKwiqdoVehicleCategoryOrDefault,
+  type KwiqdoPaymentChannel,
+  type KwiqdoVehicleCategory,
+} from '../pricing/ride-kwiqdo.rules';
+import {
+  computeRideBookingSplit,
+  isRideBookingPaymentMode,
+  type RideBookingPaymentMode,
+} from './ride-booking-split.rules';
 
 /**
  * Pure Local Rides financial-record rules (Phase 3.1).
@@ -94,6 +107,21 @@ export function isOnlineRidePaymentMode(mode: unknown): boolean {
   return value === 'online' || value === 'company_qr';
 }
 
+export interface RideCommissionSlabConfigInput {
+  configId?: string;
+  configVersion?: number;
+  mode?: string;
+  slabNumber?: number;
+  fromRide?: number;
+  toRide?: number | null;
+  /** Effective slab rate (0 when a commission-free day is active). */
+  rateBps: number;
+  /** Normal slab rate before any free-day override (for savings reconciliation). */
+  baseRateBps?: number;
+  freeDayActive?: boolean;
+  overrideReason?: string;
+}
+
 export interface BuildRideFinancialInput {
   ride: Record<string, any>;
   /** Atomic per-driver per-IST-day position (1..N) assigned by the counter. */
@@ -108,6 +136,8 @@ export interface BuildRideFinancialInput {
   /** Rider compliance slab/abuse override rate (bps), locks commission rate. */
   commissionRateOverrideBps?: number | null;
   commissionOverrideReason?: string;
+  /** Runtime configured slab/free-day resolution (Phase 2). */
+  commissionSlabConfig?: RideCommissionSlabConfigInput;
 }
 
 export interface RideFinancialSnapshot {
@@ -134,7 +164,16 @@ export interface RideFinancialSnapshot {
     fromRide: number;
     toRide: number | null;
     rateBps: number;
+    baseRateBps?: number;
+    configId?: string;
+    configVersion?: number;
+    mode?: string;
+    freeDayActive?: boolean;
+    overrideReason?: string;
   };
+  commissionFreeDayApplied?: boolean;
+  commissionOverrideReason?: string;
+  commissionConfigVersion?: number;
   baseFarePaise: number;
   distanceFarePaise: number;
   timeFarePaise: number;
@@ -166,6 +205,33 @@ export interface RideFinancialSnapshot {
   appliedSnapshot: Record<string, any>;
   waitingSnapshot: Record<string, any>;
   commissionResult: RideCommissionResult;
+  /** Tuned Kwiqdo vehicle category used for the daily marginal slab. */
+  vehicleCategory?: KwiqdoVehicleCategory;
+  /** Payment mix channel: online / company_qr vs cash / UPI-direct. */
+  paymentChannel?: KwiqdoPaymentChannel;
+  paymentMixTarget?: { onlinePct: number; cashUpiDirectPct: number };
+  /** 30% server/infra reserve split for financial/analytics breakdowns. */
+  infraReserve?: {
+    reserveBps: number;
+    reservePaise: number;
+    distributablePaise: number;
+  };
+  discountAppliedPaise?: number;
+  discountMonthlyCapPaise?: number;
+  discountMonthlyUsedPaise?: number;
+  discountMonthlyRemainingPaise?: number;
+  /** Booking payment structure; absent on legacy rides. */
+  bookingPaymentMode?: RideBookingPaymentMode;
+  /** Company online collection share (split_70_30 or full fare for online_100). */
+  companyCollectPaise?: number;
+  /** Pilot direct collection at drop-off (cash / personal UPI). */
+  pilotDirectPaise?: number;
+  /** Net credit to the pilot's Kwiqdo Wallet on completion (commission/fee/tax excluded). */
+  pilotWalletCreditPaise?: number;
+  /** Commission + platform fee + tax retained by the company out of its online share. */
+  companyRetainedPaise?: number;
+  /** Share confirmation state for the company-collected online amount. */
+  companyShareStatus?: 'pending' | 'confirmed';
 }
 
 /** Resolve/validate the completion timestamp used for `completedAt` + IST day key. */
@@ -284,11 +350,27 @@ export function buildRideFinancialSnapshot(input: BuildRideFinancialInput): Ride
       ? Math.trunc(Number(rateCardVersionRaw))
       : undefined;
 
+  const resolvedVehicleClass = optionalString(
+    ride.vehicleClass ?? ride.assignment?.vehicleClass ?? ride.vehicle?.vehicleClass,
+  );
   const baseCommissionResult = computeRideCommission({
     rideNumberToday: input.rideNumberToday,
     commissionBasePaise,
+    ...(resolvedVehicleClass ? { vehicleClass: resolvedVehicleClass } : {}),
   });
-  const slab = commissionSlabForRideNumber(input.rideNumberToday);
+  const legacySlab = commissionSlabForRideNumber(
+    input.rideNumberToday,
+    resolvedVehicleClass,
+  );
+  const slabConfig = input.commissionSlabConfig;
+  const slabSource = slabConfig
+    ? {
+        slab: slabConfig.slabNumber ?? legacySlab.slab,
+        fromRide: slabConfig.fromRide ?? legacySlab.fromRide,
+        toRide: slabConfig.toRide === undefined ? legacySlab.toRide : slabConfig.toRide,
+        rateBps: slabConfig.rateBps,
+      }
+    : legacySlab;
   let overrideRateBps: number | undefined;
   if (input.commissionRateOverrideBps !== undefined && input.commissionRateOverrideBps !== null) {
     const parsed = Number(input.commissionRateOverrideBps);
@@ -298,17 +380,54 @@ export function buildRideFinancialSnapshot(input: BuildRideFinancialInput): Ride
     overrideRateBps = parsed;
   }
   const slabOverrideApplied = overrideRateBps !== undefined;
-  const effectiveRateBps = overrideRateBps !== undefined ? overrideRateBps : baseCommissionResult.rateBps;
-  const commissionPaise = slabOverrideApplied
-    ? computeCommissionPaise(commissionBasePaise, effectiveRateBps)
-    : baseCommissionResult.commissionPaise;
+  const effectiveRateBps = overrideRateBps !== undefined ? overrideRateBps : slabSource.rateBps;
+  const commissionPaise = computeCommissionPaise(commissionBasePaise, effectiveRateBps);
   const commissionResult: RideCommissionResult = {
     ...baseCommissionResult,
+    slabNumber: slabSource.slab,
     rateBps: effectiveRateBps,
     ratePercent: effectiveRateBps / 100,
     commissionPaise,
     riderFareNetPaise: commissionBasePaise - commissionPaise,
   };
+  const freeDayActive = slabConfig?.freeDayActive === true;
+  const configOverrideReason = slabConfig?.overrideReason;
+  const commissionOverrideReason = slabOverrideApplied
+    ? input.commissionOverrideReason
+    : configOverrideReason;
+  const infraReserve = computeKwiqdoReserveSplit({ totalPaise: charge.totalChargePaise });
+  const discountAppliedPaise = paiseOrUndefined(
+    ride.discountAppliedPaise ?? ride.fareSnapshot?.discountAppliedPaise,
+    'ride.discountAppliedPaise',
+  );
+  const discountMonthlyCapPaise = paiseOrUndefined(
+    ride.discountMonthlyCapPaise ?? fareSnapshot.discountMonthlyCapPaise,
+    'ride.discountMonthlyCapPaise',
+  );
+  const discountMonthlyUsedPaise = paiseOrUndefined(
+    ride.discountMonthlyUsedPaise ?? fareSnapshot.discountMonthlyUsedPaise,
+    'ride.discountMonthlyUsedPaise',
+  );
+  const discountMonthlyRemainingPaise = paiseOrUndefined(
+    ride.discountMonthlyRemainingPaise ?? fareSnapshot.discountMonthlyRemainingPaise,
+    'ride.discountMonthlyRemainingPaise',
+  );
+  const rawBookingPaymentMode =
+    ride.bookingPaymentMode ??
+    ride.payment?.bookingPaymentMode ??
+    fareSnapshot.bookingPaymentMode;
+  const bookingPaymentMode = isRideBookingPaymentMode(rawBookingPaymentMode)
+    ? rawBookingPaymentMode
+    : undefined;
+  const bookingSplit = bookingPaymentMode
+    ? computeRideBookingSplit({
+        bookingPaymentMode,
+        totalFarePaise: charge.totalChargePaise,
+        commissionPaise,
+        platformFeePaise: charge.platformFeeChargePaise,
+        taxPaise: charge.taxPaise,
+      })
+    : undefined;
 
   return {
     rideId,
@@ -319,7 +438,8 @@ export function buildRideFinancialSnapshot(input: BuildRideFinancialInput): Ride
       ? { vehicleId: optionalString(input.vehicleId ?? ride.assignment?.vehicleId ?? ride.vehicleId) }
       : {}),
     ...(optionalString(ride.zoneId) ? { zoneId: optionalString(ride.zoneId) } : {}),
-    ...(optionalString(ride.vehicleClass) ? { vehicleClass: optionalString(ride.vehicleClass) } : {}),
+    ...(resolvedVehicleClass ? { vehicleClass: resolvedVehicleClass } : {}),
+    vehicleCategory: resolveKwiqdoVehicleCategoryOrDefault(resolvedVehicleClass),
     currency: 'INR',
     completedAt,
     istDayKey: dayKey,
@@ -331,12 +451,29 @@ export function buildRideFinancialSnapshot(input: BuildRideFinancialInput): Ride
     slabOverrideApplied,
     ...(slabOverrideApplied ? { slabOverrideRateBps: effectiveRateBps } : {}),
     commissionSlab: {
-      number: slab.slab,
-      slab: slab.slab,
-      fromRide: slab.fromRide,
-      toRide: slab.toRide,
+      number: slabSource.slab,
+      slab: slabSource.slab,
+      fromRide: slabSource.fromRide,
+      toRide: slabSource.toRide,
       rateBps: effectiveRateBps,
+      ...(slabConfig
+        ? {
+            baseRateBps: slabConfig.baseRateBps ?? slabConfig.rateBps,
+            ...(slabConfig.configId ? { configId: slabConfig.configId } : {}),
+            ...(slabConfig.configVersion !== undefined
+              ? { configVersion: slabConfig.configVersion }
+              : {}),
+            ...(slabConfig.mode ? { mode: slabConfig.mode } : {}),
+            freeDayActive: freeDayActive,
+            ...(configOverrideReason ? { overrideReason: configOverrideReason } : {}),
+          }
+        : {}),
     },
+    ...(slabConfig ? { commissionFreeDayApplied: freeDayActive } : {}),
+    ...(commissionOverrideReason ? { commissionOverrideReason } : {}),
+    ...(slabConfig?.configVersion !== undefined
+      ? { commissionConfigVersion: slabConfig.configVersion }
+      : {}),
     baseFarePaise: components.baseFarePaise,
     distanceFarePaise: components.distanceFarePaise,
     timeFarePaise: components.timeFarePaise,
@@ -357,6 +494,30 @@ export function buildRideFinancialSnapshot(input: BuildRideFinancialInput): Ride
     platformFeeWaived,
     paymentMode,
     paymentStatus: rawPaymentStatus,
+    paymentChannel: resolveKwiqdoPaymentChannel(paymentMode),
+    paymentMixTarget: { ...KWIQDO_PAYMENT_MIX_TARGET },
+    infraReserve: {
+      reserveBps: infraReserve.reserveBps,
+      reservePaise: infraReserve.reservePaise,
+      distributablePaise: infraReserve.distributablePaise,
+    },
+    ...(discountAppliedPaise !== undefined ? { discountAppliedPaise } : {}),
+    ...(discountMonthlyCapPaise !== undefined ? { discountMonthlyCapPaise } : {}),
+    ...(discountMonthlyUsedPaise !== undefined ? { discountMonthlyUsedPaise } : {}),
+    ...(discountMonthlyRemainingPaise !== undefined ? { discountMonthlyRemainingPaise } : {}),
+    ...(bookingSplit
+      ? {
+          bookingPaymentMode: bookingSplit.bookingPaymentMode,
+          companyCollectPaise: bookingSplit.companyCollectPaise,
+          pilotDirectPaise: bookingSplit.pilotDirectPaise,
+          pilotWalletCreditPaise: bookingSplit.pilotWalletCreditPaise,
+          companyRetainedPaise: bookingSplit.companyRetainedPaise,
+          companyShareStatus:
+            rawPaymentStatus === 'paid' || ride.payment?.companyShareStatus === 'confirmed'
+              ? ('confirmed' as const)
+              : ('pending' as const),
+        }
+      : {}),
     amountDuePaise: charge.totalChargePaise,
     amountPaidPaise,
     ...(paidAt ? { paidAt } : {}),

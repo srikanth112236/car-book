@@ -14,6 +14,8 @@ import type { DeliveryRiderPrincipal } from '../riders/rider-bearer.guard';
 import type { PageQueryDto } from '../contracts/common.dto';
 import type { RiderEarningsSummaryDto, RiderLedgerEntryDto } from '../contracts/response.dto';
 import { DeliveryMetricsService } from '../observability/delivery-metrics.service';
+import { CommissionSlabService } from '../rewards/commission-slab.service';
+import { RewardsRealtimePublisherService } from '../rewards/rewards-realtime-publisher.service';
 import { Rider, RiderDocument } from '../riders/schemas/rider.schema';
 import {
   RIDER_INCENTIVE_TYPES,
@@ -29,6 +31,8 @@ import {
   RiderLedgerEntry,
   RiderLedgerEntryDocument,
 } from './schemas/rider-ledger-entry.schema';
+import { NotificationDispatchService } from '../../push/notification-dispatch.service';
+import { dispatchNotificationBestEffort } from '../../push/notification-dispatch.helper';
 
 function plain(value: any): any {
   if (!value) return value;
@@ -126,6 +130,9 @@ export class RiderLedgerService {
     @InjectModel(Rider.name) private readonly riders: Model<RiderDocument>,
     @Optional() private readonly audit?: AuditLogService,
     @Optional() private readonly deliveryMetrics?: DeliveryMetricsService,
+    @Optional() private readonly commissionSlabs?: CommissionSlabService,
+    @Optional() private readonly rewardsRealtime?: RewardsRealtimePublisherService,
+    @Optional() private readonly notifications?: NotificationDispatchService,
   ) {}
 
   private async findLean(
@@ -380,6 +387,35 @@ export class RiderLedgerService {
       });
     }
     this.deliveryMetrics?.inc('delivery_ledger_entries_total', { result: 'created' });
+    if (type === 'penalty') {
+      const penaltyId = String(input.penaltyId ?? referenceId ?? entryId);
+      await dispatchNotificationBestEffort(this.notifications, {
+        companyId,
+        audience: 'captain',
+        principalId: riderId,
+        event: 'earnings.penalty',
+        data: {
+          penaltyId,
+          entryId,
+          ...(input.jobId ? { jobId: String(input.jobId) } : {}),
+          amount,
+        },
+        dedupeKey: `earnings:penalty:${penaltyId}`,
+        now,
+        env: process.env,
+      });
+    } else if (type === 'adjustment') {
+      await dispatchNotificationBestEffort(this.notifications, {
+        companyId,
+        audience: 'captain',
+        principalId: riderId,
+        event: 'earnings.adjustment',
+        data: { entryId, amount },
+        dedupeKey: `earnings:adjustment:${entryId}`,
+        now,
+        env: process.env,
+      });
+    }
     return { entry, duplicate: false, created: true };
   }
 
@@ -391,16 +427,78 @@ export class RiderLedgerService {
     const jobId = cleanId(job?.jobId, 'job.jobId');
     const earning = computeJobEarning(job);
     const when = input.completedAt instanceof Date ? input.completedAt : new Date();
+    let amount = earning.amount;
+    let snapshot: Record<string, any> = { ...earning.snapshot };
+    let resolvedSlab:
+      | {
+          tripNumber: number;
+          slabNumber: number;
+          rateBps: number;
+          baseRateBps: number;
+          freeDayActive: boolean;
+          commissionAmount: number;
+          configVersion?: number;
+        }
+      | undefined;
+    if (this.commissionSlabs) {
+      try {
+        const resolved = await this.commissionSlabs.resolveForDeliveryJob({
+          companyId,
+          riderId,
+          job,
+          now: when,
+        });
+        if (resolved) {
+          const subtotal = Number(snapshot.subtotal) || 0;
+          const rateBps = resolved.rateBps;
+          const payoutPreview = roundRiderMoney(subtotal * (1 - rateBps / 10_000));
+          const commissionAmount = roundRiderMoney(Math.max(0, subtotal - payoutPreview));
+          amount = payoutPreview;
+          resolvedSlab = {
+            tripNumber: resolved.tripNumber,
+            slabNumber: resolved.slabNumber,
+            rateBps,
+            baseRateBps: resolved.baseRateBps,
+            freeDayActive: resolved.freeDayActive,
+            commissionAmount,
+            ...(resolved.configVersion !== undefined
+              ? { configVersion: resolved.configVersion }
+              : {}),
+          };
+          snapshot = {
+            ...snapshot,
+            payoutPreview,
+            commissionPct: roundRiderMoney(rateBps / 100),
+            commissionAmount,
+            commissionSlab: {
+              tripNumber: resolved.tripNumber,
+              slabNumber: resolved.slabNumber,
+              rateBps,
+              baseRateBps: resolved.baseRateBps,
+              mode: resolved.mode,
+              freeDayActive: resolved.freeDayActive,
+              ...(resolved.configId ? { configId: resolved.configId } : {}),
+              ...(resolved.configVersion !== undefined
+                ? { configVersion: resolved.configVersion }
+                : {}),
+              ...(resolved.overrideReason ? { overrideReason: resolved.overrideReason } : {}),
+            },
+          };
+        }
+      } catch {
+        /* fall back to the pricing-rule payout */
+      }
+    }
     const result = await this.appendEntry({
       companyId,
       riderId,
       type: 'job_earning',
-      amount: earning.amount,
+      amount,
       referenceType: 'job',
       referenceId: jobId,
       jobId,
       description: `Delivery earning for ${job?.jobNumber || jobId}`,
-      snapshot: earning.snapshot,
+      snapshot,
       createdBy: input.actorId ?? riderId,
       now: when,
       session: input.session,
@@ -412,6 +510,32 @@ export class RiderLedgerService {
         { $set: { lastJobCompletedAt: when } },
         input.session,
       );
+      if (resolvedSlab && this.rewardsRealtime) {
+        try {
+          await this.rewardsRealtime.publishCaptain(
+            companyId,
+            riderId,
+            'commission.slab_changed',
+            {
+              jobId,
+              service: 'delivery',
+              tripNumber: resolvedSlab.tripNumber,
+              slabNumber: resolvedSlab.slabNumber,
+              rateBps: resolvedSlab.rateBps,
+              baseRateBps: resolvedSlab.baseRateBps,
+              freeDayActive: resolvedSlab.freeDayActive,
+              ...(resolvedSlab.configVersion !== undefined
+                ? { configVersion: resolvedSlab.configVersion }
+                : {}),
+              commissionAmount: resolvedSlab.commissionAmount,
+              asOf: when.toISOString(),
+            },
+            when,
+          );
+        } catch {
+          /* realtime hints are best-effort */
+        }
+      }
     }
     return result;
   }
@@ -580,6 +704,27 @@ export class RiderLedgerService {
     const rows = await this.findMany(
       this.ledger,
       { companyId, riderId },
+      { sort: { createdAt: -1 }, skip: (page - 1) * limit, limit },
+    );
+    return rows.map((row) => this.ledgerDto(row));
+  }
+
+  /**
+   * Real rider incentives only (append-only ledger entries with
+   * `type: 'incentive'`), scoped to the authenticated rider + company.
+   * Newest first; no synthetic/demo credits are generated here.
+   */
+  async listIncentives(
+    actor: DeliveryRiderPrincipal,
+    query: PageQueryDto = {},
+  ): Promise<RiderLedgerEntryDto[]> {
+    const { companyId, riderId } = this.riderScope(actor);
+    await this.requireRider(companyId, riderId);
+    const page = Math.max(1, Number(query?.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(query?.limit) || 20));
+    const rows = await this.findMany(
+      this.ledger,
+      { companyId, riderId, type: 'incentive' },
       { sort: { createdAt: -1 }, skip: (page - 1) * limit, limit },
     );
     return rows.map((row) => this.ledgerDto(row));

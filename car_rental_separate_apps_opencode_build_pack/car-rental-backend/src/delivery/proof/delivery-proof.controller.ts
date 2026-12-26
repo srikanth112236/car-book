@@ -16,9 +16,9 @@ import { Throttle } from '@nestjs/throttler';
 import { Public, RequirePermissions } from '../../common/decorators/auth.decorators';
 import { CurrentUser, type AuthUser } from '../../common/decorators/current-user.decorator';
 import { DeliveryContractHeadersInterceptor } from '../admin/delivery-contract-headers.interceptor';
-import type { PageQueryDto } from '../contracts/common.dto';
+import { PageQueryDto } from '../contracts/common.dto';
 import { DELIVERY_IDEMPOTENCY_KEY_PATTERN } from '../contracts/contract-headers';
-import type { ProofMediaCleanupDto, ProofMediaUploadDto } from '../contracts/rider.dto';
+import { ProofMediaCleanupDto, ProofMediaUploadDto } from '../contracts/rider.dto';
 import { DeliveryIdempotencyInterceptor } from '../idempotency/delivery-idempotency.interceptor';
 import {
   CurrentDeliveryRider,

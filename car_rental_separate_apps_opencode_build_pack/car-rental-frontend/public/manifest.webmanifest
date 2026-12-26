@@ -1,6 +1,6 @@
 {
-  "name": "WheelHouse Ops",
-  "short_name": "WheelHouse",
+  "name": "Kwiqdo Ops",
+  "short_name": "Kwiqdo",
   "description": "Car rental operations, handover, approvals and field checks.",
   "start_url": "/admin/dashboard",
   "scope": "/",

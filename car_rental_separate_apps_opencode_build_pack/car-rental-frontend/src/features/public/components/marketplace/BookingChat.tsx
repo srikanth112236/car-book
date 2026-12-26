@@ -324,7 +324,7 @@ export function BookingChat({
 
           <div className="mt-3 flex items-start gap-2 rounded-2xl border border-[#ebe5da] bg-[#fbf9f4] px-3.5 py-2.5 text-[10px] leading-relaxed text-[#77807b]">
             <ShieldCheck size={13} aria-hidden className="mt-0.5 shrink-0 text-[#0f5e4f]" />
-            Keep chats and payments on WheelHouse. Never share OTPs or pay outside the platform.
+            Keep chats and payments on Kwiqdo. Never share OTPs or pay outside the platform.
           </div>
         </>
       )}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
+  Award,
   Bell,
   CreditCard,
   Download,
@@ -8,6 +9,7 @@ import {
   Home,
   LifeBuoy,
   LogOut,
+  Navigation,
   Power,
   Truck,
   Wallet,
@@ -27,14 +29,24 @@ import { clearRidesOfflineQueue } from '@/shared/lib/rides-offline-queue';
 
 const NAV_ICONS: Record<string, typeof Home> = {
   '/rider': Home,
+  '/rider/ride': Navigation,
   '/rider/jobs': Truck,
   '/rider/earnings': Wallet,
+  '/rider/milestones': Award,
   '/rider/plan': CreditCard,
   '/rider/shift': Power,
   '/rider/documents': FileText,
   '/rider/inbox': Bell,
   '/rider/support': LifeBuoy,
 };
+
+const FLOATING_DOCK_ITEMS = [
+  { to: '/rider', label: 'Home', end: true, Icon: Home },
+  { to: '/rider/ride', label: 'Rides', end: false, Icon: Navigation },
+  { to: '/rider/jobs', label: 'Jobs', end: false, Icon: Truck },
+  { to: '/rider/earnings', label: 'Earnings', end: false, Icon: Wallet },
+  { to: '/rider/shift', label: 'Shift', end: false, Icon: Power },
+];
 
 /**
  * Rider PWA shell (Chunk 5.10): rider manifest swap, auth gate, offline
@@ -119,7 +131,14 @@ export function RiderAppShell() {
     );
   }
 
-  const navItems = riderAppNavItems();
+  const rawNavItems = riderAppNavItems();
+  const navItems = rawNavItems.some((i) => i.to === '/rider/ride')
+    ? rawNavItems
+    : [
+        rawNavItems[0],
+        { to: '/rider/ride', label: 'Rides', end: false },
+        ...rawNavItems.slice(1),
+      ].filter(Boolean);
 
   return (
     <div
@@ -136,7 +155,7 @@ export function RiderAppShell() {
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-3 py-2.5 sm:px-4">
           <Link to="/rider" className="min-w-0">
             <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#837b6f]">
-              WheelHouse Rider
+              Kwiqdo Rider
             </p>
             <p className="truncate text-sm font-extrabold">Delivery Partner</p>
           </Link>
@@ -177,7 +196,7 @@ export function RiderAppShell() {
         </div>
         <nav
           aria-label="Rider app sections"
-          className="mx-auto max-w-3xl overflow-x-auto px-2 pb-2 sm:px-3"
+          className="mx-auto max-w-3xl overflow-x-auto px-2 pb-2.5 [scrollbar-width:none] sm:px-3 [&::-webkit-scrollbar]:hidden"
         >
           <div className="flex min-w-max gap-1.5">
             {navItems.map((item) => {
@@ -190,10 +209,10 @@ export function RiderAppShell() {
                   end={item.end}
                   data-testid={testId}
                   className={({ isActive }) =>
-                    `inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
+                    `inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition-all ${
                       isActive
-                        ? 'bg-[#1f6b3a] text-white'
-                        : 'bg-[#f3f0e9] text-[#4a453d] hover:bg-[#e9e4da]'
+                        ? 'bg-[#005d42] text-white shadow-sm'
+                        : 'bg-[#f2f4f2] text-[#3f4642] hover:bg-[#e6ece8]'
                     }`
                   }
                 >
@@ -217,9 +236,33 @@ export function RiderAppShell() {
         </p>
       ) : null}
 
-      <main id="rider-main" className="mx-auto max-w-3xl px-3 pb-24 pt-3 sm:px-4">
+      <main id="rider-main" className="mx-auto max-w-3xl px-3 pb-28 pt-3 sm:px-4">
         <Outlet />
       </main>
+
+      {/* Modern floating pill navigation dock */}
+      <nav
+        aria-label="Rider quick navigation"
+        className="fixed bottom-3 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/15 bg-[#0f241c]/95 px-2 py-1.5 shadow-2xl backdrop-blur-md"
+      >
+        {FLOATING_DOCK_ITEMS.map(({ to, label, end, Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={end}
+            className={({ isActive }) =>
+              `flex flex-col items-center gap-0.5 rounded-full px-3.5 py-1.5 text-[10px] font-bold transition-all ${
+                isActive
+                  ? 'bg-[#005d42] text-white shadow-sm'
+                  : 'text-white/75 hover:bg-white/10 hover:text-white'
+              }`
+            }
+          >
+            <Icon size={16} strokeWidth={2.2} aria-hidden />
+            <span>{label}</span>
+          </NavLink>
+        ))}
+      </nav>
     </div>
   );
 }

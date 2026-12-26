@@ -149,6 +149,7 @@ export function buildRideCollectionSpecs(env: NodeJS.ProcessEnv = process.env): 
         { name: 'ix_rides_company_customer_created', key: { companyId: 1, customerId: 1, createdAt: -1 }, purpose: 'Customer ride history' },
         { name: 'ix_rides_zone_status', key: { zoneId: 1, status: 1 }, purpose: 'Live ops rides board by zone/status' },
         { name: 'ix_rides_assigned_rider_status', key: { 'assignment.riderId': 1, status: 1 }, purpose: 'Active ride lookup for a driver' },
+        { name: 'ix_rides_company_status_scheduled', key: { companyId: 1, status: 1, scheduledAt: 1 }, purpose: 'Scheduled-ride promotion/reminder scans (P1.3)' },
         { name: 'ix_rides_company_created', key: { companyId: 1, createdAt: -1 }, purpose: 'Tenant ride audit timeline' },
       ],
     },
@@ -359,7 +360,7 @@ export function buildRideCollectionSpecs(env: NodeJS.ProcessEnv = process.env): 
           key: { companyId: 1, customerId: 1 },
           unique: true,
           partialFilterExpression: { isActive: true },
-          purpose: 'At most one active WheelHouse Pass per customer',
+          purpose: 'At most one active Kwiqdo Pass per customer',
         },
         { name: 'ix_customer_passes_company_customer_created', key: { companyId: 1, customerId: 1, createdAt: -1 }, purpose: 'Customer pass history / invoices' },
         { name: 'ix_customer_passes_company_status_period_end', key: { companyId: 1, status: 1, periodEnd: 1 }, purpose: 'Renewal/expiry sweeps by status/period end' },
@@ -370,7 +371,7 @@ export function buildRideCollectionSpecs(env: NodeJS.ProcessEnv = process.env): 
       domain: 'customer',
       tenantScoped: true,
       retention:
-        'WheelHouse Pass per-IST-month usage counters + idempotency references retained 8 years for pass/finance audit; never stores payment card data.',
+        'Kwiqdo Pass per-IST-month usage counters + idempotency references retained 8 years for pass/finance audit; never stores payment card data.',
       indexes: [
         {
           name: 'ux_customer_pass_usages_usage_id',
@@ -389,6 +390,93 @@ export function buildRideCollectionSpecs(env: NodeJS.ProcessEnv = process.env): 
           key: { companyId: 1, istMonthKey: 1, updatedAt: -1 },
           purpose: 'Tenant monthly pass usage reporting',
         },
+      ],
+    },
+    {
+      name: 'customer_pass_trials',
+      domain: 'customer',
+      tenantScoped: true,
+      retention:
+        'Kwiqdo Pass trial eligibility + lifecycle retained 8 years for finance/audit; one lifetime trial claim per customer.',
+      indexes: [
+        { name: 'ux_customer_pass_trials_trial_id', key: { trialId: 1 }, unique: true, purpose: 'Trial row lookup' },
+        {
+          name: 'ux_customer_pass_trials_customer',
+          key: { companyId: 1, customerId: 1 },
+          unique: true,
+          purpose: 'One lifetime trial claim per customer',
+        },
+        { name: 'ix_customer_pass_trials_company_pass', key: { companyId: 1, passId: 1 }, purpose: 'Trial <-> pass lifecycle sync' },
+        { name: 'ix_customer_pass_trials_status_period_end', key: { status: 1, periodEnd: 1 }, purpose: 'Trial expiry sweep' },
+      ],
+    },
+    {
+      name: 'customer_pass_autopays',
+      domain: 'customer',
+      tenantScoped: true,
+      retention:
+        'Kwiqdo Pass UPI autopay mandate + verified charge history retained 8 years for finance/tax/audit; never stores UPI VPA or bank/card credentials.',
+      indexes: [
+        { name: 'ux_customer_pass_autopays_autopay_id', key: { autopayId: 1 }, unique: true, purpose: 'Autopay mandate lookup' },
+        {
+          name: 'ux_customer_pass_autopays_live_customer',
+          key: { companyId: 1, customerId: 1 },
+          unique: true,
+          partialFilterExpression: { isLive: true },
+          purpose: 'At most one live (pending/active) autopay mandate per customer',
+        },
+        {
+          name: 'ix_customer_pass_autopays_company_customer_created',
+          key: { companyId: 1, customerId: 1, createdAt: -1 },
+          purpose: 'Customer autopay history',
+        },
+        {
+          name: 'ix_customer_pass_autopays_provider_subscription',
+          key: { providerSubscriptionId: 1 },
+          purpose: 'Webhook correlation by provider subscription id',
+        },
+        {
+          name: 'ix_customer_pass_autopays_status_next_charge',
+          key: { status: 1, nextChargeAt: 1 },
+          purpose: 'Autopay renewal/dunning sweeps',
+        },
+      ],
+    },
+    {
+      name: 'ride_split_plans',
+      domain: 'rides',
+      tenantScoped: true,
+      retention: 'Split-fare plans + share payments retained 8 years for finance/tax/dispute audit; stores phone hashes only.',
+      indexes: [
+        { name: 'ux_ride_split_plans_split_id', key: { splitId: 1 }, unique: true, purpose: 'Split plan lookup' },
+        { name: 'ux_ride_split_plans_company_ride', key: { companyId: 1, rideId: 1 }, unique: true, purpose: 'One split plan per ride' },
+        { name: 'ix_ride_split_plans_company_customer_created', key: { companyId: 1, customerId: 1, createdAt: -1 }, purpose: 'Customer split history' },
+        { name: 'ix_ride_split_plans_status_expires', key: { status: 1, expiresAt: 1 }, purpose: 'Split plan expiry sweep' },
+      ],
+    },
+    {
+      name: 'ride_split_invites',
+      domain: 'rides',
+      tenantScoped: true,
+      retention: 'Split-fare invites retained 8 years for finance/audit; invitee phone numbers are stored only as SHA-256 hashes.',
+      indexes: [
+        { name: 'ux_ride_split_invites_invite_id', key: { inviteId: 1 }, unique: true, purpose: 'Invite lookup' },
+        { name: 'ux_ride_split_invites_split_phone', key: { splitId: 1, inviteePhoneHash: 1 }, unique: true, purpose: 'One invite per phone hash per split' },
+        { name: 'ix_ride_split_invites_company_ride_created', key: { companyId: 1, rideId: 1, createdAt: -1 }, purpose: 'Ride split invites listing' },
+        { name: 'ix_ride_split_invites_status_expires', key: { status: 1, expiresAt: 1 }, purpose: 'Invite expiry sweep' },
+      ],
+    },
+    {
+      name: 'combined_bookings',
+      domain: 'rides',
+      tenantScoped: true,
+      retention: 'Combined Ride + Parcel bookings retained 8 years for finance/dispute/audit; links ride and delivery job records.',
+      indexes: [
+        { name: 'ux_combined_bookings_combined_id', key: { combinedId: 1 }, unique: true, purpose: 'Combined booking lookup' },
+        { name: 'ux_combined_bookings_company_ride', key: { companyId: 1, rideId: 1 }, unique: true, purpose: 'One combined booking per ride' },
+        { name: 'ux_combined_bookings_company_job', key: { companyId: 1, jobId: 1 }, unique: true, purpose: 'One combined booking per delivery job' },
+        { name: 'ix_combined_bookings_company_customer_created', key: { companyId: 1, customerId: 1, createdAt: -1 }, purpose: 'Customer combined booking history' },
+        { name: 'ix_combined_bookings_status_updated', key: { status: 1, updatedAt: -1 }, purpose: 'Combined ops / completion sweeps' },
       ],
     },
     // ---------------------------------------------------------------------
@@ -587,6 +675,273 @@ export function buildRideCollectionSpecs(env: NodeJS.ProcessEnv = process.env): 
           key: { companyId: 1, kycStatus: 1, updatedAt: -1 },
           purpose: 'Tenant KYC status review/ops listing',
         },
+      ],
+    },
+    // ---------------------------------------------------------------------
+    // Rider instant payout requests + schedules (P1.1)
+    // ---------------------------------------------------------------------
+    {
+      name: 'rider_payout_requests',
+      domain: 'settlement',
+      tenantScoped: true,
+      retention:
+        'Instant payout requests retained 8 years for finance/tax/reconciliation; ledger debits post only on paid; no raw bank/UPI data stored.',
+      indexes: [
+        { name: 'ux_rider_payout_requests_payout_id', key: { payoutId: 1 }, unique: true, purpose: 'Payout lookup / webhook correlation' },
+        { name: 'ux_rider_payout_requests_company_idem', key: { companyId: 1, idempotencyKey: 1 }, unique: true, purpose: 'Exactly-once payout per client Idempotency-Key' },
+        { name: 'ix_rider_payout_requests_company_rider_created', key: { companyId: 1, riderId: 1, createdAt: -1 }, purpose: 'Rider payout history listing' },
+        { name: 'ix_rider_payout_requests_company_status_created', key: { companyId: 1, status: 1, createdAt: -1 }, purpose: 'Stale payout reconciliation / ops listing' },
+        { name: 'ix_rider_payout_requests_provider_reference', key: { providerReference: 1 }, purpose: 'Provider webhook/reconciliation correlation' },
+      ],
+    },
+    // ---------------------------------------------------------------------
+    // Captain earnings-linked advances (P2.3)
+    // ---------------------------------------------------------------------
+    // ---------------------------------------------------------------------
+    // Loyalty streaks, tiers and perk badges (P2.5)
+    // ---------------------------------------------------------------------
+    {
+      name: 'loyalty_profiles',
+      domain: 'customer',
+      tenantScoped: true,
+      retention:
+        'Loyalty profiles and badge entitlements retained 8 years for audit/grants reconciliation; grants remain in reward_grants keyed lifetime.',
+      indexes: [
+        { name: 'ux_loyalty_profiles_profile_id', key: { profileId: 1 }, unique: true, purpose: 'Deterministic loyalty profile row lookup' },
+        {
+          name: 'ux_loyalty_profiles_company_audience_subject',
+          key: { companyId: 1, audience: 1, subjectId: 1 },
+          unique: true,
+          purpose: 'One loyalty profile per customer/captain per tenant',
+        },
+        { name: 'ix_loyalty_profiles_company_audience_tier_updated', key: { companyId: 1, audience: 1, tierRank: 1, updatedAt: -1 }, purpose: 'Tenant tier cohort listing' },
+        { name: 'ix_loyalty_profiles_company_audience_evaluated', key: { companyId: 1, audience: 1, evaluatedAt: -1 }, purpose: 'Recalculation / audit ordering' },
+      ],
+    },
+    // ---------------------------------------------------------------------
+    // Support SLA & ticketing (P2.4)
+    // ---------------------------------------------------------------------
+    {
+      name: 'ride_support_tickets',
+      domain: 'rides',
+      tenantScoped: true,
+      retention:
+        'Support tickets, capped message/event timelines and attachment metadata retained 8 years for dispute/audit; binary attachments live only in private storage with signed expiring URLs.',
+      indexes: [
+        { name: 'ux_ride_support_tickets_ticket_id', key: { ticketId: 1 }, unique: true, purpose: 'Ticket lookup / idempotent create' },
+        {
+          name: 'ix_ride_support_tickets_requester_created',
+          key: { companyId: 1, requesterType: 1, requesterId: 1, createdAt: -1 },
+          purpose: 'Customer/captain own ticket listing',
+        },
+        { name: 'ix_ride_support_tickets_company_status_updated', key: { companyId: 1, status: 1, updatedAt: -1 }, purpose: 'Admin queue listing by status' },
+        { name: 'ix_ride_support_tickets_company_category_status', key: { companyId: 1, category: 1, status: 1 }, purpose: 'Category filters and metrics' },
+        { name: 'ix_ride_support_tickets_company_assignee_status', key: { companyId: 1, assignee: 1, status: 1 }, purpose: 'Assignment filters and queue views' },
+        { name: 'ix_ride_support_tickets_company_ride', key: { companyId: 1, rideId: 1 }, purpose: 'Tickets linked to a ride' },
+        { name: 'ix_ride_support_tickets_company_sla_due', key: { companyId: 1, status: 1, slaDueAt: 1 }, purpose: 'SLA breach sweep' },
+      ],
+    },
+    {
+      name: 'rider_advances',
+      domain: 'settlement',
+      tenantScoped: true,
+      retention:
+        'Advance offers, consent snapshots, schedules and repayments retained 8 years for finance/credit/audit; KYC and repayment rails stay on partner boundary.',
+      indexes: [
+        { name: 'ux_rider_advances_advance_id', key: { advanceId: 1 }, unique: true, purpose: 'Advance lookup / accept / repay' },
+        {
+          name: 'ux_rider_advances_company_rider_open',
+          key: { companyId: 1, riderId: 1, open: 1 },
+          unique: true,
+          partialFilterExpression: { open: true },
+          purpose: 'At most one open (offered/active/overdue) advance per pilot per tenant',
+        },
+        { name: 'ix_rider_advances_company_rider_created', key: { companyId: 1, riderId: 1, createdAt: -1 }, purpose: 'Pilot advance history listing' },
+        { name: 'ix_rider_advances_company_status_due', key: { companyId: 1, status: 1, nextInstallmentDueAt: 1 }, purpose: 'Due installment collection ticker' },
+      ],
+    },
+    {
+      name: 'rider_payout_schedules',
+      domain: 'settlement',
+      tenantScoped: true,
+      retention: 'Payout schedule config retained while rider active + 2 years audit.',
+      indexes: [
+        { name: 'ux_rider_payout_schedules_company_rider', key: { companyId: 1, riderId: 1 }, unique: true, purpose: 'One payout schedule per rider per tenant' },
+        { name: 'ix_rider_payout_schedules_enabled_next', key: { enabled: 1, nextRunAt: 1 }, purpose: 'Due schedule execution scan' },
+        { name: 'ix_rider_payout_schedules_company_enabled_next', key: { companyId: 1, enabled: 1, nextRunAt: 1 }, purpose: 'Tenant-scoped due schedule scan' },
+      ],
+    },
+    {
+      name: 'ride_company_revenue_entries',
+      domain: 'settlement',
+      tenantScoped: true,
+      retention:
+        'Company/platform revenue ledger rows (one per completed split/online booking) retained 8 years for finance/audit; immutable, corrections via reversal rows.',
+      indexes: [
+        { name: 'ux_ride_company_revenue_entries_revenue_id', key: { revenueId: 1 }, unique: true, purpose: 'Revenue row lookup' },
+        { name: 'ux_ride_company_revenue_entries_ride_id', key: { rideId: 1 }, unique: true, purpose: 'Exactly one company revenue row per ride (idempotent completion/webhook)' },
+        { name: 'ix_ride_company_revenue_entries_company_recorded', key: { companyId: 1, recordedAt: -1 }, purpose: 'Tenant company revenue statement listing + period summary' },
+        { name: 'ix_ride_company_revenue_entries_company_rider_recorded', key: { companyId: 1, riderId: 1, recordedAt: -1 }, purpose: 'Per-pilot company share contribution listing' },
+      ],
+    },
+    {
+      name: 'referral_codes',
+      domain: 'rides',
+      tenantScoped: true,
+      retention: 'Referral codes retained while owner active + 2 years audit.',
+      indexes: [
+        { name: 'ux_referral_codes_code_id', key: { codeId: 1 }, unique: true, purpose: 'Code row lookup' },
+        { name: 'ux_referral_codes_company_code', key: { companyId: 1, code: 1 }, unique: true, purpose: 'Tenant-scoped code resolution at apply time' },
+        { name: 'ux_referral_codes_company_owner', key: { companyId: 1, ownerType: 1, ownerId: 1 }, unique: true, purpose: 'One referral code per owner per tenant' },
+      ],
+    },
+    {
+      name: 'referral_events',
+      domain: 'rides',
+      tenantScoped: true,
+      retention:
+        'Referral events and reward credits retained 8 years for finance/audit; only SHA-256 device/phone hashes stored.',
+      indexes: [
+        { name: 'ux_referral_events_event_id', key: { eventId: 1 }, unique: true, purpose: 'Referral event lookup' },
+        { name: 'ux_referral_events_company_referee', key: { companyId: 1, refereeType: 1, refereeId: 1 }, unique: true, purpose: 'Exactly one referral event per referee per tenant' },
+        { name: 'ix_referral_events_company_referrer_created', key: { companyId: 1, referrerType: 1, referrerId: 1, createdAt: -1 }, purpose: 'Referrer invited/rewarded listing' },
+        { name: 'ix_referral_events_company_status_created', key: { companyId: 1, status: 1, createdAt: -1 }, purpose: 'Pending qualification ops listing' },
+        { name: 'ix_referral_events_company_device_hash', key: { companyId: 1, deviceFingerprintHash: 1 }, purpose: 'Duplicate-device anti-fraud lookup' },
+        { name: 'ix_referral_events_company_phone_hash', key: { companyId: 1, phoneHash: 1 }, purpose: 'Duplicate-phone anti-fraud lookup' },
+      ],
+    },
+    {
+      name: 'rider_shift_plans',
+      domain: 'rider',
+      tenantScoped: true,
+      retention: 'Shift plan config retained while rider active + 2 years audit.',
+      indexes: [
+        { name: 'ux_rider_shift_plans_company_rider', key: { companyId: 1, riderId: 1 }, unique: true, purpose: 'One shift plan per rider per tenant' },
+        { name: 'ix_rider_shift_plans_reminders_updated', key: { remindersEnabled: 1, updatedAt: -1 }, purpose: 'Shift window reminder scans (P1.3)' },
+      ],
+    },
+    // ---------------------------------------------------------------------
+    // Engagement pushes, inbox, repeat schedules & SMS fallback (Phase 1)
+    // ---------------------------------------------------------------------
+    {
+      name: 'engagement_push_logs',
+      domain: 'rides',
+      tenantScoped: true,
+      retention:
+        'Engagement push attempts and feedback retained 2 years for safety/cap audit and conversion metrics; deterministic dedupeKey prevents replay.',
+      indexes: [
+        { name: 'ux_engagement_push_logs_dedupe_key', key: { dedupeKey: 1 }, unique: true, purpose: 'Cron retries never double-send the same subject/template/IST day' },
+        { name: 'ix_engagement_push_logs_subject_date', key: { subjectType: 1, subjectId: 1, istDate: 1 }, purpose: 'Daily per-user engagement send count' },
+        { name: 'ix_engagement_push_logs_company_subject_date', key: { companyId: 1, subjectType: 1, subjectId: 1, istDate: 1 }, purpose: 'Tenant-scoped daily cap and subject metrics' },
+        { name: 'ix_engagement_push_logs_template_sent', key: { templateId: 1, sentAt: -1 }, purpose: 'Admin engagement metrics/conversion by template' },
+      ],
+    },
+    {
+      name: 'engagement_mute_rules',
+      domain: 'customer',
+      tenantScoped: true,
+      retention:
+        'Auto-mute skip counters/mute windows retained 2 years for preference/audit; expired mutes simply stop blocking sends.',
+      indexes: [
+        {
+          name: 'ux_engagement_mute_rules_subject_template',
+          key: { companyId: 1, subjectType: 1, subjectId: 1, templateId: 1 },
+          unique: true,
+          purpose: 'One skip/auto-mute state row per subject and template',
+        },
+        { name: 'ix_engagement_mute_rules_muted_until', key: { mutedUntil: 1 }, purpose: 'Active mute lookup and expiry sweep' },
+      ],
+    },
+    {
+      name: 'engagement_template_configs',
+      domain: 'rides',
+      tenantScoped: true,
+      retention: 'Template enable/disable and channel policy config retained while active + 2 years audit.',
+      indexes: [
+        {
+          name: 'ux_engagement_template_configs_company_template',
+          key: { companyId: 1, templateId: 1 },
+          unique: true,
+          purpose: 'One enable/SMS policy override row per tenant template',
+        },
+        { name: 'ix_engagement_template_configs_company_enabled', key: { companyId: 1, enabled: 1 }, purpose: 'Scheduler template enablement resolution per tenant' },
+      ],
+    },
+    {
+      name: 'in_app_notifications',
+      domain: 'customer',
+      tenantScoped: true,
+      retention:
+        'Mobile in-app inbox rows retained 1 year for support/audit with read state; expired rows excluded by query/cleanup policy.',
+      indexes: [
+        { name: 'ux_in_app_notifications_notification_id', key: { notificationId: 1 }, unique: true, purpose: 'Idempotent unified inbox row per notification' },
+        {
+          name: 'ix_in_app_notifications_company_subject_created',
+          key: { companyId: 1, subjectType: 1, subjectId: 1, createdAt: -1 },
+          purpose: 'Paginated inbox list newest-first per customer/captain',
+        },
+        {
+          name: 'ix_in_app_notifications_company_subject_read',
+          key: { companyId: 1, subjectType: 1, subjectId: 1, read: 1 },
+          purpose: 'Unread badge count and mark-all-read',
+        },
+      ],
+    },
+    {
+      name: 'notification_deliveries',
+      domain: 'customer',
+      tenantScoped: true,
+      retention:
+        'Per-channel notification delivery log rows retained 1 year for support/audit; expired rows excluded by query/cleanup policy.',
+      indexes: [
+        {
+          name: 'ux_notification_deliveries_notification_device_channel',
+          key: { notificationId: 1, deviceId: 1, channel: 1 },
+          unique: true,
+          purpose: 'Exactly one delivery row per notification/device/channel (idempotent replay)',
+        },
+        {
+          name: 'ix_notification_deliveries_company_created',
+          key: { companyId: 1, createdAt: -1 },
+          purpose: 'Tenant-scoped delivery log listing newest-first',
+        },
+        {
+          name: 'ix_notification_deliveries_event_created',
+          key: { event: 1, createdAt: -1 },
+          purpose: 'Delivery health / failure rate per event',
+        },
+        {
+          name: 'ix_notification_deliveries_created',
+          key: { createdAt: -1 },
+          purpose: 'Phase 6 fleet-wide notification health window scans newest-first',
+        },
+      ],
+    },
+    {
+      name: 'ride_recurring_schedules',
+      domain: 'rides',
+      tenantScoped: true,
+      retention: 'Recurring ride schedule config retained while active + 2 years audit; materialized rides follow ride retention.',
+      indexes: [
+        { name: 'ux_ride_recurring_schedules_schedule_id', key: { scheduleId: 1 }, unique: true, purpose: 'Recurring schedule lookup / idempotent create' },
+        {
+          name: 'ix_ride_recurring_schedules_company_customer_created',
+          key: { companyId: 1, customerId: 1, createdAt: -1 },
+          purpose: 'Customer recurring schedules listing',
+        },
+        { name: 'ix_ride_recurring_schedules_active_next', key: { active: 1, nextOccurrenceAt: 1 }, purpose: 'Due repeat-schedule materialization ticker scan' },
+      ],
+    },
+    {
+      name: 'sms_fallback_logs',
+      domain: 'rides',
+      tenantScoped: true,
+      retention:
+        'SMS/WhatsApp fallback audit retained 2 years for policy/budget audit; only phone hashes/metadata, never raw phone numbers.',
+      indexes: [
+        { name: 'ux_sms_fallback_logs_dedupe_key', key: { dedupeKey: 1 }, unique: true, purpose: 'Idempotent SMS fallback log per event/attempt' },
+        { name: 'ix_sms_fallback_logs_subject_date', key: { subjectType: 1, subjectId: 1, istDate: 1 }, purpose: 'Daily per-user SMS cap guard' },
+        { name: 'ix_sms_fallback_logs_company_month', key: { companyId: 1, istMonthKey: 1 }, purpose: 'Monthly SMS budget aggregation per tenant' },
       ],
     },
     {

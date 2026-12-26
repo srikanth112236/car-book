@@ -38,6 +38,8 @@ import {
   type RiderPayoutAdapterItem,
 } from './rider-payout.adapter';
 import { RiderPayout, RiderPayoutDocument } from './schemas/rider-payout.schema';
+import { CaptainKycService } from '../../captain-kyc/captain-kyc.service';
+import { extractKycErrorCode } from '../../captain-kyc/captain-kyc.rules';
 
 function plain(value: any): any {
   if (!value) return value;
@@ -96,6 +98,7 @@ export class RiderPayoutService {
     private readonly ledger: RiderLedgerService,
     @Optional() private readonly audit?: AuditLogService,
     @Optional() private readonly deliveryMetrics?: DeliveryMetricsService,
+    @Optional() private readonly captainKyc?: CaptainKycService,
   ) {}
 
   private companyId(user: AuthUser): string {
@@ -305,7 +308,7 @@ export class RiderPayoutService {
     if (notes && notes.length > 500) throw new BadRequestException('notes must be at most 500 characters');
     const now = options.now instanceof Date ? options.now : new Date();
 
-    const candidates: Array<{
+    let candidates: Array<{
       riderId: string;
       rider: any;
       amount: number;
@@ -337,6 +340,34 @@ export class RiderPayoutService {
         code: 'NO_PAYOUT_DUE',
         message: 'No payable balance for the selected riders in this period',
       });
+    }
+    if (this.captainKyc) {
+      const eligible: typeof candidates = [];
+      const blockedByKyc: Array<{ riderId: string; code: string }> = [];
+      for (const candidate of candidates) {
+        try {
+          await this.captainKyc.ensureBankVerifiedForPayout(candidate.riderId, companyId, {
+            now,
+            env: options.env ?? process.env,
+          });
+          eligible.push(candidate);
+        } catch (error: any) {
+          blockedByKyc.push({
+            riderId: candidate.riderId,
+            code: extractKycErrorCode(error, 'KYC_INCOMPLETE'),
+          });
+        }
+      }
+      if (eligible.length === 0) {
+        const first = blockedByKyc[0];
+        throw new ForbiddenException({
+          code: first?.code || 'KYC_INCOMPLETE',
+          reasonCode: first?.code || 'KYC_INCOMPLETE',
+          message: 'Payout blocked: pilot KYC/bank verification is incomplete',
+          blockedRiderIds: blockedByKyc.map((entry) => entry.riderId),
+        });
+      }
+      candidates = eligible;
     }
 
     const payoutId = `rpay_${Date.now().toString(36)}_${randomBytes(4).toString('hex')}`;

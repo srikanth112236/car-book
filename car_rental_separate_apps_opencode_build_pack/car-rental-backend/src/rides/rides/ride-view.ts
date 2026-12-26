@@ -12,6 +12,7 @@ import {
   buildRideFareLineItems,
   buildRideWaitingMeter,
 } from '../pricing/ride-trip-charges.rules';
+import { buildKwiqdoFareBreakdown } from '../pricing/ride-fare-breakdown.rules';
 
 const FARE_MONEY_FIELDS = [
   'baseFarePaise',
@@ -98,6 +99,7 @@ function driverFromAssignment(assignment: any, ride: any): Record<string, any> |
     ...(rider.vehicleModel ? { vehicleModel: String(rider.vehicleModel) } : {}),
     ...(Number.isFinite(Number(rider.rating)) ? { rating: Number(rider.rating) } : {}),
     ...(rider.photoUrl ? { photoUrl: String(rider.photoUrl) } : {}),
+    identityVerified: rider.identityVerified === true,
   };
 }
 
@@ -193,20 +195,143 @@ export function toRideDto(rawRide: any, options: { now?: Date } = {}): Record<st
     ...(ride.quoteId ? { quoteId: String(ride.quoteId) } : {}),
     ...(pickup ? { pickup } : {}),
     ...(drop ? { drop } : {}),
+    ...(Array.isArray(ride.stops) && ride.stops.length
+      ? {
+          stops: ride.stops.map((s: any) => ({ ...s })),
+          currentStopIndex: Math.max(0, Math.trunc(Number(ride.currentStopIndex) || 0)),
+          stopEvents: Array.isArray(ride.stopEvents) ? ride.stopEvents.map((e: any) => ({ ...e })) : [],
+        }
+      : {}),
+    ...(ride.scheduledAt
+      ? {
+          scheduledAt: new Date(String(ride.scheduledAt)).toISOString(),
+          ...(ride.scheduling && typeof ride.scheduling === 'object'
+            ? { scheduling: { ...ride.scheduling } }
+            : {}),
+        }
+      : {}),
+    ...(ride.rideType === 'rental'
+      ? {
+          rideType: 'rental',
+          ...(ride.rentalPackageCode ? { rentalPackageCode: String(ride.rentalPackageCode) } : {}),
+          ...(ride.rentalSnapshot && typeof ride.rentalSnapshot === 'object'
+            ? { rentalSnapshot: { ...ride.rentalSnapshot } }
+            : {}),
+          ...(ride.handoverMode ? { handoverMode: String(ride.handoverMode) } : {}),
+          ...(ride.odometer && typeof ride.odometer === 'object'
+            ? { odometer: { ...ride.odometer } }
+            : {}),
+          ...(ride.rentalTimer && typeof ride.rentalTimer === 'object'
+            ? { rentalTimer: { ...ride.rentalTimer } }
+            : {}),
+        }
+      : {}),
     fare: normalizeFare(ride.fareSnapshot),
+    ...(ride.fareBreakdown && typeof ride.fareBreakdown === 'object'
+      ? {
+          fareBreakdown: {
+            ...ride.fareBreakdown,
+            ...(ride.fareBreakdown.split === undefined &&
+            ride.splitSnapshot &&
+            typeof ride.splitSnapshot === 'object'
+              ? { split: { ...ride.splitSnapshot } }
+              : {}),
+          },
+        }
+      : Object.keys(fareSnapshot).length
+        ? {
+            fareBreakdown: buildKwiqdoFareBreakdown({
+              fare: fareSnapshot,
+              vehicleClass: ride.vehicleClass,
+              distanceKm: ride.distanceKm,
+              durationMin: ride.durationMin,
+              applied: ride.appliedSnapshot,
+              rateCard: ride.rateCardSnapshot,
+              passActive: ride.passActive === true || ride.passApplied === true,
+              platformFeeWaived: ride.platformFeeWaived === true,
+              discountAppliedPaise: ride.discountAppliedPaise,
+              discountRuleLabel: ride.discountRuleLabel,
+              discountMonthlyCapPaise: ride.discountMonthlyCapPaise,
+              discountMonthlyUsedPaise: ride.discountMonthlyUsedPaise,
+              discountMonthlyRemainingPaise: ride.discountMonthlyRemainingPaise,
+              paymentMode: ride.paymentMode,
+              totalChargePaise: fareSnapshot.totalChargePaise,
+            }),
+          }
+        : {}),
     lineItems,
     ...(waiting ? { waiting } : {}),
     ...(pickupCompensation ? { pickupCompensation } : {}),
     ...(fareFinalization ? { fareFinalization } : {}),
     ...(() => {
       const lockedFarePaise = resolveRideLockedFareDisplayPaise(ride);
+      const cashbackAppliedPaise = Math.max(
+        0,
+        Math.trunc(Number(ride.cashbackAppliedPaise) || 0),
+      );
+      const discountAppliedPaise = Math.max(
+        0,
+        Math.trunc(Number(ride.discountAppliedPaise) || 0),
+      );
       return {
         ...(lockedFarePaise !== undefined ? { lockedFarePaise } : {}),
+        ...(lockedFarePaise !== undefined
+          ? { fareBeforeDiscountPaise: lockedFarePaise }
+          : {}),
+        ...(lockedFarePaise !== undefined
+          ? {
+              totalPayablePaise: Math.max(
+                0,
+                lockedFarePaise - cashbackAppliedPaise - discountAppliedPaise,
+              ),
+            }
+          : {}),
+        ...(cashbackAppliedPaise > 0 ? { cashbackAppliedPaise } : {}),
+        ...(discountAppliedPaise > 0 ? { discountAppliedPaise } : {}),
+        ...(ride.discountRuleLabel ? { discountRuleLabel: String(ride.discountRuleLabel) } : {}),
+        ...(ride.discountMonthlyCapPaise !== undefined
+          ? { discountMonthlyCapPaise: Number(ride.discountMonthlyCapPaise) }
+          : {}),
+        ...(ride.discountMonthlyUsedPaise !== undefined
+          ? { discountMonthlyUsedPaise: Number(ride.discountMonthlyUsedPaise) }
+          : {}),
+        ...(ride.discountMonthlyRemainingPaise !== undefined
+          ? { discountMonthlyRemainingPaise: Number(ride.discountMonthlyRemainingPaise) }
+          : {}),
+        ...(Array.isArray(ride.savingsLines) && ride.savingsLines.length
+          ? { savingsLines: ride.savingsLines.map((line: any) => ({ ...line })) }
+          : {}),
+        ...(typeof ride.passActive === 'boolean' ? { passActive: ride.passActive } : {}),
         personalQrWarning: RIDE_PERSONAL_QR_WARNING,
       };
     })(),
+    ...(ride.combinedId ||
+    (ride.combined && typeof ride.combined === 'object' && Object.keys(ride.combined).length)
+      ? {
+          combined: {
+            ...(ride.combined && typeof ride.combined === 'object' ? ride.combined : {}),
+            ...(ride.combinedId ? { combinedId: String(ride.combinedId) } : {}),
+          },
+        }
+      : {}),
     ...(ride.paymentMode ? { paymentMode: String(ride.paymentMode) } : {}),
     ...(ride.paymentStatus ? { paymentStatus: String(ride.paymentStatus) } : {}),
+    ...(ride.bookingPaymentMode
+      ? { bookingPaymentMode: String(ride.bookingPaymentMode) }
+      : {}),
+    ...((ride.splitSnapshot && typeof ride.splitSnapshot === 'object') ||
+    (ride.fareBreakdown && typeof ride.fareBreakdown === 'object' && ride.fareBreakdown.split)
+      ? {
+          split: {
+            ...((ride.splitSnapshot && typeof ride.splitSnapshot === 'object'
+              ? ride.splitSnapshot
+              : ride.fareBreakdown.split) as Record<string, any>),
+          },
+        }
+      : {}),
+    ...(ride.payment?.splitId || ride.payment?.confirmedBySplit === true
+      ? { splitFare: true }
+      : {}),
     ...(ride.payment?.phase || ride.payment?.paymentStage
       ? { paymentStage: String(ride.payment.phase ?? ride.payment.paymentStage) }
       : ride.payment?.prepaid === true
@@ -230,6 +355,14 @@ export function toRideDto(rawRide: any, options: { now?: Date } = {}): Record<st
     ...(Number.isFinite(Number(ride.durationMin)) ? { durationMin: Number(ride.durationMin) } : {}),
     ...(Number.isFinite(Number(ride.dispatch?.etaMin)) ? { etaMin: Number(ride.dispatch.etaMin) } : {}),
     ...(ride.approximate !== undefined ? { approximate: ride.approximate === true } : {}),
+    ...(ride.poolEnabled === true ? { poolEnabled: true } : {}),
+    ...(ride.poolParentRideId ? { poolParentRideId: String(ride.poolParentRideId) } : {}),
+    ...(ride.poolConsent && typeof ride.poolConsent === 'object'
+      ? { poolConsent: { ...ride.poolConsent } }
+      : {}),
+    ...(Array.isArray(ride.poolCoRiders) && ride.poolCoRiders.length
+      ? { poolCoRiders: ride.poolCoRiders.map((c: any) => ({ ...c })) }
+      : {}),
   };
   const createdAt = iso(ride.createdAt);
   const assignedAt = iso(ride.assignedAt);
@@ -259,6 +392,18 @@ export function toRideOfferDto(rawOffer: any): Record<string, any> {
   const offer = plain(rawOffer) ?? {};
   const snapshot = offer.offerSnapshot && typeof offer.offerSnapshot === 'object' ? offer.offerSnapshot : {};
   const expiresAt = iso(offer.expiresAt) ?? new Date(0).toISOString();
+  const grossFareRaw = Number(snapshot.grossFarePaise ?? snapshot.fareSubtotalPaise);
+  const grossFarePaise = Number.isFinite(grossFareRaw) ? Math.max(0, Math.trunc(grossFareRaw)) : undefined;
+  const netEarningsRaw = Number(snapshot.netEarningsPaise);
+  const netEarningsPaise = Number.isFinite(netEarningsRaw)
+    ? Math.max(0, Math.trunc(netEarningsRaw))
+    : 0;
+  const commissionRaw = Number(
+    snapshot.commissionPaise ??
+      snapshot.slabPreview?.commissionPaise ??
+      (grossFarePaise !== undefined ? Math.max(0, grossFarePaise - netEarningsPaise) : NaN),
+  );
+  const commissionBpsRaw = Number(snapshot.commissionBps ?? snapshot.slabPreview?.rateBps);
   const dto: Record<string, any> = {
     offerId: String(offer.offerId ?? ''),
     rideId: String(offer.rideId ?? ''),
@@ -270,6 +415,9 @@ export function toRideOfferDto(rawOffer: any): Record<string, any> {
       ? { pickupDistanceKm: Number(snapshot.pickupDistanceKm) }
       : {}),
     ...(Number.isFinite(Number(snapshot.roadKm)) ? { roadKm: Number(snapshot.roadKm) } : {}),
+    ...(Number.isFinite(Number(snapshot.tripDistanceKm ?? snapshot.roadKm))
+      ? { tripDistanceKm: Number(snapshot.tripDistanceKm ?? snapshot.roadKm) }
+      : {}),
     ...(Number.isFinite(Number(snapshot.estimatedDurationMin))
       ? { estimatedDurationMin: Number(snapshot.estimatedDurationMin) }
       : {}),
@@ -277,16 +425,32 @@ export function toRideOfferDto(rawOffer: any): Record<string, any> {
     ...(Number.isFinite(Number(snapshot.fareSubtotalPaise))
       ? { fareSubtotalPaise: Number(snapshot.fareSubtotalPaise) }
       : {}),
+    ...(grossFarePaise !== undefined ? { grossFarePaise } : {}),
     ...(Number.isFinite(Number(snapshot.pickupCompensationPaise))
       ? { pickupCompensationPaise: Number(snapshot.pickupCompensationPaise) }
       : {}),
-    netEarningsPaise: Number.isFinite(Number(snapshot.netEarningsPaise))
-      ? Math.max(0, Math.trunc(Number(snapshot.netEarningsPaise)))
-      : 0,
+    ...(Number.isFinite(commissionBpsRaw)
+      ? { commissionBps: Math.max(0, Math.trunc(commissionBpsRaw)) }
+      : {}),
+    ...(Number.isFinite(commissionRaw)
+      ? { commissionPaise: Math.max(0, Math.trunc(commissionRaw)) }
+      : {}),
+    netEarningsPaise,
     ...(snapshot.slabPreview && typeof snapshot.slabPreview === 'object'
       ? { slabPreview: snapshot.slabPreview }
       : {}),
     approximate: snapshot.approximate === true,
+    ...(snapshot.rideType === 'rental'
+      ? {
+          rideType: 'rental',
+          ...(snapshot.rentalSnapshot && typeof snapshot.rentalSnapshot === 'object'
+            ? { rentalSnapshot: { ...snapshot.rentalSnapshot } }
+            : {}),
+        }
+      : {}),
+    ...(snapshot.combined && typeof snapshot.combined === 'object'
+      ? { combined: { ...snapshot.combined } }
+      : {}),
   };
   return dto;
 }

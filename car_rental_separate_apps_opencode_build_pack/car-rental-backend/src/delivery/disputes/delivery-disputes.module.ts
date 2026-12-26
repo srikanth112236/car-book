@@ -6,6 +6,7 @@ import { DeliveryIdempotencyModule } from '../idempotency/delivery-idempotency.m
 import { DeliveryJobsModule } from '../jobs/delivery-jobs.module';
 import { DeliveryJob, DeliveryJobSchema } from '../jobs/schemas/delivery-job.schema';
 import { DeliveryNotificationsModule } from '../notifications/delivery-notifications.module';
+import { DeliveryRealtimeModule } from '../realtime/delivery-realtime.module';
 import { RiderBearerGuard } from '../riders/rider-bearer.guard';
 import {
   DeliveryDisputeAdminController,
@@ -27,6 +28,7 @@ import { DeliveryDispute, DeliveryDisputeSchema } from './schemas/delivery-dispu
     DeliveryJobsModule,
     DeliveryRiderFinanceModule,
     DeliveryNotificationsModule,
+    DeliveryRealtimeModule,
     UploadsModule,
     MongooseModule.forFeature([
       { name: DeliveryDispute.name, schema: DeliveryDisputeSchema },

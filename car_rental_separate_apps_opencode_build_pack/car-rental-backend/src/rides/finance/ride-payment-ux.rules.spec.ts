@@ -276,6 +276,9 @@ describe('ride payment UX guardrails (Phase 4.5)', () => {
       amountPaidPaise: 7400,
       amountDuePaise: 0,
       lockedFarePaise: 7400,
+      fareBeforeDiscountPaise: 7400,
+      totalPayablePaise: 7400,
+      platformFeePaise: 300,
       paidAt: NOW.toISOString(),
       paymentReference: 'pay_ref_1',
       paymentId: 'rp_1',
@@ -309,7 +312,7 @@ describe('ride payment UX guardrails (Phase 4.5)', () => {
     expect(() => buildRideReceipt({ companyId: 'comp_a', ride: {} })).toThrow(BadRequestException);
   });
 
-  it('builds deterministic WheelHouse Pass receipts without marking payment paid on its own', () => {
+  it('builds deterministic Kwiqdo Pass receipts without marking payment paid on its own', () => {
     const receipt = buildRidePassReceipt({
       companyId: 'comp_a',
       customerId: 'cust_1',

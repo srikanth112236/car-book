@@ -56,7 +56,7 @@ export function FleetPage() {
           'Digital photos and odometer at pickup',
         ]}
         image="https://images.unsplash.com/photo-1486262715619-67b85e0b08d3?auto=format&fit=crop&w=1100&q=85"
-        imageAlt="A WheelHouse car being inspected before handover"
+        imageAlt="A Kwiqdo car being inspected before handover"
         badge="Inspected, not just cleaned"
         ctaTo="/about"
         ctaLabel="Our operating standard"

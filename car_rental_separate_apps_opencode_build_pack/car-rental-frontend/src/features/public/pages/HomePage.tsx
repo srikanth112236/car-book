@@ -303,7 +303,7 @@ function PartnerSection() {
           <div className="pub-partner-visual">
             <Parallax speed={0.14}>
               <div className="pub-partner-photo">
-                <img src={PARTNER_IMAGE} alt="A WheelHouse car on a city road" loading="lazy" />
+                <img src={PARTNER_IMAGE} alt="A Kwiqdo car on a city road" loading="lazy" />
               </div>
             </Parallax>
             <div className="pub-partner-card">
@@ -354,7 +354,7 @@ function PartnerSection() {
           </div>
           <div className="mt-8 flex flex-wrap gap-3">
             <Link to="/about" className="pub-btn pub-btn-primary">
-              Meet WheelHouse
+              Meet Kwiqdo
               <PubIcon name="arrow" size={16} />
             </Link>
             <Link to="/services" className="pub-btn pub-btn-ghost">
@@ -476,7 +476,7 @@ function PlatformSection() {
       <div className="pub-container grid gap-12 lg:grid-cols-[0.95fr_1.05fr] lg:items-center">
         <div>
           <SectionHeading
-            eyebrow="The WheelHouse platform"
+            eyebrow="The Kwiqdo platform"
             title={
               <>
                 We run our fleet

@@ -184,13 +184,13 @@ export class FinanceService {
       const bookingCoupon = String(booking.discountSnapshot?.code || '').trim().toUpperCase();
       const bookingCouponSource = String(booking.discountSnapshot?.source || '').trim();
       const couponCode = String((dto as any).couponCode || bookingCoupon || '').trim().toUpperCase();
-      // Phase 6.2: the WheelHouse Pass rental coupon is not a Discount row; its
+      // Phase 6.2: the Kwiqdo Pass rental coupon is not a Discount row; its
       // quota was consumed once at booking creation and its snapshot is the
       // authority. Reject any payment-side attempt to apply it retroactively.
       const bookingHasPassCoupon =
         bookingCoupon === RIDE_PASS_RENTAL_COUPON_CODE && bookingCouponSource === 'wheelhouse_pass';
       if (couponCode === RIDE_PASS_RENTAL_COUPON_CODE && !bookingHasPassCoupon) {
-        throw new BadRequestException('WheelHouse Pass rental coupon is not applied to this booking');
+        throw new BadRequestException('Kwiqdo Pass rental coupon is not applied to this booking');
       }
       if (couponCode && !bookingHasPassCoupon) {
         const couponBase = Number(booking.discountSnapshot?.subtotal ?? total);
@@ -1884,7 +1884,7 @@ export class FinanceService {
       if (!this.passEntitlements || !customerId) {
         return {
           eligible: false,
-          reason: 'WheelHouse Pass rental coupon requires a signed-in customer with an active pass',
+          reason: 'Kwiqdo Pass rental coupon requires a signed-in customer with an active pass',
           discount: 0,
           total: amount,
         };
@@ -1901,7 +1901,7 @@ export class FinanceService {
       if (!evaluation || !evaluation.allowed) {
         return {
           eligible: false,
-          reason: `WheelHouse Pass rental coupon is not eligible (${evaluation?.reasonCode || 'PASS_COUPON_NOT_ELIGIBLE'})`,
+          reason: `Kwiqdo Pass rental coupon is not eligible (${evaluation?.reasonCode || 'PASS_COUPON_NOT_ELIGIBLE'})`,
           discount: 0,
           total: amount,
         };

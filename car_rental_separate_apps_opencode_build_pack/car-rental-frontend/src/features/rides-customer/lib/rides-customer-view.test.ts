@@ -16,6 +16,7 @@ import {
   clearStoredPickupOtp,
   describeCancellationPolicy,
   describeRouteApproximation,
+  effectiveDiscountPaise,
   formatPaise,
   formatQuoteEtaLabel,
   formatRideEtaLabel,
@@ -29,6 +30,7 @@ import {
   paymentModeReasonLabel,
   pickupOtpVisible,
   quoteClassErrorMessage,
+  quotePayableTotalPaise,
   quotePaymentModeOptions,
   quoteSecondsRemaining,
   readStoredPickupOtp,
@@ -195,6 +197,46 @@ describe('customer ride view helpers (Phase 7.1)', () => {
     } as unknown as RideReceipt;
     expect(receiptFareLines(receipt).some((line) => line.key === 'total')).toBe(true);
     expect(receiptFareLines(null)).toEqual([]);
+  });
+
+  it('shows v3 instant discount line and net payable from server fields', () => {
+    const discountedQuote = quota({
+      discountAppliedPaise: 750,
+      discountRuleLabel: '5% off on rides 1, 3, 5 (up to ₹30/ride, ₹199/month)',
+      savingsLines: [
+        {
+          code: 'RIDE_DISCOUNT',
+          label: 'Ride discount — 5% off on rides 1, 3, 5',
+          amountPaise: 750,
+        },
+      ],
+      payableTotalPaise: 9000,
+    });
+    expect(effectiveDiscountPaise(discountedQuote)).toBe(750);
+    expect(quotePayableTotalPaise(discountedQuote)).toBe(9000);
+    expect(quotePayableTotalPaise(quota())).toBe(9750);
+    expect(effectiveDiscountPaise({ cashbackAppliedPaise: 500 })).toBe(500);
+    expect(effectiveDiscountPaise({ discountAppliedPaise: 750, cashbackAppliedPaise: 500 })).toBe(750);
+
+    const lines = buildFareLines(discountedQuote.fare, discountedQuote);
+    const discountLine = lines.find((line) => line.key === 'ride_discount');
+    expect(discountLine).toMatchObject({
+      label: 'Ride discount — 5% off on rides 1, 3, 5',
+      amountPaise: -750,
+    });
+    expect(lines.find((line) => line.key === 'total')).toMatchObject({
+      label: 'Total payable after discount',
+      amountPaise: 9000,
+    });
+
+    const receipt = {
+      fareBreakdown: discountedQuote.fare,
+      discountAppliedPaise: 750,
+      savingsLines: discountedQuote.savingsLines,
+    } as unknown as RideReceipt;
+    const receiptLines = receiptFareLines(receipt);
+    expect(receiptLines.some((line) => line.key === 'ride_discount' && line.amountPaise === -750)).toBe(true);
+    expect(receiptLines.find((line) => line.key === 'total')?.amountPaise).toBe(9000);
   });
 
   it('describes cancellation policy snapshots in honest server terms', () => {

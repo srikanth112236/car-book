@@ -20,10 +20,10 @@ if (asJson) {
   console.log(JSON.stringify(result, null, 2));
 } else {
   console.log(`Delivery providers [${result.production ? 'production' : 'non-production'}]`);
-  console.log('key       env var                     selected      mode         ready  missing');
+    console.log('key          env var                       selected      mode         ready  missing');
   for (const status of result.statuses) {
     console.log(
-      `${status.key.padEnd(9)} ${status.envVar.padEnd(28)} ${status.selected.padEnd(13)} ${status.mode.padEnd(12)} ${String(status.ready).padEnd(6)} ${status.missingEnv.join(', ') || '-'}`,
+      `${status.key.padEnd(12)} ${status.envVar.padEnd(30)} ${status.selected.padEnd(13)} ${status.mode.padEnd(12)} ${String(status.ready).padEnd(6)} ${status.missingEnv.join(', ') || '-'}`,
     );
   }
   console.log('');

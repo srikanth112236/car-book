@@ -131,5 +131,6 @@ Added to `.env.example` / `ENV-CHECKLIST.md`:
 
 - Pixel-burned watermark into image bytes is not performed; watermark is stored as deterministic metadata + hash chain (sufficient for audit/hash verification and keeps original evidence bytes intact).
 - Public/customer `POST /public/marketplace/delivery/bookings/{id}/proof/verify` remains unimplemented in this chunk (customer proof upload/verify UI and handover public flow are later scope).
+  - **Update (Chunk 6.8):** implemented as a non-consuming customer handover OTP check (`HandoverOtpService.verifyWithoutConsume`, tracking-token scoped) plus public cancel/rate actions; see `docs/delivery/PUBLIC-CUSTOMER-ACTIONS.md`. It does not capture proof media or change job status; the rider handover flow remains authoritative.
 - Rider PWA upload UI wiring (capture/compression/upload of proof media) is not added in this backend-focused chunk; the API contract and types are ready in `delivery-api-types.ts`.
 - Dispute evidence upload/linking and 360 inspection/e-sign reuse this pipeline in Chunks 6.3/6.7.

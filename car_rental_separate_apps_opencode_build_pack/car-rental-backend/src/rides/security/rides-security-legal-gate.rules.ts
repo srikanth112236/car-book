@@ -989,8 +989,12 @@ export interface RideStateAvsAggregatorInput {
 }
 
 const RIDE_CLASS_PERMIT_KEY: Record<string, string> = {
+  SCOOTY: 'bikeTaxi',
+  BIKE_LITE: 'bikeTaxi',
   BIKE: 'bikeTaxi',
+  E_AUTO: 'auto',
   AUTO: 'auto',
+  CAB_ECONOMY: 'cab',
   CAB_MINI: 'cab',
   CAB_PRIME: 'cab',
   CAB_SUV: 'cab',

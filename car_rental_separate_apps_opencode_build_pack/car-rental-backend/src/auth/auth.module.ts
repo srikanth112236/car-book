@@ -8,20 +8,25 @@ import { WorkspaceMembership, WorkspaceMembershipSchema } from './schemas/worksp
 import { UsersModule } from '../users/users.module';
 import { RolesModule } from '../roles/roles.module';
 import { SuperadminModule } from '../superadmin/superadmin.module';
+import { NotificationsModule } from '../notifications/notifications.module';
+import { CounterService } from '../common/utils/counter.service';
+import { CustomerAuthController } from './customer-auth.controller';
+import { CustomerAuthService } from './customer-auth.service';
 
 @Module({
   imports: [
     UsersModule,
     RolesModule,
     SuperadminModule,
+    NotificationsModule,
     JwtModule.register({}),
     MongooseModule.forFeature([
       { name: LoginAudit.name, schema: LoginAuditSchema },
       { name: WorkspaceMembership.name, schema: WorkspaceMembershipSchema },
     ]),
   ],
-  providers: [AuthService],
-  controllers: [AuthController],
-  exports: [AuthService],
+  providers: [AuthService, CustomerAuthService, CounterService],
+  controllers: [AuthController, CustomerAuthController],
+  exports: [AuthService, CustomerAuthService],
 })
 export class AuthModule {}

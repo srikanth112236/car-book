@@ -296,8 +296,8 @@ describe('company dynamic UPI QR provider + service (Phase 4.2)', () => {
     const bound = validateRideUpiQrPayloadBinding({
       rideId: 'rd_1',
       amountPaise: 7400,
-      upiUri: 'upi://pay?pa=wheelhouse@upi&pn=WheelHouse&am=74.00&cu=INR&tr=rd_1',
-      qrPayload: 'upi://pay?pa=wheelhouse@upi&pn=WheelHouse&am=74.00&cu=INR&tr=rd_1',
+      upiUri: 'upi://pay?pa=wheelhouse@upi&pn=Kwiqdo&am=74.00&cu=INR&tr=rd_1',
+      qrPayload: 'upi://pay?pa=wheelhouse@upi&pn=Kwiqdo&am=74.00&cu=INR&tr=rd_1',
     });
     expect(bound).toEqual({ ok: true });
     expect(
@@ -382,7 +382,7 @@ describe('company dynamic UPI QR provider + service (Phase 4.2)', () => {
         return { ok: true, status: 200, text: async () => JSON.stringify({ expired: true }) };
       }
       const body = JSON.parse(init.body);
-      const upiUri = `upi://pay?pa=wheelhouse@upi&pn=WheelHouse&am=${(body.amountPaise / 100).toFixed(2)}&cu=INR&tr=${body.rideId}`;
+      const upiUri = `upi://pay?pa=wheelhouse@upi&pn=Kwiqdo&am=${(body.amountPaise / 100).toFixed(2)}&cu=INR&tr=${body.rideId}`;
       return {
         ok: true,
         status: 200,
@@ -725,7 +725,7 @@ describe('company dynamic UPI QR provider + service (Phase 4.2)', () => {
 
     const liveFetch = jest.fn(async (_url: string, init: any) => {
       const body = JSON.parse(init.body);
-      const upiUri = `upi://pay?pa=wheelhouse@upi&pn=WheelHouse&am=${(body.amountPaise / 100).toFixed(2)}&cu=INR&tr=${body.rideId}`;
+      const upiUri = `upi://pay?pa=wheelhouse@upi&pn=Kwiqdo&am=${(body.amountPaise / 100).toFixed(2)}&cu=INR&tr=${body.rideId}`;
       return {
         ok: true,
         status: 200,

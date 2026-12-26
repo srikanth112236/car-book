@@ -108,6 +108,8 @@ describe('RideFinanceSummaryService + reconciliation (Phase 3.6)', () => {
       payablePaise: 0,
       duesPaise: 0,
       todayEarningsPaise: 0,
+      todayNetEarningsPaise: 0,
+      todayGrossFarePaise: 0,
       todayRideCount: 0,
       todayCommissionPaise: 0,
       slabNumber: 1,
@@ -212,6 +214,8 @@ describe('RideFinanceSummaryService + reconciliation (Phase 3.6)', () => {
       payablePaise: 12070,
       duesPaise: 0,
       todayEarningsPaise: 12070,
+      todayNetEarningsPaise: 12070,
+      todayGrossFarePaise: 14200,
       todayRideCount: 2,
       todayCommissionPaise: 2130,
       slabNumber: 1,
@@ -224,7 +228,7 @@ describe('RideFinanceSummaryService + reconciliation (Phase 3.6)', () => {
     });
     expect(summary.onlinePolicy).toMatchObject({ enforced: true });
 
-    // Slab boundaries: completed 10 -> next ride slab 2 (12%, 10 remaining); 20 -> slab 3 (10%, 0 remaining).
+    // Slab boundaries: completed 10 -> next ride slab 2 (12%, 5 remaining); 20 -> slab 3 (10%, 0 remaining).
     await h.counters.model.updateOne(
       { companyId: 'comp_a', riderId: 'rider_1', istDayKey: '2026-12-20' },
       { $set: { completedRides: 10 } },
@@ -232,7 +236,7 @@ describe('RideFinanceSummaryService + reconciliation (Phase 3.6)', () => {
     expect(await h.summary.getFinanceSummary(RIDER, { now: NOW })).toMatchObject({
       slabNumber: 2,
       rateBps: 1200,
-      nextSlabRidesRemaining: 10,
+      nextSlabRidesRemaining: 5,
     });
     await h.counters.model.updateOne(
       { companyId: 'comp_a', riderId: 'rider_1', istDayKey: '2026-12-20' },
@@ -301,7 +305,7 @@ describe('RideFinanceSummaryService + reconciliation (Phase 3.6)', () => {
       paymentPolicyLabel: 'ONLINE_ONLY',
       slabNumber: 2,
       rateBps: 1200,
-      nextSlabRidesRemaining: 10,
+      nextSlabRidesRemaining: 5,
     });
   });
 

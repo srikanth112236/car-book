@@ -4,6 +4,7 @@ import {
   DELIVERY_GEOCODING_PROVIDER,
   DELIVERY_KYC_PROVIDER,
   DELIVERY_MAP_PROVIDER,
+  DELIVERY_MASKED_CALL_PROVIDER,
   DELIVERY_OTP_PROVIDER,
   DELIVERY_PAYMENT_PROVIDER,
   DELIVERY_PUSH_PROVIDER,
@@ -52,6 +53,11 @@ import {
       useFactory: (svc: DeliveryProvidersService) => svc.geocoding,
       inject: [DeliveryProvidersService],
     },
+    {
+      provide: DELIVERY_MASKED_CALL_PROVIDER,
+      useFactory: (svc: DeliveryProvidersService) => svc.maskedCall,
+      inject: [DeliveryProvidersService],
+    },
   ],
   exports: [
     DeliveryProvidersService,
@@ -62,6 +68,7 @@ import {
     DELIVERY_KYC_PROVIDER,
     DELIVERY_MAP_PROVIDER,
     DELIVERY_GEOCODING_PROVIDER,
+    DELIVERY_MASKED_CALL_PROVIDER,
   ],
 })
 export class DeliveryProvidersModule {}

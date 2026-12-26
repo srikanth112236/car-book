@@ -136,6 +136,12 @@ export interface VerifyHandoverOtpResult {
   verifiedAt: Date;
 }
 
+export interface PreverifyHandoverOtpResult {
+  verified: true;
+  consumed: false;
+  verifiedAt: Date;
+}
+
 /**
  * Handover OTP service (Chunk 6.1): pickup/drop OTP lifecycle on top of the
  * Chunk 5.8 hashed fields.
@@ -458,6 +464,130 @@ export class HandoverOtpService {
       after: { stage, jobId, consumedAt: now.toISOString() },
     });
     return { verified: true, consumed: true, verifiedAt: now };
+  }
+
+  /**
+   * Non-consuming handover OTP check for public customer proof verification
+   * (Chunk 6.8): applies the same TTL/attempt-lockout rules and audits, but
+   * never clears/consumes the hash so the authoritative rider handover flow
+   * still consumes it exactly once. Successful check does not reset attempts.
+   */
+  async verifyWithoutConsume(input: VerifyHandoverOtpInput): Promise<PreverifyHandoverOtpResult> {
+    const companyId = cleanId(input?.companyId, 'companyId');
+    const jobId = cleanId(input?.jobId, 'jobId');
+    const stage = String(input?.stage ?? '') as DeliveryJobOtpStage;
+    if (stage !== 'pickup' && stage !== 'drop') {
+      throw new BadRequestException("stage must be 'pickup' or 'drop'");
+    }
+    const otp = validateDeliveryJobOtpCode(input?.otp);
+    const now = input.now instanceof Date && Number.isFinite(input.now.getTime()) ? input.now : new Date();
+    const env = input.env ?? process.env;
+    const fields = stageFields(stage);
+    const job = await this.loadJob(companyId, jobId);
+
+    if (job[fields.consumedField]) {
+      throw new ConflictException({
+        code: `${fields.prefix}_OTP_ALREADY_USED`,
+        message: `${fields.label} OTP has already been used`,
+        jobId,
+        stage,
+      });
+    }
+    const stops = Array.isArray(job.stops) ? job.stops : [];
+    const stop = stops.find((entry: any) => String(entry?.type) === stage);
+    const storedHash = String(job[fields.hashField] ?? stop?.otpHash ?? '').trim();
+    if (!storedHash) {
+      throw new ConflictException({
+        code: `${fields.prefix}_OTP_NOT_ISSUED`,
+        message: `${fields.label} OTP is not available for this job; contact support`,
+        jobId,
+        stage,
+      });
+    }
+    const expiresAt = asDate(job[fields.expiresField]);
+    if (expiresAt && expiresAt.getTime() <= now.getTime()) {
+      throw new BadRequestException({
+        code: `${fields.prefix}_OTP_EXPIRED`,
+        message: `${fields.label} OTP has expired; request a resend or contact support`,
+        jobId,
+        stage,
+        expiresAt: expiresAt.toISOString(),
+      });
+    }
+    const maxAttempts = resolveDeliveryJobOtpMaxAttempts(env);
+    const priorAttempts = Number(job[fields.attemptsField] ?? 0) || 0;
+    if (priorAttempts >= maxAttempts) {
+      throw new HttpException(
+        {
+          code: `${fields.prefix}_OTP_ATTEMPTS_EXCEEDED`,
+          message: 'Too many invalid OTP attempts; request a resend or contact support',
+          statusCode: 429,
+          jobId,
+          stage,
+          maxAttempts,
+        },
+        429,
+      );
+    }
+    const matches = verifyDeliveryJobOtpHash(
+      { companyId, jobId, stage, otp },
+      storedHash,
+      env,
+    );
+    if (!matches) {
+      const nextAttempts = priorAttempts + 1;
+      try {
+        await this.jobs.findOneAndUpdate(
+          {
+            companyId,
+            jobId,
+            [fields.consumedField]: { $exists: false },
+          },
+          { $set: { [fields.attemptsField]: nextAttempts } },
+          { new: true },
+        );
+      } catch {
+        /* attempt counter is best-effort; rejection below still applies */
+      }
+      await this.writeAudit({
+        companyId,
+        actorId: String(job.customerId ?? 'customer'),
+        action: 'delivery.proof.otp_failed',
+        entity: 'delivery.job',
+        entityId: jobId,
+        after: { stage, attempts: nextAttempts, maxAttempts, source: 'customer_public_check' },
+      });
+      if (nextAttempts >= maxAttempts) {
+        throw new HttpException(
+          {
+            code: `${fields.prefix}_OTP_ATTEMPTS_EXCEEDED`,
+            message: 'Too many invalid OTP attempts; request a resend or contact support',
+            statusCode: 429,
+            jobId,
+            stage,
+            maxAttempts,
+          },
+          429,
+        );
+      }
+      throw new UnauthorizedException({
+        code: `${fields.prefix}_OTP_INVALID`,
+        message: `Invalid ${fields.label.toLowerCase()} OTP`,
+        jobId,
+        stage,
+        remainingAttempts: maxAttempts - nextAttempts,
+      });
+    }
+
+    await this.writeAudit({
+      companyId,
+      actorId: String(job.customerId ?? 'customer'),
+      action: 'delivery.proof.otp_preverified',
+      entity: 'delivery.job',
+      entityId: jobId,
+      after: { stage, jobId, checkedAt: now.toISOString(), consumed: false },
+    });
+    return { verified: true, consumed: false, verifiedAt: now };
   }
 
   /**

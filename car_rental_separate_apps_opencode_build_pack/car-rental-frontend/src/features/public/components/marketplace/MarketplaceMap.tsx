@@ -3,6 +3,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { cityCoords } from './cityCoordinates';
 import { MapLoadingSkeleton } from './MarketplaceSkeletons';
+import { googleMapsDirectionsLink, googleMapsSearchLink, mapsProvider } from '../../lib/google-maps';
 
 export type MapCityGroup = {
   city: string;
@@ -67,6 +68,12 @@ export function MarketplaceMap({
   const citySummary = groups.length
     ? groups.map((g) => `${g.city} (${g.items.length} listing${g.items.length === 1 ? '' : 's'})`).join(', ')
     : 'No cities';
+  const googleMapsHref =
+    mapsProvider() === 'google'
+      ? hasRoute
+        ? googleMapsDirectionsLink(cityCoords(routeFrom), cityCoords(routeTo))
+        : googleMapsSearchLink(highlightCity || groups[0]?.city || 'India')
+      : null;
 
   useEffect(() => {
     const el = containerRef.current;
@@ -211,6 +218,17 @@ export function MarketplaceMap({
         >
           Fit all
         </button>
+      )}
+      {googleMapsHref && (
+        <a
+          data-testid="marketplace-google-maps-link"
+          href={googleMapsHref}
+          target="_blank"
+          rel="noreferrer"
+          className="mk-tap absolute right-3 top-12 z-[600] rounded-lg border border-[#cfe0d9] bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-[#0f5e4f] shadow-sm hover:bg-white"
+        >
+          Open in Google Maps
+        </a>
       )}
       {tileStatus === 'loading' && <MapLoadingSkeleton />}
       {tileStatus === 'ok' && (

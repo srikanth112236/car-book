@@ -6,7 +6,13 @@ import { OutboxService } from '../../common/outbox/outbox.service';
 import { AuditLogService } from '../../common/audit/audit-log.service';
 import { shouldRecordJobCompletionUsage } from '../riders/rider-fair-use.rules';
 import { DeliveryUsageService } from '../usage/delivery-usage.service';
+import { MilestoneOutboxService } from '../rewards/milestone-outbox.service';
+import {
+  MILESTONE_OUTBOX_TYPES,
+  deterministicOutboxEventId,
+} from '../rewards/milestone-engine.rules';
 import { RiderLedgerService } from '../finance/rider-ledger.service';
+import { RewardsRealtimePublisherService } from '../rewards/rewards-realtime-publisher.service';
 import { HandoverOtpService } from '../otp/handover-otp.service';
 import { DeliveryMetricsService } from '../observability/delivery-metrics.service';
 import { DELIVERY_VEHICLE_CLASSES, DELIVERY_JOB_STATUSES, type DeliveryJobStatus } from '../contracts/common.dto';
@@ -20,6 +26,8 @@ import { DeliveryJob, DeliveryJobDocument } from './schemas/delivery-job.schema'
 import { DeliveryStop, DeliveryStopDocument } from './schemas/delivery-stop.schema';
 import { DeliveryParcel, DeliveryParcelDocument } from './schemas/delivery-parcel.schema';
 import { DeliveryEvent, DeliveryEventDocument } from './schemas/delivery-event.schema';
+import { NotificationDispatchService } from '../../push/notification-dispatch.service';
+import { dispatchNotificationBestEffort } from '../../push/notification-dispatch.helper';
 import {
   DELIVERY_JOB_EVENTS,
   assertValidDeliveryTransition,
@@ -79,7 +87,7 @@ export interface TransitionDeliveryJobInput {
   leaseToken?: string;
   reason?: string;
   note?: string;
-  patch?: Partial<Record<'assignment' | 'arrival' | 'payment' | 'proofOfPickup' | 'proofOfDrop' | 'riskFlags' | 'schedule' | 'pricingSnapshot' | 'edgeCase' | 'dispatch', any>>;
+  patch?: Partial<Record<'assignment' | 'arrival' | 'payment' | 'proofOfPickup' | 'proofOfDrop' | 'riskFlags' | 'schedule' | 'pricingSnapshot' | 'edgeCase' | 'dispatch' | 'cancellation', any>>;
   payload?: Record<string, any>;
   correlationId?: string;
   now?: Date;
@@ -102,6 +110,7 @@ const PATCH_FIELDS = new Set([
   'pricingSnapshot',
   'edgeCase',
   'dispatch',
+  'cancellation',
 ]);
 
 function plain(value: any): any {
@@ -157,6 +166,9 @@ export class DeliveryJobStateMachineService {
     @Optional() private readonly riderLedger?: RiderLedgerService,
     @Optional() private readonly handoverOtp?: HandoverOtpService,
     @Optional() private readonly deliveryMetrics?: DeliveryMetricsService,
+    @Optional() private readonly milestoneOutbox?: MilestoneOutboxService,
+    @Optional() private readonly rewardsRealtime?: RewardsRealtimePublisherService,
+    @Optional() private readonly notifications?: NotificationDispatchService,
   ) {}
 
   /** Single seam for tests; production uses MongoDB transaction when supported. */
@@ -566,8 +578,12 @@ export class DeliveryJobStateMachineService {
         ...(input.note !== undefined ? { note: String(input.note) } : {}),
         ...(input.reason !== undefined ? { reason: String(input.reason) } : {}),
       };
+      const transitionPatch: Record<string, any> = { ...patch };
+      if (to === 'delivered' && transitionPatch.deliveredAt === undefined) {
+        transitionPatch.deliveredAt = now;
+      }
       const update = {
-        $set: { ...patch, status: to, updatedAt: now },
+        $set: { ...transitionPatch, status: to, updatedAt: now },
         $inc: { version: 1, eventSequence: 1 },
         $push: { timeline: timelineEntry },
       };
@@ -661,6 +677,76 @@ export class DeliveryJobStateMachineService {
           });
         }
       }
+      if (
+        this.milestoneOutbox &&
+        shouldRecordJobCompletionUsage(from, to) &&
+        eventDoc.companyId
+      ) {
+        const assignedRiderId =
+          updated.assignment?.riderId ?? current.assignment?.riderId ?? null;
+        if (assignedRiderId) {
+          const pricing =
+            updated.pricingSnapshot && typeof updated.pricingSnapshot === 'object'
+              ? updated.pricingSnapshot
+              : {};
+          const parcelValuePaise = Math.round(
+            (Number(pricing.total ?? pricing.subtotal ?? 0) || 0) * 100,
+          );
+          try {
+            await this.milestoneOutbox.appendEvent({
+              eventId: deterministicOutboxEventId({
+                type: MILESTONE_OUTBOX_TYPES.tripCompleted,
+                companyId: eventDoc.companyId,
+                subjectKey: `job:${jobId}`,
+              }),
+              companyId: eventDoc.companyId,
+              type: MILESTONE_OUTBOX_TYPES.tripCompleted,
+              payload: {
+                jobId,
+                ...(updated.jobNumber ? { jobNumber: String(updated.jobNumber) } : {}),
+                riderId: String(assignedRiderId),
+                ...(updated.customerId ? { customerId: String(updated.customerId) } : {}),
+                service: 'delivery',
+                completedAt: now.toISOString(),
+                parcelValuePaise,
+                totalChargePaise: parcelValuePaise,
+              },
+              now,
+              session,
+            });
+          } catch (error) {
+            // Inside a transaction, abort so the job/outbox stay atomic.
+            // Standalone writes are reconciled later from canonical collections.
+            if (session) throw error;
+          }
+        }
+      }
+      if (
+        this.rewardsRealtime &&
+        shouldRecordJobCompletionUsage(from, to) &&
+        eventDoc.companyId
+      ) {
+        const assignedRiderId =
+          updated.assignment?.riderId ?? current.assignment?.riderId ?? null;
+        if (assignedRiderId) {
+          try {
+            await this.rewardsRealtime.publishCaptain(
+              eventDoc.companyId,
+              String(assignedRiderId),
+              'milestone.progress',
+              {
+                source: 'delivery_job_completed',
+                jobId,
+                completedAt: now.toISOString(),
+                asOf: now.toISOString(),
+              },
+              now,
+            );
+          } catch {
+            /* realtime hints are best-effort */
+          }
+        }
+      }
       return { job: updated, event: createdEvent, before: current, companyId: eventDoc.companyId };
     };
     try {
@@ -689,6 +775,44 @@ export class DeliveryJobStateMachineService {
       }
     }
     this.deliveryMetrics?.inc('delivery_jobs_transitions_total', { to });
+    const updatedJob = plain(outcome.job) ?? outcome.job;
+    const eventByStatus: Record<string, string> = {
+      rider_assigned: 'delivery.rider_assigned',
+      picked_up: 'delivery.picked_up',
+      delivered: 'delivery.delivered',
+      rto_in_progress: 'delivery.rto_initiated',
+      failed: 'delivery.failed',
+    };
+    const deliveryEvent = eventByStatus[to];
+    const customerId = String(updatedJob?.customerId ?? '').trim();
+    if (deliveryEvent && customerId) {
+      const parcelId = String(
+        updatedJob?.parcelId ??
+          updatedJob?.parcel?.parcelId ??
+          updatedJob?.combined?.parcelId ??
+          jobId,
+      ).trim();
+      const dedupeSuffix =
+        to === 'rider_assigned'
+          ? 'rider_assigned'
+          : to === 'picked_up'
+            ? 'picked_up'
+            : to === 'delivered'
+              ? 'delivered'
+              : to === 'rto_in_progress'
+                ? 'rto_initiated'
+                : 'failed';
+      await dispatchNotificationBestEffort(this.notifications, {
+        companyId: String(outcome.companyId ?? updatedJob?.companyId ?? ''),
+        audience: 'customer',
+        principalId: customerId,
+        event: deliveryEvent,
+        data: { parcelId, jobId, status: to },
+        dedupeKey: `delivery:${parcelId}:${dedupeSuffix}`,
+        now,
+        env: process.env,
+      });
+    }
     return plain(outcome.job);
   }
 

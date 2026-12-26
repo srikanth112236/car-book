@@ -163,7 +163,10 @@ export function RewardsSummary({ balance, referralCode }: { balance: number; ref
         </div>
       )}
 
-      <div className="mt-3 text-right">
+      <div className="mt-3 flex items-center justify-between gap-2 text-right">
+        <Link to="/customer/savings" className="text-xs font-bold text-brand-700 hover:underline">
+          Savings &amp; Discounts
+        </Link>
         <Link to="/customer/rewards" className="text-xs font-bold text-brand-700 hover:underline">
           View Rewards Ledger →
         </Link>

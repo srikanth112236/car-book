@@ -1,4 +1,127 @@
-import type { DeliveryTrackingTimelineEntry } from '../types/delivery';
+import type {
+  DeliveryCancelReason,
+  DeliveryDisputeReason,
+  DeliveryDisputeSummary,
+  DeliveryTrackingTimelineEntry,
+} from '../types/delivery';
+
+export const DELIVERY_CANCEL_REASONS: Array<{ value: DeliveryCancelReason; label: string }> = [
+  { value: 'changed_plan', label: 'Changed my plan' },
+  { value: 'wrong_address', label: 'Wrong address' },
+  { value: 'no_longer_needed', label: 'No longer needed' },
+  { value: 'found_other', label: 'Found another option' },
+  { value: 'other', label: 'Other' },
+];
+
+export const DELIVERY_DISPUTE_REASONS: Array<{ value: DeliveryDisputeReason; label: string }> = [
+  { value: 'damaged', label: 'Damaged parcel' },
+  { value: 'missing_item', label: 'Missing item' },
+  { value: 'late_delivery', label: 'Late delivery' },
+  { value: 'wrong_delivery', label: 'Wrong delivery' },
+  { value: 'rider_behaviour', label: 'Rider behaviour' },
+  { value: 'fare_issue', label: 'Fare issue' },
+  { value: 'other', label: 'Other' },
+];
+
+export const DELIVERY_RATE_TAGS = ['On time', 'Careful', 'Polite', 'Great communication'] as const;
+
+export const DELIVERY_CANCELABLE_STATUSES = [
+  'booked',
+  'searching_rider',
+  'no_rider_found',
+  'rider_assigned',
+  'en_route_pickup',
+  'arrived_pickup',
+] as const;
+
+export const DELIVERY_DISPUTE_OPENABLE_STATUSES = [
+  'picked_up',
+  'in_transit',
+  'arrived_drop',
+  'delivered',
+  'rto_in_progress',
+  'rto_completed',
+] as const;
+
+export const DELIVERY_RATEABLE_STATUSES = ['delivered', 'closed'] as const;
+
+export function canCancelDelivery(status: string | null | undefined): boolean {
+  return (DELIVERY_CANCELABLE_STATUSES as readonly string[]).includes(String(status ?? '').trim());
+}
+
+export function canOpenDeliveryDispute(
+  status: string | null | undefined,
+  dispute?: DeliveryDisputeSummary | null,
+): boolean {
+  const active = String(dispute?.status ?? '').trim().toLowerCase();
+  if (active === 'open' || active === 'under_review') return false;
+  const normalized = String(status ?? '').trim();
+  if (normalized === 'disputed') return false;
+  return (DELIVERY_DISPUTE_OPENABLE_STATUSES as readonly string[]).includes(normalized);
+}
+
+export function canRateDelivery(
+  status: string | null | undefined,
+  rating?: number | null,
+): boolean {
+  if (rating !== undefined && rating !== null && Number(rating) >= 1) return false;
+  return (DELIVERY_RATEABLE_STATUSES as readonly string[]).includes(String(status ?? '').trim());
+}
+
+export function parseDeliveryEvidenceRefs(raw: string): string[] {
+  const seen = new Set<string>();
+  const refs: string[] = [];
+  for (const part of String(raw ?? '').split(/[,\n]/)) {
+    const value = part.trim();
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    refs.push(value);
+  }
+  return refs;
+}
+
+export function validateDeliveryCancelForm(input: { reason: string; note?: string }): string | null {
+  if (!DELIVERY_CANCEL_REASONS.some((item) => item.value === input.reason)) {
+    return 'Choose a cancellation reason.';
+  }
+  if (String(input.note ?? '').trim().length > 500) return 'Cancellation note must be at most 500 characters.';
+  return null;
+}
+
+export function validateDeliveryDisputeForm(input: {
+  reason: string;
+  description: string;
+  evidenceIds?: string[];
+}): string | null {
+  if (!DELIVERY_DISPUTE_REASONS.some((item) => item.value === input.reason)) {
+    return 'Choose a dispute reason.';
+  }
+  const description = String(input.description ?? '').trim();
+  if (description.length < 5) return 'Describe the issue in at least 5 characters.';
+  if (description.length > 2000) return 'Dispute description must be at most 2000 characters.';
+  const refs = Array.isArray(input.evidenceIds) ? input.evidenceIds : [];
+  if (refs.length > 10) return 'Add at most 10 evidence references.';
+  if (refs.some((ref) => !String(ref).trim() || String(ref).trim().length > 300)) {
+    return 'Each evidence reference must be 1-300 characters.';
+  }
+  return null;
+}
+
+export function validateDeliveryRateForm(input: {
+  rating: number | null;
+  comment?: string;
+  tags?: string[];
+}): string | null {
+  const rating = Number(input.rating);
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) return 'Choose a rating from 1 to 5 stars.';
+  if (String(input.comment ?? '').trim().length > 1000) return 'Rating comment must be at most 1000 characters.';
+  const tags = Array.isArray(input.tags) ? input.tags : [];
+  if (tags.length > 10) return 'Select at most 10 rating tags.';
+  if (tags.some((tag) => !String(tag).trim() || String(tag).trim().length > 40)) {
+    return 'Each rating tag must be 1-40 characters.';
+  }
+  return null;
+}
 
 export type DeliveryProgressState = 'done' | 'current' | 'upcoming';
 

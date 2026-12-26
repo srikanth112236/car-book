@@ -59,6 +59,7 @@ export interface RiderDocumentView {
   verifiedAt?: string;
   uploadedAt?: string;
   manualReview?: boolean;
+  verificationProvider?: string;
 }
 
 export interface RiderVehicleView {
@@ -105,6 +106,167 @@ export interface RiderLedgerEntryView {
   description?: string;
   createdBy?: string;
   snapshot?: Record<string, any>;
+}
+
+export interface RiderMilestoneView {
+  id: string;
+  category: 'lifetime' | 'weekly' | 'quality' | string;
+  title: string;
+  description: string;
+  metric: 'completed_jobs' | 'weekly_jobs' | 'rating' | string;
+  unit: string;
+  current: number;
+  target: number;
+  progressPct: number;
+  achieved: boolean;
+  badge: string;
+  currentRating?: number;
+  ratingCount?: number;
+  ratingsRequired?: number;
+}
+
+export interface RiderMilestonesSummaryView {
+  total: number;
+  achieved: number;
+  completedJobs: number;
+  weeklyJobs: number;
+  rating?: number;
+  ratingCount: number;
+  nextMilestoneId?: string;
+  nextMilestoneTitle?: string;
+}
+
+export interface RiderMilestonesView {
+  generatedAt: string;
+  timezone: string;
+  summary: RiderMilestonesSummaryView;
+  milestones: RiderMilestoneView[];
+}
+
+export interface RiderCommissionSlabTierView {
+  slab: number;
+  fromRide: number;
+  toRide?: number | null;
+  rateBps: number;
+  ratePercent?: number;
+  current?: boolean;
+}
+
+export interface RiderCommissionCurrentView {
+  istDate?: string;
+  todayCount?: number;
+  todayRideCount?: number;
+  todayQualifyingJobCount?: number;
+  nextTripNumber?: number;
+  rateBps?: number;
+  baseRateBps?: number;
+  slabNumber?: number;
+  freeDayActive?: boolean;
+  freeDayCreditsAvailable?: number;
+  slabs?: RiderCommissionSlabTierView[];
+  nextSlabFromRide?: number;
+  ridesToNextSlab?: number;
+  generatedAt?: string;
+}
+
+export interface RiderRewardRuleProgressView {
+  ruleId: string;
+  code: string;
+  title: string;
+  description?: string;
+  metric: string;
+  periodType: string;
+  periodKey?: string;
+  resetsAt?: string;
+  countdownSeconds?: number;
+  current: number;
+  target: number;
+  minSample?: number;
+  sampleMet?: boolean;
+  progressPct: number;
+  achieved: boolean;
+  rewardType: string;
+  rewardValuePaise?: number;
+  rewardDays?: number;
+  minAcceptanceRateBps?: number;
+  maxCancelRateBps?: number;
+  acceptanceRateBps?: number;
+  cancelRateBps?: number;
+  gateMet?: boolean;
+  gateFailureReason?: string;
+  creditExpiryDays?: number;
+  grantId?: string;
+  grantStatus?: string;
+}
+
+export interface RiderFreeDayCreditView {
+  creditId: string;
+  status: string;
+  sourceRuleId?: string;
+  sourcePeriodKey?: string;
+  usedIstDate?: string;
+  commissionSavedPaise?: number;
+  grantedAt?: string;
+  expiresAt?: string;
+  usedAt?: string;
+}
+
+export interface RiderFreeDayActivationView {
+  activationId: string;
+  istDate: string;
+  status: string;
+  activatedAt?: string;
+  closedAt?: string;
+  commissionSavedPaise?: number;
+  coveredRideIds?: string[];
+  coveredJobIds?: string[];
+}
+
+export interface RiderFreeDayWalletView {
+  istDate?: string;
+  availableCount?: number;
+  availableCredits?: RiderFreeDayCreditView[];
+  activeToday?: RiderFreeDayActivationView;
+  activations?: RiderFreeDayActivationView[];
+  history?: RiderFreeDayCreditView[];
+  totalCommissionSavedPaise?: number;
+  generatedAt?: string;
+}
+
+export interface RiderFreeDayActivationResultView {
+  ok?: boolean;
+  replayed?: boolean;
+  activation?: RiderFreeDayActivationView;
+  credit?: RiderFreeDayCreditView;
+  retroRefundPaise?: number;
+  wallet?: RiderFreeDayWalletView;
+}
+
+export interface RiderRewardGrantView {
+  grantId: string;
+  ruleId?: string;
+  ruleCode?: string;
+  periodType?: string;
+  periodKey?: string;
+  rewardType?: string;
+  rewardValuePaise?: number;
+  rewardDays?: number;
+  status?: string;
+  grantedAt?: string;
+  createdAt?: string;
+}
+
+export interface RiderRewardsSnapshotView {
+  asOf?: string;
+  commission?: RiderCommissionCurrentView;
+  rules?: RiderRewardRuleProgressView[];
+  freeDays?: RiderFreeDayWalletView;
+  recentGrants?: RiderRewardGrantView[];
+  bonusEarnedPaise?: number;
+  commissionSavedPaise?: number;
+  totalEarnedPaise?: number;
+  freeDayActive?: boolean;
+  nextResetAt?: string;
 }
 
 export interface RiderPayoutView {
@@ -364,13 +526,32 @@ export const riderAppApi = {
       vehicleClass: string;
       registrationNumber: string;
       capacityKg: number;
-      capacityCbm?: number;
+      capacityCbm: number;
       make?: string;
       model?: string;
       documentIds?: string[];
     },
     idempotencyKey: string,
   ) => mutate<RiderVehicleView>('POST', '/rider/vehicles', body, token, idempotencyKey),
+
+  updateVehicle: (
+    token: string,
+    vehicleId: string,
+    body: {
+      capacityKg?: number;
+      capacityCbm?: number;
+      make?: string;
+      model?: string;
+    },
+    idempotencyKey: string,
+  ) =>
+    mutate<RiderVehicleView>(
+      'PATCH',
+      `/rider/vehicles/${encodeURIComponent(vehicleId)}`,
+      body,
+      token,
+      idempotencyKey,
+    ),
 
   // ---- earnings / ledger / payouts / penalties ---------------------------
   getEarningsSummary: (token: string) =>
@@ -379,6 +560,38 @@ export const riderAppApi = {
   listLedger: (token: string, page = 1, limit = 20) =>
     riderRequest<RiderLedgerEntryView[]>(
       `/rider/ledger?page=${encodeURIComponent(String(page))}&limit=${encodeURIComponent(String(limit))}`,
+      { method: 'GET' },
+      token,
+    ),
+
+  getMilestones: (token: string) =>
+    riderRequest<RiderMilestonesView>('/rider/milestones', { method: 'GET' }, token),
+
+  getRewardsSnapshot: (token: string) =>
+    riderRequest<RiderRewardsSnapshotView>('/rider/rewards', { method: 'GET' }, token),
+
+  getRewardsHistory: (token: string, page = 1, limit = 20) =>
+    riderRequest<{ items: RiderRewardGrantView[]; total: number; page: number; limit: number }>(
+      `/rider/rewards/history?page=${encodeURIComponent(String(page))}&limit=${encodeURIComponent(String(limit))}`,
+      { method: 'GET' },
+      token,
+    ),
+
+  getFreeDayWallet: (token: string) =>
+    riderRequest<RiderFreeDayWalletView>('/rider/rewards/free-days', { method: 'GET' }, token),
+
+  activateFreeDay: (token: string, idempotencyKey: string) =>
+    mutate<RiderFreeDayActivationResultView>(
+      'POST',
+      '/rider/rewards/free-day/activate',
+      {},
+      token,
+      idempotencyKey,
+    ),
+
+  listIncentives: (token: string, page = 1, limit = 20) =>
+    riderRequest<RiderLedgerEntryView[]>(
+      `/rider/incentives?page=${encodeURIComponent(String(page))}&limit=${encodeURIComponent(String(limit))}`,
       { method: 'GET' },
       token,
     ),

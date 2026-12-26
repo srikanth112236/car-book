@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { DeliveryIdempotencyModule } from '../idempotency/delivery-idempotency.module';
 import { DeliveryJob, DeliveryJobSchema } from '../jobs/schemas/delivery-job.schema';
 import { Rider, RiderSchema } from '../riders/schemas/rider.schema';
 import { DeliveryFraudAdminController } from './delivery-fraud-admin.controller';
@@ -19,6 +20,7 @@ import { FraudEvent, FraudEventSchema } from './schemas/fraud-event.schema';
  */
 @Module({
   imports: [
+    DeliveryIdempotencyModule,
     MongooseModule.forFeature([
       { name: FraudEvent.name, schema: FraudEventSchema },
       { name: FraudBlacklistEntry.name, schema: FraudBlacklistEntrySchema },

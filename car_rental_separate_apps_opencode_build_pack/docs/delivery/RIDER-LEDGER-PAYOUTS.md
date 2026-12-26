@@ -1,6 +1,6 @@
 # Rider Ledger, Payouts, Penalties & Appeals
 
-Status: Chunk 5.9 implemented and verified (19 Dec 2026).
+Status: Chunk 5.9 implemented and verified (19 Dec 2026). Phase 3 update (21 Dec 2026): added rider-facing `GET /rider/incentives` (only real `type:'incentive'` ledger rows, paginated, rider/tenant-scoped) and `GET /rider/milestones` progress/badges from real counters + current-week `job_earning` entries; no automatic milestone credits or payout behaviour changed. See `RIDER-MILESTONES.md`.
 
 Scope: append-only rider financial ledger, earning credit on job completion, incentives, penalties with guarded appeal workflow and reversal entries, payout batches with dev-only provider reference, reconciliation and CSV export, rider earnings summary/ledger/payouts/penalties APIs.
 

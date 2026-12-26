@@ -12,6 +12,9 @@ import { Model } from 'mongoose';
 import { AuditLogService } from '../../common/audit/audit-log.service';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { RiderAvailability } from '../../delivery/riders/schemas/rider-availability.schema';
+import { WebPushService } from '../../push/web-push.service';
+import { NotificationDispatchService } from '../../push/notification-dispatch.service';
+import { dispatchNotificationBestEffort } from '../../push/notification-dispatch.helper';
 import type { RideSafetyEventUpdateDto } from '../contracts/admin-ride.dto';
 import type { RideSosRequestDto } from '../contracts/ride.dto';
 import type { RideCustomerPrincipal } from '../security/ride-customer-auth';
@@ -99,6 +102,8 @@ export class RideSafetyService {
     @InjectModel(RiderAvailability.name)
     private readonly availabilities?: Model<any>,
     @Optional() private readonly audit?: AuditLogService,
+    @Optional() private readonly webPush?: WebPushService,
+    @Optional() private readonly notifications?: NotificationDispatchService,
   ) {}
 
   private async writeAudit(entry: any): Promise<void> {
@@ -284,6 +289,56 @@ export class RideSafetyService {
         hasNote: Boolean(normalized.note),
       },
     });
+    if (this.webPush) {
+      try {
+        await this.webPush.sendToCompany(scope.companyId, {
+          title: `SOS alert: ${role === 'customer' ? 'Customer' : 'Pilot'} needs help`,
+          body: `Ride ${rideId} raised an emergency SOS. Open the SOS queue now.`,
+          deepLink: '/admin/rides/sos',
+          event: 'rides.safety.sos_raised',
+          tag: `rides-sos-${eventId}`,
+        });
+      } catch {
+        /* ops push is best-effort; alert row + audit remain authoritative */
+      }
+    }
+    // Phase 3: customer SOS confirmation + captain alert (critical push + SMS fallback).
+    const customerId = String(ride.customerId ?? (role === 'customer' ? scope.actorId : '')).trim();
+    if (role === 'customer' && customerId) {
+      await dispatchNotificationBestEffort(this.notifications, {
+        companyId: scope.companyId,
+        audience: 'customer',
+        principalId: customerId,
+        event: 'safety.sos_acknowledged',
+        data: {
+          rideId,
+          eventId,
+          ...(normalized.note ? { note: normalized.note } : {}),
+        },
+        dedupeKey: `safety:${rideId}:sos_acknowledged`,
+        now,
+        env,
+      });
+    }
+    const captainId = assignedRiderId ?? (role === 'rider' ? scope.actorId : '');
+    if (captainId) {
+      await dispatchNotificationBestEffort(this.notifications, {
+        companyId: scope.companyId,
+        audience: 'captain',
+        principalId: captainId,
+        event: 'safety.sos_triggered',
+        data: {
+          rideId,
+          eventId,
+          actorRole: role,
+          ...(normalized.note ? { note: normalized.note } : {}),
+          locationAvailable: locationSnapshot.available,
+        },
+        dedupeKey: `safety:${rideId}:sos_triggered`,
+        now,
+        env,
+      });
+    }
     return toRideSafetyEventDto(
       created,
       'SOS raised; ops has been alerted with the available location snapshot',

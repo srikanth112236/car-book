@@ -8,6 +8,7 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, isValidObjectId } from 'mongoose';
 import { AppNotification, NotificationDocument } from './schemas/notification.schema';
+import { normalizeNotificationLocale } from './notification-i18n';
 import { DomainEvent, EventsService } from '../events/events.service';
 import {
   ChannelProvider,
@@ -203,23 +204,76 @@ export class NotificationsService implements OnModuleInit {
     }
   }
 
+  private async resolveTargetLocale(
+    companyId: string,
+    target: RoutedTarget,
+    payload: Record<string, any>,
+    fallbackLocale: string,
+  ): Promise<string> {
+    if (payload.locale || payload.preferredLanguage) {
+      return fallbackLocale;
+    }
+    try {
+      if (target.kind === 'customer' && target.customerId && isValidObjectId(target.customerId)) {
+        const customer: any = await this.customers
+          .findOne({ _id: target.customerId, companyId })
+          .select('preferredLanguage')
+          .lean()
+          .catch(() => null);
+        if (customer?.preferredLanguage) {
+          return normalizeNotificationLocale(customer.preferredLanguage);
+        }
+      } else if (target.kind === 'user') {
+        if (target.userId && isValidObjectId(target.userId)) {
+          const user: any = await this.users
+            .findOne({ _id: target.userId })
+            .select('preferredLanguage')
+            .lean()
+            .catch(() => null);
+          if (user?.preferredLanguage) {
+            return normalizeNotificationLocale(user.preferredLanguage);
+          }
+        }
+        if (payload.riderId) {
+          const rider: any = await this.users.db
+            .collection('delivery_riders')
+            .findOne(
+              { riderId: String(payload.riderId) },
+              { projection: { preferredLanguage: 1 } },
+            )
+            .catch(() => null);
+          if (rider?.preferredLanguage) {
+            return normalizeNotificationLocale(rider.preferredLanguage);
+          }
+        }
+      }
+    } catch {
+      /* fallback to event locale */
+    }
+    return fallbackLocale;
+  }
+
   private async fromEvent(e: DomainEvent) {
     if (isIgnoredNotificationEvent(e.type)) return;
     const def: NotificationEventDefinition | undefined = notificationEventFor(e.type);
     if (!def || !def.notifyOnPublish) return;
 
     const payload = { ...(e.payload || {}) };
-    const locale = String(payload.locale || 'en-IN');
+    const defaultLocale = normalizeNotificationLocale(
+      payload.locale || payload.preferredLanguage || 'en-IN',
+    );
     const channels = [...new Set<string>(['in-app', ...(def.defaultChannels || [])])];
     const renderedCache = new Map<string, any>();
-    const renderedFor = async (channel: string) => {
-      if (!renderedCache.has(channel)) {
+    const targetLocaleCache = new Map<string, string>();
+    const renderedFor = async (channel: string, targetLocale: string) => {
+      const cacheKey = `${channel}:${targetLocale}`;
+      if (!renderedCache.has(cacheKey)) {
         renderedCache.set(
-          channel,
-          await this.renderedEventTemplate(e.companyId, e.type, channel, payload, locale),
+          cacheKey,
+          await this.renderedEventTemplate(e.companyId, e.type, channel, payload, targetLocale),
         );
       }
-      return renderedCache.get(channel);
+      return renderedCache.get(cacheKey);
     };
     const targets: RoutedTarget[] = [];
     const addTarget = (target: RoutedTarget) => {
@@ -305,7 +359,14 @@ export class NotificationsService implements OnModuleInit {
         ) {
           continue;
         }
-        const rendered = await renderedFor(channel);
+        if (!targetLocaleCache.has(target.key)) {
+          targetLocaleCache.set(
+            target.key,
+            await this.resolveTargetLocale(e.companyId, target, payload, defaultLocale),
+          );
+        }
+        const targetLocale = targetLocaleCache.get(target.key) || defaultLocale;
+        const rendered = await renderedFor(channel, targetLocale);
         const channelPayload = {
           ...payload,
           ...(rendered?.deepLink ? { deepLink: rendered.deepLink } : {}),

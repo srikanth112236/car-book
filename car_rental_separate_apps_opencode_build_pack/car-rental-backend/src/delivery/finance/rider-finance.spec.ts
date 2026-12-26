@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { BadRequestException, ConflictException, RequestMethod, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, RequestMethod, ServiceUnavailableException } from '@nestjs/common';
 import { GUARDS_METADATA, HTTP_CODE_METADATA, INTERCEPTORS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { PERMISSIONS_KEY } from '../../common/decorators/auth.decorators';
 import { DeliveryContractHeadersInterceptor } from '../admin/delivery-contract-headers.interceptor';
@@ -345,7 +345,10 @@ function jobDoc(overrides: Record<string, any> = {}) {
   };
 }
 
-function makeHarness(seed: { riders?: any[]; ledger?: any[]; penalties?: any[]; payouts?: any[] } = {}) {
+function makeHarness(
+  seed: { riders?: any[]; ledger?: any[]; penalties?: any[]; payouts?: any[] } = {},
+  captainKyc?: any,
+) {
   const riders = new FakeModel(seed.riders ?? [baseRider()]);
   const ledger = new FakeModel(seed.ledger ?? [], { uniqueIndexes: LEDGER_UNIQUE });
   const penalties = new FakeModel(seed.penalties ?? [], {
@@ -381,7 +384,14 @@ function makeHarness(seed: { riders?: any[]; ledger?: any[]; penalties?: any[]; 
     audit as any,
     notifications as any,
   );
-  const payoutService = new RiderPayoutService(payouts as any, riders as any, ledgerService, audit as any);
+  const payoutService = new RiderPayoutService(
+    payouts as any,
+    riders as any,
+    ledgerService,
+    audit as any,
+    undefined,
+    captainKyc,
+  );
   return {
     riders,
     ledger,
@@ -716,6 +726,18 @@ describe('rider ledger, earning, incentives and earnings summary (Chunk 5.9)', (
     const page2 = await h.ledgerService.listEntries(RIDER, { page: 2, limit: 2 } as any);
     expect(page2).toHaveLength(1);
     expect(page2[0].type).toBe('job_earning');
+    // Incentives endpoint reads only real type:'incentive' ledger rows for the same rider.
+    const incentives = await h.ledgerService.listIncentives(RIDER, { page: 1, limit: 20 } as any);
+    expect(incentives).toHaveLength(1);
+    expect(incentives[0]).toMatchObject({
+      type: 'incentive',
+      amount: 25.5,
+      referenceId: 'peak_2026_12_19',
+    });
+    expect(incentives[0].description).toContain('Evening peak incentive');
+    await expect(
+      h.ledgerService.listIncentives({ companyId: 'comp_b', riderId: 'rider_1' } as any, {}),
+    ).rejects.toMatchObject({ response: expect.objectContaining({ code: 'RIDER_NOT_FOUND' }) });
     await expect(
       h.ledgerService.listEntries({ companyId: 'comp_b', riderId: 'rider_1' } as any, {}),
     ).rejects.toMatchObject({ response: expect.objectContaining({ code: 'RIDER_NOT_FOUND' }) });
@@ -762,6 +784,62 @@ describe('rider ledger, earning, incentives and earnings summary (Chunk 5.9)', (
     expect(summary.planStatus).toBe('active');
     expect(summary.planCode).toBe('WEEKLY');
     expect(summary.nextRenewalAt).toBe(offsetSec(NOW, 24 * 3600).toISOString());
+  });
+
+  it('publishes a commission.slab_changed hint for delivery job earnings when slab resolution applies', async () => {
+    const riders = new FakeModel([baseRider()]);
+    const ledger = new FakeModel([], { uniqueIndexes: LEDGER_UNIQUE });
+    const commissionSlabs = {
+      resolveForDeliveryJob: jest.fn(async () => ({
+        tripNumber: 4,
+        slabNumber: 1,
+        rateBps: 1500,
+        baseRateBps: 1500,
+        freeDayActive: false,
+        mode: 'marginal_per_ride',
+        configId: 'cslab_1',
+        configVersion: 1,
+      })),
+    };
+    const rewardsRealtime = { publishCaptain: jest.fn(async () => ({ published: true })) };
+    const service = new RiderLedgerService(
+      ledger as any,
+      riders as any,
+      undefined,
+      undefined,
+      commissionSlabs as any,
+      rewardsRealtime as any,
+    );
+    const result = await service.recordJobEarning({
+      companyId: 'comp_a',
+      job: jobDoc(),
+      riderId: 'rider_1',
+      completedAt: NOW,
+    });
+    expect(result.created).toBe(true);
+    expect(rewardsRealtime.publishCaptain).toHaveBeenCalledWith(
+      'comp_a',
+      'rider_1',
+      'commission.slab_changed',
+      expect.objectContaining({
+        jobId: 'job_1',
+        service: 'delivery',
+        tripNumber: 4,
+        slabNumber: 1,
+        rateBps: 1500,
+        freeDayActive: false,
+        asOf: NOW.toISOString(),
+      }),
+      NOW,
+    );
+    // Duplicate completion replay does not republish the hint.
+    await service.recordJobEarning({
+      companyId: 'comp_a',
+      job: jobDoc(),
+      riderId: 'rider_1',
+      completedAt: offsetSec(NOW, 5),
+    });
+    expect(rewardsRealtime.publishCaptain).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1076,14 +1154,17 @@ describe('rider penalties and appeal workflow (Chunk 5.9)', () => {
 });
 
 describe('rider payout batches, reconciliation and CSV (Chunk 5.9)', () => {
-  async function setupPayoutHarness() {
-    const h = makeHarness({
-      riders: [
-        baseRider(),
-        baseRider({ riderId: 'rider_2', payoutDestinationMasked: 'ravi***@upi' }),
-        baseRider({ riderId: 'rider_3' }),
-      ],
-    });
+  async function setupPayoutHarness(captainKyc?: any) {
+    const h = makeHarness(
+      {
+        riders: [
+          baseRider(),
+          baseRider({ riderId: 'rider_2', payoutDestinationMasked: 'ravi***@upi' }),
+          baseRider({ riderId: 'rider_3' }),
+        ],
+      },
+      captainKyc,
+    );
     const earn = async (jobId: string, riderId: string, amount: number, at: Date) => {
       await h.ledgerService.recordJobEarning({
         companyId: 'comp_a',
@@ -1117,6 +1198,40 @@ describe('rider payout batches, reconciliation and CSV (Chunk 5.9)', () => {
       notes: 'Weekly payout',
       ...overrides,
     }) as RiderPayoutBatchCreateDto;
+
+  it('blocks payout release for riders failing KYC/bank gate and skips them from the batch', async () => {
+    const captainKyc = {
+      ensureBankVerifiedForPayout: jest.fn(async (riderId: string) => {
+        if (riderId === 'rider_1') {
+          throw new ForbiddenException({
+            code: 'BANK_VERIFICATION_REQUIRED',
+            reasonCode: 'BANK_DETAILS_MISSING',
+            message: 'Bank verification required',
+          });
+        }
+        return { ok: true, bankVerified: true, cached: true, record: {} };
+      }),
+    };
+    const h = await setupPayoutHarness(captainKyc);
+    const batch = await h.payoutService.createPayoutBatch(ADMIN, batchInput(), { now: NOW });
+    expect(batch.riderCount).toBe(1);
+    expect((batch.items as any[]).map((item) => item.riderId)).toEqual(['rider_2']);
+    expect(captainKyc.ensureBankVerifiedForPayout).toHaveBeenCalledTimes(2);
+
+    const allBlocked = {
+      ensureBankVerifiedForPayout: jest.fn(async () => {
+        throw new ForbiddenException({ code: 'KYC_INCOMPLETE', message: 'KYC incomplete' });
+      }),
+    };
+    const blockedHarness = await setupPayoutHarness(allBlocked);
+    const error: any = await blockedHarness.payoutService
+      .createPayoutBatch(ADMIN, batchInput(), { now: NOW })
+      .then(() => null)
+      .catch((err) => err);
+    expect(error).toBeInstanceOf(ForbiddenException);
+    expect(error.getResponse()).toMatchObject({ code: 'KYC_INCOMPLETE' });
+    expect(blockedHarness.payouts.rows).toHaveLength(0);
+  });
 
   it('creates a payout batch with dev provider reference, appends ledger debits, reconciles and exports CSV', async () => {
     const h = await setupPayoutHarness();
@@ -1385,6 +1500,10 @@ describe('rider finance controllers + manifest contracts (Chunk 5.9)', () => {
     expect(Reflect.getMetadata(PATH_METADATA, proto.earningsSummary)).toBe('earnings/summary');
     expect(Reflect.getMetadata(METHOD_METADATA, proto.earningsSummary)).toBe(RequestMethod.GET);
     expect(Reflect.getMetadata(PATH_METADATA, proto.listLedger)).toBe('ledger');
+    expect(Reflect.getMetadata(PATH_METADATA, proto.getMilestones)).toBe('milestones');
+    expect(Reflect.getMetadata(METHOD_METADATA, proto.getMilestones)).toBe(RequestMethod.GET);
+    expect(Reflect.getMetadata(PATH_METADATA, proto.listIncentives)).toBe('incentives');
+    expect(Reflect.getMetadata(METHOD_METADATA, proto.listIncentives)).toBe(RequestMethod.GET);
     expect(Reflect.getMetadata(PATH_METADATA, proto.listPayouts)).toBe('payouts');
     expect(Reflect.getMetadata(PATH_METADATA, proto.listPenalties)).toBe('penalties');
     expect(Reflect.getMetadata(PATH_METADATA, proto.appealPenalty)).toBe('penalties/:id/appeal');

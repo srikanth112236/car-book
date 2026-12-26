@@ -20,8 +20,14 @@ const REQUIRED = [
   // Public/customer (Section 11.1)
   ['post', '/api/v1/public/marketplace/delivery/serviceability'],
   ['post', '/api/v1/public/marketplace/delivery/quote'],
-  ['post', '/api/v1/public/marketplace/delivery/book'],
   ['post', '/api/v1/public/marketplace/delivery/bookings/lookup'],
+  ['post', '/api/v1/portal/auth/register'],
+  ['post', '/api/v1/portal/auth/resend-verification'],
+  ['get', '/api/v1/portal/auth/dev/verification'],
+  ['get', '/api/v1/portal/marketplace/delivery/me'],
+  ['post', '/api/v1/portal/marketplace/delivery/book'],
+  ['get', '/api/v1/portal/marketplace/delivery/bookings'],
+  ['get', '/api/v1/portal/marketplace/delivery/bookings/{id}'],
   ['post', '/api/v1/public/marketplace/delivery/bookings/{id}/cancel'],
   ['get', '/api/v1/public/marketplace/delivery/track/{token}'],
   ['post', '/api/v1/public/marketplace/delivery/bookings/{id}/proof/verify'],
@@ -40,6 +46,7 @@ const REQUIRED = [
   ['get', '/api/v1/rider/documents'],
   ['post', '/api/v1/rider/vehicles'],
   ['get', '/api/v1/rider/vehicles'],
+  ['patch', '/api/v1/rider/vehicles/{vehicleId}'],
   ['post', '/api/v1/rider/availability/online'],
   ['post', '/api/v1/rider/availability/offline'],
   ['post', '/api/v1/rider/availability/pause'],
@@ -65,6 +72,8 @@ const REQUIRED = [
   ['post', '/api/v1/rider/subscription/cancel'],
   ['get', '/api/v1/rider/subscription/invoices'],
   ['get', '/api/v1/rider/earnings/summary'],
+  ['get', '/api/v1/rider/milestones'],
+  ['get', '/api/v1/rider/incentives'],
   ['get', '/api/v1/rider/ledger'],
   ['get', '/api/v1/rider/payouts'],
   ['get', '/api/v1/rider/jobs/{id}/chat'],
@@ -109,7 +118,7 @@ const REQUIRED = [
 ];
 
 const IDEMPOTENT_REQUIRED = [
-  ['post', '/api/v1/public/marketplace/delivery/book'],
+  ['post', '/api/v1/portal/marketplace/delivery/book'],
   ['post', '/api/v1/public/marketplace/delivery/bookings/{id}/cancel'],
   ['post', '/api/v1/public/marketplace/delivery/bookings/{id}/proof/verify'],
   ['post', '/api/v1/public/marketplace/delivery/bookings/{id}/dispute'],
@@ -118,6 +127,7 @@ const IDEMPOTENT_REQUIRED = [
   ['post', '/api/v1/rider/auth/otp/verify'],
   ['post', '/api/v1/rider/documents'],
   ['post', '/api/v1/rider/vehicles'],
+  ['patch', '/api/v1/rider/vehicles/{vehicleId}'],
   ['post', '/api/v1/rider/availability/online'],
   ['post', '/api/v1/rider/availability/offline'],
   ['post', '/api/v1/rider/availability/pause'],
@@ -174,9 +184,18 @@ for (const [method, p] of REQUIRED) {
     '/api/v1/rider/auth/otp/verify',
     '/api/v1/rider/auth/refresh',
   ].includes(p);
-  const isPublicSurface = p.startsWith('/api/v1/public/') || isPublicAuth;
+  const isPublicSurface =
+    p.startsWith('/api/v1/public/') || isPublicAuth || p.startsWith('/api/v1/portal/auth/');
   const isWebhook = p.startsWith('/webhook/delivery/');
-  const expectedScheme = isPublicSurface ? null : isWebhook ? 'webhookSignature' : p.startsWith('/api/v1/rider/') ? 'riderBearer' : 'bearerAuth';
+  const expectedScheme = isPublicSurface
+    ? null
+    : isWebhook
+      ? 'webhookSignature'
+      : p.startsWith('/api/v1/rider/')
+        ? 'riderBearer'
+        : p.startsWith('/api/v1/portal/')
+          ? 'customerBearer'
+          : 'bearerAuth';
   if (expectedScheme) {
     if (!Array.isArray(op.security) || !op.security.some((s) => s[expectedScheme])) {
       fail(`${method} ${p} must require security scheme ${expectedScheme}`);

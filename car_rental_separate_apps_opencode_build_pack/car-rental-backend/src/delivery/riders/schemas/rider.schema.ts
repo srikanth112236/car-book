@@ -54,7 +54,11 @@ export class Rider {
   @Prop({ type: Date }) phoneVerifiedAt?: Date;
   @Prop() fullName?: string;
   @Prop() email?: string;
+  @Prop({ select: false }) passwordHash?: string;
+  @Prop({ select: false }) passwordResetTokenHash?: string;
+  @Prop({ type: Date }) passwordResetExpiresAt?: Date;
   @Prop() city?: string;
+  @Prop({ enum: ['en', 'hi', 'te', 'kn', 'ta'], default: 'en' }) preferredLanguage?: string;
   @Prop({ type: Object, default: {} }) emergencyContact: Record<string, any>;
 
   @Prop({ required: true, enum: RIDER_STATUSES, default: 'pending_kyc' }) status: string;
@@ -69,6 +73,8 @@ export class Rider {
 
   /** Eligibility snapshots (authoritative docs/vehicles/subscriptions link by id). */
   @Prop({ default: false }) documentsVerified: boolean;
+  /** Safe boolean synced from staged captain KYC (never exposes KYC/PII fields). */
+  @Prop({ default: false }) identityVerified: boolean;
   @Prop({ type: Date }) documentsExpireAt?: Date;
   @Prop() activeVehicleId?: string;
   @Prop({ type: [String], enum: RIDER_VEHICLE_CLASSES, default: [] }) vehicleClasses: string[];

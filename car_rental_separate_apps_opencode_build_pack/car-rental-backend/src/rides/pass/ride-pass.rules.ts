@@ -3,7 +3,7 @@ import { createHash } from 'crypto';
 import { RIDE_PASS_DEFAULTS } from '../contracts/ride-money.rules';
 
 /**
- * Pure Local Rides WheelHouse Pass rules (Phase 6.1).
+ * Pure Local Rides Kwiqdo Pass rules (Phase 6.1).
  *
  * - Plan config: Rs 99/month default (locked `RIDE_PASS_DEFAULTS`) with safe
  *   env overrides and clamping; plan config is snapshotted per pass purchase.
@@ -45,21 +45,24 @@ export const RIDE_PASS_BENEFIT_METRICS = [
 export type RidePassBenefitMetric = (typeof RIDE_PASS_BENEFIT_METRICS)[number];
 
 export const RIDE_PASS_PLAN_ID_DEFAULT = 'wheelhouse_pass_monthly';
-export const RIDE_PASS_PLAN_NAME = 'WheelHouse Pass';
+export const RIDE_PASS_PLAN_NAME = 'Kwiqdo Pass';
 export const RIDE_PASS_BILLING_PERIOD_MONTHS = 1;
 export const RIDE_PASS_IST_OFFSET_MINUTES = 330;
 
 export const RIDE_PASS_DISCLOSURE =
-  'WheelHouse Pass: monthly plan (default Rs 99/month) with 40 platform-fee-waived rides/IST month, 2 free cancellations/IST month, rental coupon, delivery insurance cover hook and surge cap; entitlement/usage is server-enforced per IST calendar month. Auto-renew never charges silently: renewal requires a verified gateway payment.';
+  'Kwiqdo Pass: monthly plan (default Rs 99/month) with 40 platform-fee-waived rides/IST month, 2 free cancellations/IST month, rental coupon, delivery insurance cover hook and surge cap; entitlement/usage is server-enforced per IST calendar month. Monthly cashback stacks separately: take 10 payment-settled rides in an IST calendar month to unlock up to ₹250 cashback, applied on rides 11–15 (Pass + 10 rides each worth ₹130 or more = ₹250; Pass + 10 rides any fare = ₹150; no Pass + 10 rides each worth ₹130 or more = ₹150; no Pass + 10 rides any fare = ₹100); unused cashback expires at the end of the month. Auto-renew never charges silently: renewal requires a verified gateway payment.';
+
+export const RIDE_PASS_CASHBACK_DISCLOSURE =
+  'Take 10 rides to unlock up to ₹250 cashback (applied on rides 11–15). Monthly cashback is separate from platform-fee waivers: one reward per customer per IST calendar month, auto-applied as up to 5 installments on rides 11–15; cancelled, failed, refunded, zero-fare and test rides do not count, and unused cashback expires at the end of the month.';
 
 /** Reserved coupon code for the monthly pass rental coupon (> Rs 1,500 booking). */
 export const RIDE_PASS_RENTAL_COUPON_CODE = 'WHEELHOUSE_PASS_RENTAL';
 
 export const RIDE_PASS_DELIVERY_INSURANCE_HOOK_DISCLOSURE =
-  'WheelHouse Pass delivery-insurance cover hook: up to the configured cover (default Rs 2,000) per IST month; actual delivery insurance activation remains pending legal/insurer sign-off (D8), so this hook records only pass entitlement usage and never claims live coverage.';
+  'Kwiqdo Pass delivery-insurance cover hook: up to the configured cover (default Rs 2,000) per IST month; actual delivery insurance activation remains pending legal/insurer sign-off (D8), so this hook records only pass entitlement usage and never claims live coverage.';
 
 export const RIDE_PASS_SURGE_CAP_HOOK_DISCLOSURE =
-  'WheelHouse Pass surge-cap hook: caps any future surge multiplier at the configured bps (default 1.2x); launch has no surge pricing, so the hook is inactive until a surge engine exists.';
+  'Kwiqdo Pass surge-cap hook: caps any future surge multiplier at the configured bps (default 1.2x); launch has no surge pricing, so the hook is inactive until a surge engine exists.';
 
 export const RIDE_PASS_PLAN_ENV = {
   planId: 'RIDE_PASS_PLAN_ID',
@@ -166,6 +169,18 @@ export interface RidePassEntitlementsView {
     surgeCap: {
       bps: number;
       active: boolean;
+    };
+    cashback: {
+      disclosure: string;
+      tiers: Array<{
+        code: string;
+        title: string;
+        requiresPass: boolean;
+        minRides: number;
+        minRideFarePaise: number;
+        rewardValuePaise: number;
+        maxRides: number;
+      }>;
     };
   };
   disclosure: string;
@@ -442,7 +457,14 @@ export function resolveRidePassPublicStatus(
   const status = clean(pass.status).toLowerCase();
   if (status === 'active' || status === 'cancelled_at_period_end') {
     const periodEnd = asValidDate(pass.periodEnd);
-    if (!periodEnd || periodEnd.getTime() <= now.getTime()) {
+    // P1.5: an active pass with a failed autopay renewal keeps benefits until
+    // its failure-grace boundary (never extends a cancelled-at-period-end pass).
+    const graceUntil = status === 'active' ? asValidDate(pass.graceUntil) : null;
+    const effectiveEnd =
+      graceUntil && (!periodEnd || graceUntil.getTime() > periodEnd.getTime())
+        ? graceUntil
+        : periodEnd;
+    if (!effectiveEnd || effectiveEnd.getTime() <= now.getTime()) {
       return { active: false, status: 'expired' };
     }
     return { active: true, status: status as RidePassPublicStatus };
@@ -531,6 +553,47 @@ export function buildRidePassEntitlementsView(input: {
       surgeCap: {
         bps: plan.surgeCapBps,
         active: state.active,
+      },
+      cashback: {
+        disclosure: RIDE_PASS_CASHBACK_DISCLOSURE,
+        tiers: [
+          {
+            code: 'CASHBACK_PASS_VALUE',
+            title: '₹250 cashback with Pass',
+            requiresPass: true,
+            minRides: 10,
+            minRideFarePaise: 13_000,
+            rewardValuePaise: 25_000,
+            maxRides: 5,
+          },
+          {
+            code: 'CASHBACK_PASS_ANY',
+            title: '₹150 cashback with Pass',
+            requiresPass: true,
+            minRides: 10,
+            minRideFarePaise: 0,
+            rewardValuePaise: 15_000,
+            maxRides: 5,
+          },
+          {
+            code: 'CASHBACK_NOPASS_VALUE',
+            title: '₹150 cashback on ₹130+ rides',
+            requiresPass: false,
+            minRides: 10,
+            minRideFarePaise: 13_000,
+            rewardValuePaise: 15_000,
+            maxRides: 5,
+          },
+          {
+            code: 'CASHBACK_NOPASS_ANY',
+            title: '₹100 cashback on any rides',
+            requiresPass: false,
+            minRides: 10,
+            minRideFarePaise: 0,
+            rewardValuePaise: 10_000,
+            maxRides: 5,
+          },
+        ],
       },
     },
     disclosure: plan.disclosure,

@@ -22,8 +22,11 @@ import {
   assertOnlineRidePaymentMode,
 } from './ride-payment.rules';
 import {
+  RIDE_DEV_AUTOPAY_DISCLOSURE,
+  RIDE_LIVE_AUTOPAY_DISCLOSURE,
   RIDE_LIVE_GATEWAY_DISCLOSURE,
   RIDE_LIVE_GATEWAY_REFUND_DISCLOSURE,
+  RIDE_TEST_AUTOPAY_DISCLOSURE,
   RIDE_TEST_GATEWAY_DISCLOSURE,
   RIDE_TEST_GATEWAY_REFUND_DISCLOSURE,
   resolveRideGatewayProviderSelection,
@@ -90,6 +93,46 @@ export interface CreateRidePassGatewayOrderInput {
   notes?: Record<string, string>;
   env?: NodeJS.ProcessEnv;
   now?: Date;
+}
+
+export interface CreateRidePassAutopayMandateInput {
+  companyId: string;
+  customerId: string;
+  autopayId: string;
+  planId: string;
+  planName?: string;
+  amountPaise: number;
+  maxCycles?: number;
+  idempotencyKey?: string;
+  notes?: Record<string, string>;
+  env?: NodeJS.ProcessEnv;
+  now?: Date;
+}
+
+export interface RidePassAutopayMandateResult {
+  provider: string;
+  providerSubscriptionId: string;
+  amountPaise: number;
+  currency: 'INR';
+  gatewayMode: 'dev' | 'test' | 'live';
+  live: boolean;
+  devMode: boolean;
+  disclosure: string;
+  authorization?: Record<string, any>;
+}
+
+export interface CancelRidePassAutopayMandateInput {
+  providerSubscriptionId: string;
+  autopayId?: string;
+  cancelAtCycleEnd?: boolean;
+  env?: NodeJS.ProcessEnv;
+}
+
+export interface CancelRidePassAutopayMandateResult {
+  ok: boolean;
+  provider: string;
+  status: string;
+  reason?: string;
 }
 
 export interface CreateRideGatewayRefundInput {
@@ -304,6 +347,43 @@ export class RidesPaymentProviderService {
       throw rideGatewayUnavailable('INVALID_ORDER_RESPONSE', { provider: gateway.providerName });
     }
 
+    let paymentLinkUrl: string | undefined;
+    if (gateway.key === 'razorpay') {
+      const keyId = String(env?.RAZORPAY_KEY_ID || '').trim();
+      const keySecret = String(env?.RAZORPAY_KEY_SECRET || '').trim();
+      if (keyId && keySecret && !this.options.fetchImpl) {
+        try {
+          const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+          const linkRes = await fetch('https://api.razorpay.com/v1/payment_links', {
+            method: 'POST',
+            headers: {
+              Authorization: `Basic ${auth}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              amount: amountPaise,
+              currency: 'INR',
+              description: `Kwiqdo ride ${rideId}`,
+              reference_id: `${rideId}_${Date.now()}`.slice(0, 40),
+              notes: {
+                companyId,
+                rideId,
+                orderId,
+                mode,
+              },
+            }),
+          });
+          if (linkRes.ok) {
+            const linkJson: any = await linkRes.json().catch(() => null);
+            const url = String(linkJson?.short_url || '').trim();
+            if (url.startsWith('https://')) paymentLinkUrl = url;
+          }
+        } catch {
+          // Best-effort hosted fallback; native SDK checkout still works via orderId.
+        }
+      }
+    }
+
     const checkout =
       gateway.key === 'razorpay'
         ? {
@@ -312,6 +392,7 @@ export class RidesPaymentProviderService {
             orderId,
             amountPaise,
             currency: 'INR',
+            ...(paymentLinkUrl ? { paymentLinkUrl } : {}),
           }
         : undefined;
 
@@ -329,7 +410,7 @@ export class RidesPaymentProviderService {
   }
 
   /**
-   * Create a provider order for a WheelHouse Pass purchase/renewal (Phase
+   * Create a provider order for a Kwiqdo Pass purchase/renewal (Phase
    * 6.1). Amount is server-locked from the pass plan config; notes carry
    * `kind: 'pass'`, company/customer/pass/plan ids so payment webhooks route
    * to the pass engine without a rideId. Production fail-closed on missing
@@ -406,6 +487,43 @@ export class RidesPaymentProviderService {
       throw rideGatewayUnavailable('INVALID_ORDER_RESPONSE', { provider: gateway.providerName });
     }
 
+    let paymentLinkUrl: string | undefined;
+    if (gateway.key === 'razorpay') {
+      const keyId = String(env?.RAZORPAY_KEY_ID || '').trim();
+      const keySecret = String(env?.RAZORPAY_KEY_SECRET || '').trim();
+      if (keyId && keySecret && !this.options.fetchImpl) {
+        try {
+          const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+          const linkRes = await fetch('https://api.razorpay.com/v1/payment_links', {
+            method: 'POST',
+            headers: {
+              Authorization: `Basic ${auth}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              amount: amountPaise,
+              currency: 'INR',
+              description: `Kwiqdo pass ${planId}`,
+              reference_id: `${passId}_${Date.now()}`.slice(0, 40),
+              notes: {
+                companyId,
+                passId,
+                planId,
+                orderId,
+              },
+            }),
+          });
+          if (linkRes.ok) {
+            const linkJson: any = await linkRes.json().catch(() => null);
+            const url = String(linkJson?.short_url || '').trim();
+            if (url.startsWith('https://')) paymentLinkUrl = url;
+          }
+        } catch {
+          // Best-effort hosted fallback; native SDK checkout still works via orderId.
+        }
+      }
+    }
+
     const checkout =
       gateway.key === 'razorpay'
         ? {
@@ -414,6 +532,7 @@ export class RidesPaymentProviderService {
             orderId,
             amountPaise,
             currency: 'INR',
+            ...(paymentLinkUrl ? { paymentLinkUrl } : {}),
           }
         : undefined;
 
@@ -428,6 +547,161 @@ export class RidesPaymentProviderService {
       disclosure: gateway.disclosure,
       ...(checkout ? { checkout } : {}),
     };
+  }
+
+  /**
+   * P1.5: create a UPI autopay mandate/subscription for Kwiqdo Pass.
+   * Dev returns a deterministic simulated mandate (no real debit); Razorpay
+   * lazily creates a monthly plan + subscription. No charge happens here.
+   */
+  async createPassAutopayMandate(
+    input: CreateRidePassAutopayMandateInput,
+  ): Promise<RidePassAutopayMandateResult> {
+    if (!input || typeof input !== 'object') {
+      throw new BadRequestException('autopay mandate input is required');
+    }
+    const companyId = String(input.companyId || '').trim();
+    const customerId = String(input.customerId || '').trim();
+    const autopayId = String(input.autopayId || '').trim();
+    const planId = String(input.planId || '').trim();
+    if (!companyId || !customerId || !autopayId || !planId) {
+      throw new BadRequestException('companyId, customerId, autopayId and planId are required');
+    }
+    const amountPaise = Number(input.amountPaise);
+    if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
+      throw new BadRequestException('amountPaise must be a positive integer paise amount');
+    }
+    const maxCycles = Math.max(1, Math.min(600, Math.trunc(Number(input.maxCycles) || 120)));
+    const env = input.env ?? process.env;
+    const gateway = this.describe(env);
+    const notes: Record<string, string> = {};
+    for (const [key, value] of Object.entries({
+      kind: 'pass_autopay',
+      companyId,
+      customerId,
+      autopayId,
+      planId,
+      ...(input.notes || {}),
+    })) {
+      if (value === undefined || value === null) continue;
+      notes[String(key).slice(0, 64)] = String(value).slice(0, 256);
+    }
+    if (gateway.key === 'dev') {
+      const digest = createHash('sha256')
+        .update(
+          `${companyId}|${customerId}|${autopayId}|${planId}|${amountPaise}|${String(input.idempotencyKey || '')}`,
+        )
+        .digest('hex');
+      const subscriptionId = `sub_dev_${digest.slice(0, 20)}`;
+      return {
+        provider: gateway.providerName,
+        providerSubscriptionId: subscriptionId,
+        amountPaise,
+        currency: 'INR',
+        gatewayMode: gateway.gatewayMode,
+        live: false,
+        devMode: true,
+        disclosure: RIDE_DEV_AUTOPAY_DISCLOSURE,
+        authorization: {
+          provider: 'rides-dev-gateway',
+          mode: 'dev',
+          subscriptionId,
+          authorizationUrl: `rides-dev://pass/autopay/${subscriptionId}`,
+        },
+      };
+    }
+    if (typeof gateway.provider.createSubscription !== 'function') {
+      throw rideGatewayUnavailable('AUTOPAY_NOT_SUPPORTED', { provider: gateway.providerName });
+    }
+    let result: { subscriptionId: string; shortUrl?: string; status: string };
+    try {
+      result = await gateway.provider.createSubscription({
+        amountPaise,
+        currency: 'INR',
+        planName: String(input.planName || 'Kwiqdo Pass'),
+        planDescription: 'Kwiqdo Pass monthly UPI autopay',
+        totalCount: maxCycles,
+        notes,
+        idempotencyKey:
+          String(input.idempotencyKey || '').trim() ||
+          `${companyId}|${customerId}|${autopayId}|subscription`,
+      });
+    } catch (error: any) {
+      const response = error?.getResponse?.() ?? {};
+      if (response?.code === 'RIDE_PAYMENT_PROVIDER_UNAVAILABLE') throw error;
+      const reason = safeReason(
+        response?.reason || response?.reasonCode || response?.code || 'PROVIDER_ERROR',
+      );
+      throw rideGatewayUnavailable(reason, { provider: gateway.providerName });
+    }
+    const subscriptionId = String(result?.subscriptionId || '').trim();
+    if (!subscriptionId) {
+      throw rideGatewayUnavailable('INVALID_SUBSCRIPTION_RESPONSE', { provider: gateway.providerName });
+    }
+    return {
+      provider: gateway.providerName,
+      providerSubscriptionId: subscriptionId,
+      amountPaise,
+      currency: 'INR',
+      gatewayMode: gateway.gatewayMode,
+      live: gateway.live,
+      devMode: gateway.devMode,
+      disclosure: gateway.live ? RIDE_LIVE_AUTOPAY_DISCLOSURE : RIDE_TEST_AUTOPAY_DISCLOSURE,
+      authorization: {
+        provider: gateway.key === 'razorpay' ? 'razorpay' : gateway.providerName,
+        ...(gateway.key === 'razorpay' && env.RAZORPAY_KEY_ID
+          ? { keyId: String(env.RAZORPAY_KEY_ID).trim() }
+          : {}),
+        subscriptionId,
+        ...(result.shortUrl ? { shortUrl: result.shortUrl } : {}),
+      },
+    };
+  }
+
+  /** P1.5: best-effort provider cancellation of a Pass autopay mandate. */
+  async cancelPassAutopayMandate(
+    input: CancelRidePassAutopayMandateInput,
+  ): Promise<CancelRidePassAutopayMandateResult> {
+    const providerSubscriptionId = String(input?.providerSubscriptionId || '').trim();
+    if (!providerSubscriptionId) {
+      return { ok: false, provider: 'unknown', status: 'cancel_failed', reason: 'SUBSCRIPTION_ID_REQUIRED' };
+    }
+    const env = input.env ?? process.env;
+    let gateway: ResolvedRidePaymentGateway;
+    try {
+      gateway = this.describe(env);
+    } catch (error: any) {
+      const response = error?.getResponse?.() ?? {};
+      return {
+        ok: false,
+        provider: 'unknown',
+        status: 'cancel_failed',
+        reason: safeReason(response?.reason || response?.code || 'PROVIDER_NOT_CONFIGURED'),
+      };
+    }
+    if (gateway.key === 'dev') {
+      return { ok: true, provider: gateway.providerName, status: 'cancelled' };
+    }
+    if (typeof gateway.provider.cancelSubscription !== 'function') {
+      return {
+        ok: false,
+        provider: gateway.providerName,
+        status: 'cancel_failed',
+        reason: 'AUTOPAY_NOT_SUPPORTED',
+      };
+    }
+    try {
+      const result = await gateway.provider.cancelSubscription(providerSubscriptionId);
+      return { ok: true, provider: gateway.providerName, status: result?.status || 'cancelled' };
+    } catch (error: any) {
+      const response = error?.getResponse?.() ?? {};
+      return {
+        ok: false,
+        provider: gateway.providerName,
+        status: 'cancel_failed',
+        reason: safeReason(response?.reason || response?.code || 'PROVIDER_ERROR'),
+      };
+    }
   }
 
   /**

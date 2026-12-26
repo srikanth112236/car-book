@@ -38,6 +38,9 @@ import {
   OFFER_DECLINE_REASONS,
   type OfferDeclineReason,
 } from './schemas/delivery-offer.schema';
+import { DeliveryNotificationService } from '../notifications/delivery-notification.service';
+import { NotificationDispatchService } from '../../push/notification-dispatch.service';
+import { dispatchNotificationBestEffort } from '../../push/notification-dispatch.helper';
 import {
   buildOfferSnapshot,
   effectiveDispatchBatchSize,
@@ -328,6 +331,8 @@ export class WaveDispatchService {
     @Optional() private readonly audit?: AuditLogService,
     @Optional() private readonly fraud?: FraudAbuseService,
     @Optional() private readonly deliveryMetrics?: DeliveryMetricsService,
+    @Optional() private readonly notifications?: DeliveryNotificationService,
+    @Optional() private readonly eventNotifications?: NotificationDispatchService,
   ) {}
 
   private async writeAudit(entry: {
@@ -940,6 +945,65 @@ export class WaveDispatchService {
     result.dispatchedOffers = dispatchedOffers;
     result.activeOffers = [...activeOffers, ...dispatchedOffers];
     result.alreadyOffered = alreadyOffered;
+    // Durable offer notification: rider inbox + realtime + Web Push (when a
+    // device with an active push subscription is registered). Failures are
+    // logged and never block dispatch/offer creation.
+    if (this.notifications && dispatchedOffers.length > 0) {
+      for (const offer of dispatchedOffers) {
+        try {
+          const snapshot = offer?.offerSnapshot ?? {};
+          const pickupArea = snapshot?.pickupArea?.locality
+            ? `${snapshot.pickupArea.locality}${snapshot.pickupArea.city ? `, ${snapshot.pickupArea.city}` : ''}`
+            : 'Pickup';
+          const dropArea = snapshot?.dropArea?.locality
+            ? `${snapshot.dropArea.locality}${snapshot.dropArea.city ? `, ${snapshot.dropArea.city}` : ''}`
+            : 'Drop';
+          await this.notifications.dispatch({
+            companyId,
+            event: 'delivery.offer.received',
+            notificationId: `offer:${String(offer.offerId)}`,
+            eventSeq: 0,
+            title: 'New delivery offer',
+            body: `${pickupArea} → ${dropArea}${snapshot?.earnings !== undefined ? ` · ₹${Number(snapshot.earnings).toFixed(2)}` : ''}`,
+            recipient: { audience: 'rider', riderId: String(offer.riderId) },
+            data: {
+              offerId: String(offer.offerId),
+              jobId,
+              wave: waveDef.wave,
+              earnings: snapshot?.earnings,
+              fare: snapshot?.fare,
+              expiresAt: expiresAt.toISOString(),
+              deepLink: `/rider/jobs?offer=${encodeURIComponent(String(offer.offerId))}`,
+            },
+            expiresAt,
+            now,
+          });
+        } catch (error: any) {
+          this.logger.warn(
+            `offer notification failed for ${companyId}/${jobId}/${offer?.offerId}: ${error?.message || error}`,
+          );
+        }
+      }
+    }
+    if (dispatchedOffers.length > 0) {
+      for (const offer of dispatchedOffers) {
+        await dispatchNotificationBestEffort(this.eventNotifications ?? null, {
+          companyId,
+          audience: 'captain',
+          principalId: String(offer.riderId ?? ''),
+          event: 'delivery.offer_received',
+          data: {
+            offerId: String(offer.offerId ?? ''),
+            jobId,
+            wave: waveDef.wave,
+            expiresAt: expiresAt.toISOString(),
+          },
+          dedupeKey: `delivery_offer:${String(offer.offerId ?? '')}`,
+          now,
+          env: process.env,
+        });
+      }
+    }
     if (dispatchedOffers.length > 0) {
       try {
         this.deliveryMetrics?.inc(

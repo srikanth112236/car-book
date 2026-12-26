@@ -11,6 +11,7 @@ import { HttpKycProvider, validateHttpKycConfig } from './http-kyc.provider';
 import { DevMapTileProvider } from './dev-map.provider';
 import { DevGeocodingProvider } from './dev-geocoding.provider';
 import { ManualKycProvider } from './manual-kyc.provider';
+import { ManualEntryKycProvider } from './manual-entry-kyc.provider';
 import {
   createLiveRoutingProvider,
   validateLiveRoutingConfig,
@@ -49,8 +50,21 @@ import {
   UnavailablePushProvider,
   UnavailableRoutingProvider,
 } from './unavailable.providers';
+import {
+  MASKED_CALL_PROVIDER_ENV,
+  resolveMaskedCallProvider,
+  type MaskedCallProvider,
+} from './masked-call.provider';
 
-export type DeliveryProviderKey = 'routing' | 'otp' | 'push' | 'payment' | 'kyc' | 'map' | 'geocoding';
+export type DeliveryProviderKey =
+  | 'routing'
+  | 'otp'
+  | 'push'
+  | 'payment'
+  | 'kyc'
+  | 'map'
+  | 'geocoding'
+  | 'masked_call';
 
 export interface DeliveryProviderRequirement {
   key: DeliveryProviderKey;
@@ -130,7 +144,7 @@ export const DELIVERY_PROVIDER_REQUIREMENTS: Record<DeliveryProviderKey, Deliver
     key: 'kyc',
     envVar: 'DELIVERY_KYC_PROVIDER',
     supportedLive: ['provider'],
-    manualValues: ['manual'],
+    manualValues: ['manual', 'manual_entry'],
     requiredEnvByValue: {
       provider: [
         'DELIVERY_KYC_API_KEY',
@@ -143,12 +157,13 @@ export const DELIVERY_PROVIDER_REQUIREMENTS: Record<DeliveryProviderKey, Deliver
   map: {
     key: 'map',
     envVar: 'DELIVERY_MAP_PROVIDER',
-    supportedLive: ['osm', 'mapbox'],
+    supportedLive: ['osm', 'mapbox', 'google'],
     requiredEnvByValue: {
       osm: ['DELIVERY_MAP_TILE_URL'],
       mapbox: ['DELIVERY_MAPBOX_TOKEN'],
+      google: ['DELIVERY_ROUTING_API_KEY'],
     },
-    purpose: 'Customer tracking map tiles and route polyline rendering',
+    purpose: 'Customer tracking map tiles/embed and route polyline rendering',
   },
   geocoding: {
     key: 'geocoding',
@@ -160,6 +175,13 @@ export const DELIVERY_PROVIDER_REQUIREMENTS: Record<DeliveryProviderKey, Deliver
       mapbox: ['DELIVERY_ROUTING_API_KEY'],
     },
     purpose: 'Address text -> coordinates (OSM Nominatim / Google / Mapbox); results explicit about source',
+  },
+  masked_call: {
+    key: 'masked_call',
+    envVar: MASKED_CALL_PROVIDER_ENV,
+    supportedLive: ['carrier'],
+    requiredEnvByValue: {},
+    purpose: 'Masked call sessions (relay number only; no raw personal phone exposure)',
   },
 };
 
@@ -207,6 +229,7 @@ export interface DeliveryProviderBundle {
   kyc: KycProvider;
   map: MapTileProvider;
   geocoding: GeocodingProvider;
+  maskedCall: MaskedCallProvider;
   flags: DeliveryFeatureFlags;
   statuses: DeliveryProviderStatus[];
 }
@@ -281,20 +304,33 @@ function resolveAdapter<T>(
   }
 
   if (req.manualValues?.includes(selected) && buildManual) {
+    // `manual_entry` is a non-production bypass for manual number-entry before
+    // a provider API is connected; production only allows review-only `manual`.
+    if (selected === 'manual_entry' && isProd) {
+      const status = unavailableStatus(
+        key,
+        req,
+        selected,
+        'DEV_ADAPTER_DISABLED_IN_PRODUCTION',
+        [req.envVar],
+      );
+      return { adapter: buildUnavailable('DEV_ADAPTER_DISABLED_IN_PRODUCTION', [req.envVar]), status };
+    }
     const adapter = buildManual();
+    const isManualEntry = selected === 'manual_entry';
     return {
       adapter,
       status: {
         key,
         envVar: req.envVar,
         selected,
-        providerName: (adapter as { name?: string })?.name || 'manual',
-        mode: 'manual',
+        providerName: (adapter as { name?: string })?.name || selected,
+        mode: isManualEntry ? 'dev' : 'manual',
         ready: true,
         live: false,
-        devMode: false,
+        devMode: isManualEntry,
         missingEnv: [],
-        reason: 'MANUAL_REVIEW',
+        reason: isManualEntry ? 'MANUAL_ENTRY_NON_PRODUCTION' : 'MANUAL_REVIEW',
       },
     };
   }
@@ -396,7 +432,10 @@ export function createDeliveryProviders(env: NodeJS.ProcessEnv = process.env): D
     env,
     isProd,
     () => new DevKycProvider(env),
-    () => new ManualKycProvider(),
+    () =>
+      String(env.DELIVERY_KYC_PROVIDER || '').trim().toLowerCase() === 'manual_entry'
+        ? new ManualEntryKycProvider()
+        : new ManualKycProvider(),
     (reason, missing) => new UnavailableKycProvider(reason, missing),
     {
       buildLive: () => new HttpKycProvider(env),
@@ -427,6 +466,19 @@ export function createDeliveryProviders(env: NodeJS.ProcessEnv = process.env): D
       validateLive: (liveEnv, selected) => validateLiveGeocodingConfig(selected, liveEnv),
     },
   );
+  const maskedCall = resolveMaskedCallProvider(env);
+  const maskedCallStatus: DeliveryProviderStatus = {
+    key: 'masked_call',
+    envVar: MASKED_CALL_PROVIDER_ENV,
+    selected: maskedCall.selection || 'none',
+    providerName: maskedCall.name,
+    mode: maskedCall.mode,
+    ready: maskedCall.ready,
+    live: maskedCall.live,
+    devMode: maskedCall.devMode,
+    missingEnv: [...maskedCall.missingEnv],
+    ...(maskedCall.reason ? { reason: maskedCall.reason } : {}),
+  };
 
   return {
     routing: routing.adapter,
@@ -436,8 +488,18 @@ export function createDeliveryProviders(env: NodeJS.ProcessEnv = process.env): D
     kyc: kyc.adapter,
     map: map.adapter,
     geocoding: geocoding.adapter,
+    maskedCall,
     flags: resolveDeliveryFeatureFlags(env),
-    statuses: [routing.status, otp.status, push.status, payment.status, kyc.status, map.status, geocoding.status],
+    statuses: [
+      routing.status,
+      otp.status,
+      push.status,
+      payment.status,
+      kyc.status,
+      map.status,
+      geocoding.status,
+      maskedCallStatus,
+    ],
   };
 }
 
@@ -470,8 +532,8 @@ export function checkDeliveryProviderEnv(env: NodeJS.ProcessEnv = process.env): 
     }
   } else {
     for (const status of bundle.statuses) {
-      if (status.mode === 'dev') warnings.push(`${status.key}: using dev adapter (${status.envVar}=dev); production must use a live provider`);
-      if (!status.ready) warnings.push(`${status.key}: unavailable (${status.reason || 'unknown'}); dev default is used when env is unset`);
+      if (status.mode === 'dev') warnings.push(`${status.key}: using dev adapter (${status.envVar}=${status.selected}); production must use a live provider`);
+      if (!status.ready) warnings.push(`${status.key}: unavailable (${status.reason || 'unknown'}) (${status.envVar}=${status.selected}); no production fallback`);
     }
     if (!bundle.flags.deliveryEnabled) warnings.push('DELIVERY_ENABLED is false (delivery endpoints should stay disabled)');
   }

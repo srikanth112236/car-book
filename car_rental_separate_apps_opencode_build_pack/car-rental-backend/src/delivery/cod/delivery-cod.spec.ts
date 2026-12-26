@@ -489,7 +489,7 @@ describe('COD + UPI QR + remittance rules (Chunk 6.5)', () => {
     });
     expect(qr.disclosure).toContain('Dev UPI QR adapter');
     expect(qr.upiUri).toBe(
-      `upi://pay?pa=wheelhouse.dev@upi&pn=WheelHouse&am=139.24&cu=INR&tr=COD-DEL-job_1`,
+      `upi://pay?pa=wheelhouse.dev@upi&pn=Kwiqdo&am=139.24&cu=INR&tr=COD-DEL-job_1`,
     );
     expect(await dev.createQr({
       companyId: 'comp_a',

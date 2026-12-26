@@ -80,6 +80,23 @@ export class RideFinancial {
   @Prop({ type: Object, default: {} }) fareSnapshot: Record<string, any>;
   @Prop({ type: Object, default: {} }) appliedSnapshot: Record<string, any>;
   @Prop({ type: Object, default: {} }) waitingSnapshot: Record<string, any>;
+  /** Tuned Kwiqdo vehicle category + payment mix/reserve metadata. */
+  @Prop({ enum: ['bike', 'auto', 'cab'] }) vehicleCategory?: string;
+  @Prop({ enum: ['online', 'cash_upi_direct'] }) paymentChannel?: string;
+  @Prop({ type: Object, default: {} }) paymentMixTarget: Record<string, any>;
+  @Prop({ type: Object, default: {} }) infraReserve: Record<string, any>;
+  @Prop({ min: 0 }) discountAppliedPaise?: number;
+  @Prop({ min: 0 }) discountMonthlyCapPaise?: number;
+  @Prop({ min: 0 }) discountMonthlyUsedPaise?: number;
+  @Prop({ min: 0 }) discountMonthlyRemainingPaise?: number;
+
+  // Booking payment split (Kwiqdo 70/30 or 100% online); absent on legacy rides
+  @Prop({ enum: ['split_70_30', 'online_100'] }) bookingPaymentMode?: string;
+  @Prop({ min: 0 }) companyCollectPaise?: number;
+  @Prop({ min: 0 }) pilotDirectPaise?: number;
+  @Prop({ min: 0 }) pilotWalletCreditPaise?: number;
+  @Prop({ min: 0 }) companyRetainedPaise?: number;
+  @Prop({ enum: ['pending', 'confirmed'] }) companyShareStatus?: string;
 
   createdAt?: Date;
 }

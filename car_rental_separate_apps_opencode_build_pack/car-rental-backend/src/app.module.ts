@@ -79,8 +79,18 @@ import { RideComplianceModule } from './rides/compliance/ride-compliance.module'
 import { RideDisputesModule } from './rides/disputes/ride-disputes.module';
 import { RideLifecycleModule } from './rides/rides/ride-lifecycle.module';
 import { RideFinanceModule } from './rides/finance/ride-finance.module';
+import { RideAdvanceModule } from './rides/advances/ride-advance.module';
+import { RideSupportModule } from './rides/support/ride-support.module';
+import { RideLoyaltyModule } from './rides/loyalty/ride-loyalty.module';
+import { RideEngagementModule } from './rides/engagement/ride-engagement.module';
+import { FavouriteRidersModule } from './rides/favourites/favourite-riders.module';
+import { RideTipsModule } from './rides/tips/ride-tips.module';
+import { RecurringRidesModule } from './rides/recurring/recurring-rides.module';
 import { RideWebhooksModule } from './rides/webhooks/ride-webhooks.module';
 import { RidePassModule } from './rides/pass/ride-pass.module';
+import { RideSplitFareModule } from './rides/split/ride-split-fare.module';
+import { RideCombinedModule } from './rides/combined/ride-combined.module';
+import { RideReferralsModule } from './rides/referrals/ride-referrals.module';
 import { RidePenaltiesModule } from './rides/penalties/ride-penalties.module';
 import { RideSafetyModule } from './rides/safety/ride-safety.module';
 import { RidesRealtimeModule } from './rides/realtime/rides-realtime.module';
@@ -96,6 +106,7 @@ import { DeliveryPolicyModule } from './delivery/policy/delivery-policy.module';
 import { DeliveryDisputesModule } from './delivery/disputes/delivery-disputes.module';
 import { DeliveryRidersModule } from './delivery/riders/delivery-riders.module';
 import { DeliveryKycModule } from './delivery/kyc/delivery-kyc.module';
+import { CaptainKycModule } from './captain-kyc/captain-kyc.module';
 import { DeliveryDispatchModule } from './delivery/dispatch/delivery-dispatch.module';
 import { DeliveryRealtimeModule } from './delivery/realtime/delivery-realtime.module';
 import { DeliveryTrackingModule } from './delivery/tracking/delivery-tracking.module';
@@ -112,6 +123,7 @@ import { DeliveryObservabilityInterceptor } from './delivery/observability/deliv
 import { DeliveryTelemetryModule } from './delivery/observability/delivery-telemetry.module';
 import { DeliverySellerModule } from './delivery/seller/delivery-seller.module';
 import { DeliveryReconciliationModule } from './delivery/reconciliation/delivery-reconciliation.module';
+import { DeliveryRewardsModule } from './delivery/rewards/delivery-rewards.module';
 import { UsersService } from './users/users.service';
 import { RolesService } from './roles/roles.service';
 import { ALL_PERMISSIONS } from './roles/dto/role.dto';
@@ -224,8 +236,18 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
     RidesObservabilityModule,
     RideLifecycleModule,
     RideFinanceModule,
+    RideAdvanceModule,
+    RideSupportModule,
+    RideLoyaltyModule,
+    RideEngagementModule,
+    FavouriteRidersModule,
+    RideTipsModule,
+    RecurringRidesModule,
     RidePassModule,
+    RideSplitFareModule,
+    RideCombinedModule,
     RideWebhooksModule,
+    RideReferralsModule,
     DeliveryAddressModule,
     DeliveryServiceabilityModule,
     DeliveryQuoteModule,
@@ -237,6 +259,7 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
     DeliveryDisputesModule,
     DeliveryRidersModule,
     DeliveryKycModule,
+    CaptainKycModule,
     DeliveryDispatchModule,
     DeliveryRealtimeModule,
     DeliveryTrackingModule,
@@ -252,6 +275,7 @@ import { PlatformSettings, PlatformSettingsSchema } from './superadmin/schemas/p
     DeliveryObservabilityModule,
     DeliverySellerModule,
     DeliveryReconciliationModule,
+    DeliveryRewardsModule,
   ],
   providers: [
     CounterService,

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Phase 10 — continuous quality gate for the WheelHouse marketplace build pack.
+ * Phase 10 — continuous quality gate for the Kwiqdo marketplace build pack.
  *
  * Usage (from car_rental_separate_apps_opencode_build_pack):
  *   node scripts/quality-gate.mjs static
@@ -553,7 +553,7 @@ function buildReport(e2eSpecs) {
 }
 
 async function main() {
-  console.log(`WheelHouse quality gate — modes: ${modes.join(', ')}`);
+  console.log(`Kwiqdo quality gate — modes: ${modes.join(', ')}`);
 
   if (modes.includes('static')) {
     const started = Date.now();

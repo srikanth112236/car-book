@@ -2,9 +2,12 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   Param,
+  Patch,
   Post,
+  Put,
   Query,
   UseGuards,
   UseInterceptors,
@@ -18,16 +21,24 @@ import { RideCancelRequestDto } from '../contracts/ride.dto';
 import {
   RideArrivalDto,
   RideCashCollectionConfirmDto,
+  RideNsfCarryOverRequestDto,
   RideOfferDeclineDto,
   RideOtpVerifyDto,
   RidePaymentModeSelectDto,
   RidePaymentQrRequestDto,
+  RidePayoutInstantRequestDto,
+  RidePayoutScheduleRequestDto,
+  RideShiftPlanUpsertDto,
+  RideStatementQueryDto,
   RiderLinkedAccountOnboardDto,
 } from '../contracts/rider-ride.dto';
 import { RideTripService } from '../trip/ride-trip.service';
 import { RidePaymentService } from '../finance/ride-payment.service';
 import { RideFinanceSummaryService } from '../finance/ride-finance-summary.service';
 import { RideLinkedAccountService } from '../finance/ride-linked-account.service';
+import { RidePayoutRequestService } from '../finance/ride-payout-request.service';
+import { RideStatementService } from '../finance/ride-statement.service';
+import { RideShiftService } from '../scheduling/ride-shift.service';
 import { RideContractHeadersInterceptor } from '../contracts/ride-contract-headers.interceptor';
 import { RideIdempotencyInterceptor } from '../idempotency/ride-idempotency.interceptor';
 import { RequireRideFlag, RidesFeatureGuard } from '../security/rides-feature-flags';
@@ -67,6 +78,9 @@ export class RideRiderController {
     private readonly paymentService: RidePaymentService,
     private readonly financeSummaryService: RideFinanceSummaryService,
     private readonly linkedAccountService: RideLinkedAccountService,
+    private readonly payoutRequestService: RidePayoutRequestService,
+    private readonly statementService: RideStatementService,
+    private readonly shiftService: RideShiftService,
   ) {}
 
   @Get('offers')
@@ -106,6 +120,59 @@ export class RideRiderController {
     return this.riderService.getActiveRide(rider);
   }
 
+  @Get('history')
+  history(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Query() query: PageQueryDto,
+  ) {
+    return this.riderService.listRideHistory(rider, query);
+  }
+
+  @Get('heatmap')
+  demandHeatmap(@CurrentRideRider() rider: RideRiderPrincipal) {
+    return this.riderService.getDemandHeatmap(rider);
+  }
+
+  @Get('scheduled')
+  scheduledRides(@CurrentRideRider() rider: RideRiderPrincipal) {
+    return this.riderService.listScheduledForCaptain(rider);
+  }
+
+  @Get('shift/suggestions')
+  shiftSuggestions(@CurrentRideRider() rider: RideRiderPrincipal) {
+    return this.shiftService.getSuggestions(rider);
+  }
+
+  @Get('shift/plan')
+  shiftPlan(@CurrentRideRider() rider: RideRiderPrincipal) {
+    return this.shiftService.getPlan(rider);
+  }
+
+  @Put('shift/plan')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  saveShiftPlan(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Body() dto: RideShiftPlanUpsertDto,
+  ) {
+    return this.shiftService.upsertPlan(rider, dto);
+  }
+
+  @Get('rental-preference')
+  getRentalPreference(@CurrentRideRider() rider: RideRiderPrincipal) {
+    return this.tripService.getRentalPreference(rider);
+  }
+
+  @Patch('rental-preference')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  setRentalPreference(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Body() dto: { acceptsHourlyRentals: boolean },
+  ) {
+    return this.tripService.setRentalPreference(rider, dto);
+  }
+
   @Get('finance/summary')
   financeSummary(@CurrentRideRider() rider: RideRiderPrincipal) {
     return this.financeSummaryService.getFinanceSummary(rider);
@@ -117,6 +184,46 @@ export class RideRiderController {
     @Query() query: PageQueryDto,
   ) {
     return this.financeSummaryService.listLedger(rider, query);
+  }
+
+  @Get('finance/statement')
+  financeStatement(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Query() query: RideStatementQueryDto,
+  ) {
+    return this.statementService.getStatement(rider, query);
+  }
+
+  @Get('finance/payouts')
+  financePayouts(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Query() query: PageQueryDto,
+  ) {
+    return this.payoutRequestService.listPayouts(rider, query);
+  }
+
+  @Post('finance/payouts/instant')
+  @HttpCode(201)
+  @RequireRideFlag(RIDES_FEATURE_FLAGS.instantPayout)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  instantPayout(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Body() dto: RidePayoutInstantRequestDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
+    return this.payoutRequestService.requestInstantPayout(rider, dto, {
+      ...(idempotencyKey ? { idempotencyKey } : {}),
+    });
+  }
+
+  @Post('finance/payouts/schedule')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  payoutSchedule(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Body() dto: RidePayoutScheduleRequestDto,
+  ) {
+    return this.payoutRequestService.setSchedule(rider, dto);
   }
 
   @Get('linked-account')
@@ -178,6 +285,87 @@ export class RideRiderController {
     return this.tripService.verifyDropOtp(rider, id, dto);
   }
 
+  @Post(':id/stops/:index/arrive')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  arriveStop(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Param('id') id: string,
+    @Param('index') index: string,
+  ) {
+    return this.tripService.advanceStop(rider, id, index, 'arrive');
+  }
+
+  @Post(':id/stops/:index/depart')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  departStop(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Param('id') id: string,
+    @Param('index') index: string,
+  ) {
+    return this.tripService.advanceStop(rider, id, index, 'depart');
+  }
+
+  @Post(':id/pool/request')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  requestPool(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Param('id') id: string,
+    @Body()
+    dto: {
+      coRiderRideId?: string;
+      pickupLabel?: string;
+      dropLabel?: string;
+      seats?: number;
+      detourKm?: number;
+      coRiderFarePaise?: number;
+    },
+  ) {
+    return this.tripService.requestPoolCoRider(rider, id, dto ?? {});
+  }
+
+  @Post(':id/pool/cancel')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  cancelPool(@CurrentRideRider() rider: RideRiderPrincipal, @Param('id') id: string) {
+    return this.tripService.cancelPoolRequest(rider, id);
+  }
+
+  @Post(':id/rental/handover')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  setRentalHandover(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Param('id') id: string,
+    @Body() dto: { handoverMode: 'owner_delivers' | 'customer_pickup' },
+  ) {
+    return this.tripService.setRentalHandover(rider, id, dto);
+  }
+
+  @Post(':id/rental/start-odometer')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  recordRentalStartOdometer(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Param('id') id: string,
+    @Body() dto: { startKm: number },
+  ) {
+    return this.tripService.recordRentalStartOdometer(rider, id, dto);
+  }
+
+  @Post(':id/rental/end-odometer')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  recordRentalEndOdometer(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Param('id') id: string,
+    @Body() dto: { endKm: number },
+  ) {
+    return this.tripService.recordRentalEndOdometer(rider, id, dto);
+  }
+
   @Post(':id/payment-mode')
   @HttpCode(200)
   @UseInterceptors(RideIdempotencyInterceptor)
@@ -209,6 +397,17 @@ export class RideRiderController {
     @Body() dto: RideCashCollectionConfirmDto,
   ) {
     return this.paymentService.confirmCashCollected(rider, id, dto ?? {});
+  }
+
+  @Post(':id/nsf-carry-over')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  logNsfCarryOver(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Param('id') id: string,
+    @Body() dto: RideNsfCarryOverRequestDto,
+  ) {
+    return this.paymentService.logNsfCarryOver(rider, id, dto ?? {});
   }
 
   @Post(':id/cancel')

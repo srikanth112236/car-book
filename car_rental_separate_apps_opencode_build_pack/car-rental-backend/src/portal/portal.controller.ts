@@ -111,23 +111,11 @@ export class PortalController {
     return this.portal.markAllCustomerNotificationsRead(payload);
   }
 
-  @Get('notification-preferences')
-  async getNotificationPreferences(@Headers('authorization') authHeader?: string) {
-    const payload = await this.portalUser(authHeader);
-    return this.portal.getNotificationPreferences(payload);
-  }
-
-  @Patch('notification-preferences')
-  async updateNotificationPreferences(
-    @Body() dto: { preferences?: Record<string, any> },
-    @Headers('authorization') authHeader?: string,
-  ) {
-    const payload = await this.portalUser(authHeader, true);
-    return this.portal.updateNotificationPreferences(
-      payload,
-      dto?.preferences ?? (dto as any) ?? {},
-    );
-  }
+  // NOTE (P1.4): GET/PATCH /portal/notification-preferences are owned by
+  // PushModule's CustomerNotificationPreferencesController (rides-scoped
+  // category/quiet-hours prefs). The legacy catalog-matrix prefs remain
+  // available to staff-style clients via /notification-preferences, and
+  // customer signup defaults still use PortalService sanitization below.
 
   @Public()
   @Throttle({ default: { limit: 30, ttl: 60000 } })

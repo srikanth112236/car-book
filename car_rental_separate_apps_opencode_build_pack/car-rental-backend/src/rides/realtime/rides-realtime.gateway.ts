@@ -23,16 +23,23 @@ import { Ride, RideDocument } from '../rides/schemas/ride.schema';
 import { findOneLean } from '../rides/ride-store.utils';
 import { isRideFeatureEnabled } from '../security/rides-feature-flags';
 import { filterRideRealtimeEvents } from '../trip/ride-trip.rules';
+import { RealtimeMetricsService } from '../../common/metrics/realtime-metrics.service';
+import { DeliveryMetricsService } from '../../delivery/observability/delivery-metrics.service';
 import { RidesRealtimeAuthError, RidesRealtimeAuthService } from './rides-realtime-auth.service';
 import { RidesRealtimePubSubService } from './rides-realtime-pubsub.service';
 import {
+  captainRealtimeChannel,
+  customerRealtimeChannel,
   parseRideRealtimeRideMessage,
+  parseRideRealtimeSubjectMessage,
   parseRideRealtimeZoneMessage,
   rideRealtimeChannel,
   rideZoneRoom,
   resolveRidesRealtimePubSubPolicy,
+  subjectRealtimeRoom,
   zoneRealtimeChannel,
   type RideRealtimeRideMessage,
+  type RideRealtimeSubjectMessage,
   type RideRealtimeZoneMessage,
   type RidesRealtimePubSubMessage,
 } from './rides-realtime-pubsub.rules';
@@ -85,6 +92,13 @@ interface ZoneSubscription {
   companyId: string;
 }
 
+interface SubjectSubscription {
+  room: string;
+  role: 'captain' | 'customer';
+  subjectId: string;
+  companyId: string;
+}
+
 interface RoomChannelState {
   channel: string;
   off: () => Promise<void>;
@@ -116,6 +130,7 @@ export class RidesRealtimeGateway
   private readonly localSockets = new Map<string, Socket>();
   private readonly subscriptions = new Map<string, Map<string, RideSubscription>>();
   private readonly zoneSubscriptions = new Map<string, Map<string, ZoneSubscription>>();
+  private readonly subjectSubscriptions = new Map<string, Map<string, SubjectSubscription>>();
   private readonly roomSockets = new Map<string, Set<string>>();
   private readonly rideRooms = new Set<string>();
   private readonly roomChannels = new Map<string, RoomChannelState>();
@@ -132,6 +147,8 @@ export class RidesRealtimeGateway
     @InjectModel(RideAssignment.name) private readonly assignments: Model<RideAssignmentDocument>,
     @Optional() timing?: RidesRealtimeTiming,
     @Optional() private readonly pubsub?: RidesRealtimePubSubService,
+    @Optional() private readonly realtimeMetrics?: RealtimeMetricsService,
+    @Optional() private readonly deliveryMetrics?: DeliveryMetricsService,
   ) {
     this.timing = timing ?? resolveRidesRealtimeTiming(process.env);
     this.fallbackPollIntervalMs = resolveRidesRealtimePubSubPolicy(
@@ -155,6 +172,7 @@ export class RidesRealtimeGateway
     this.localSockets.clear();
     this.subscriptions.clear();
     this.zoneSubscriptions.clear();
+    this.subjectSubscriptions.clear();
     this.roomSockets.clear();
     this.rideRooms.clear();
     this.pollingRooms.clear();
@@ -295,6 +313,7 @@ export class RidesRealtimeGateway
     this.localSockets.set(client.id, client);
     this.subscriptions.set(client.id, new Map());
     this.zoneSubscriptions.set(client.id, new Map());
+    this.subjectSubscriptions.set(client.id, new Map());
     this.attachEventHandlers(client);
     this.ensurePolling();
     try {
@@ -350,6 +369,18 @@ export class RidesRealtimeGateway
     client.on(
       RIDE_REALTIME_EVENTS.ridePing,
       guarded((payload: any, ack: any) => this.handleRidePing(client, payload, ack)),
+    );
+    client.on(
+      RIDE_REALTIME_EVENTS.subjectSubscribe,
+      guarded((payload: any, ack: any) => this.handleSubjectSubscribe(client, payload, ack)),
+    );
+    client.on(
+      RIDE_REALTIME_EVENTS.subjectUnsubscribe,
+      guarded((payload: any, ack: any) => this.handleSubjectUnsubscribe(client, payload, ack)),
+    );
+    client.on(
+      RIDE_REALTIME_EVENTS.realtimeAck,
+      guarded((payload: any) => this.handleRealtimeAck(client, payload)),
     );
   }
 
@@ -645,6 +676,100 @@ export class RidesRealtimeGateway
     });
   }
 
+  /**
+   * Subscribe this authenticated socket to its own subject room
+   * (`captain:{riderId}` or `customer:{customerId}`). Admins/staff are
+   * rejected — subject rooms are strictly token-subject scoped.
+   */
+  async handleSubjectSubscribe(
+    client: Socket,
+    payload: Record<string, any> = {},
+    ack?: (result: any) => void,
+  ): Promise<Record<string, any>> {
+    const principal = this.getPrincipal(client);
+    if (!principal) return this.deny(client, ack, 'AUTH_REQUIRED', 'Socket is not authenticated');
+    if (!isRideFeatureEnabled(RIDES_FEATURE_FLAGS.ridesEnabled)) {
+      return this.deny(client, ack, 'RIDES_DISABLED', 'Local rides are disabled');
+    }
+    let role: 'captain' | 'customer';
+    let subjectId: string;
+    let channel: string;
+    if (principal.role === 'rider' && principal.riderId) {
+      role = 'captain';
+      subjectId = principal.riderId;
+      channel = captainRealtimeChannel(principal.companyId, subjectId);
+    } else if (principal.role === 'customer' && principal.customerId) {
+      role = 'customer';
+      subjectId = principal.customerId;
+      channel = customerRealtimeChannel(principal.companyId, subjectId);
+    } else {
+      return this.deny(client, ack, 'SUBJECT_FORBIDDEN', 'Subject room requires a pilot or customer token');
+    }
+    const room = subjectRealtimeRoom(role, subjectId);
+    const requestedRole = String((payload as any)?.role ?? '').trim().toLowerCase();
+    const requestedRoom = String((payload as any)?.room ?? '').trim();
+    if ((requestedRole && requestedRole !== role) || (requestedRoom && requestedRoom !== room)) {
+      return this.deny(client, ack, 'SUBJECT_FORBIDDEN', 'Subject room is bound to the token subject');
+    }
+    const subs =
+      this.subjectSubscriptions.get(client.id) ?? new Map<string, SubjectSubscription>();
+    this.subjectSubscriptions.set(client.id, subs);
+    if (typeof (client as any).join === 'function') await (client as any).join(room);
+    subs.set(room, { room, role, subjectId, companyId: principal.companyId });
+    this.indexRoom(client.id, room);
+    await this.subscribeRoomChannel(room, channel);
+    return this.respond(client, ack, RIDE_REALTIME_EVENTS.roomJoined, {
+      ok: true,
+      kind: 'subject',
+      role,
+      room,
+      liveOnly: true,
+      latestSeq: 0,
+      pollIntervalMs: this.timing.pollIntervalMs,
+      transports: this.pubsub?.isReady?.() ? ['websocket', 'redis-pubsub'] : ['websocket'],
+      serverTime: new Date().toISOString(),
+    });
+  }
+
+  async handleSubjectUnsubscribe(
+    client: Socket,
+    payload: Record<string, any> = {},
+    ack?: (result: any) => void,
+  ): Promise<Record<string, any>> {
+    const principal = this.getPrincipal(client);
+    if (!principal) return this.deny(client, ack, 'AUTH_REQUIRED', 'Socket is not authenticated');
+    const subs = this.subjectSubscriptions.get(client.id);
+    if (!subs || subs.size === 0) {
+      return this.respond(client, ack, RIDE_REALTIME_EVENTS.roomLeft, {
+        ok: true,
+        kind: 'subject',
+        room: null,
+      });
+    }
+    const requestedRoom = String((payload as any)?.room ?? '').trim();
+    const rooms = requestedRoom ? [requestedRoom] : [...subs.keys()];
+    for (const room of rooms) {
+      if (!subs.has(room)) continue;
+      subs.delete(room);
+      this.unindexRoom(client.id, room);
+      if (typeof (client as any).leave === 'function') await (client as any).leave(room);
+      await this.releaseRoomIfEmpty(room);
+    }
+    return this.respond(client, ack, RIDE_REALTIME_EVENTS.roomLeft, {
+      ok: true,
+      kind: 'subject',
+      ...(requestedRoom ? { room: requestedRoom } : {}),
+    });
+  }
+
+  handleRealtimeAck(
+    _client: Socket,
+    payload: Record<string, any> = {},
+  ): Record<string, any> {
+    this.realtimeMetrics?.recordAck(payload || {});
+    return { ok: true };
+  }
+
   handleRidePing(
     client: Socket,
     payload: Record<string, any> = {},
@@ -673,6 +798,12 @@ export class RidesRealtimeGateway
       const rideMessage = parseRideRealtimeRideMessage(message);
       if (!rideMessage || rideMessage.room !== room) return;
       await this.handleRideChannelMessage(rideMessage);
+      return;
+    }
+    if (message.kind === 'subject_event') {
+      const subjectMessage = parseRideRealtimeSubjectMessage(message);
+      if (!subjectMessage || subjectMessage.room !== room) return;
+      this.handleSubjectChannelMessage(subjectMessage);
       return;
     }
     const zoneMessage = parseRideRealtimeZoneMessage(message);
@@ -727,6 +858,52 @@ export class RidesRealtimeGateway
         client.emit(RIDE_REALTIME_EVENTS.zoneEvent, payload);
       } catch {
         /* isolate emit failure */
+      }
+    }
+  }
+
+  private handleSubjectChannelMessage(message: RideRealtimeSubjectMessage): void {
+    const emittedAt = Date.now();
+    const publishedAt = new Date(message.ts).getTime();
+    const latencyMs = Number.isFinite(publishedAt) ? Math.max(0, emittedAt - publishedAt) : 0;
+    for (const socketId of [...(this.roomSockets.get(message.room) ?? [])]) {
+      const sub = this.subjectSubscriptions.get(socketId)?.get(message.room);
+      if (
+        !sub ||
+        sub.companyId !== message.companyId ||
+        sub.role !== message.role ||
+        sub.subjectId !== message.subjectId
+      ) {
+        continue;
+      }
+      const client = this.localSockets.get(socketId);
+      if (!client || (client as any).connected === false) continue;
+      try {
+        client.emit(message.event, {
+          ...message.data,
+          v: 1,
+          event: message.event,
+          room: message.room,
+          companyId: message.companyId,
+          ts: message.ts,
+        });
+        this.realtimeMetrics?.recordEmit();
+        this.deliveryMetrics?.inc('rewards_socket_events_total', {
+          audience: message.role,
+          event: message.event,
+          result: 'emitted',
+        });
+        this.deliveryMetrics?.observe(
+          'rewards_socket_delivery_latency_ms',
+          latencyMs,
+          { audience: message.role, event: message.event },
+        );
+      } catch {
+        this.deliveryMetrics?.inc('rewards_socket_events_total', {
+          audience: message.role,
+          event: message.event,
+          result: 'failed',
+        });
       }
     }
   }
@@ -803,12 +980,15 @@ export class RidesRealtimeGateway
     this.localSockets.delete(id);
     const rideSubs = this.subscriptions.get(id);
     const zoneSubs = this.zoneSubscriptions.get(id);
+    const subjectSubs = this.subjectSubscriptions.get(id);
     const rooms = new Set<string>([
       ...(rideSubs ? rideSubs.keys() : []),
       ...(zoneSubs ? zoneSubs.keys() : []),
+      ...(subjectSubs ? subjectSubs.keys() : []),
     ]);
     this.subscriptions.delete(id);
     this.zoneSubscriptions.delete(id);
+    this.subjectSubscriptions.delete(id);
     for (const room of rooms) {
       this.unindexRoom(id, room);
       void this.releaseRoomIfEmpty(room);

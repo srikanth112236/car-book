@@ -199,7 +199,7 @@ export function buildProofWatermark(input: ProofWatermarkInput): ProofWatermark 
     : 'unavailable';
   const deviceId = input.deviceId ? String(input.deviceId).slice(0, 120) : null;
   const text = [
-    'WheelHouse',
+    'Kwiqdo',
     `job=${input.jobId}`,
     `stage=${input.stage}`,
     `kind=${input.kind}`,

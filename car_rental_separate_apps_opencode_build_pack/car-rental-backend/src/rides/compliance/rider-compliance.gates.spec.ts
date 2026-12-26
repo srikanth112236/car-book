@@ -295,7 +295,7 @@ describe('rider compliance eligibility at offer and accept time (Phase 3.4)', ()
     expect(base).toMatchObject({
       commissionPaise: 792,
       netEarningsPaise: 5808,
-      slabPreview: { rateBps: 1200, slabLabel: 'slab_2_11-20' },
+      slabPreview: { rateBps: 1200, slabLabel: 'slab_2_11-15' },
     });
     const overridden = buildRideOfferSnapshot({
       vehicleClass: 'BIKE',

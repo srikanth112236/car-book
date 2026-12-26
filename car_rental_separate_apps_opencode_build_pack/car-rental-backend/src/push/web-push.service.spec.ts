@@ -94,7 +94,7 @@ describe('WebPushService', () => {
     const { service } = makeService([row]);
     const result = await service.sendToUser('comp_test', 'user_1', {
       title: 'Saved handover needs attention',
-      body: 'Open WheelHouse to sync.',
+      body: 'Open Kwiqdo to sync.',
       deepLink: '/admin/offline-queue',
     });
     expect(result.pruned).toBe(1);
@@ -120,5 +120,28 @@ describe('WebPushService', () => {
     const payload = JSON.parse(String(mockedWebPush.sendNotification.mock.calls[0][1]));
     expect(payload.deepLink).toBe('/admin/approvals');
     expect(payload.title).toBe('Approval overdue');
+  });
+
+  it('broadcasts critical ops alerts to all active company subscriptions', async () => {
+    const row: any = {
+      endpoint: 'https://push.example.com/ops',
+      keys: { p256dh: 'p', auth: 'a' },
+      status: 'active',
+      failureCount: 0,
+      save: jest.fn().mockResolvedValue(undefined),
+    };
+    mockedWebPush.sendNotification.mockResolvedValue({});
+    const { service, model } = makeService([row]);
+    const result = await service.sendToCompany('comp_test', {
+      title: 'SOS alert',
+      body: 'Ride needs immediate ops attention.',
+      deepLink: '/admin/rides/sos',
+      event: 'rides.safety.sos_raised',
+    });
+    expect(model.find).toHaveBeenCalledWith({ companyId: 'comp_test', status: 'active' });
+    expect(result.sent).toBe(1);
+    const payload = JSON.parse(String(mockedWebPush.sendNotification.mock.calls[0][1]));
+    expect(payload.deepLink).toBe('/admin/rides/sos');
+    expect(payload.event).toBe('rides.safety.sos_raised');
   });
 });

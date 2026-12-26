@@ -34,6 +34,17 @@ export function PortalLoginPage() {
   const companySlug = String(
     searchParams.get('company') || searchParams.get('companySlug') || identityCompanySlug() || '',
   ).trim();
+  const rawRedirect = String(searchParams.get('redirect') || '').trim();
+  const redirectTo =
+    rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') && !rawRedirect.startsWith('/customer/login')
+      ? rawRedirect
+      : '/customer';
+  const registerQuery = new URLSearchParams();
+  if (companySlug) registerQuery.set('company', companySlug);
+  if (rawRedirect.startsWith('/') && !rawRedirect.startsWith('//')) {
+    registerQuery.set('redirect', rawRedirect);
+  }
+  const registerTo = `/customer/register${registerQuery.toString() ? `?${registerQuery.toString()}` : ''}`;
 
   const [inputMode, setInputMode] = useState<'phone' | 'email'>('phone');
   const [value, setValue] = useState('');
@@ -42,7 +53,7 @@ export function PortalLoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [justChanged, setJustChanged] = useState(false);
 
-  if (phone) return <Navigate to="/customer" replace />;
+  if (phone) return <Navigate to={redirectTo} replace />;
 
   // Intercept temporary password before navigating anywhere
   if (pendingChangeSession) {
@@ -131,7 +142,7 @@ export function PortalLoginPage() {
       footerLink={{
         text: 'Need a new customer account?',
         actionText: 'Register now',
-        to: '/register',
+        to: registerTo,
       }}
     >
       {justChanged && (
@@ -234,6 +245,7 @@ export function PortalLoginPage() {
         <Button
           type="submit"
           loading={loading}
+          data-testid="portal-login-submit"
           disabled={(inputMode === 'phone' ? value.length < 5 : !emailVal.trim()) || !passwordVal.trim()}
           className="w-full bg-amber-400 hover:bg-amber-500 text-slate-950 font-extrabold text-sm py-3 rounded-2xl shadow-md transition-all border-none"
         >

@@ -3,7 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AppNotification, AppNotificationSchema } from './schemas/notification.schema';import { FollowUp, FollowUpSchema } from '../crm/schemas/followup.schema';
 import { Vehicle, VehicleSchema } from '../fleet/schemas/vehicle.schema';
 import { Driver, DriverSchema } from '../fleet/schemas/driver.schema';
-import { Ride, RideSchema } from '../fleet/schemas/ride.schema';
+import { FLEET_RIDE_MODEL, Ride, RideSchema } from '../fleet/schemas/ride.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { Customer, CustomerSchema } from '../crm/schemas/customer.schema';
 import { Booking, BookingSchema } from '../bookings/schemas/booking.schema';
@@ -54,7 +54,7 @@ import { EmailCredentialsService } from './email-credentials.service';
       { name: FollowUp.name, schema: FollowUpSchema },
       { name: Vehicle.name, schema: VehicleSchema },
       { name: Driver.name, schema: DriverSchema },
-      { name: Ride.name, schema: RideSchema },
+      { name: FLEET_RIDE_MODEL, schema: RideSchema },
       { name: User.name, schema: UserSchema },
       { name: Customer.name, schema: CustomerSchema },
       { name: Booking.name, schema: BookingSchema },

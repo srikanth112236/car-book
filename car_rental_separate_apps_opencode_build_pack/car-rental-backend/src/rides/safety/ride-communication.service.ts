@@ -17,6 +17,8 @@ import type {
 import type { RideCustomerPrincipal } from '../security/ride-customer-auth';
 import type { RideRiderPrincipal } from '../security/ride-rider-auth';
 import { Ride, type RideDocument } from '../rides/schemas/ride.schema';
+import { NotificationDispatchService } from '../../push/notification-dispatch.service';
+import { dispatchNotificationBestEffort } from '../../push/notification-dispatch.helper';
 import { findOneAndUpdateLean, findOneLean } from '../rides/ride-store.utils';
 import {
   RIDE_CALL_MAX_SESSIONS,
@@ -77,6 +79,7 @@ export class RideCommunicationService {
   constructor(
     @InjectModel(Ride.name) private readonly rides: Model<RideDocument>,
     @Optional() private readonly audit?: AuditLogService,
+    @Optional() private readonly notifications?: NotificationDispatchService,
   ) {}
 
   private async writeAudit(entry: any): Promise<void> {
@@ -235,6 +238,23 @@ export class RideCommunicationService {
         quickReplyPresent: Boolean(quickReply),
       },
     });
+    const recipientAudience = role === 'customer' ? 'captain' : 'customer';
+    const recipientId =
+      role === 'customer'
+        ? String(ride.assignment?.riderId ?? '').trim()
+        : String(ride.customerId ?? scope.customerId ?? '').trim();
+    if (recipientId) {
+      await dispatchNotificationBestEffort(this.notifications, {
+        companyId: scope.companyId,
+        audience: recipientAudience,
+        principalId: recipientId,
+        event: 'chat.message',
+        data: { rideId, messageId },
+        dedupeKey: `chat:${rideId}:${messageId}`,
+        now,
+        env: options.env,
+      });
+    }
     return message;
   }
 

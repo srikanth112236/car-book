@@ -149,6 +149,25 @@ export class DeliveryObservabilityService {
       reconciliationMismatches: 0,
       lastReconciledAt: null,
     };
+    const socketLatency = metrics.timingSummary('rewards_socket_delivery_latency_ms');
+    telemetry.rewards = {
+      outboxProcessed:
+        sum('rewards_outbox_events_total', { result: 'processed' }) +
+        sum('rewards_outbox_events_processed_total'),
+      outboxRetry: sum('rewards_outbox_events_total', { result: 'retry' }),
+      outboxDeadLetter: sum('rewards_outbox_events_total', { result: 'dead_letter' }),
+      outboxLagMs: metrics.gauge('rewards_outbox_lag_ms'),
+      outboxPendingEvents: metrics.gauge('rewards_outbox_pending_events'),
+      grantFailures: sum('rewards_grant_failures_total'),
+      budgetCapHits: sum('rewards_grants_capped_total'),
+      grantsCredited: sum('rewards_grants_credited_total'),
+      grantsIssued: sum('rewards_grants_issued_total'),
+      pushSent: sum('rewards_push_total', { result: 'sent' }),
+      pushFailed: sum('rewards_push_total', { result: 'failed' }),
+      realtimePublished: sum('rewards_realtime_events_total', { result: 'published' }),
+      socketDeliveryP95Ms: socketLatency.p95Ms,
+      socketDeliveryCount: socketLatency.count,
+    };
     return telemetry;
   }
 
@@ -329,6 +348,7 @@ export class DeliveryObservabilityService {
       http: globalHttp,
       realtime,
       outbox,
+      ...(telemetry.rewards ? { rewards: telemetry.rewards as unknown as Record<string, unknown> } : {}),
       notifications: {
         pendingRetries: notificationQueue.pendingRetries,
         deadLetters: notificationQueue.deadLetters,

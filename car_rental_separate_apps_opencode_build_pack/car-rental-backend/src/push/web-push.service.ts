@@ -174,6 +174,30 @@ export class WebPushService implements OnModuleInit {
       userId,
       status: 'active',
     });
+    return this.deliverToRows(rows, payload);
+  }
+
+  /**
+   * Sends to every active staff/admin web-push subscription for a company
+   * (used for critical ops alerts such as ride SOS). Best-effort by design.
+   */
+  async sendToCompany(companyId: string, payload: WebPushPayload) {
+    if (!this.enabled) {
+      return { enabled: false, sent: 0, pruned: 0, failed: 0 };
+    }
+    const cleanCompanyId = String(companyId || '').trim();
+    if (!cleanCompanyId) {
+      return { enabled: true, sent: 0, pruned: 0, failed: 0 };
+    }
+    if (!payload?.title) throw new BadRequestException('Push title is required.');
+    const rows = await this.subscriptions.find({
+      companyId: cleanCompanyId,
+      status: 'active',
+    });
+    return this.deliverToRows(rows, payload);
+  }
+
+  private async deliverToRows(rows: any[], payload: WebPushPayload) {
     let sent = 0;
     let pruned = 0;
     let failed = 0;
@@ -220,7 +244,7 @@ export class WebPushService implements OnModuleInit {
 
   async sendTest(user: AuthUser) {
     return this.sendToUser(user.companyId, user.sub, {
-      title: 'WheelHouse test notification',
+      title: 'Kwiqdo test notification',
       body: 'Device notifications are connected to this account.',
       deepLink: '/admin/offline-queue',
       event: 'manual',

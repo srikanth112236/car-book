@@ -206,6 +206,7 @@ export class DeliveryQuoteService {
       fragileFee: Number(src.fragileFee ?? 0),
       coldChainFee: Number(src.coldChainFee ?? 0),
       nightFee: Number(src.nightFee ?? 0),
+      platformFee: Number(src.platformFee ?? 0),
       taxPct: Number(src.taxPct ?? 0),
       cancellationPolicy: (src.cancellationPolicy ?? []).map((ruleItem: any) => ({
         stage: ruleItem.stage,
@@ -271,6 +272,7 @@ export class DeliveryQuoteService {
       category: parcelInput.category,
       description: parcelInput.description,
       weightKg: parcelInput.weightKg,
+      quantity: Math.max(1, Math.trunc(Number((input as any).parcel?.quantity) || 1)),
       volumeCbm: measurements.volumeCbm,
       dimensionsCm: parcelInput.dimensionsCm,
       maxDimensionCm: measurements.maxDimensionCm,

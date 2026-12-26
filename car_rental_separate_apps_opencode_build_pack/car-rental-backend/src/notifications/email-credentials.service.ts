@@ -68,12 +68,39 @@ export class EmailCredentialsService {
     return { success: delivery.delivered, email, delivery };
   }
 
+  async emailConfigured(): Promise<boolean> {
+    const provider: any = this.emailProvider;
+    if (typeof provider?.isConfigured === 'function') return Boolean(provider.isConfigured());
+    return Boolean(
+      process.env.RESEND_API_KEY || process.env.SENDGRID_API_KEY || process.env.EMAIL_WEBHOOK_URL,
+    );
+  }
+
+  /**
+   * Customer self-signup verification: strict delivery. Throws when no email
+   * provider is configured or delivery fails (caller must fail closed /
+   * compensate). Dev outbox handling lives in CustomerAuthService and only
+   * runs when no provider is configured outside production.
+   */
+  async sendCustomerVerificationStrict(email: string, name: string, verificationUrl: string) {
+    this.logger.log(`[CUSTOMER EMAIL VERIFICATION] Verification link issued (${email})`);
+    const delivery = await this.emailProvider.send({
+      to: email,
+      title: 'Verify your Kwiqdo customer account',
+      body: `Hello ${name},\n\nVerify your email to activate your customer account and book deliveries:\n${verificationUrl}\n\nThis link expires in 24 hours. If you did not create this account, ignore this email.`,
+    });
+    if (!delivery?.delivered) {
+      throw new Error('Customer verification email was not delivered');
+    }
+    return { success: true, email, delivery };
+  }
+
   async sendPartnerApplicationReceived(email: string, name: string) {
     this.logger.log(`[PARTNER APPLICATION] Acknowledgement queued for ${name} (${email})`);
     const delivery = await this.deliver(
       email,
       'We received your partner application',
-      `Hello ${name},\n\nThank you for applying to the WheelHouse sales partner programme. Our platform team will review your application and contact you with activation details.`,
+      `Hello ${name},\n\nThank you for applying to the Kwiqdo sales partner programme. Our platform team will review your application and contact you with activation details.`,
     );
     return { success: delivery.delivered, email, delivery };
   }

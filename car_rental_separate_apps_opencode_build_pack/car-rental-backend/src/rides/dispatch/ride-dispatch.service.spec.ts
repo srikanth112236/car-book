@@ -135,7 +135,7 @@ function seedDriver(
   });
 }
 
-function buildHarness() {
+function buildHarness(options: { notifications?: any } = {}) {
   const rides = createInMemoryModel({ name: 'rides', unique: [{ fields: ['rideId'] }] });
   const offers = createInMemoryModel({ name: 'ride_offers', unique: [{ fields: ['offerId'] }] });
   const assignments = createInMemoryModel({
@@ -165,6 +165,12 @@ function buildHarness() {
     subscriptions.model,
     compliance.model,
     audit as any,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    options.notifications as any,
   );
   return { service, rides, offers, assignments, riders, availabilities, vehicles, documents, subscriptions, compliance, audit };
 }
@@ -414,5 +420,104 @@ describe('RideDispatchService wave offers (Phase 2.3)', () => {
     });
     expect(cooling.dispatchedOffers).toHaveLength(0);
     expect(cooling.excluded[0].reasonCodes).toContain('COOLDOWN_ACTIVE');
+  });
+
+  it('dispatches hourly rental rides only to captains opted in via acceptsHourlyRentals', async () => {
+    const h = buildHarness();
+    seedDriver(h, 'rider_opt_out', {
+      vehicleClass: 'CAB_MINI',
+      seats: 4,
+      availability: { acceptsHourlyRentals: false },
+    });
+    seedDriver(h, 'rider_opt_in', {
+      vehicleClass: 'CAB_MINI',
+      seats: 4,
+      availability: { acceptsHourlyRentals: true },
+    });
+
+    const result = await h.service.startDispatch({
+      ride: rideDoc({
+        rideType: 'rental',
+        vehicleClass: 'CAB_MINI',
+        rentalSnapshot: {
+          packageId: 'pkg_2h_20km',
+          includedMinutes: 120,
+          includedKm: 20,
+          basePackagePaise: 59900,
+          extraKmPaise: 1400,
+          extraMinPaise: 300,
+        },
+      }),
+      companyId: 'comp_a',
+      now: NOW,
+      env: {},
+    });
+
+    expect(result.excluded).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          riderId: 'rider_opt_out',
+          reasonCodes: expect.arrayContaining(['RENTAL_NOT_OPTED_IN']),
+        }),
+      ]),
+    );
+    expect(result.dispatchedOffers).toHaveLength(1);
+    expect(result.dispatchedOffers[0].riderId).toBe('rider_opt_in');
+    expect(result.dispatchedOffers[0].offerSnapshot).toMatchObject({
+      rideType: 'rental',
+      rentalSnapshot: expect.objectContaining({
+        packageId: 'pkg_2h_20km',
+        includedMinutes: 120,
+        includedKm: 20,
+      }),
+    });
+  });
+
+  it('pushes captain ride offers and expiry inbox notices through RidePushDispatcherService', async () => {
+    const notifications = {
+      dispatchCaptainOffer: jest.fn(async () => ({})),
+      dispatchOfferCancelled: jest.fn(async () => ({})),
+      dispatchRideTransition: jest.fn(async () => ({})),
+    };
+    const h = buildHarness({ notifications });
+    seedDriver(h, 'rider_1');
+    h.rides.rows.push(rideDoc());
+    const result = await h.service.startDispatch({
+      ride: rideDoc(),
+      companyId: 'comp_a',
+      now: NOW,
+      env: {},
+    });
+    expect(result.dispatchedOffers).toHaveLength(1);
+    const offer = result.dispatchedOffers[0];
+    expect(notifications.dispatchCaptainOffer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        companyId: 'comp_a',
+        rideId: 'rd_1',
+        offerId: offer.offerId,
+        riderId: 'rider_1',
+        expiresAt: offer.expiresAt,
+        now: NOW,
+        env: {},
+      }),
+    );
+
+    h.offers.rows[0].expiresAt = new Date(NOW.getTime() - 1000);
+    const expired = await h.service.expireDueOffers({
+      now: NOW,
+      env: {},
+      triggerRewave: false,
+    });
+    expect(expired.expiredCount).toBeGreaterThanOrEqual(1);
+    expect(notifications.dispatchOfferCancelled).toHaveBeenCalledWith(
+      expect.objectContaining({
+        companyId: 'comp_a',
+        rideId: 'rd_1',
+        offerId: offer.offerId,
+        riderId: 'rider_1',
+        now: NOW,
+        env: {},
+      }),
+    );
   });
 });

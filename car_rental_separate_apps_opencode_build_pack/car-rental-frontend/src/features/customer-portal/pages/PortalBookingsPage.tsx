@@ -30,11 +30,18 @@ export function PortalBookingsPage() {
           <h1 className="text-xl font-extrabold text-ink tracking-tight sm:text-2xl">My Trips & Reservations</h1>
           <p className="text-xs text-ink-soft">Track active rides, check upcoming departure schedules, and view invoices.</p>
         </div>
-        <Link to="/customer/book">
-          <Button size="sm" className="font-bold shadow-xs">
-            + Book New Trip
-          </Button>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to="/customer/deliveries" data-testid="portal-bookings-deliveries-link">
+            <Button size="sm" variant="secondary" className="font-bold">
+              Delivery bookings
+            </Button>
+          </Link>
+          <Link to="/customer/book">
+            <Button size="sm" className="font-bold shadow-xs">
+              + Book New Trip
+            </Button>
+          </Link>
+        </div>
       </div>
 
       {/* Filter Tabs */}

@@ -324,6 +324,18 @@ export const DELIVERY_NOTIFICATION_EVENTS: DeliveryNotificationEventDefinition[]
       },
     },
   },
+  {
+    key: 'milestone.unlocked',
+    title: 'Reward unlocked',
+    description: 'Pilot milestone reward unlocked (bonus credited or free-day credit issued): rider push + WS + in-app.',
+    rules: {
+      rider: {
+        channels: ['push', 'ws', 'in_app'],
+        priority: 'high',
+        deepLink: (payload) => String(payload.deepLink || '/rider/rewards'),
+      },
+    },
+  },
 ];
 
 export const DELIVERY_NOTIFICATION_MATRIX: Record<string, DeliveryNotificationEventDefinition> =

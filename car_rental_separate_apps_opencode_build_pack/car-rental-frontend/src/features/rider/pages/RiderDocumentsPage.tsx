@@ -18,11 +18,14 @@ import {
   RIDER_VEHICLE_CLASS_OPTIONS,
   documentExpiryLabel,
   documentExpiryTone,
+  documentNumberHint,
   documentStatusLabel,
   documentTypeLabel,
   formatRiderDate,
+  isRiderDocumentNumberRequired,
   readRiderToken,
   validateDocumentForm,
+  validateVehicleCbm,
   validateVehicleForm,
   type RiderDocumentView,
   type RiderMeView,
@@ -71,8 +74,10 @@ export function RiderDocumentsPage() {
   const [vehicleClass, setVehicleClass] = useState<string>('2W');
   const [registrationNumber, setRegistrationNumber] = useState('');
   const [capacityKg, setCapacityKg] = useState('25');
+  const [capacityCbm, setCapacityCbm] = useState('');
   const [make, setMake] = useState('');
   const [vehicleModel, setVehicleModel] = useState('');
+  const [vehicleCbmEdits, setVehicleCbmEdits] = useState<Record<string, string>>({});
 
   const applyMe = (next: RiderMeView) => {
     setMe(next);
@@ -133,6 +138,7 @@ export function RiderDocumentsPage() {
     if (!token || busy) return;
     const validation = validateDocumentForm({
       type: docType,
+      number: docNumber,
       fileReference: docRef,
       expiresAt: docExpiry,
     });
@@ -173,6 +179,7 @@ export function RiderDocumentsPage() {
       vehicleClass,
       registrationNumber,
       capacityKg,
+      capacityCbm,
     });
     if (validation) {
       setError(validation);
@@ -188,6 +195,7 @@ export function RiderDocumentsPage() {
           vehicleClass,
           registrationNumber: registrationNumber.trim().toUpperCase(),
           capacityKg: Number(capacityKg),
+          capacityCbm: Number(capacityCbm),
           ...(make.trim() ? { make: make.trim() } : {}),
           ...(vehicleModel.trim() ? { model: vehicleModel.trim() } : {}),
         },
@@ -195,8 +203,41 @@ export function RiderDocumentsPage() {
       );
       setNotice(`Vehicle ${created.registrationNumber} registered (${created.status}).`);
       setRegistrationNumber('');
+      setCapacityCbm('');
       setMake('');
       setVehicleModel('');
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveVehicleCbm = async (vehicle: RiderVehicleView) => {
+    if (!token || busy) return;
+    const raw = vehicleCbmEdits[vehicle.vehicleId] ?? '';
+    const validation = validateVehicleCbm(raw);
+    if (validation) {
+      setError(`${vehicle.registrationNumber}: ${validation}`);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await riderAppApi.updateVehicle(
+        token,
+        vehicle.vehicleId,
+        { capacityCbm: Number(raw) },
+        newRiderIdempotencyKey('rider-vehicle-cbm'),
+      );
+      setNotice(`Volume capacity saved for ${updated.registrationNumber}.`);
+      setVehicleCbmEdits((current) => {
+        const next = { ...current };
+        delete next[vehicle.vehicleId];
+        return next;
+      });
       await load();
     } catch (err) {
       setError(errorMessage(err));
@@ -388,17 +429,26 @@ export function RiderDocumentsPage() {
               ))}
             </div>
           </div>
+          <p className="text-[11px] leading-relaxed text-[#6c655c]">
+            Type the document and vehicle numbers manually with the exact format (for example Aadhaar 12 digits, PAN
+            ABCDE1234F, vehicle KA01AB1234 or 22BH1234AA). Format is checked on this device and again on the server;
+            live government/registry API verification can be connected later.
+          </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-xs font-semibold text-[#555]">
-              Document number (optional, masked)
+              Document number {isRiderDocumentNumberRequired(docType) ? '(required, masked)' : '(optional, masked)'}
               <input
                 data-testid="rider-doc-number"
                 aria-label="Document number"
                 value={docNumber}
-                onChange={(event) => setDocNumber(event.target.value)}
+                onChange={(event) => setDocNumber(event.target.value.toUpperCase())}
                 maxLength={60}
+                placeholder={documentNumberHint(docType)}
                 className="mt-1 w-full rounded-xl border border-[#e5e2dc] px-3 py-2 text-sm"
               />
+              <span className="mt-1 block text-[10px] font-normal text-[#837b6f]">
+                {documentNumberHint(docType)}
+              </span>
             </label>
             <label className="block text-xs font-semibold text-[#555]">
               Photo/file reference
@@ -493,6 +543,11 @@ export function RiderDocumentsPage() {
                 {doc.rejectionReason ? (
                   <p className="mt-1 text-[11px] text-[#8a2f25]">{doc.rejectionReason}</p>
                 ) : null}
+                {doc.verificationProvider === 'manual-entry-kyc' ? (
+                  <p className="mt-1 text-[10px] font-semibold text-[#7a5714]">
+                    Manual entry accepted - registry/API verification pending.
+                  </p>
+                ) : null}
                 {doc.uploadedAt ? (
                   <p className="mt-1 text-[10px] text-[#837b6f]">
                     Uploaded {formatRiderDate(doc.uploadedAt)}
@@ -548,6 +603,9 @@ export function RiderDocumentsPage() {
                 placeholder="KA01AB1234"
                 className="mt-1 w-full rounded-xl border border-[#e5e2dc] px-3 py-2 text-sm"
               />
+              <span className="mt-1 block text-[10px] font-normal text-[#837b6f]">
+                Format: KA01AB1234, MH12DE1433 or BH series 22BH1234AA
+              </span>
             </label>
             <label className="block text-xs font-semibold text-[#555]">
               Capacity (kg)
@@ -559,6 +617,21 @@ export function RiderDocumentsPage() {
                 onChange={(event) => setCapacityKg(event.target.value.replace(/[^\d.]/g, ''))}
                 className="mt-1 w-full rounded-xl border border-[#e5e2dc] px-3 py-2 text-sm"
               />
+            </label>
+            <label className="block text-xs font-semibold text-[#555]">
+              Volume capacity (CBM)
+              <input
+                data-testid="rider-vehicle-capacity-cbm"
+                aria-label="Vehicle volume capacity cbm"
+                inputMode="decimal"
+                value={capacityCbm}
+                onChange={(event) => setCapacityCbm(event.target.value.replace(/[^\d.]/g, ''))}
+                placeholder="e.g. 0.12"
+                className="mt-1 w-full rounded-xl border border-[#e5e2dc] px-3 py-2 text-sm"
+              />
+              <span className="mt-1 block text-[10px] font-normal text-[#837b6f]">
+                Required for parcel volume matching (0–100 CBM; e.g. 2W 0.12, 3W 1.5). Must be greater than 0.
+              </span>
             </label>
             <label className="block text-xs font-semibold text-[#555]">
               Make (optional)
@@ -594,25 +667,65 @@ export function RiderDocumentsPage() {
               No vehicles registered yet.
             </p>
           ) : (
-            vehicles.map((vehicle) => (
-              <article
-                key={vehicle.vehicleId}
-                data-testid="rider-vehicle-item"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e5e2dc] p-3 text-xs"
-              >
-                <div>
-                  <p className="font-bold">
-                    {vehicle.registrationNumber} · {vehicle.vehicleClass}
-                  </p>
-                  <p className="text-[11px] text-[#6c655c]">
-                    Capacity {vehicle.capacityKg} kg{vehicle.capacityCbm ? ` / ${vehicle.capacityCbm} cbm` : ''}
-                  </p>
-                </div>
-                <span className="rounded-full border border-[#e5e2dc] px-2 py-0.5 text-[10px] font-bold uppercase">
-                  {vehicle.status}
-                </span>
-              </article>
-            ))
+            vehicles.map((vehicle) => {
+              const cbm = Number(vehicle.capacityCbm);
+              const missingCbm =
+                vehicle.capacityCbm === undefined ||
+                vehicle.capacityCbm === null ||
+                !Number.isFinite(cbm) ||
+                cbm <= 0;
+              return (
+                <article
+                  key={vehicle.vehicleId}
+                  data-testid="rider-vehicle-item"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e5e2dc] p-3 text-xs"
+                >
+                  <div>
+                    <p className="font-bold">
+                      {vehicle.registrationNumber} · {vehicle.vehicleClass}
+                    </p>
+                    <p className="text-[11px] text-[#6c655c]">
+                      Capacity {vehicle.capacityKg} kg / {missingCbm ? 'volume not set' : `${cbm} cbm`}
+                    </p>
+                    {missingCbm ? (
+                      <div data-testid="rider-vehicle-volume-missing" className="mt-1.5">
+                        <p className="text-[11px] font-semibold text-[#8a2f25]">
+                          Volume capacity (CBM) missing — dispatch excludes volume parcels.
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <input
+                            data-testid={`rider-vehicle-cbm-input-${vehicle.vehicleId}`}
+                            aria-label={`Volume capacity CBM for ${vehicle.registrationNumber}`}
+                            inputMode="decimal"
+                            value={vehicleCbmEdits[vehicle.vehicleId] ?? ''}
+                            onChange={(event) =>
+                              setVehicleCbmEdits((current) => ({
+                                ...current,
+                                [vehicle.vehicleId]: event.target.value.replace(/[^\d.]/g, ''),
+                              }))
+                            }
+                            placeholder="e.g. 0.12"
+                            className="w-28 rounded-xl border border-[#e5e2dc] px-3 py-1.5 text-xs"
+                          />
+                          <button
+                            type="button"
+                            data-testid={`rider-vehicle-cbm-save-${vehicle.vehicleId}`}
+                            disabled={busy}
+                            onClick={() => void saveVehicleCbm(vehicle)}
+                            className="rounded-xl bg-[#1f6b3a] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-45"
+                          >
+                            Save CBM
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                  <span className="rounded-full border border-[#e5e2dc] px-2 py-0.5 text-[10px] font-bold uppercase">
+                    {vehicle.status}
+                  </span>
+                </article>
+              );
+            })
           )}
         </div>
       </section>

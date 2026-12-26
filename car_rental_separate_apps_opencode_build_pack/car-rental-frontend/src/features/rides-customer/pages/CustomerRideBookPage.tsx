@@ -27,6 +27,7 @@ import {
   buildRidePoint,
   describeCancellationPolicy,
   describeRouteApproximation,
+  effectiveDiscountPaise,
   formatPaise,
   formatQuoteEtaLabel,
   formatRideDateTime,
@@ -38,6 +39,7 @@ import {
   paymentModeBlurb,
   paymentModeLabel,
   quoteClassErrorMessage,
+  quotePayableTotalPaise,
   quotePaymentModeOptions,
   quoteSecondsRemaining,
   rideErrorMessage,
@@ -131,6 +133,10 @@ export function CustomerRideBookPage() {
   const [paymentMode, setPaymentMode] = useState<RidePaymentMode | ''>('');
   const [pickupNote, setPickupNote] = useState('');
   const [dropNote, setDropNote] = useState('');
+  const [scheduleEnabled, setScheduleEnabled] = useState(false);
+  const [scheduledLocal, setScheduledLocal] = useState('');
+  const scheduledIso =
+    scheduleEnabled && scheduledLocal ? new Date(scheduledLocal).toISOString() : undefined;
   const [fieldErrors, setFieldErrors] = useState<{
     pickup?: string;
     drop?: string;
@@ -253,6 +259,13 @@ export function CustomerRideBookPage() {
       setFormError('Choose both pickup and drop locations to search fares.');
       return;
     }
+    if (scheduleEnabled) {
+      const when = scheduledLocal ? new Date(scheduledLocal).getTime() : NaN;
+      if (!Number.isFinite(when) || when <= Date.now() + 15 * 60_000) {
+        setFormError('Choose a pickup time at least 15 minutes from now (up to 7 days ahead) to schedule this ride.');
+        return;
+      }
+    }
     if (!pickup || !drop) return;
 
     requestSeqRef.current += 1;
@@ -298,7 +311,15 @@ export function CustomerRideBookPage() {
     const results = await Promise.allSettled(
       classes.map((vehicleClass) =>
         ridesCustomerApi
-          .getQuote({ pickup: pickupPoint, drop: dropPoint, vehicleClass }, companyId)
+          .getQuote(
+            {
+              pickup: pickupPoint,
+              drop: dropPoint,
+              vehicleClass,
+              ...(scheduledIso ? { scheduledAt: scheduledIso } : {}),
+            },
+            companyId,
+          )
           .then((quote) => ({ vehicleClass, quote })),
       ),
     );
@@ -350,7 +371,12 @@ export function CustomerRideBookPage() {
     setNotice(null);
     try {
       const quote = await ridesCustomerApi.getQuote(
-        { pickup: buildRidePoint(pickup), drop: buildRidePoint(drop), vehicleClass },
+        {
+          pickup: buildRidePoint(pickup),
+          drop: buildRidePoint(drop),
+          vehicleClass,
+          ...(scheduledIso ? { scheduledAt: scheduledIso } : {}),
+        },
         companyId,
       );
       if (seq !== requestSeqRef.current) return;
@@ -403,6 +429,7 @@ export function CustomerRideBookPage() {
         paymentMode: paymentMode || undefined,
         pickupNote,
         dropNote,
+        scheduledAt: scheduledIso,
       });
       const created = await ridesCustomerApi.createRide(payload, key);
       storePickupOtp(created.rideId, created.pickupOtp);
@@ -438,7 +465,7 @@ export function CustomerRideBookPage() {
       <header className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-brand-700 via-brand-600 to-teal-600 p-5 text-white shadow-card sm:p-6">
         <div className="relative z-10 max-w-3xl">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-white/90">
-            <Bike size={12} aria-hidden /> WheelHouse Local Rides
+            <Bike size={12} aria-hidden /> Kwiqdo Local Rides
           </span>
           <h1 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">Book a local ride</h1>
           <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-white/85 sm:text-sm">
@@ -700,12 +727,17 @@ export function CustomerRideBookPage() {
 
                       <div className="mt-3 flex items-baseline justify-between gap-2">
                         <span className="text-xl font-extrabold tabular-nums text-ink">
-                          {formatPaise(quote.fare.totalChargePaise)}
+                          {formatPaise(quotePayableTotalPaise(quote))}
                         </span>
                         <span className="rounded-full bg-surface/80 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-brand-700">
-                          All-in upfront
+                          {effectiveDiscountPaise(quote) > 0 ? 'After discount' : 'All-in upfront'}
                         </span>
                       </div>
+                      {effectiveDiscountPaise(quote) > 0 ? (
+                        <p className="mt-1 text-[10px] font-bold text-emerald-700">
+                          {formatPaise(effectiveDiscountPaise(quote))} instant ride discount applied
+                        </p>
+                      ) : null}
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-semibold text-ink-soft">
                         <span className="inline-flex items-center gap-1">
                           <Clock size={11} aria-hidden /> {formatQuoteEtaLabel(quote)}
@@ -722,6 +754,11 @@ export function CustomerRideBookPage() {
                         {quote.passApplied ? (
                           <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.06em] text-emerald-800">
                             Pass fee waived
+                          </span>
+                        ) : null}
+                        {effectiveDiscountPaise(quote) > 0 ? (
+                          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.06em] text-emerald-800">
+                            Ride discount
                           </span>
                         ) : null}
                       </div>
@@ -747,8 +784,14 @@ export function CustomerRideBookPage() {
                     Confirm
                   </span>
                   <h2 id="ride-quote-title" className="mt-2 text-lg font-bold tracking-tight text-ink">
-                    {formatVehicleClass(selectedClass)} · {formatPaise(selectedQuote.fare.totalChargePaise)}
+                    {formatVehicleClass(selectedClass)} · {formatPaise(quotePayableTotalPaise(selectedQuote))}
                   </h2>
+                  {effectiveDiscountPaise(selectedQuote) > 0 ? (
+                    <p className="mt-1 text-[11px] font-bold text-emerald-700">
+                      Instant ride discount −{formatPaise(effectiveDiscountPaise(selectedQuote))}
+                      {selectedQuote.discountRuleLabel ? ` · ${selectedQuote.discountRuleLabel}` : ''}
+                    </p>
+                  ) : null}
                   <p className="mt-1 text-xs text-ink-soft">
                     {formatQuoteEtaLabel(selectedQuote)} · {Number(selectedQuote.distanceKm).toFixed(1)} km
                     {selectedQuote.approximate ? ' · approximate road distance' : ''}
@@ -795,11 +838,15 @@ export function CustomerRideBookPage() {
                 <div>
                   <h3 className="text-xs font-bold uppercase tracking-[0.1em] text-ink-mute">Fare breakdown</h3>
                   <ul className="mt-2 divide-y divide-line/70 border-y border-line/70" data-testid="ride-fare-breakdown">
-                    {buildFareLines(selectedQuote.fare).map((line) => (
+                    {buildFareLines(selectedQuote.fare, selectedQuote).map((line) => (
                       <li
                         key={line.key}
                         className={`flex items-start justify-between gap-3 py-2 text-xs ${
-                          line.key === 'total' ? 'font-bold text-ink' : 'text-ink-soft'
+                          line.key === 'total'
+                            ? 'font-bold text-ink'
+                            : line.key === 'ride_discount'
+                              ? 'font-semibold text-emerald-700'
+                              : 'text-ink-soft'
                         }`}
                       >
                         <span className="min-w-0">
@@ -864,6 +911,40 @@ export function CustomerRideBookPage() {
                       </div>
                     </fieldset>
                   ) : null}
+
+                  <div className="space-y-2 rounded-xl border border-line/70 bg-surface p-3">
+                    <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-ink">
+                      <input
+                        type="checkbox"
+                        data-testid="ride-schedule-toggle"
+                        checked={scheduleEnabled}
+                        disabled={busy}
+                        onChange={(event) => {
+                          setScheduleEnabled(event.target.checked);
+                          setFormError(null);
+                        }}
+                        className="h-5 w-5 accent-[#0f5e4f]"
+                      />
+                      Schedule for later
+                    </label>
+                    {scheduleEnabled ? (
+                      <>
+                        <input
+                          type="datetime-local"
+                          data-testid="ride-scheduled-at"
+                          aria-label="Scheduled pickup date and time"
+                          value={scheduledLocal}
+                          disabled={busy}
+                          onChange={(event) => setScheduledLocal(event.target.value)}
+                          className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15 disabled:opacity-60"
+                        />
+                        <p className="text-[11px] leading-relaxed text-ink-mute">
+                          A pilot is assigned shortly before pickup. Free cancellation until 15
+                          minutes before pickup; standard fee thereafter.
+                        </p>
+                      </>
+                    ) : null}
+                  </div>
 
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="block min-w-0">

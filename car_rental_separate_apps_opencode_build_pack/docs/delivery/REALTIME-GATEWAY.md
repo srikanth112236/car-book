@@ -136,3 +136,18 @@ Coverage highlights in `delivery-realtime.spec.ts`:
 - Chunk 4.5 push/notification matrix and Chunk 4.6 customer tracking consume these room/event contracts; Chunk 5.1 rider auth should issue rider JWTs accepted by `normalizeDeliveryRealtimePrincipal` (role/kind `rider`, `riderId`, `companyId`).
 - Role-masked payloads per room member (e.g. hide rider/customer phone raw fields) can be layered in 4.6/7.3; current foundation enforces room membership/tenant isolation and does not expose raw phone in ready/presence events.
 - Redis multi-instance path is implemented via dedicated subscriber connection and verified by memory-bus simulation; staging/live Redis integration evidence belongs to Track 8/ops.
+
+---
+
+## Fully realtime customer tracking + fan-out scale (20 Dec 2026)
+
+- Assigned-rider card is now delivered live over Socket.IO (no reload): `buildTrackingRealtimePatch` (`src/delivery/tracking/delivery-tracking.service.ts`) projects a compact safe patch (status, rider snapshot, eta, pickup/drop proof, receipt, rating/cancellation/dispute) that is embedded in `job:state_changed`/`tracking:updated` envelopes from rider accept (`rider_assigned` then `en_route_pickup`), arrival, cancel, rate, dispute open and admin reassign. The customer page applies it through the pure `applyTrackingEnvelope` reducer (`car-rental-frontend/src/features/public/lib/delivery-tracking-realtime-state.ts`) and never regresses live state from a slower snapshot read (snapshot refresh only fills missing fields after a live event).
+- Admin manual reassign now writes the target rider snapshot (`assignment.rider`) and publishes `tracking:updated`; dispute opening publishes the dispute patch; rating/cancel publish their action state.
+- Truncated resume (`hasGap`/`truncated` on `room:joined`, SSE ready, poll or gap fill) triggers a coalesced verified-snapshot refresh instead of leaving stale UI.
+- Scale work in the realtime gateway:
+  - Room-indexed fan-out (`roomSockets` map) so delivering an event costs O(members of that room), not O(all connected sockets); index maintained on join/leave/subscribe/unsubscribe/disconnect/stale sweep, with a compatibility fallback only when a room was joined outside gateway handlers.
+  - Bounded in-memory sequence counters (10,000 streams LRU) with 24h Redis TTL on sequence keys.
+  - Replay buffer skips the sort in the common monotonic append case and refreshes Redis TTL only on creation/trim.
+- Load harness `car-rental-backend/scripts/realtime-fanout-load.js` (in-process gateway with fake sockets; not a production load test): **20,000 sockets across 2,000 job rooms** -> 2,000 published events fanned out to exactly 20,000/20,000 expected socket deliveries, **0 isolation failures**, publish 76 ms (~26,300 events/s in-process), connect+subscribe 13.2 s. Evidence `car-rental-backend/backups/realtime-fanout-2026-12-20T11-31-38-060Z.json` (gitignored).
+- Multi-user browser test `e2e/delivery-realtime-multicustomer.spec.ts`: 5 rider/customer pairs, each customer page opened before acceptance, then each of 5 distinct riders accepts via API -> every page shows only its own rider/status live without reload, no cross-job or raw-phone leak (passed 15.2 s).
+- Final regression: backend delivery Jest **64 suites / 633 tests passed**; frontend Vitest **56 files / 261 tests passed**; frontend tsc/build and backend tsc/build exit 0; OpenAPI **123 routes / 107 paths / 150 schemas**; manifest **39 collections / 114 indexes / 153 ops**; realtime browser E2E **19/19 headless + 19/19 headed**; delivery Playwright **24/24**; static gate **3/3 green**.

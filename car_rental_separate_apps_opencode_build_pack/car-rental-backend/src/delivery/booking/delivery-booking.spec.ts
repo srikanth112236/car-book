@@ -1096,10 +1096,11 @@ describe('delivery booking idempotency + public controller contract (Chunk 2.7)'
     };
     const req = {
       method: 'POST',
-      originalUrl: '/api/v1/public/marketplace/delivery/book',
+      originalUrl: '/api/v1/portal/marketplace/delivery/book',
       headers: { 'idempotency-key': 'idem-book-9001' },
       body: dto,
       query: {},
+      user: { sub: 'customer_user_1', companyId: 'comp_a', role: 'CUSTOMER' },
     };
     const call = (res: any) =>
       lastValueFrom(
@@ -1136,29 +1137,18 @@ describe('delivery booking idempotency + public controller contract (Chunk 2.7)'
     expect(JSON.stringify(idemModel.docs[0])).not.toContain('idem-book-9001');
   });
 
-  it('implements the manifest booking + lookup routes with required guards and delegates to the service', async () => {
+  it('implements the legacy guest lookup route with required guards and keeps guest booking retired', async () => {
     const service: any = {
       book: jest.fn(async () => ({ jobId: 'job_1' })),
       lookup: jest.fn(async () => ({ jobId: 'job_1' })),
     };
     const controller = new DeliveryBookingController(service);
-    const dto: any = bookDto('x'.repeat(40));
-    await expect(controller.book(dto, 'idem-key-0001', 'comp_a')).resolves.toEqual({ jobId: 'job_1' });
-    expect(service.book).toHaveBeenCalledWith(dto, { idempotencyKey: 'idem-key-0001', companyId: 'comp_a' });
-    await controller.book(dto, undefined, undefined);
-    expect(service.book).toHaveBeenLastCalledWith(dto, {});
     const lookupDto: any = { reference: 'DEL-20261219-ABC123', phone: '9876543210' };
     await expect(controller.lookup(lookupDto)).resolves.toEqual({ jobId: 'job_1' });
     expect(service.lookup).toHaveBeenCalledWith(lookupDto);
 
-    const bookFn = DeliveryBookingController.prototype.book as any;
+    expect((DeliveryBookingController.prototype as any).book).toBeUndefined();
     const lookupFn = DeliveryBookingController.prototype.lookup as any;
-    expect(Reflect.getMetadata(PATH_METADATA, bookFn)).toBe('book');
-    expect(Reflect.getMetadata(METHOD_METADATA, bookFn)).toBe(1); // POST
-    expect(Reflect.getMetadata(HTTP_CODE_METADATA, bookFn)).toBe(201);
-    expect(Reflect.getMetadata(INTERCEPTORS_METADATA, bookFn) ?? []).toEqual(
-      expect.arrayContaining([DeliveryContractHeadersInterceptor, DeliveryIdempotencyInterceptor]),
-    );
     expect(Reflect.getMetadata(PATH_METADATA, lookupFn)).toBe('bookings/lookup');
     expect(Reflect.getMetadata(METHOD_METADATA, lookupFn)).toBe(1); // POST
     expect(Reflect.getMetadata(HTTP_CODE_METADATA, lookupFn)).toBe(200);
@@ -1166,16 +1156,30 @@ describe('delivery booking idempotency + public controller contract (Chunk 2.7)'
     expect(lookupInterceptors).toContain(DeliveryContractHeadersInterceptor);
     expect(lookupInterceptors).not.toContain(DeliveryIdempotencyInterceptor);
 
-    const manifestRoutes = DELIVERY_ROUTES.filter(
-      (route) =>
-        route.path === '/api/v1/public/marketplace/delivery/book' ||
-        route.path === '/api/v1/public/marketplace/delivery/bookings/lookup',
+    // Phase 2 login-to-book: the guest book route is gone; the authenticated customer route replaces it.
+    const guestBook = DELIVERY_ROUTES.find(
+      (route) => route.path === '/api/v1/public/marketplace/delivery/book',
     );
-    expect(manifestRoutes).toHaveLength(2);
-    const bookRoute = manifestRoutes.find((route) => route.operationId === 'deliveryPublicBook')!;
-    expect(bookRoute).toMatchObject({ method: 'POST', successStatus: 201, idempotency: 'required', auth: 'public' });
-    const lookupRoute = manifestRoutes.find((route) => route.operationId === 'deliveryPublicLookup')!;
-    expect(lookupRoute).toMatchObject({ method: 'POST', successStatus: 200, idempotency: 'none', auth: 'public' });
+    expect(guestBook).toBeUndefined();
+    const lookupRoute = DELIVERY_ROUTES.find(
+      (route) => route.path === '/api/v1/public/marketplace/delivery/bookings/lookup',
+    )!;
+    expect(lookupRoute).toMatchObject({
+      method: 'POST',
+      successStatus: 200,
+      idempotency: 'none',
+      auth: 'public',
+    });
+    const customerBook = DELIVERY_ROUTES.find(
+      (route) => route.path === '/api/v1/portal/marketplace/delivery/book',
+    )!;
+    expect(customerBook).toMatchObject({
+      method: 'POST',
+      successStatus: 201,
+      idempotency: 'required',
+      auth: 'customerBearer',
+      requestDto: 'DeliveryBookRequestDto',
+    });
   });
 
   it('keeps payment intent/ledger schemas + indexes in sync with manifest and adds tracking/contact job fields', () => {

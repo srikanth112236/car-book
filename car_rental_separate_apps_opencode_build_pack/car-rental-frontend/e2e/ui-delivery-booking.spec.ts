@@ -93,6 +93,7 @@ interface MockOptions {
   quote?: (body: any, callIndex: number) => ApiResult | Promise<ApiResult>;
   book?: (body: any, key: string, callIndex: number) => ApiResult | Promise<ApiResult>;
   lookup?: (body: any, callIndex: number) => ApiResult | Promise<ApiResult>;
+  unauthenticated?: boolean;
 }
 
 async function mockDeliveryApi(page: Page, options: MockOptions = {}) {
@@ -107,15 +108,50 @@ async function mockDeliveryApi(page: Page, options: MockOptions = {}) {
     const url = new URL(request.url());
     const path = url.pathname;
     const body = request.postDataJSON?.() ?? {};
+    const corsOrigin = request.headers()['origin'];
+    const corsHeaders: Record<string, string> = corsOrigin
+      ? {
+          'access-control-allow-origin': corsOrigin,
+          'access-control-allow-credentials': 'true',
+          'access-control-allow-methods': 'GET,POST,PATCH,OPTIONS',
+          'access-control-allow-headers':
+            'authorization,content-type,idempotency-key,x-api-key,x-correlation-id,x-api-version',
+          vary: 'Origin',
+        }
+      : {};
+    if (request.method() === 'OPTIONS') {
+      return route.fulfill({ status: 204, headers: corsHeaders, body: '' });
+    }
     const fulfill = async (result: ApiResult) => {
       const status = typeof result?.status === 'number' ? result.status : 200;
       const payload = typeof result?.status === 'number' ? result.body : result;
       await route.fulfill({
         status,
         contentType: 'application/json',
+        headers: corsHeaders,
         body: JSON.stringify(payload ?? {}),
       });
     };
+    if (path.endsWith('/auth/refresh')) {
+      return fulfill(
+        options.unauthenticated
+          ? { status: 401, body: { message: 'No active customer session' } }
+          : { accessToken: 'mock-customer-token' },
+      );
+    }
+    if (path.endsWith('/portal/marketplace/delivery/me')) {
+      return fulfill(
+        options.unauthenticated
+          ? { status: 401, body: { message: 'Sign in to your customer account to continue' } }
+          : {
+              customerId: 'cust_mock_1',
+              name: 'Asha Rao',
+              email: 'asha@example.com',
+              phone: '9876543210',
+              companyId: 'comp_demo_seed01',
+            },
+      );
+    }
     if (path.endsWith('/public/marketplace/delivery/serviceability')) {
       captured.serviceability.push({ body, url: url.toString() });
       const result = options.serviceability
@@ -128,7 +164,7 @@ async function mockDeliveryApi(page: Page, options: MockOptions = {}) {
       const result = options.quote ? await options.quote(body, captured.quote.length) : quoteFor(body.vehicleClass);
       return fulfill(result);
     }
-    if (path.endsWith('/public/marketplace/delivery/book')) {
+    if (path.endsWith('/portal/marketplace/delivery/book')) {
       const key = request.headers()['idempotency-key'] ?? '';
       captured.book.push({ body, key, url: url.toString() });
       const result = options.book ? await options.book(body, key, captured.book.length) : { status: 201, body: BOOKING };
@@ -139,7 +175,12 @@ async function mockDeliveryApi(page: Page, options: MockOptions = {}) {
       const result = options.lookup ? await options.lookup(body, captured.lookup.length) : BOOKING;
       return fulfill(result);
     }
-    return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: corsHeaders,
+      body: '{}',
+    });
   });
   return captured;
 }
@@ -242,7 +283,12 @@ test.describe('delivery customer UI (Chunk 2.9)', () => {
     expect(captured.quote[2].body.vehicleClass).toBe('2W');
     await expect(page.getByTestId('delivery-quote-total')).toContainText('139.24');
 
-    // Confirm panel: contact/terms validation -> booking.
+    // Signed-in customer profile prefills the contact fields.
+    await expect(page.getByLabel('Contact name')).toHaveValue('Asha Rao');
+    await expect(page.getByLabel('Contact phone')).toHaveValue('9876543210');
+    // Clear the prefilled contact fields to verify validation blocks booking.
+    await page.getByLabel('Contact name').fill('');
+    await page.getByLabel('Contact phone').fill('');
     await page.getByTestId('delivery-book-submit').click();
     await expect(page.getByTestId('delivery-booking-error')).toContainText('Please fix the highlighted');
     expect(captured.book).toHaveLength(0);
@@ -316,6 +362,28 @@ test.describe('delivery customer UI (Chunk 2.9)', () => {
     await expect(page.locator('#delivery-track')).toBeVisible();
   });
 
+  test('unauthenticated booking desk shows the customer sign-in gate and never renders the booking form', async ({
+    page,
+  }) => {
+    const captured = await mockDeliveryApi(page, { unauthenticated: true });
+    await page.goto('/delivery', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('heading', { name: 'Send it across town, transparently.' })).toBeVisible();
+    await expect(page.getByTestId('delivery-booking-auth-gate')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('delivery-check-submit')).toHaveCount(0);
+    await expect(page.locator('#delivery-form')).toHaveCount(0);
+    await expect(page.getByTestId('delivery-auth-sign-in')).toHaveAttribute(
+      'href',
+      '/customer/login?redirect=%2Fdelivery',
+    );
+    await expect(page.getByTestId('delivery-auth-register')).toHaveAttribute(
+      'href',
+      '/customer/register?redirect=%2Fdelivery',
+    );
+    expect(captured.serviceability).toHaveLength(0);
+    expect(captured.quote).toHaveLength(0);
+    expect(captured.book).toHaveLength(0);
+  });
+
   test('validation errors block API calls for route/parcel fields and contact/terms', async ({ page }) => {
     const captured = await mockDeliveryApi(page);
     await page.goto('/delivery', { waitUntil: 'domcontentloaded' });
@@ -362,6 +430,8 @@ test.describe('delivery customer UI (Chunk 2.9)', () => {
     await page.getByRole('button', { name: 'Send now' }).click();
     await page.getByTestId('delivery-check-submit').click();
     await expect(page.getByTestId('delivery-quote')).toBeVisible();
+    await page.getByLabel('Contact name').fill('');
+    await page.getByLabel('Contact phone').fill('');
     await page.getByTestId('delivery-book-submit').click();
     await expect(page.getByTestId('delivery-booking-error')).toContainText('Please fix the highlighted');
     await expect(page.getByTestId('delivery-contact-name-error')).toContainText('Enter a contact name');
@@ -554,39 +624,55 @@ test.describe('delivery customer UI (Chunk 2.9)', () => {
 
   test('marketplace local-delivery shell links to the live delivery desk with prefilled PIN/parcel', async ({ page }) => {
     await page.route('**/api/v1/**', async (route) => {
-      const url = new URL(route.request().url());
+      const request = route.request();
+      const url = new URL(request.url());
       const path = url.pathname;
+      const origin = request.headers()['origin'];
+      const headers = origin
+        ? {
+            'access-control-allow-origin': origin,
+            'access-control-allow-credentials': 'true',
+            'access-control-allow-methods': 'GET,POST,PATCH,OPTIONS',
+            'access-control-allow-headers':
+              'authorization,content-type,idempotency-key,x-api-key,x-correlation-id,x-api-version',
+            vary: 'Origin',
+          }
+        : {};
+      const respond = (body: unknown, status = 200) =>
+        route.fulfill({ status, contentType: 'application/json', headers, body: JSON.stringify(body) });
+      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers, body: '' });
+      if (path.endsWith('/auth/refresh')) return respond({ accessToken: 'mock-customer-token' });
+      if (path.endsWith('/portal/marketplace/delivery/me')) {
+        return respond({
+          customerId: 'cust_mock_1',
+          name: 'Asha Rao',
+          email: 'asha@example.com',
+          phone: '9876543210',
+          companyId: 'comp_demo_seed01',
+        });
+      }
       if (path.endsWith('/public/marketplace/facets')) {
-        return route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ assetClasses: [], price: { min: 0, max: 10000 }, flags: {}, priceBands: [] }),
-        });
+        return respond({ assetClasses: [], price: { min: 0, max: 10000 }, flags: {}, priceBands: [] });
       }
-      if (path.endsWith('/public/marketplace/listings')) {
-        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ rows: [], total: 0 }) });
-      }
-      if (path.endsWith('/public/marketplace/segments')) {
-        return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
-      }
+      if (path.endsWith('/public/marketplace/listings')) return respond({ rows: [], total: 0 });
+      if (path.endsWith('/public/marketplace/segments')) return respond([]);
       if (path.endsWith('/public/marketplace/locations')) {
-        return route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ countries: [], states: [], cities: [], popularPincodes: [] }),
-        });
+        return respond({ countries: [], states: [], cities: [], popularPincodes: [] });
       }
       if (path.includes('/public/marketplace/suggest')) {
-        return route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ categories: [], places: [], cities: [], pincodes: [], localities: [], vehicles: [], countries: [], states: [] }),
+        return respond({
+          categories: [],
+          places: [],
+          cities: [],
+          pincodes: [],
+          localities: [],
+          vehicles: [],
+          countries: [],
+          states: [],
         });
       }
-      if (path.endsWith('/public/marketplace/pincodes')) {
-        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ rows: [], total: 0 }) });
-      }
-      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+      if (path.endsWith('/public/marketplace/pincodes')) return respond({ rows: [], total: 0 });
+      return respond({});
     });
     await page.goto('/marketplace?mode=delivery&pickupPincode=560001&dropPincode=560034&weightKg=2&itemType=fragile', {
       waitUntil: 'domcontentloaded',

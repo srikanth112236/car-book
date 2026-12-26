@@ -22,13 +22,13 @@ export const LEGAL_DOCS: LegalDoc[] = [
     title: 'Privacy Policy',
     eyebrow: 'Legal',
     description:
-      'How WheelHouse Mobility collects, uses, stores and protects personal information when you browse the website, request a quote or rent a vehicle.',
+      'How Kwiqdo Mobility collects, uses, stores and protects personal information when you browse the website, request a quote or rent a vehicle.',
     updated: '6 November 2026',
     sections: [
       {
         heading: '1. Who we are',
         paragraphs: [
-          'WheelHouse Mobility ("WheelHouse", "we", "us") operates this website and provides self-drive rentals, chauffeur services, corporate mobility and car subscriptions.',
+          'Kwiqdo Mobility ("Kwiqdo", "we", "us") operates this website and provides self-drive rentals, chauffeur services, corporate mobility and car subscriptions.',
           'This policy explains what personal data we collect, why we collect it and the choices available to you. It applies to our website, enquiry forms, booking desk and customer communications.',
         ],
       },
@@ -115,7 +115,7 @@ export const LEGAL_DOCS: LegalDoc[] = [
     title: 'Terms & Conditions',
     eyebrow: 'Legal',
     description:
-      'The terms that apply when you use the WheelHouse website, request a quote or rent a vehicle from us.',
+      'The terms that apply when you use the Kwiqdo website, request a quote or rent a vehicle from us.',
     updated: '6 November 2026',
     sections: [
       {
@@ -176,7 +176,7 @@ export const LEGAL_DOCS: LegalDoc[] = [
       {
         heading: '8. Limitation of liability',
         paragraphs: [
-          'To the extent permitted by law, WheelHouse is not liable for indirect or consequential loss, loss of profit, loss of opportunity or personal belongings left in a vehicle. Nothing in these terms excludes liability that cannot lawfully be excluded.',
+          'To the extent permitted by law, Kwiqdo is not liable for indirect or consequential loss, loss of profit, loss of opportunity or personal belongings left in a vehicle. Nothing in these terms excludes liability that cannot lawfully be excluded.',
         ],
       },
       {
@@ -264,7 +264,7 @@ export const LEGAL_DOCS: LegalDoc[] = [
       {
         heading: '1. Scope',
         paragraphs: [
-          'This policy applies to personal data processed by WheelHouse Mobility through the website, booking systems, customer communications and operational platforms. It supplements our Privacy Policy and Cookie Policy.',
+          'This policy applies to personal data processed by Kwiqdo Mobility through the website, booking systems, customer communications and operational platforms. It supplements our Privacy Policy and Cookie Policy.',
         ],
       },
       {
@@ -287,7 +287,7 @@ export const LEGAL_DOCS: LegalDoc[] = [
       {
         heading: '4. Roles and responsibilities',
         paragraphs: [
-          'WheelHouse acts as a data controller for customer and website data. Our staff are trained to handle personal data responsibly. Vendors that process data on our behalf are bound by confidentiality and security obligations.',
+          'Kwiqdo acts as a data controller for customer and website data. Our staff are trained to handle personal data responsibly. Vendors that process data on our behalf are bound by confidentiality and security obligations.',
         ],
       },
       {

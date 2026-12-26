@@ -1,6 +1,9 @@
 import { apiUrl } from '@/lib/api-client';
 import { RiderApiError, newRiderIdempotencyKey } from './rider-availability.api';
 import type {
+  RiderCallSessionView,
+  RiderChatMessageView,
+  RiderChatThreadView,
   RiderJobActionAckView,
   RiderJobDetailView,
   RiderOfferAcceptView,
@@ -54,6 +57,15 @@ export interface RiderRtoBody {
   reason: 'customer_unreachable' | 'customer_refused' | 'wrong_address' | 'payment_failed' | 'other';
   note?: string;
   photoIds?: string[];
+}
+
+export interface RiderChatSendBody {
+  text: string;
+  quickReply?: string;
+}
+
+export interface RiderCallSessionBody {
+  purpose?: 'pickup' | 'drop' | 'support';
 }
 
 function riderJobRequest<T>(path: string, init: RequestInit, token: string): Promise<T> {
@@ -189,6 +201,39 @@ export const riderJobFlowApi = {
     mutate<RiderJobActionAckView>(
       token,
       `/rider/jobs/${encodeURIComponent(jobId)}/rto`,
+      body,
+      idempotencyKey,
+    ),
+
+  getChatThread: (token: string, jobId: string) =>
+    riderJobRequest<RiderChatThreadView>(
+      `/rider/jobs/${encodeURIComponent(jobId)}/chat`,
+      { method: 'GET' },
+      token,
+    ),
+
+  sendChatMessage: (
+    token: string,
+    jobId: string,
+    body: RiderChatSendBody,
+    idempotencyKey: string,
+  ) =>
+    mutate<RiderChatMessageView>(
+      token,
+      `/rider/jobs/${encodeURIComponent(jobId)}/chat`,
+      body,
+      idempotencyKey,
+    ),
+
+  createCallSession: (
+    token: string,
+    jobId: string,
+    body: RiderCallSessionBody,
+    idempotencyKey: string,
+  ) =>
+    mutate<RiderCallSessionView>(
+      token,
+      `/rider/jobs/${encodeURIComponent(jobId)}/call-session`,
       body,
       idempotencyKey,
     ),

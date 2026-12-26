@@ -11,6 +11,17 @@ export const DOCUMENT_EXPIRY_DEFAULT_WARN_DAYS = 30;
 export const DOCUMENT_EXPIRY_MIN_WARN_DAYS = 7;
 export const DOCUMENT_EXPIRY_MAX_WARN_DAYS = 90;
 
+/** Document types the eligibility gate requires for onboarding/KYC. */
+export const REQUIRED_RIDER_DOCUMENT_TYPES = [
+  ...DEFAULT_REQUIRED_KYC_DOCUMENTS,
+  ...DEFAULT_REQUIRED_VEHICLE_DOCUMENTS,
+] as const;
+const REQUIRED_RIDER_DOCUMENT_SET = new Set<string>(REQUIRED_RIDER_DOCUMENT_TYPES);
+
+export function isRequiredRiderDocument(type: unknown): boolean {
+  return REQUIRED_RIDER_DOCUMENT_SET.has(String(type ?? '').trim().toLowerCase());
+}
+
 export type RiderDocumentExpiryState = 'valid' | 'expiring_soon' | 'expired' | 'not_applicable';
 
 export interface RiderDocumentExpiryInfo {

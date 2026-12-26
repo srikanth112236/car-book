@@ -61,7 +61,7 @@ function nonEmptyRecord(value: unknown): Record<string, any> | null {
   return Object.keys(record).length > 0 ? record : null;
 }
 
-function buildTrackProofStage(
+export function buildTrackProofStage(
   stage: 'pickup' | 'drop',
   rawProof: unknown,
   rawArrival: unknown,
@@ -91,6 +91,124 @@ function buildTrackProofStage(
     ...(capturedAt ? { capturedAt } : {}),
     ...(arrivalVerified ? { arrivalVerified: true } : {}),
     ...(arrivalDistanceM !== undefined ? { arrivalDistanceM } : {}),
+  };
+}
+
+/** Safe rider snapshot for the public tracking read model / realtime patch. */
+export function buildTrackingRiderSnapshot(
+  job: any,
+): DeliveryTrackResponseDto['rider'] | undefined {
+  const riderSource = job?.assignment?.rider ?? job?.rider ?? null;
+  if (
+    !riderSource ||
+    typeof riderSource !== 'object' ||
+    !riderSource.name ||
+    !(DELIVERY_VEHICLE_CLASSES as readonly string[]).includes(String(riderSource.vehicleClass))
+  ) {
+    return undefined;
+  }
+  return {
+    name: String(riderSource.name),
+    vehicleClass: String(riderSource.vehicleClass) as DeliveryVehicleClass,
+    ...(numberOrUndefined(riderSource.rating) !== undefined
+      ? { rating: numberOrUndefined(riderSource.rating) }
+      : {}),
+    ...(riderSource.vehicleNumberMasked
+      ? { vehicleNumberMasked: String(riderSource.vehicleNumberMasked) }
+      : {}),
+    ...(riderSource.phoneMasked ? { phoneMasked: String(riderSource.phoneMasked) } : {}),
+  };
+}
+
+export function buildTrackingReceipt(
+  job: any,
+  now: Date = new Date(),
+): DeliveryTrackResponseDto['receipt'] | undefined {
+  const pricing =
+    job?.pricingSnapshot && typeof job.pricingSnapshot === 'object' ? job.pricingSnapshot : {};
+  const total = numberOrUndefined(pricing.total ?? job?.total);
+  if (total === undefined) return undefined;
+  const timelineRaw = Array.isArray(job?.timeline) ? job.timeline : [];
+  const deliveredTimeline = timelineRaw.find(
+    (entry: any) => entry && typeof entry === 'object' && String(entry.status) === 'delivered',
+  );
+  if (!deliveredTimeline && !['delivered', 'closed'].includes(String(job.status))) return undefined;
+  const payment =
+    job.payment && typeof job.payment === 'object' ? (job.payment as Record<string, any>) : {};
+  const deliveredAt =
+    (deliveredTimeline?.at ? iso(deliveredTimeline.at, now) : undefined) ??
+    dateOrUndefined(job.deliveredAt ?? job.completedAt);
+  return {
+    jobNumber: String(job.jobNumber),
+    total,
+    currency: String(payment.currency ?? 'INR'),
+    paymentMode: String(payment.mode ?? 'prepaid'),
+    paymentStatus: String(payment.status ?? 'pending'),
+    ...(deliveredAt ? { deliveredAt } : {}),
+    ...(payment.disclosure ? { paymentDisclosure: String(payment.disclosure) } : {}),
+  };
+}
+
+export function buildTrackingActionState(job: any): {
+  rating?: number;
+  ratedAt?: string;
+  cancellation?: Record<string, any>;
+  dispute?: DeliveryTrackResponseDto['dispute'];
+} {
+  const ratingValue = numberOrUndefined(job?.rating);
+  const ratedAt = dateOrUndefined(job?.ratedAt);
+  const cancellation = nonEmptyRecord(job?.cancellation);
+  const edgeCase = nonEmptyRecord(job?.edgeCase);
+  const disputeSource = nonEmptyRecord(edgeCase?.dispute);
+  return {
+    ...(ratingValue !== undefined ? { rating: ratingValue } : {}),
+    ...(ratedAt ? { ratedAt } : {}),
+    ...(cancellation ? { cancellation } : {}),
+    ...(disputeSource
+      ? {
+          dispute: {
+            ...(disputeSource.latestDisputeId
+              ? { disputeId: String(disputeSource.latestDisputeId) }
+              : {}),
+            ...(disputeSource.activeDisputeId
+              ? { activeDisputeId: String(disputeSource.activeDisputeId) }
+              : {}),
+            ...(disputeSource.status ? { status: String(disputeSource.status) } : {}),
+            ...(disputeSource.reason ? { reason: String(disputeSource.reason) } : {}),
+            ...(dateOrUndefined(disputeSource.openedAt)
+              ? { openedAt: dateOrUndefined(disputeSource.openedAt) }
+              : {}),
+          },
+        }
+      : {}),
+  };
+}
+
+/**
+ * Compact, safe tracking patch embedded in sequenced realtime events so the
+ * customer page can apply assignment/proof/receipt/action changes live without
+ * a reload. Never contains raw phone/address/lease/secret fields.
+ */
+export function buildTrackingRealtimePatch(
+  job: any,
+  now: Date = new Date(),
+): Partial<DeliveryTrackResponseDto> {
+  const status = String(job?.status ?? '');
+  const rider = buildTrackingRiderSnapshot(job);
+  const etaSec = numberOrUndefined(job?.etaSec);
+  const arrivalSource =
+    job?.arrival && typeof job.arrival === 'object' ? (job.arrival as Record<string, any>) : {};
+  const proofOfPickup = buildTrackProofStage('pickup', job?.proofOfPickup, arrivalSource.pickup);
+  const proofOfDrop = buildTrackProofStage('drop', job?.proofOfDrop, arrivalSource.drop);
+  const receipt = buildTrackingReceipt(job, now);
+  return {
+    ...(status ? { status } : {}),
+    ...(rider ? { rider } : {}),
+    ...(etaSec !== undefined ? { etaSec } : {}),
+    ...(proofOfPickup ? { proofOfPickup } : {}),
+    ...(proofOfDrop ? { proofOfDrop } : {}),
+    ...(receipt ? { receipt } : {}),
+    ...buildTrackingActionState(job),
   };
 }
 
@@ -157,26 +275,7 @@ export class DeliveryTrackingService {
     const pricing = job.pricingSnapshot && typeof job.pricingSnapshot === 'object' ? job.pricingSnapshot : {};
     const total = numberOrUndefined(pricing.total ?? job.total);
 
-    let rider: DeliveryTrackResponseDto['rider'] | undefined;
-    const riderSource = job.assignment?.rider ?? job.rider ?? null;
-    if (
-      riderSource &&
-      typeof riderSource === 'object' &&
-      riderSource.name &&
-      (DELIVERY_VEHICLE_CLASSES as readonly string[]).includes(String(riderSource.vehicleClass))
-    ) {
-      rider = {
-        name: String(riderSource.name),
-        vehicleClass: String(riderSource.vehicleClass) as DeliveryVehicleClass,
-        ...(numberOrUndefined(riderSource.rating) !== undefined
-          ? { rating: numberOrUndefined(riderSource.rating) }
-          : {}),
-        ...(riderSource.vehicleNumberMasked
-          ? { vehicleNumberMasked: String(riderSource.vehicleNumberMasked) }
-          : {}),
-        ...(riderSource.phoneMasked ? { phoneMasked: String(riderSource.phoneMasked) } : {}),
-      };
-    }
+    const rider = buildTrackingRiderSnapshot(job);
 
     let riderLocation: DeliveryTrackResponseDto['riderLocation'] | undefined;
     const locationSource = job.riderLocation ?? job.assignment?.location ?? job.location ?? null;
@@ -259,6 +358,7 @@ export class DeliveryTrackingService {
         ...(payment.disclosure ? { paymentDisclosure: String(payment.disclosure) } : {}),
       };
     }
+    const { rating: ratingValue, ratedAt, cancellation, dispute } = buildTrackingActionState(job);
     const payload: DeliveryTrackResponseDto = {
       jobId: String(job.jobId),
       jobNumber: String(job.jobNumber),
@@ -277,6 +377,10 @@ export class DeliveryTrackingService {
       ...(proofOfPickup ? { proofOfPickup } : {}),
       ...(proofOfDrop ? { proofOfDrop } : {}),
       ...(receipt ? { receipt } : {}),
+      ...(ratingValue !== undefined ? { rating: ratingValue } : {}),
+      ...(ratedAt ? { ratedAt } : {}),
+      ...(cancellation ? { cancellation } : {}),
+      ...(dispute ? { dispute } : {}),
     };
     return payload;
   }

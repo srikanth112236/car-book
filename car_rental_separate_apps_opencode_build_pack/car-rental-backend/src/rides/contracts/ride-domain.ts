@@ -8,13 +8,24 @@
  */
 
 /** Launch vehicle classes for local passenger rides (not delivery classes). */
-export const RIDE_VEHICLE_CLASSES = ['BIKE', 'AUTO', 'CAB_MINI', 'CAB_PRIME', 'CAB_SUV'] as const;
+export const RIDE_VEHICLE_CLASSES = [
+  'SCOOTY',
+  'BIKE_LITE',
+  'BIKE',
+  'E_AUTO',
+  'AUTO',
+  'CAB_ECONOMY',
+  'CAB_MINI',
+  'CAB_PRIME',
+  'CAB_SUV',
+] as const;
 export type RideVehicleClass = (typeof RIDE_VEHICLE_CLASSES)[number];
 
 /** Local Tempo is schema-ready but disabled by zone config until ops enables it. */
 export const RIDE_FUTURE_VEHICLE_CLASSES = ['TEMPO_LOCAL'] as const;
 
 export const RIDE_STATUSES = [
+  'scheduled',
   'searching_driver',
   'driver_assigned',
   'en_route_pickup',
@@ -45,6 +56,7 @@ export type RideStatus = (typeof RIDE_STATUSES)[number];
  * a completed ride is never moved back into an operational state.
  */
 export const RIDE_TRANSITIONS: Record<RideStatus, readonly RideStatus[]> = {
+  scheduled: ['searching_driver', 'cancelled_by_customer', 'expired'],
   searching_driver: ['driver_assigned', 'no_driver_found', 'cancelled_by_customer', 'expired'],
   driver_assigned: ['en_route_pickup', 'cancelled_by_customer', 'cancelled_by_driver'],
   en_route_pickup: ['arrived_pickup', 'cancelled_by_customer', 'cancelled_by_driver'],
@@ -105,7 +117,7 @@ export function isActiveRideStatus(status: RideStatus): boolean {
 /**
  * Payment modes from the spec:
  * - `online`: in-app UPI/card/netbanking through the payment gateway.
- * - `company_qr`: dynamic WheelHouse QR shown in the rider app and bound to rideId.
+ * - `company_qr`: dynamic Kwiqdo QR shown in the rider app and bound to rideId.
  * - `cash`: cash or the rider's own personal QR (off-platform; creates dues).
  */
 export const RIDE_PAYMENT_MODES = ['online', 'company_qr', 'cash'] as const;
@@ -160,7 +172,15 @@ export const RIDES_FEATURE_FLAGS = {
   cashMode: 'RIDES_CASH_MODE_ENABLED',
   splitSettlement: 'RIDES_SPLIT_SETTLEMENT_ENABLED',
   pass: 'RIDES_PASS_ENABLED',
+  passAutopay: 'RIDES_PASS_AUTOPAY_ENABLED',
   instantPayout: 'RIDES_INSTANT_PAYOUT_ENABLED',
+  referrals: 'RIDES_REFERRALS_ENABLED',
+  scheduled: 'RIDES_SCHEDULED_ENABLED',
+  splitFare: 'RIDES_SPLIT_FARE_ENABLED',
+  combinedParcel: 'RIDES_COMBINED_PARCEL_ENABLED',
+  advances: 'RIDES_RIDER_ADVANCES_ENABLED',
+  supportSla: 'RIDES_SUPPORT_SLA_ENABLED',
+  loyaltyStreaks: 'RIDES_LOYALTY_STREAKS_ENABLED',
 } as const;
 
 /** Settlements launch modes; only `disabled` and `prepaid_direct` are safe before Route approval. */
@@ -174,6 +194,30 @@ export type RideSettlementMode = (typeof RIDE_SETTLEMENT_MODES)[number];
  */
 export const RIDE_PAYOUT_SPEEDS = ['standard', 'same_day', 'instant'] as const;
 export type RidePayoutSpeed = (typeof RIDE_PAYOUT_SPEEDS)[number];
+
+/**
+ * Kwiqdo booking payment structure:
+ *  - `split_70_30` (default for new bookings): pilot collects ~70% direct
+ *    (cash / pilot UPI) at drop-off; Kwiqdo collects the company share online
+ *    covering commission + platform fee, excess credited to the pilot wallet.
+ *  - `online_100`: customer pays 100% online; pilot collects nothing at
+ *    drop-off and net earnings are credited to the Kwiqdo Wallet.
+ */
+export const RIDE_BOOKING_PAYMENT_MODES = ['split_70_30', 'online_100'] as const;
+export type RideBookingPaymentMode = (typeof RIDE_BOOKING_PAYMENT_MODES)[number];
+export const DEFAULT_RIDE_BOOKING_PAYMENT_MODE: RideBookingPaymentMode = 'online_100';
+
+/**
+ * Payout speed slabs with a hard 1 request per IST calendar day:
+ *  - `instant_15m`: priority payout (~15 minutes), configurable flat fee.
+ *  - `t_plus_1`: next-day payout, Rs 0 fee.
+ *  - `t_plus_2`: standard payout (up to 2 business days), Rs 0 fee.
+ */
+export const RIDE_PAYOUT_SPEED_SLABS = ['instant_15m', 't_plus_1', 't_plus_2'] as const;
+export type RidePayoutSpeedSlab = (typeof RIDE_PAYOUT_SPEED_SLABS)[number];
+export const DEFAULT_RIDE_PAYOUT_SPEED_SLAB: RidePayoutSpeedSlab = 'instant_15m';
+export const RIDE_PAYOUT_DAILY_MAX_PER_DAY = 1;
+export const RIDE_PAYOUT_DAILY_LIMIT_CODE = 'PAYOUT_DAILY_LIMIT_REACHED';
 
 export const RIDE_ERROR_CODES = {
   RIDES_DISABLED: { status: 503, message: 'Local rides are disabled for this zone/tenant' },
@@ -202,8 +246,8 @@ export const RIDE_ERROR_CODES = {
   RIDE_PAYOUT_PROVIDER_UNAVAILABLE: { status: 503, message: 'Payout provider unavailable; no payout state changed' },
   RIDE_LINKED_ACCOUNT_INVALID: { status: 400, message: 'Linked account details are invalid' },
   RIDE_REFUND_NOT_ALLOWED: { status: 422, message: 'Refund is not allowed for this ride state/policy' },
-  RIDE_PASS_NOT_ACTIVE: { status: 422, message: 'WheelHouse Pass is not active' },
-  RIDE_PASS_ALREADY_ACTIVE: { status: 409, message: 'WheelHouse Pass is already active' },
+  RIDE_PASS_NOT_ACTIVE: { status: 422, message: 'Kwiqdo Pass is not active' },
+  RIDE_PASS_ALREADY_ACTIVE: { status: 409, message: 'Kwiqdo Pass is already active' },
   RIDE_WAITING_NOT_VERIFIED: { status: 422, message: 'Waiting charge requires verified geofence arrival' },
   RIDE_RATE_LIMITED: { status: 429, message: 'Too many requests' },
   RIDE_PROVIDER_NOT_CONFIGURED: { status: 503, message: 'Required provider is not configured' },
@@ -238,5 +282,6 @@ export const RIDE_ADMIN_PERMISSIONS = [
   'rides.compliance.manage',
   'rides.settlements.manage',
   'rides.disputes.manage',
+  'rides.support.manage',
 ] as const;
 export type RideAdminPermission = (typeof RIDE_ADMIN_PERMISSIONS)[number];

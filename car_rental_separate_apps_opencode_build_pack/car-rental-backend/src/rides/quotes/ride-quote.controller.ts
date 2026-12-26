@@ -18,7 +18,7 @@ import { RideQuotesService } from './ride-quotes.service';
  * max 600s). Optional ?companyId= narrows multi-tenant lookup.
  *
  * Phase 6.2: when a valid customer bearer token accompanies the public quote
- * request, the active WheelHouse Pass fee-waiver quota is evaluated and the
+ * request, the active Kwiqdo Pass fee-waiver quota is evaluated and the
  * quote is bound to that customer (the public path without a token is
  * unchanged). Create-ride re-checks and consumes the entitlement atomically.
  */

@@ -180,7 +180,7 @@ export class RidesDevUpiQrAdapter implements RideUpiQrAdapter {
       .digest('hex');
     const qrId = `rqr_${digest.slice(0, 16)}`;
     const amount = (amountPaise / 100).toFixed(2);
-    const upiUri = `upi://pay?pa=wheelhouse.dev@upi&pn=WheelHouse&am=${amount}&cu=INR&tr=${encodeURIComponent(rideId)}`;
+    const upiUri = `upi://pay?pa=wheelhouse.dev@upi&pn=Kwiqdo&am=${amount}&cu=INR&tr=${encodeURIComponent(rideId)}`;
     return {
       provider: this.name,
       qrId,

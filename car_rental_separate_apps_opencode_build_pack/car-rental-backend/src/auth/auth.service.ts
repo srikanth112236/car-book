@@ -435,7 +435,7 @@ export class AuthService {
       throw new UnauthorizedException(reason);
     };
 
-    if (!user) return fail('Invalid credentials');
+    if (!user) return fail('Account not found. Please register first, then sign in.');
     if (user.status !== 'active') {
       return fail('Account is not active. Contact your administrator.');
     }
@@ -484,6 +484,15 @@ export class AuthService {
         );
         return fail(`Invalid credentials. (${attempts}/5 attempts)`);
       }
+    }
+
+    // Customer portal self-signup accounts must verify their email before
+    // login, independent of the staff/workspace AUTH_REQUIRE_EMAIL_VERIFICATION flag.
+    if (
+      String(user.role || '').toUpperCase() === 'CUSTOMER' &&
+      user.emailVerified === false
+    ) {
+      return fail('Email verification is required before signing in. Check your inbox for the verification link.');
     }
 
     // Multi-factor verification (after the password is proven correct).
@@ -595,6 +604,24 @@ export class AuthService {
     }
     safe.isDriver = safe.role === 'DRIVER' || safe.isDriver === true || Boolean(safe.driverId);
     safe.isCustomer = safe.role === 'CUSTOMER' || safe.isCustomer === true || Boolean(safe.customerId);
+    return { user: safe, permissions, workspaces, activeCompanyId: active.companyId, ...tokens };
+  }
+
+  async issueSessionForCustomerUser(user: any) {
+    const workspaces = await this.workspacesFor(user);
+    if (workspaces.length === 0) {
+      throw new UnauthorizedException('No workspace is linked to this account');
+    }
+    const active = workspaces[0];
+    const permissions = await this.permissionsFor(user, active.roleIds);
+    await this.resolvePrincipalLinks(user);
+    const tokens = await this.tokens(user, permissions, active);
+    const safe = typeof user.toObject === 'function' ? user.toObject() : { ...user };
+    delete safe.passwordHash;
+    safe.companyId = active.companyId;
+    safe.companyName = active.name;
+    safe.activeCompanyId = active.companyId;
+    safe.isCustomer = true;
     return { user: safe, permissions, workspaces, activeCompanyId: active.companyId, ...tokens };
   }
 
@@ -711,9 +738,45 @@ export class AuthService {
           expires: Date.now() + 15 * 60 * 1000,
         });
       }
+      if ((process.env.NODE_ENV || '').toLowerCase() !== 'production') {
+        await this.users.db.collection('dev_email_outbox').updateOne(
+          { email: normalized, purpose: 'password_reset' },
+          {
+            $set: {
+              email: normalized,
+              purpose: 'password_reset',
+              token,
+              expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+              updatedAt: new Date(),
+            },
+          },
+          { upsert: true },
+        );
+      }
     }
     // Always return generic response — never reveal whether the account exists
     return { success: true, message: 'If an account exists for this email, a reset link has been sent.' };
+  }
+
+  async getDevResetToken(rawEmail?: string) {
+    if ((process.env.NODE_ENV || '').toLowerCase() === 'production') {
+      throw new NotFoundException('Not found');
+    }
+    const email = String(rawEmail ?? '').trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      throw new BadRequestException('email is required');
+    }
+    const row: any = await this.users.db
+      .collection('dev_email_outbox')
+      .findOne({ email, purpose: 'password_reset' });
+    if (!row?.token) {
+      throw new NotFoundException('No dev password reset token found for this address');
+    }
+    const expiresAt = row.expiresAt instanceof Date ? row.expiresAt : new Date(row.expiresAt);
+    if (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()) {
+      throw new NotFoundException('Dev password reset token has expired');
+    }
+    return { email, token: String(row.token), expiresAt: expiresAt.toISOString() };
   }
 
   async verifyEmail(token: string) {
@@ -827,7 +890,7 @@ export class AuthService {
     await this.users.updateOne({ _id: userId }, { $set: { mfaPendingSecret: secret } });
     return {
       secret,
-      otpauthUrl: otpauthUrl('WheelHouse', user.email, secret),
+      otpauthUrl: otpauthUrl('Kwiqdo', user.email, secret),
       digits: 6,
       period: 30,
     };

@@ -159,13 +159,34 @@ export class RidePaymentIntentService {
     return findOneLean(this.intents, { providerOrderId });
   }
 
+  private isStaleCreatingIntent(intent: any, maxAgeMs = 15_000): boolean {
+    if (!intent || intent.providerState !== 'creating') return false;
+    const raw = intent.updatedAt ?? intent.createdAt;
+    if (!raw) return false;
+    const ts = raw instanceof Date ? raw.getTime() : Date.parse(String(raw));
+    if (!Number.isFinite(ts)) return false;
+    return Date.now() - ts >= maxAgeMs;
+  }
+
   private async waitForProviderOrder(existing: any): Promise<any | null> {
     let current = existing;
-    for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (this.isStaleCreatingIntent(current)) {
+      await deleteOneModel(this.intents, { intentId: current.intentId, providerState: 'creating' }).catch(
+        () => 0,
+      );
+      return null;
+    }
+    for (let attempt = 0; attempt < 60; attempt += 1) {
       if (!current) return null;
       if (current.providerState !== 'creating') return current;
+      if (this.isStaleCreatingIntent(current)) {
+        await deleteOneModel(this.intents, { intentId: current.intentId, providerState: 'creating' }).catch(
+          () => 0,
+        );
+        return null;
+      }
       await Promise.resolve();
-      await waitTick(5);
+      await waitTick(100);
       current = await this.findByIntentId(current.intentId);
     }
     if (current && current.providerState === 'creating') {
@@ -305,30 +326,41 @@ export class RidePaymentIntentService {
         env,
         now,
       });
-    } catch (error) {
+    } catch (error: any) {
+      console.error('[RidePaymentIntent] createOrder failed:', {
+        intentId,
+        rideId,
+        mode,
+        amountPaise,
+        status: error?.statusCode ?? error?.status,
+        message: error?.error?.description ?? error?.message ?? String(error),
+      });
       await deleteOneModel(this.intents, { intentId, providerState: 'creating' }).catch(() => 0);
       throw error;
     }
 
-    await updateOneModel(
-      this.intents,
-      { intentId, providerState: 'creating' },
-      {
-        $set: {
-          provider: gatewayOrder.provider,
-          providerOrderId: gatewayOrder.providerOrderId,
-          providerState: 'created',
-          amountPaise: gatewayOrder.amountPaise,
-          lockedAmountPaise: gatewayOrder.amountPaise,
-          currency: gatewayOrder.currency,
-          gatewayMode: gatewayOrder.gatewayMode,
-          live: gatewayOrder.live,
-          devMode: gatewayOrder.devMode,
-          disclosure: gatewayOrder.disclosure,
-          checkout: gatewayOrder.checkout ? { ...gatewayOrder.checkout } : {},
+    try {
+      await updateOneModel(
+        this.intents,
+        { intentId, providerState: 'creating' },
+        {
+          $set: {
+            provider: gatewayOrder.provider,
+            providerOrderId: gatewayOrder.providerOrderId,
+            providerState: 'created',
+            currency: gatewayOrder.currency,
+            gatewayMode: gatewayOrder.gatewayMode,
+            live: gatewayOrder.live,
+            devMode: gatewayOrder.devMode,
+            disclosure: gatewayOrder.disclosure,
+            checkout: gatewayOrder.checkout ? { ...gatewayOrder.checkout } : {},
+          },
         },
-      },
-    );
+      );
+    } catch (error) {
+      await deleteOneModel(this.intents, { intentId, providerState: 'creating' }).catch(() => 0);
+      throw error;
+    }
     const updated = await this.findByIntentId(created.intentId);
     if (!updated) {
       throw new ConflictException({

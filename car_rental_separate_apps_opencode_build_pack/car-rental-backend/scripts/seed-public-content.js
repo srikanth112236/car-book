@@ -122,7 +122,7 @@ const posts = [
       'Ground clearance, boot space, seating comfort and fuel stops matter more than badge value. A practical checklist for long-distance rentals.',
     category: 'Guides',
     tags: ['road trip', 'SUVs', 'planning'],
-    author: 'WheelHouse Mobility',
+    author: 'Kwiqdo Mobility',
     status: 'published',
     featured: true,
     readMinutes: 6,
@@ -146,7 +146,7 @@ A sedan is the most efficient choice for two to three people on smooth highways.
 
 ## Check the boring things
 
-Confirm the fuel type, the spare tyre, the FASTag balance and the inter-state permit before you leave. Every WheelHouse handover includes a digital checklist, so you can see exactly what has been inspected.
+Confirm the fuel type, the spare tyre, the FASTag balance and the inter-state permit before you leave. Every Kwiqdo handover includes a digital checklist, so you can see exactly what has been inspected.
 
 ## Plan fuel and rest stops
 
@@ -157,13 +157,13 @@ Motorway fuel stations are easy. Interior routes can be sparse. Plan a break eve
 Ready to plan yours? Send us the route and dates and we will recommend the right vehicle.`,
   },
   {
-    title: 'Inside the WheelHouse platform: from booking to P&L',
+    title: 'Inside the Kwiqdo platform: from booking to P&L',
     slug: 'inside-the-wheelhouse-platform',
     excerpt:
       'A quick tour of the operating system behind the fleet: live vehicle status, bookings, handovers, expenses and per-vehicle profitability.',
     category: 'Platform',
     tags: ['SaaS', 'fleet management', 'operations'],
-    author: 'WheelHouse Product',
+    author: 'Kwiqdo Product',
     status: 'published',
     featured: false,
     readMinutes: 5,
@@ -172,7 +172,7 @@ Ready to plan yours? Send us the route and dates and we will recommend the right
     publishedAt: new Date('2026-10-21T09:00:00.000Z'),
     content: `## One operating system for the whole fleet
 
-Spreadsheets break when a fleet grows. The WheelHouse platform keeps the daily operating picture in one place, so your team can spend less time reconciling and more time serving customers.
+Spreadsheets break when a fleet grows. The Kwiqdo platform keeps the daily operating picture in one place, so your team can spend less time reconciling and more time serving customers.
 
 ### What the console covers
 
@@ -200,7 +200,7 @@ Want a walkthrough? Book a platform demo with our team.`,
       'A 42-point inspection is only useful if it is consistent. Here is what we check before every car leaves the yard.',
     category: 'Fleet',
     tags: ['maintenance', 'safety', 'inspection'],
-    author: 'WheelHouse Operations',
+    author: 'Kwiqdo Operations',
     status: 'published',
     featured: false,
     readMinutes: 4,

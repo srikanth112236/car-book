@@ -29,10 +29,12 @@ import type {
 import type {
   RiderJobActionAckDto,
   RiderJobDetailDto,
+  RiderJobHistoryItemDto,
   RiderOfferAcceptResultDto,
   RiderOfferDto,
 } from '../contracts/response.dto';
 import { DeliveryRealtimeGateway } from '../realtime/delivery-realtime.gateway';
+import { buildTrackingRealtimePatch } from '../tracking/delivery-tracking.service';
 import { FraudAbuseService } from '../fraud/fraud-abuse.service';
 import { DispatchAcceptService } from '../dispatch/dispatch-accept.service';
 import { WaveDispatchService } from '../dispatch/wave-dispatch.service';
@@ -63,6 +65,7 @@ import { DeliveryUsageService } from '../usage/delivery-usage.service';
 import type { DeliveryRiderPrincipal } from '../riders/rider-bearer.guard';
 import { calculateCancellationFee } from '../policy/delivery-edge-case-policy';
 import { DeliveryEdgeCasePolicyService } from '../policy/delivery-policy.service';
+import { CombinedAssignmentService } from '../../rides/combined/combined-assignment.service';
 
 export interface RiderFlowOptions {
   now?: Date;
@@ -328,6 +331,7 @@ export class RiderJobFlowService {
     @Optional() private readonly cod?: DeliveryCodService,
     @Optional() private readonly policy?: DeliveryEdgeCasePolicyService,
     @Optional() private readonly fraud?: FraudAbuseService,
+    @Optional() private readonly combined?: CombinedAssignmentService,
   ) {
     this.otp =
       handoverOtp ??
@@ -432,6 +436,10 @@ export class RiderJobFlowService {
     extra: Record<string, any> = {},
   ): Promise<void> {
     const sequence = Number(job?.eventSequence ?? 0) || undefined;
+    const tracking = buildTrackingRealtimePatch(
+      { ...(job && typeof job === 'object' ? job : {}), status: nextState },
+      now,
+    );
     await this.safePublish(() =>
       this.realtime.publishToJob(jobId, 'job:state_changed', {
         jobId,
@@ -443,6 +451,8 @@ export class RiderJobFlowService {
         ...(sequence ? { seq: sequence } : {}),
         version: Number(job?.version ?? 0),
         ts: now.toISOString(),
+        tracking,
+        ...(tracking.rider ? { rider: tracking.rider } : {}),
         ...extra,
       }),
     );
@@ -617,6 +627,9 @@ export class RiderJobFlowService {
         : {}),
       ...(pickupPhotos.length ? { pickupPhotos } : {}),
       ...(dropPhotos.length ? { dropPhotos } : {}),
+      ...(job.combined && typeof job.combined === 'object'
+        ? { combined: { ...job.combined } }
+        : {}),
     };
     return dto;
   }
@@ -734,6 +747,18 @@ export class RiderJobFlowService {
     if (!result.replayed) {
       await this.publishOfferClosed(riderId, offerId, String(result.offer.jobId), 'accepted', now);
       if (navigated) {
+        // Publish the assignment step first so customer tracking timelines and
+        // rider cards update live in order (rider_assigned -> en_route_pickup)
+        // instead of skipping straight to en-route on reload-only reads.
+        await this.publishJobState(
+          String(result.offer.jobId),
+          'searching_rider',
+          'rider_assigned',
+          result.job,
+          now,
+          'Rider accepted dispatch offer',
+          { assignmentId: String(result.assignment.assignmentId) },
+        );
         await this.publishJobState(
           String(result.offer.jobId),
           'rider_assigned',
@@ -913,12 +938,79 @@ export class RiderJobFlowService {
     return this.jobDetailDto(job, assignment);
   }
 
+  /**
+   * Paginated job history for the captain app (newest first). Scoped to jobs
+   * assigned to the authenticated rider, including jobs where the assignment
+   * snapshot on the job was cleared after a pre-pickup failure.
+   */
+  async listJobHistory(
+    actor: DeliveryRiderPrincipal,
+    query: { page?: number | string; limit?: number | string } = {},
+  ): Promise<RiderJobHistoryItemDto[]> {
+    const { companyId, riderId } = this.scope(actor);
+    const page = Math.max(1, Math.floor(Number(query?.page) || 1));
+    const limit = Math.min(50, Math.max(1, Math.floor(Number(query?.limit) || 20)));
+    const assignments = await this.findMany(
+      this.assignments,
+      { companyId, riderId },
+      { updatedAt: -1 },
+    );
+    const jobIds = [
+      ...new Set(
+        assignments
+          .map((row) => String(row?.jobId ?? '').trim())
+          .filter((id) => id.length > 0),
+      ),
+    ];
+    const clauses: Record<string, any>[] = [{ 'assignment.riderId': riderId }];
+    if (jobIds.length > 0) clauses.push({ jobId: { $in: jobIds } });
+    const rows = await this.findMany(
+      this.jobsModel,
+      { companyId, $or: clauses },
+      { updatedAt: -1 },
+    );
+    const terminalStatuses = new Set([
+      'delivered',
+      'rto_completed',
+      'failed',
+      'cancelled_by_rider',
+      'cancelled_by_customer',
+    ]);
+    return rows.slice((page - 1) * limit, page * limit).map((job) => {
+      const pricing =
+        job.pricingSnapshot && typeof job.pricingSnapshot === 'object' ? job.pricingSnapshot : {};
+      const parcel = job.parcel && typeof job.parcel === 'object' ? job.parcel : {};
+      const payout = finiteNumber(
+        pricing.payoutPreview,
+        pricing.riderPayoutPreview,
+        pricing.riderEarnings,
+        job.riderEarnings,
+      );
+      const packageSize =
+        String(parcel.sizeClass ?? parcel.packageSize ?? parcel.category ?? '').trim() || undefined;
+      const timeline = Array.isArray(job.timeline) ? job.timeline : [];
+      const terminalEntry = [...timeline]
+        .reverse()
+        .find((entry: any) => terminalStatuses.has(String(entry?.status ?? '')));
+      const status = String(job.status ?? 'booked');
+      const completedAt =
+        iso(terminalEntry?.at) ??
+        (terminalStatuses.has(status) ? iso(job.updatedAt ?? job.createdAt) : undefined);
+      return {
+        jobId: String(job.jobId),
+        status,
+        ...(packageSize ? { packageSize } : {}),
+        ...(payout !== undefined ? { payoutPaise: Math.round(payout) } : {}),
+        ...(completedAt ? { completedAt } : {}),
+      };
+    });
+  }
+
   async getJob(
     actor: DeliveryRiderPrincipal,
     jobIdInput: string,
     options: RiderFlowOptions = {},
   ): Promise<RiderJobDetailDto> {
-    void options;
     const { companyId, riderId } = this.scope(actor);
     const jobId = cleanId(jobIdInput, 'jobId');
     const job = await this.requireJob(companyId, jobId);
@@ -1220,6 +1312,9 @@ export class RiderJobFlowService {
     const assignment = await this.requireActiveAssignment(companyId, jobId, riderId);
     await this.assertAssignmentLease(companyId, job, assignment, now);
     await this.assertDeviceBinding(actor, job, assignment, 'pickup_verify', now, env);
+    const combinedBooking = this.combined
+      ? await this.combined.assertParcelPickupAllowed({ companyId, jobId })
+      : null;
     const status = String(job.status);
     const leaseToken = String(assignment.leaseToken ?? job.assignment?.leaseToken ?? '');
 
@@ -1337,6 +1432,9 @@ export class RiderJobFlowService {
       /* additive assignment status update */
     }
     await this.publishJobState(jobId, 'picked_up', 'in_transit', inTransit, now, 'Parcel picked up; in transit');
+    if (combinedBooking && this.combined) {
+      await this.combined.markParcelPickedUp({ companyId, jobId, now });
+    }
     await this.writeAudit({
       companyId,
       actorId: riderId,
@@ -1419,6 +1517,9 @@ export class RiderJobFlowService {
     const assignment = await this.requireActiveAssignment(companyId, jobId, riderId);
     await this.assertAssignmentLease(companyId, job, assignment, now);
     await this.assertDeviceBinding(actor, job, assignment, 'deliver_verify', now, env);
+    if (this.combined) {
+      await this.combined.assertParcelDeliveryAllowed({ companyId, jobId });
+    }
     if (status !== 'arrived_drop') {
       throw new ConflictException({
         code: 'INVALID_JOB_STATUS',

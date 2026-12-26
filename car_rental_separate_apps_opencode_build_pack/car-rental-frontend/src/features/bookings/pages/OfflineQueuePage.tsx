@@ -194,7 +194,7 @@ export function OfflineQueuePage() {
 
       <Section
         title="Device notifications"
-        description="Optional. When server push is configured, WheelHouse can notify this device about overdue approvals, digests and saved evidence that still needs attention even when the app is in the background."
+        description="Optional. When server push is configured, Kwiqdo can notify this device about overdue approvals, digests and saved evidence that still needs attention even when the app is in the background."
       >
         {!push ? (
           <p className="text-sm text-ink-soft">Checking this browser's notification status.</p>
@@ -226,7 +226,7 @@ export function OfflineQueuePage() {
                         : 'Enable notifications to let the server reach this device when the app is not open.'}
               </p>
               <p className="text-xs text-ink-mute">
-                Device notifications do not upload local evidence by themselves. Open WheelHouse when you are online to
+                Device notifications do not upload local evidence by themselves. Open Kwiqdo when you are online to
                 finish syncing saved handovers.
               </p>
             </div>

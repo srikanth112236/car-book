@@ -307,7 +307,7 @@ export class TwilioOtpProvider extends LiveOtpProviderBase {
         form.set('ContentSid', this.dltTemplateId);
         form.set('ContentVariables', JSON.stringify({ '1': valid.code }));
       } else {
-        form.set('Body', `Your WheelHouse OTP is ${valid.code}. Do not share it with anyone.`);
+        form.set('Body', `Your Kwiqdo OTP is ${valid.code}. Do not share it with anyone.`);
       }
     }
     const url = `${TWILIO_MESSAGES_BASE_URL}/${encodeURIComponent(this.accountSid)}/Messages.json`;

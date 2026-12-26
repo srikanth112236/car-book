@@ -39,7 +39,7 @@ function rideDoc(overrides: Record<string, any> = {}) {
   };
 }
 
-function buildHarness() {
+function buildHarness(options: { cashback?: any; notifications?: any } = {}) {
   const rides = createInMemoryModel({ name: 'rides' });
   const assignments = createInMemoryModel({ name: 'ride_assignments' });
   const offers = createInMemoryModel({ name: 'ride_offers' });
@@ -51,6 +51,16 @@ function buildHarness() {
     offers.model,
     availabilities.model,
     audit as any,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    options.cashback as any,
+    undefined,
+    options.notifications as any,
   );
   return { service, rides, assignments, offers, availabilities, audit };
 }
@@ -90,6 +100,25 @@ async function seed(harness: ReturnType<typeof buildHarness>, rideOverrides: Rec
 }
 
 describe('RideCancelService v1 (Phase 2.3)', () => {
+  it('releases a reserved cashback installment when a ride is cancelled', async () => {
+    const cashback = { reverseRideCashback: jest.fn(async () => ({ reversed: true })) };
+    const harness = buildHarness({ cashback });
+    await seed(harness);
+    await harness.service.cancelByCustomer(
+      { companyId: 'comp_a', customerId: 'cust_1' },
+      'rd_1',
+      { reasonCode: 'plans_changed' },
+      { now: NOW },
+    );
+    expect(cashback.reverseRideCashback).toHaveBeenCalledWith({
+      companyId: 'comp_a',
+      customerId: 'cust_1',
+      rideId: 'rd_1',
+      reason: 'cancel:plans_changed',
+      now: NOW,
+    });
+  });
+
   it('cancels as customer with fee/refund snapshot and releases assignment, offers, availability', async () => {
     const harness = buildHarness();
     await seed(harness);
@@ -272,5 +301,41 @@ describe('RideCancelService v1 (Phase 2.3)', () => {
     ).rejects.toBeInstanceOf(ConflictException);
     expect(inProgress.rides.rows[0].status).toBe('in_progress');
     expect(inProgress.assignments.rows[0].isActive).toBe(true);
+  });
+
+  it('dispatches cancellation transitions and open-offer cancellation notices', async () => {
+    const env = { NODE_ENV: 'test' } as NodeJS.ProcessEnv;
+    const notifications = {
+      dispatchRideTransition: jest.fn(async () => ({})),
+      dispatchOfferCancelled: jest.fn(async () => ({})),
+    };
+    const harness = buildHarness({ notifications });
+    await seed(harness);
+    await harness.service.cancelByCustomer(
+      { companyId: 'comp_a', customerId: 'cust_1' },
+      'rd_1',
+      { reasonCode: 'plans_changed' },
+      { now: NOW, env },
+    );
+    expect(notifications.dispatchRideTransition).toHaveBeenCalledWith(
+      expect.objectContaining({
+        companyId: 'comp_a',
+        rideId: 'rd_1',
+        seq: 2,
+        toStatus: 'cancelled_by_customer',
+        now: NOW,
+        env,
+      }),
+    );
+    expect(notifications.dispatchOfferCancelled).toHaveBeenCalledWith(
+      expect.objectContaining({
+        companyId: 'comp_a',
+        rideId: 'rd_1',
+        offerId: 'ro_1',
+        riderId: 'rider_1',
+        now: NOW,
+        env,
+      }),
+    );
   });
 });

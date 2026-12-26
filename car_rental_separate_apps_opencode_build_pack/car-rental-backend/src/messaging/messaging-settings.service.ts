@@ -355,7 +355,7 @@ export class MessagingSettingsService {
     }
     const message = {
       to,
-      title: 'WheelHouse messaging test',
+      title: 'Kwiqdo messaging test',
       body: 'Your messaging channel is connected and can deliver live messages.',
       data: { deepLink: '/admin/messaging' },
     };

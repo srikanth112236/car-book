@@ -121,7 +121,7 @@ export function BlogPage() {
           'No sponsored fluff',
         ]}
         image="https://images.unsplash.com/photo-1486262715619-67b85e0b08d3?auto=format&fit=crop&w=1100&q=85"
-        imageAlt="The WheelHouse team working on the fleet"
+        imageAlt="The Kwiqdo team working on the fleet"
         badge="From the operating floor"
         ctaTo="/about"
         ctaLabel="Meet the team"
@@ -146,7 +146,7 @@ export function BlogPage() {
         ]}
         image="https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=1100&q=85"
         imageAlt="A fleet operations dashboard"
-        badge="The WheelHouse platform"
+        badge="The Kwiqdo platform"
         ctaTo="/saas"
         ctaLabel="Explore the platform"
       />
@@ -176,7 +176,7 @@ export function BlogPage() {
               'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=1000&q=80',
             alt: 'A fleet analytics dashboard',
             title: 'Platform',
-            body: 'How the WheelHouse console manages vehicles, bookings, finance and the operating loop.',
+            body: 'How the Kwiqdo console manages vehicles, bookings, finance and the operating loop.',
             to: '/blog?category=Platform',
             cta: 'Read platform notes',
           },
@@ -295,7 +295,7 @@ export function BlogPage() {
         faqs={[
           {
             q: 'Who writes the articles?',
-            a: 'The WheelHouse operations, product and customer teams. The person closest to the work writes the first draft.',
+            a: 'The Kwiqdo operations, product and customer teams. The person closest to the work writes the first draft.',
           },
           {
             q: 'How often is the journal updated?',

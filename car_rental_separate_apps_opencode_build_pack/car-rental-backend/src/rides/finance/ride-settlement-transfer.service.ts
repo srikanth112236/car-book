@@ -72,6 +72,7 @@ import {
   type RideTransferProviderStatus,
 } from './ride-settlement-transfer.rules';
 import { RideFinancial } from './schemas/ride-financial.schema';
+import { resolveRidePilotSettlementGate } from './ride-nsf-settlement.rules';
 import {
   RideSettlementTransfer,
   type RideSettlementTransferDocument,
@@ -960,14 +961,36 @@ export class RideSettlementTransferService {
     }
     if (rideRow) {
       const ridePaymentStatus = String(rideRow.paymentStatus ?? rideRow.payment?.status ?? '').toLowerCase();
-      if (ridePaymentStatus !== 'paid') {
+      const settlementGate = resolveRidePilotSettlementGate({
+        paymentStatus: ridePaymentStatus,
+        nsfHold:
+          rideRow.payment?.nsfHold === true ||
+          rideRow.payment?.nsfRecovery?.holdPilotSettlement === true,
+        amountDuePaise: rideRow.amountDuePaise,
+        amountPaidPaise: rideRow.amountPaidPaise,
+      });
+      if (ridePaymentStatus !== 'paid' || !settlementGate.allowRelease) {
         await this.updateTransfer(transfer.transferId, {
           ...releaseFields,
           releaseBlockedReason: 'PAYMENT_NOT_CAPTURED',
         });
+        await this.writeAudit({
+          companyId,
+          actorId,
+          action: 'rides.settlement.release_blocked',
+          entity: 'rides.settlement_transfer',
+          entityId: transfer.transferId,
+          after: {
+            reasonCode: 'PAYMENT_NOT_CAPTURED',
+            ...(settlementGate.reason ? { holdReason: settlementGate.reason } : {}),
+            status: currentStatus,
+            rideId,
+          },
+        });
         throw new ConflictException({
           code: RIDE_SETTLEMENT_TRANSFER_INVALID,
           reasonCode: 'PAYMENT_NOT_CAPTURED',
+          ...(settlementGate.reason ? { holdReason: settlementGate.reason } : {}),
           message: 'Ride payment is not captured; settlement transfer cannot be released',
           transferId: transfer.transferId,
           rideId,

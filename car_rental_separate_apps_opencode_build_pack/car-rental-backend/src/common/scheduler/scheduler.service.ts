@@ -28,6 +28,7 @@ import { DeliveryProofService } from '../../delivery/proof/delivery-proof.servic
 import { DeliveryDisputeService } from '../../delivery/disputes/delivery-dispute.service';
 import { DeliveryReconciliationService } from '../../delivery/reconciliation/delivery-reconciliation.service';
 import { DeliveryKycService } from '../../delivery/kyc/delivery-kyc.service';
+import { CaptainKycCleanupService } from '../../captain-kyc/captain-kyc-cleanup.service';
 
 /**
  * Lightweight in-process scheduler.
@@ -74,6 +75,7 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     @Optional() private readonly disputeService?: DeliveryDisputeService,
     @Optional() private readonly deliveryReconciliation?: DeliveryReconciliationService,
     @Optional() private readonly deliveryKyc?: DeliveryKycService,
+    @Optional() private readonly captainKycCleanup?: CaptainKycCleanupService,
   ) {}
 
   async onApplicationBootstrap() {
@@ -430,6 +432,8 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
         return this.runDeliveryCodReconciliation();
       case 'delivery-kyc-maintenance':
         return this.runDeliveryKycMaintenance();
+      case 'captain-kyc-cleanup':
+        return this.runCaptainKycCleanup();
       default:
         throw new Error(`Unknown maintenance job: ${name}`);
     }
@@ -513,6 +517,19 @@ export class SchedulerService implements OnApplicationBootstrap, OnModuleDestroy
     } catch (e: any) {
       this.logger.warn(`Delivery KYC maintenance failed: ${e?.message ?? e}`);
     }
+  }
+
+  private async runCaptainKycCleanup() {
+    if (!this.captainKycCleanup) return undefined;
+    let result: any;
+    try {
+      await this.locked('captain_kyc.cleanup', 23 * 3600_000, async () => {
+        result = await this.captainKycCleanup!.cleanupExpiredUnverifiedKyc();
+      });
+    } catch (e: any) {
+      this.logger.warn(`Pilot KYC TTL cleanup failed: ${e?.message ?? e}`);
+    }
+    return result;
   }
 
   private async runDeliveryDisputeSla() {

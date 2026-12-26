@@ -6,7 +6,7 @@ import { RidePassEntitlementService } from './ride-pass-entitlement.service';
 import { RIDE_PASS_RENTAL_COUPON_CODE, resolveRidePassPlanConfig } from './ride-pass.rules';
 
 /**
- * Phase 6.2 rental coupon hook: the reserved WheelHouse Pass coupon code is
+ * Phase 6.2 rental coupon hook: the reserved Kwiqdo Pass coupon code is
  * resolved by the existing booking/finance coupon entry points from the pass
  * entitlement service (server-authoritative, Rs 100 off one rental > Rs 1,500
  * per IST month) and never needs a Discount row.
@@ -68,7 +68,7 @@ function seedActivePass(h: ReturnType<typeof setup>, customerId = 'cust_1') {
   });
 }
 
-describe('WheelHouse Pass rental coupon hook (Phase 6.2)', () => {
+describe('Kwiqdo Pass rental coupon hook (Phase 6.2)', () => {
   it('resolves the reserved pass coupon code in booking pricing for eligible rentals only', async () => {
     const h = setup();
     seedActivePass(h);

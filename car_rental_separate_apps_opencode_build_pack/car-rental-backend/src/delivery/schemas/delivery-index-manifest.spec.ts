@@ -15,7 +15,7 @@ describe('delivery data/index migration manifest (Chunk 0.4)', () => {
   it('declares unique collection names covering delivery + rider domains', () => {
     const names = specs.map((spec) => spec.name);
     expect(new Set(names).size).toBe(names.length);
-    expect(specs).toHaveLength(39);
+    expect(specs).toHaveLength(50);
     for (const required of [
       'servicezones', 'pincodecentroids', 'deliverypricingrules', 'deliveryquotes', 'deliveryjobs',
       'deliverystops', 'deliveryparcels', 'deliveryslots', 'deliveryoffers', 'deliveryassignments',
@@ -25,6 +25,9 @@ describe('delivery data/index migration manifest (Chunk 0.4)', () => {
       'riderplans', 'riderinvoices', 'ridernotifications',
       'riderledgerentries', 'riderpayouts', 'riderdevices', 'riderpenalties', 'riderlocations',
       'safetyevents', 'deliveryfraudevents', 'deliveryfraudblacklist',
+      'reward_programs', 'reward_rules', 'commission_slab_configs', 'milestone_progress',
+      'milestone_outbox', 'reward_grants', 'free_day_credits', 'customer_cashback_wallets',
+      'free_day_activations', 'captainkycrecords', 'privacydeletionrequests',
     ]) {
       expect(names).toContain(required);
     }

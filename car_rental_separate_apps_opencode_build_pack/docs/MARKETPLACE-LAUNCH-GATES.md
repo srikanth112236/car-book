@@ -56,3 +56,17 @@ Setup: one tenant, two sub-vendors, one independent seller, two customers, suppo
 20. Turn the marketplace feature flag off: all marketplace surfaces disappear and existing booking flows still work.
 
 Sign-off: record role, name, date and pass/fail per step in the pilot sign-off document.
+
+## Delivery platform launch-gate supplement (Track 8.7)
+
+The local-delivery/rider platform adds `docs/delivery/PRODUCTION-LAUNCH-GATES.md` and `car-rental-backend` script `npm run verify:delivery-launch-gates` (`node scripts/check-delivery-launch-gates-readiness.js [--json] [--require-live]`). It aggregates Chunk 8.1-8.6 readiness (payments/escrow/payouts, KYC, maps/routing/geocoding, push/OTP/SMS-WhatsApp DLT, legal/compliance/insurance refs) and checks external references for HA/DR, backup/restore rehearsal, pen-test closure, UAT sign-off, on-call runbook, rollback rehearsal, staging load/soak and `DELIVERY_LAUNCH_GATE_SIGN_OFF_REF`. These references are not approval evidence by themselves; the ten gates and UAT above still require named owner sign-off and attached evidence.
+
+---
+
+## Unsigned launch sign-off pack (20 Dec 2026)
+
+Working drafts, checklists and blank signature blocks for Track 8.6/8.7 now live in `docs/delivery/SIGNOFF-PACK/` (register:
+`README.md`; legal/finance/insurance/DPDP/contractor draft; HA/DR plan draft; on-call runbook/rota template; UAT script;
+pen-test readiness checklist; rollback drill; unsigned launch checklist template; local-only drill evidence). Every item is
+**PENDING / UNSIGNED** — this pack is a reviewer aid, not a launch approval, insurance policy, legal opinion, pen-test report
+or human UAT sign-off. Do not record any reference in launch-gate env vars until the real signed evidence exists.

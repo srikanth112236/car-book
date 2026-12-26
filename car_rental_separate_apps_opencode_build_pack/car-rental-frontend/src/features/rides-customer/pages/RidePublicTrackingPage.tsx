@@ -76,7 +76,7 @@ export function RidePublicTrackingPage() {
       document.head.appendChild(meta);
     }
     meta.setAttribute('content', 'noindex, nofollow');
-    document.title = 'Shared ride tracking | WheelHouse';
+    document.title = 'Shared ride tracking | Kwiqdo';
     return () => {
       if (!meta) return;
       if (previous === null) meta.remove();
@@ -270,7 +270,7 @@ export function RidePublicTrackingPage() {
           to="/"
           className="mk-tap inline-flex min-h-11 items-center gap-1.5 text-xs font-semibold text-[#0f5e4f] hover:underline"
         >
-          <ArrowLeft size={13} aria-hidden /> WheelHouse local rides
+          <ArrowLeft size={13} aria-hidden /> Kwiqdo local rides
         </Link>
 
         {loading ? (

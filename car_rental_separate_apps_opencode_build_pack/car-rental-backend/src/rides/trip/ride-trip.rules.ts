@@ -15,7 +15,8 @@ export const RIDE_ARRIVAL_MAX_MAX_ACCURACY_M = 500;
 export const RIDE_ARRIVAL_DEFAULT_STALE_SECONDS = 60;
 export const RIDE_ARRIVAL_MIN_STALE_SECONDS = 5;
 export const RIDE_ARRIVAL_MAX_STALE_SECONDS = 300;
-export const RIDE_DEFAULT_WAITING_FREE_MINUTES = 5;
+export const RIDE_DEFAULT_WAITING_FREE_MINUTES = 3;
+export const RIDE_DEFAULT_WAITING_PER_MIN_PAISE = 150;
 export const RIDE_MAX_WAITING_MINUTES = 1440;
 
 export const RIDE_ARRIVAL_REASON_CODES = {
@@ -176,7 +177,11 @@ export function evaluateRideArrival(input: RideArrivalInput): RideArrivalEvidenc
   if (stageRaw !== 'pickup' && stageRaw !== 'drop') throw new Error('stage must be pickup or drop');
   const stage = stageRaw as RideArrivalStage;
   const now = input.now instanceof Date && Number.isFinite(input.now.getTime()) ? input.now : new Date();
-  const policy = resolveRideArrivalPolicy(input.env ?? process.env, input.options ?? {});
+  const env = input.env ?? process.env;
+  const devBypassGeofence =
+    String(env.NODE_ENV ?? '').trim().toLowerCase() !== 'production' &&
+    String(env.RIDE_DEV_BYPASS_GEOFENCE ?? '').trim().toLowerCase() === 'true';
+  const policy = resolveRideArrivalPolicy(env, input.options ?? {});
 
   const target = extractRideGeoPoint(input.target);
   if (!target) {
@@ -213,7 +218,7 @@ export function evaluateRideArrival(input: RideArrivalInput): RideArrivalEvidenc
         ? Number(server.accuracyM)
         : 0;
   const accuracyM = Number.isFinite(accuracyRaw) && accuracyRaw >= 0 ? accuracyRaw : NaN;
-  if (!Number.isFinite(accuracyM) || accuracyM > policy.maxAccuracyM) {
+  if (!devBypassGeofence && (!Number.isFinite(accuracyM) || accuracyM > policy.maxAccuracyM)) {
     throw arrivalError(
       RIDE_ARRIVAL_REASON_CODES.accuracyTooLow,
       `GPS accuracy must be within ${policy.maxAccuracyM} m to confirm arrival`,
@@ -230,7 +235,7 @@ export function evaluateRideArrival(input: RideArrivalInput): RideArrivalEvidenc
     );
   }
   const capturedAgeMs = now.getTime() - capturedAt.getTime();
-  if (capturedAgeMs > policy.staleAfterSec * 1000 || capturedAgeMs < -60_000) {
+  if (!devBypassGeofence && (capturedAgeMs > policy.staleAfterSec * 1000 || capturedAgeMs < -60_000)) {
     throw arrivalError(
       RIDE_ARRIVAL_REASON_CODES.locationStale,
       `Arrival location is stale (${Math.max(0, Math.round(capturedAgeMs / 1000))}s > ${policy.staleAfterSec}s); refresh GPS and retry`,
@@ -239,7 +244,7 @@ export function evaluateRideArrival(input: RideArrivalInput): RideArrivalEvidenc
   }
 
   const distanceM = haversineMeters(target, requestPoint);
-  if (distanceM > policy.radiusM) {
+  if (!devBypassGeofence && distanceM > policy.radiusM) {
     throw arrivalError(
       RIDE_ARRIVAL_REASON_CODES.outsideGeofence,
       `You are ${distanceM} m from the ${stage} point; arrival requires being within ${policy.radiusM} m`,
@@ -251,29 +256,31 @@ export function evaluateRideArrival(input: RideArrivalInput): RideArrivalEvidenc
   let serverLocationAt: string | undefined;
   if (server && serverPoint) {
     const serverAt = asDate(server.lastLocationAt) ?? asDate(server.lastHeartbeatAt);
-    if (server.stale === true || !serverAt) {
+    if (!devBypassGeofence && (server.stale === true || !serverAt)) {
       throw arrivalError(
         RIDE_ARRIVAL_REASON_CODES.locationStale,
         'Server-verified location is missing or stale; refresh GPS and retry',
         { stage },
       );
     }
-    const serverAgeMs = now.getTime() - serverAt.getTime();
-    if (serverAgeMs > policy.staleAfterSec * 1000) {
-      throw arrivalError(
-        RIDE_ARRIVAL_REASON_CODES.locationStale,
-        `Last verified location is too old (${Math.round(serverAgeMs / 1000)}s > ${policy.staleAfterSec}s); refresh GPS and retry`,
-        { stage, ageSec: Math.round(serverAgeMs / 1000), staleAfterSec: policy.staleAfterSec },
-      );
-    }
-    serverDistanceM = haversineMeters(target, serverPoint);
-    serverLocationAt = serverAt.toISOString();
-    if (serverDistanceM > policy.radiusM) {
-      throw arrivalError(
-        RIDE_ARRIVAL_REASON_CODES.outsideGeofence,
-        `Server-verified location is ${serverDistanceM} m from the ${stage} point (limit ${policy.radiusM} m)`,
-        { stage, serverDistanceM, radiusM: policy.radiusM },
-      );
+    if (serverAt) {
+      const serverAgeMs = now.getTime() - serverAt.getTime();
+      if (!devBypassGeofence && serverAgeMs > policy.staleAfterSec * 1000) {
+        throw arrivalError(
+          RIDE_ARRIVAL_REASON_CODES.locationStale,
+          `Last verified location is too old (${Math.round(serverAgeMs / 1000)}s > ${policy.staleAfterSec}s); refresh GPS and retry`,
+          { stage, ageSec: Math.round(serverAgeMs / 1000), staleAfterSec: policy.staleAfterSec },
+        );
+      }
+      serverDistanceM = haversineMeters(target, serverPoint);
+      serverLocationAt = serverAt.toISOString();
+      if (!devBypassGeofence && serverDistanceM > policy.radiusM) {
+        throw arrivalError(
+          RIDE_ARRIVAL_REASON_CODES.outsideGeofence,
+          `Server-verified location is ${serverDistanceM} m from the ${stage} point (limit ${policy.radiusM} m)`,
+          { stage, serverDistanceM, radiusM: policy.radiusM },
+        );
+      }
     }
   }
 
@@ -287,7 +294,7 @@ export function evaluateRideArrival(input: RideArrivalInput): RideArrivalEvidenc
     request: {
       lat: requestPoint.lat,
       lng: requestPoint.lng,
-      accuracyM,
+      accuracyM: Number.isFinite(accuracyM) ? accuracyM : 0,
       capturedAt: capturedAt.toISOString(),
     },
     ...(serverDistanceM !== undefined ? { serverDistanceM } : {}),
@@ -329,9 +336,9 @@ export interface RideWaitingChargeResult {
 
 /**
  * Compute waiting charge after geofence-verified pickup arrival.
- * - Free grace `waitingFreeMinutes` (default 5) from arrival.
+ * - Free grace `waitingFreeMinutes` (default 3) from arrival.
  * - Billable minutes = max(0, ceil(waitedSeconds / 60) - freeMinutes) (any
- *   commenced minute after grace is billed).
+ *   commenced minute after grace is billed at `waitingPerMinPaise`, default ₹1.50/min).
  * - Requires `arrivalVerified === true`; otherwise throws 422
  *   `RIDE_WAITING_NOT_VERIFIED`.
  */
@@ -349,8 +356,11 @@ export function evaluateRideWaitingCharge(input: EvaluateRideWaitingInput): Ride
   const reference = endedAt ?? now;
   const freeRaw = Number(input.rateCard?.waitingFreeMinutes ?? RIDE_DEFAULT_WAITING_FREE_MINUTES);
   const freeMinutes = Number.isFinite(freeRaw) && freeRaw >= 0 ? Math.min(240, Math.trunc(freeRaw)) : RIDE_DEFAULT_WAITING_FREE_MINUTES;
-  const perMinRaw = Number(input.rateCard?.waitingPerMinPaise ?? 0);
-  const perMinutePaise = Number.isFinite(perMinRaw) && perMinRaw >= 0 ? Math.max(0, Math.trunc(perMinRaw)) : 0;
+  const perMinRaw = Number(input.rateCard?.waitingPerMinPaise ?? RIDE_DEFAULT_WAITING_PER_MIN_PAISE);
+  const perMinutePaise =
+    Number.isFinite(perMinRaw) && perMinRaw >= 0
+      ? Math.max(0, Math.trunc(perMinRaw))
+      : RIDE_DEFAULT_WAITING_PER_MIN_PAISE;
   if (!arrivedAt) {
     return {
       arrivalVerified: true,

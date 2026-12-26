@@ -19,7 +19,7 @@ ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
 
 // Production-only app shell cache. Dev keeps HMR uncached.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
+  const registerShellServiceWorker = () => {
     void navigator.serviceWorker
       .register('/sw.js')
       .then((registration) => {
@@ -41,6 +41,10 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
       .catch(() => {
         /* offline shell is best-effort */
       });
-  });
+  };
+  // Register immediately if the window load event already fired (late module
+  // evaluation or cached shell); otherwise wait for load as before.
+  if (document.readyState === 'complete') registerShellServiceWorker();
+  else window.addEventListener('load', registerShellServiceWorker, { once: true });
 }
 

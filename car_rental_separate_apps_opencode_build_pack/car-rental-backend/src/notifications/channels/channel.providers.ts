@@ -93,7 +93,7 @@ export class EmailProvider implements ChannelProvider {
     if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) {
       throw new Error('email recipient missing or invalid');
     }
-    const from = process.env.EMAIL_FROM || 'WheelHouse <no-reply@wheelhouse.local>';
+    const from = process.env.EMAIL_FROM || 'Kwiqdo <no-reply@wheelhouse.local>';
     const text = String(msg.body || '');
     let link = '';
     try {
@@ -109,12 +109,12 @@ export class EmailProvider implements ChannelProvider {
     const generatedHtml =
       `<h2>${escapeHtml(msg.title)}</h2><p>${escapeHtml(text)}</p>` +
       (link
-        ? `<p><a href="${escapeHtml(link)}">Open in WheelHouse</a></p>`
+        ? `<p><a href="${escapeHtml(link)}">Open in Kwiqdo</a></p>`
         : '');
     // Rich templates (campaigns) supply sanitized HTML; plain notifications
     // keep the escaped default so user/system text can never inject markup.
     const html = msg.html ? String(msg.html) : generatedHtml;
-    const textBody = link ? `${text}\n\nOpen in WheelHouse: ${link}` : text;
+    const textBody = link ? `${text}\n\nOpen in Kwiqdo: ${link}` : text;
 
     if (process.env.RESEND_API_KEY) {
       const result: any = await postJson(

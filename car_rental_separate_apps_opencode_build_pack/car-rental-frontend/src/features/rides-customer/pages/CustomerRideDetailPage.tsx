@@ -34,6 +34,7 @@ import {
   buildTimelineForRide,
   canCustomerCancelRide,
   clearStoredPickupOtp,
+  effectiveDiscountPaise,
   formatPaise,
   formatRideClockTime,
   formatRideDateTime,
@@ -527,7 +528,8 @@ export function CustomerRideDetailPage() {
     approximate: ride.approximate,
     status: ride.status,
   });
-  const fareRows = Array.isArray(ride.lineItems) && ride.lineItems.length
+  const rideDiscount = effectiveDiscountPaise(ride);
+  const baseFareRows = Array.isArray(ride.lineItems) && ride.lineItems.length
     ? ride.lineItems.map((item, index) => ({
         key: `${item.code || 'line'}-${index}`,
         label: item.label || item.code,
@@ -540,8 +542,25 @@ export function CustomerRideDetailPage() {
               : item.note,
       }))
     : buildFareLines(ride.fare);
+  const fareRows =
+    rideDiscount > 0
+      ? [
+          ...baseFareRows,
+          {
+            key: 'ride_discount',
+            label:
+              ride.savingsLines?.[0]?.label ||
+              ride.discountRuleLabel ||
+              'Ride discount (platform-funded)',
+            amountPaise: -rideDiscount,
+            hint: 'Platform-funded instant discount applied to fare before tax/fees.',
+          },
+        ]
+      : baseFareRows;
   const timeline = buildTimelineForRide(ride);
-  const lockedFare = ride.lockedFarePaise ?? ride.fare?.totalChargePaise ?? 0;
+  const lockedFareGross = ride.lockedFarePaise ?? ride.fare?.totalChargePaise ?? 0;
+  const lockedFare =
+    rideDiscount > 0 ? Math.max(0, lockedFareGross - rideDiscount) : lockedFareGross;
   const paymentMode = payment?.mode ?? ride.paymentMode;
 
   return (
@@ -834,11 +853,18 @@ export function CustomerRideDetailPage() {
             </div>
 
             <div className="mt-3 flex items-baseline justify-between gap-2 border-y border-line/70 py-3">
-              <span className="text-xs font-bold uppercase tracking-[0.08em] text-ink-mute">Total</span>
+              <span className="text-xs font-bold uppercase tracking-[0.08em] text-ink-mute">
+                {rideDiscount > 0 ? 'Total after discount' : 'Total'}
+              </span>
               <span data-testid="ride-fare-total" className="text-2xl font-extrabold tabular-nums text-ink">
                 {formatPaise(lockedFare)}
               </span>
             </div>
+            {rideDiscount > 0 ? (
+              <p className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-800">
+                Instant ride discount −{formatPaise(rideDiscount)} applied · platform-funded
+              </p>
+            ) : null}
 
             {fareRows.length > 0 ? (
               <ul className="mt-1 divide-y divide-line/60" data-testid="ride-fare-lines">
@@ -850,7 +876,11 @@ export function CustomerRideDetailPage() {
                         <span className="mt-0.5 block text-[10px] leading-relaxed text-ink-mute">{line.hint}</span>
                       ) : null}
                     </span>
-                    <span className="shrink-0 font-semibold tabular-nums text-ink">
+                    <span
+                      className={`shrink-0 font-semibold tabular-nums ${
+                        line.key === 'ride_discount' ? 'text-emerald-700' : 'text-ink'
+                      }`}
+                    >
                       {formatPaise(line.amountPaise)}
                     </span>
                   </li>

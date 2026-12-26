@@ -27,6 +27,7 @@ import { RideAssignment, RideAssignmentSchema } from '../dispatch/schemas/ride-a
 import { Ride, RideSchema } from './schemas/ride.schema';
 import { RideCreateService } from './ride-create.service';
 import { RideCancelService } from './ride-cancel.service';
+import { RideNearbyStatsService } from './ride-nearby-stats.service';
 import { RideCustomerController } from './ride-customer.controller';
 import { RideRiderController } from './ride-rider.controller';
 import { RideAdminOpsController } from './ride-admin-ops.controller';
@@ -36,6 +37,20 @@ import { RideRiderBearerGuard } from '../security/ride-rider-auth';
 import { RidesPresenceModule } from '../presence/rides-presence.module';
 import { RidesBackboneModule } from '../backbone/rides-backbone.module';
 import { RidesRealtimeModule } from '../realtime/rides-realtime.module';
+import { RideNotificationsModule } from '../notifications/ride-notifications.module';
+import { PushModule } from '../../push/push.module';
+import { RideFinancial, RideFinancialSchema } from '../finance/schemas/ride-financial.schema';
+import {
+  RiderShiftPlan,
+  RiderShiftPlanSchema,
+} from '../scheduling/schemas/rider-shift-plan.schema';
+import { RideShiftService } from '../scheduling/ride-shift.service';
+import { RideSchedulingService } from '../scheduling/ride-scheduling.service';
+import { RideRecurringSchedule, RideRecurringScheduleSchema } from '../engagement/schemas/ride-recurring-schedule.schema';
+import { RideScheduleAliasController } from '../engagement/ride-schedule-alias.controller';
+import { RideEngagementModule } from '../engagement/ride-engagement.module';
+import { CombinedHooksModule } from '../combined/combined-hooks.module';
+import { FraudEvent, FraudEventSchema } from '../../delivery/fraud/schemas/fraud-event.schema';
 
 @Module({
   imports: [
@@ -50,6 +65,10 @@ import { RidesRealtimeModule } from '../realtime/rides-realtime.module';
     RidesPresenceModule,
     RidesBackboneModule,
     RidesRealtimeModule,
+    RideNotificationsModule,
+    PushModule,
+    CombinedHooksModule,
+    RideEngagementModule,
     MongooseModule.forFeature([
       { name: Ride.name, schema: RideSchema },
       { name: RideOffer.name, schema: RideOfferSchema },
@@ -60,10 +79,15 @@ import { RidesRealtimeModule } from '../realtime/rides-realtime.module';
       { name: RiderVehicle.name, schema: RiderVehicleSchema },
       { name: RiderDocumentRecord.name, schema: RiderDocumentRecordSchema },
       { name: RiderSubscription.name, schema: RiderSubscriptionSchema },
+      { name: RideFinancial.name, schema: RideFinancialSchema },
+      { name: RiderShiftPlan.name, schema: RiderShiftPlanSchema },
+      { name: FraudEvent.name, schema: FraudEventSchema },
+      { name: RideRecurringSchedule.name, schema: RideRecurringScheduleSchema },
     ]),
   ],
   controllers: [
     RideCustomerController,
+    RideScheduleAliasController,
     RideRiderController,
     RideAdminOpsController,
     RideTrackingController,
@@ -71,6 +95,7 @@ import { RidesRealtimeModule } from '../realtime/rides-realtime.module';
   providers: [
     RideCreateService,
     RideCancelService,
+    RideNearbyStatsService,
     RideDispatchService,
     RideAcceptService,
     RideRiderService,
@@ -79,6 +104,8 @@ import { RidesRealtimeModule } from '../realtime/rides-realtime.module';
     RideTrackingService,
     RideLifecycleTickerService,
     RideRiderLockService,
+    RideShiftService,
+    RideSchedulingService,
     RideCustomerBearerGuard,
     RideRiderBearerGuard,
   ],
@@ -86,6 +113,7 @@ import { RidesRealtimeModule } from '../realtime/rides-realtime.module';
     MongooseModule,
     RideCreateService,
     RideCancelService,
+    RideNearbyStatsService,
     RideDispatchService,
     RideAcceptService,
     RideRiderService,

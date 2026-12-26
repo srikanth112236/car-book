@@ -382,7 +382,14 @@ export class FcmPushTransport implements PushTransport {
         parsed = null;
       }
       const providerError = clean(parsed?.error ?? parsed?.results?.[0]?.error);
-      const invalidCodes = ['InvalidRegistration', 'NotRegistered', 'MismatchSenderId', 'InvalidPackageName'];
+      const invalidCodes = [
+        'InvalidRegistration',
+        'NotRegistered',
+        'MismatchSenderId',
+        'InvalidPackageName',
+        'UNREGISTERED',
+        'InvalidArgument',
+      ];
       if (invalidCodes.includes(providerError)) {
         return {
           delivered: false,

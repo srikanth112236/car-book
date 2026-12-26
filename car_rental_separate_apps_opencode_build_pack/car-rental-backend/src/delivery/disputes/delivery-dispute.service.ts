@@ -30,10 +30,9 @@ import {
   validateProofMediaBytes,
 } from '../proof/proof-media.rules';
 import type { DeliveryRiderPrincipal } from '../riders/rider-bearer.guard';
-import {
-  hashDeliveryTrackingToken,
-  verifyDeliveryTrackingToken,
-} from '../tracking/delivery-tracking-token.service';
+import { DeliveryRealtimeGateway } from '../realtime/delivery-realtime.gateway';
+import { buildTrackingRealtimePatch } from '../tracking/delivery-tracking.service';
+import { hashDeliveryTrackingToken, verifyDeliveryTrackingToken } from '../tracking/delivery-tracking-token.service';
 import {
   DISPUTE_MAX_EVIDENCE,
   DISPUTE_OPENABLE_JOB_STATUSES,
@@ -113,6 +112,7 @@ export class DeliveryDisputeService {
     private readonly penalties: RiderPenaltyService,
     @Optional() private readonly notifications?: DeliveryNotificationService,
     @Optional() private readonly audit?: AuditLogService,
+    @Optional() private readonly realtime?: DeliveryRealtimeGateway,
   ) {}
 
   private companyScope(user: AuthUser): string {
@@ -461,7 +461,18 @@ export class DeliveryDisputeService {
     await this.disputes.create(row as any);
     const jobStatusBefore = status;
     let jobStatusAfter = status;
+    let updatedJob: any = job;
     const prevEdge = job.edgeCase && typeof job.edgeCase === 'object' ? job.edgeCase : {};
+    const disputePatch = {
+      ...prevEdge,
+      dispute: {
+        latestDisputeId: disputeId,
+        activeDisputeId: disputeId,
+        status: 'open',
+        openedAt: now.toISOString(),
+        reason,
+      },
+    };
     if (status !== 'disputed') {
       const updated = await this.jobsState.transitionJob({
         jobId,
@@ -472,20 +483,14 @@ export class DeliveryDisputeService {
         reason: 'DISPUTE_OPENED',
         note: `Dispute ${disputeId} opened (${reason})`,
         patch: {
-          edgeCase: {
-            ...prevEdge,
-            dispute: {
-              latestDisputeId: disputeId,
-              activeDisputeId: disputeId,
-              status: 'open',
-              openedAt: now.toISOString(),
-              reason,
-            },
-          },
+          edgeCase: disputePatch,
         },
         now,
       });
+      updatedJob = plain(updated) ?? { ...job, status: 'disputed', edgeCase: disputePatch };
       jobStatusAfter = String(updated?.status ?? 'disputed');
+    } else {
+      updatedJob = { ...job, edgeCase: disputePatch };
     }
     await this.writeAudit({
       companyId,
@@ -538,6 +543,24 @@ export class DeliveryDisputeService {
       now,
       env,
     });
+    if (this.realtime) {
+      try {
+        const tracking = buildTrackingRealtimePatch(
+          { ...updatedJob, status: jobStatusAfter, edgeCase: disputePatch },
+          now,
+        );
+        await this.realtime.publishToJob(jobId, 'tracking:updated', {
+          jobId,
+          status: jobStatusAfter,
+          disputeId,
+          ts: now.toISOString(),
+          tracking,
+          ...(tracking.rider ? { rider: tracking.rider } : {}),
+        });
+      } catch (error: any) {
+        this.logger.warn(`dispute tracking publish failed for ${jobId}: ${error?.message || error}`);
+      }
+    }
     return this.toViewDto(row, now, env);
   }
 

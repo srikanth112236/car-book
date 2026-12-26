@@ -619,3 +619,48 @@ describe('ride cancellation policy v2 (Phase 6.3)', () => {
     });
   });
 });
+
+describe('scheduled-ride cancellation policy (P1.3)', () => {
+  it('is free until 15 minutes before scheduled pickup, then standard fee applies', () => {
+    const far = evaluateRideCancellation({
+      ride: ride({
+        status: 'scheduled',
+        assignedAt: null,
+        assignment: {},
+        scheduledAt: new Date(NOW.getTime() + 60 * 60000).toISOString(),
+        amountPaidPaise: 0,
+        paymentStatus: 'pending',
+      }),
+      cancelledBy: 'customer',
+      now: NOW,
+    });
+    expect(far).toMatchObject({
+      fromStatus: 'scheduled',
+      toStatus: 'cancelled_by_customer',
+      feePaise: 0,
+      waived: true,
+      waiverReason: 'FREE_WINDOW',
+    });
+    expect(far.evidence.minutesToScheduledPickup).toBe(60);
+
+    const late = evaluateRideCancellation({
+      ride: ride({
+        status: 'scheduled',
+        assignedAt: null,
+        assignment: {},
+        scheduledAt: new Date(NOW.getTime() + 10 * 60000).toISOString(),
+        amountPaidPaise: 0,
+        paymentStatus: 'pending',
+      }),
+      cancelledBy: 'customer',
+      now: NOW,
+    });
+    expect(late).toMatchObject({
+      fromStatus: 'scheduled',
+      toStatus: 'cancelled_by_customer',
+      feePaise: 500,
+      waived: false,
+    });
+    expect(late.evidence.minutesToScheduledPickup).toBe(10);
+  });
+});

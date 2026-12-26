@@ -37,7 +37,7 @@ export function UpdateAvailableToast() {
       role="status"
       className="fixed inset-x-3 bottom-3 z-[100] mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border border-teal-700 bg-teal-900 px-4 py-3 text-xs font-semibold text-white shadow-xl"
     >
-      <span>A new version of WheelHouse is available.</span>
+      <span>A new version of Kwiqdo is available.</span>
       <button
         type="button"
         className="rounded-lg bg-white px-3 py-1.5 font-bold text-teal-900"

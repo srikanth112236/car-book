@@ -40,6 +40,7 @@ export class DeliveryPricingRule {
   @Prop({ default: 0, min: 0 }) fragileFee: number;
   @Prop({ default: 0, min: 0 }) coldChainFee: number;
   @Prop({ default: 0, min: 0 }) nightFee: number;
+  @Prop({ default: 0, min: 0 }) platformFee: number;
   @Prop({ default: 0, min: 0, max: 100 }) taxPct: number;
   @Prop({ type: [Object], default: [] }) cancellationPolicy: DeliveryCancellationRule[];
   @Prop({ default: 0, min: 0, max: 100 }) commissionPct: number;

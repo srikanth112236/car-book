@@ -27,7 +27,7 @@ export const ALL_PERMISSIONS = [
   'invoices.view', 'invoices.create', 'invoices.manage',
   'finance.manage',
   'discounts.manage', 'offers.manage',
-  'rewards.view', 'rewards.manage',
+  'rewards.view', 'rewards.manage', 'rewards.grants.adjust',
   'referrals.view', 'referrals.manage',
   'notifications.view', 'notifications.manage',
   'branches.view',
@@ -51,4 +51,5 @@ export const ALL_PERMISSIONS = [
   'rides.zones.manage', 'rides.ratecards.manage',
   'rides.ops.manage', 'rides.compliance.manage',
   'rides.settlements.manage', 'rides.disputes.manage',
+  'rides.support.manage',
 ];

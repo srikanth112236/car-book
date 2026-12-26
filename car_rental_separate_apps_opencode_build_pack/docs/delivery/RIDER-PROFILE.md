@@ -8,8 +8,8 @@ Status: **DONE**
 
 - `GET /api/v1/rider/me` and `PATCH /api/v1/rider/me`: rider profile API with masked PII, live onboarding readiness (`canGoOnline`, `blockingReasons`, computed `kycStatus`/`documentsVerified`/`documentsExpireAt`), masked emergency contact, zone/vehicle-class/detail fields.
 - `POST /api/v1/rider/documents` (required `Idempotency-Key`, 201 `RiderDocumentDto`) and `GET /api/v1/rider/documents`: document metadata submission/listing with KYC provider verification, masked document numbers, expiry validation state and document/link checks.
-- `POST /api/v1/rider/vehicles` (required `Idempotency-Key`, 201 `RiderVehicleDto`) and `GET /api/v1/rider/vehicles`: vehicle registration with class/capacity validation, normalized registration uniqueness per company, document linking, active vehicle/class snapshot update.
-- All routes are rider-namespace Bearer JWT only (`RiderBearerGuard`), tenant scoped to the authenticated rider/company; `PATCH /me` does not require idempotency; POST routes validate `Idempotency-Key` through `DeliveryIdempotencyInterceptor`.
+- `POST /api/v1/rider/vehicles` (required `Idempotency-Key`, 201 `RiderVehicleDto`), `GET /api/v1/rider/vehicles` and `PATCH /api/v1/rider/vehicles/{vehicleId}` (required `Idempotency-Key`, 200 `RiderVehicleDto`): vehicle registration/update with class/capacity validation (positive `capacityCbm` mandatory on create/update), normalized registration uniqueness per company, document linking, active vehicle/class snapshot update and ownership scoping.
+- All routes are rider-namespace Bearer JWT only (`RiderBearerGuard`), tenant scoped to the authenticated rider/company; `PATCH /me` does not require idempotency; POST/PATCH vehicle and POST document routes validate `Idempotency-Key` through `DeliveryIdempotencyInterceptor`.
 
 ## Profile (`RiderProfileService`)
 
@@ -18,7 +18,7 @@ Status: **DONE**
 - **Masked PII**: rider `phone` -> `98******10` (`phoneMasked`); emergency contact phone only `90******00` (`maskRiderPhone`); raw phone/emergency numbers never serialized.
 - **Live readiness** (`evaluateRiderOnboardingReadiness` in `rider-profile.rules.ts`):
   - mirrors the hard eligibility gate document/vehicle rules: required KYC docs `aadhaar`, `pan`, `driving_licence`, `selfie`; required vehicle docs `rc`, `insurance`, `puc` for the active/selected vehicle; valid statuses `verified|approved` and expiry strictly after now;
-  - blockers include `RIDER_NOT_ACTIVE`, `RIDER_SUSPENDED`, `RIDER_BLOCKED`, `SUPPORT_BLOCKED`, `KYC_NOT_APPROVED`, `PROFILE_INCOMPLETE` (fullName/city/emergency contact), `ZONE_NOT_SELECTED`, `VEHICLE_MISSING`, `VEHICLE_INACTIVE`, `RIDER_VEHICLE_CLASS_NOT_ENABLED`, `DOCUMENT_MISSING`, `DOCUMENT_NOT_APPROVED`, `DOCUMENT_EXPIRED`;
+  - blockers include `RIDER_NOT_ACTIVE`, `RIDER_SUSPENDED`, `RIDER_BLOCKED`, `SUPPORT_BLOCKED`, `KYC_NOT_APPROVED`, `PROFILE_INCOMPLETE` (fullName/city/emergency contact), `ZONE_NOT_SELECTED`, `VEHICLE_MISSING`, `VEHICLE_INACTIVE`, `RIDER_VEHICLE_CLASS_NOT_ENABLED`, `VEHICLE_CAPACITY_VOLUME_MISSING` (legacy vehicle without CBM), `DOCUMENT_MISSING`, `DOCUMENT_NOT_APPROVED`, `DOCUMENT_EXPIRED`;
   - `canGoOnline` is true only with zero blockers; `kycStatus` is reported as `expired` if a previously approved rider's KYC docs are now expired/missing; `documentsVerified` computed live (never relies on stale snapshot).
 - `GET /me` returns 404 when the rider row is missing; never fabricates profile data.
 
@@ -49,11 +49,13 @@ Status: **DONE**
 
 ## Vehicles
 
-- `POST /rider/vehicles`: validates `vehicleClass` (`2W|3W|TEMPO|MINI_TRUCK|TRUCK`), `registrationNumber` (normalized uppercase/no spaces, 4-20 alphanumeric/hyphen), `capacityKg` 1-3000, optional `capacityCbm` 0-100, `make`/`model` <=80, `documentIds` <=10 belonging to the same rider/company (`400 DOCUMENT_NOT_FOUND` otherwise).
+- `POST /rider/vehicles`: validates `vehicleClass` (`2W|3W|TEMPO|MINI_TRUCK|TRUCK`), `registrationNumber` (normalized uppercase/no spaces, 4-20 alphanumeric/hyphen), `capacityKg` 1-3000, **required** `capacityCbm` (> 0 and <= 100; missing/zero/negative/>100 or non-numeric -> `400`), `make`/`model` <=80, `documentIds` <=10 belonging to the same rider/company (`400 DOCUMENT_NOT_FOUND` otherwise).
+- `PATCH /rider/vehicles/{vehicleId}`: ownership-scoped (`{companyId, riderId, vehicleId}`) update of `capacityKg`, `capacityCbm`, `make`/`model`; requires `Idempotency-Key`, rejects empty body/blocked riders/invalid values, returns `404 VEHICLE_NOT_FOUND` for missing or foreign vehicles, writes audit `delivery.rider.vehicle_updated`, and lets legacy vehicles missing CBM be fixed without re-registering the same registration number.
 - Duplicate registration in the same company -> `409 VEHICLE_REGISTRATION_EXISTS` (schema unique index backstop handled).
 - Creates active vehicle, links unassigned submitted documents to the new `vehicleId`, updates rider snapshot (`vehicleClasses` union, `activeVehicleId` if unset) and refreshes readiness/document verification.
-- `GET /rider/vehicles`: returns the rider's vehicles newest/scoped with class, registration, capacities and status.
-- Vehicle document validity/expiry is evaluated live by readiness and the dispatch eligibility gate (expired `rc`/`insurance`/`puc` blocks online/offers).
+- `GET /rider/vehicles`: returns the rider's vehicles newest/scoped with class, registration, capacities (legacy vehicles may omit `capacityCbm`) and status.
+- UI (`RiderDocumentsPage`): requires a positive CBM value in the vehicle form (`rider-vehicle-capacity-cbm`, client validation mirrors server); vehicles missing CBM show an explicit "volume missing" warning + inline Save CBM control calling the PATCH route with an idempotency key.
+- Vehicle document validity/expiry is evaluated live by readiness and the dispatch eligibility gate (expired `rc`/`insurance`/`puc` blocks online/offers). Missing `capacityCbm` blocks online readiness (`VEHICLE_CAPACITY_VOLUME_MISSING`) and dispatch eligibility (same code) instead of being silently excluded.
 
 ## Doc expiry blocks online + offers (exit check)
 
@@ -64,13 +66,13 @@ Status: **DONE**
 ## Schema/contract/env
 
 - `riders` originally used existing snapshots only; Chunk 8.1 adds encrypted `payoutDetails` plus `payoutMethod`/`payoutDestinationMasked` snapshot usage (no index changes); `riderdocuments` adds additive provider metadata (`verificationProvider`, `verificationReasonCode`, `manualReview`, Chunk 8.2 KYC lifecycle fields); no new collections/indexes -> manifest **39 collections / 114 indexes / 153 ops** unchanged.
-- `response.dto.ts` additive fields on `RiderMeDto`, `RiderDocumentDto` and `RiderProfileUpdateDto`/`RiderPayoutDestinationDto` (Chunk 8.1); current OpenAPI **123 routes / 107 paths / 150 schemas** (delivery types regenerated).
+- `response.dto.ts` additive fields on `RiderMeDto`, `RiderDocumentDto` and `RiderProfileUpdateDto`/`RiderPayoutDestinationDto` (Chunk 8.1); current OpenAPI **124 routes / 108 paths / 151 schemas** (adds `PATCH /rider/vehicles/{vehicleId}` + `RiderVehicleUpdateDto`; delivery types regenerated).
 - Env: `DELIVERY_DOCUMENT_EXPIRY_WARN_DAYS` (default 30 clamp 7-90) added to `.env.example` and `ENV-CHECKLIST.md`.
 
 ## Verification
 
-- New `jest rider-profile`: **7 tests passed** (masked profile/live readiness; masking/expiry/offer block; PATCH validation/audit no raw PII; provider verified/manual/rejected/expired/outage/cross-vehicle; snapshot approval + expiry states; vehicle registration/class/capacity/document linking/duplicates; controller guards/idempotency metadata).
-- Full delivery suite/build/OpenAPI/static gate recorded in `TRACK-5-STATUS.md`.
+- `jest rider-profile`: **9 tests passed** (masked profile/live readiness incl. legacy missing-CBM blocker; masking/expiry/offer block; PATCH validation/audit no raw PII; provider verified/manual/rejected/expired/outage/cross-vehicle; snapshot approval + expiry states; vehicle registration/class/capacity incl. mandatory CBM; ownership-scoped PATCH update + audit + readiness transition; controller guards/idempotency metadata incl. `vehicles/:vehicleId`).
+- Full delivery suite/build/OpenAPI/static gate recorded in `QUALITY-GATE.md` and `TRACK-5-STATUS.md`.
 
 ## Honest limits / next chunks
 

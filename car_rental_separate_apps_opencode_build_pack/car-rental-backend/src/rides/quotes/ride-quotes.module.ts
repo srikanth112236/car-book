@@ -7,12 +7,14 @@ import { RideQuote, RideQuoteSchema } from './schemas/ride-quote.schema';
 import { RideQuotesService } from './ride-quotes.service';
 import { RideQuoteController } from './ride-quote.controller';
 import { RidePassModule } from '../pass/ride-pass.module';
+import { RewardsCoreModule } from '../../delivery/rewards/rewards-core.module';
 
 @Module({
   imports: [
     RideZonesModule,
     DeliveryAddressModule,
     RidePassModule,
+    RewardsCoreModule,
     MongooseModule.forFeature([
       { name: RideQuote.name, schema: RideQuoteSchema },
       { name: RideRateCard.name, schema: RideRateCardSchema },

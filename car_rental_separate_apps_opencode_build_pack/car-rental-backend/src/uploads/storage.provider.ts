@@ -270,7 +270,7 @@ export class StorageProvider implements OnModuleInit {
     buffer: Buffer,
     originalName: string,
     mime: string,
-    category: 'kyc' | 'handover' | 'signature' | 'vehicle' | 'general' | 'contract' | 'export' | 'dispute',
+    category: 'kyc' | 'handover' | 'signature' | 'vehicle' | 'general' | 'contract' | 'export' | 'dispute' | 'support',
     ttlSeconds = 7 * 24 * 3600,
     companyId?: string,
   ): Promise<StoredFile> {

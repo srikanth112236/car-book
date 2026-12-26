@@ -183,6 +183,12 @@ export class PublicContentController {
   }
 
   @Public()
+  @Get('app-info')
+  async appInfo(@Query('companyId') companyId?: string) {
+    return { success: true, data: await this.content.getPublicAppInfo(this.companyId(companyId)) };
+  }
+
+  @Public()
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post('newsletter')
   async newsletter(

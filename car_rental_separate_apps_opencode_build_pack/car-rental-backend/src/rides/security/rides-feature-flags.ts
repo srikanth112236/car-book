@@ -26,7 +26,15 @@ export interface ResolvedRideFeatureFlags {
   cashMode: boolean;
   splitSettlement: boolean;
   pass: boolean;
+  passAutopay: boolean;
   instantPayout: boolean;
+  referrals: boolean;
+  scheduled: boolean;
+  splitFare: boolean;
+  combinedParcel: boolean;
+  advances: boolean;
+  supportSla: boolean;
+  loyaltyStreaks: boolean;
 }
 
 const TRUE_VALUES = new Set(['1', 'true', 'yes', 'on']);
@@ -48,7 +56,15 @@ export function resolveRideFeatureFlags(env: NodeJS.ProcessEnv = process.env): R
     cashMode: parseRideFlag(env?.[RIDES_FEATURE_FLAGS.cashMode]),
     splitSettlement: parseRideFlag(env?.[RIDES_FEATURE_FLAGS.splitSettlement]),
     pass: parseRideFlag(env?.[RIDES_FEATURE_FLAGS.pass]),
+    passAutopay: parseRideFlag(env?.[RIDES_FEATURE_FLAGS.passAutopay]),
     instantPayout: parseRideFlag(env?.[RIDES_FEATURE_FLAGS.instantPayout]),
+    referrals: parseRideFlag(env?.[RIDES_FEATURE_FLAGS.referrals]),
+    scheduled: parseRideFlag(env?.[RIDES_FEATURE_FLAGS.scheduled]),
+    splitFare: parseRideFlag(env?.[RIDES_FEATURE_FLAGS.splitFare]),
+    combinedParcel: parseRideFlag(env?.[RIDES_FEATURE_FLAGS.combinedParcel]),
+    advances: parseRideFlag(env?.[RIDES_FEATURE_FLAGS.advances]),
+    supportSla: parseRideFlag(env?.[RIDES_FEATURE_FLAGS.supportSla]),
+    loyaltyStreaks: parseRideFlag(env?.[RIDES_FEATURE_FLAGS.loyaltyStreaks]),
   };
 }
 
@@ -57,7 +73,15 @@ const FLAG_TO_PROPERTY: Record<RideFeatureFlagName, keyof ResolvedRideFeatureFla
   [RIDES_FEATURE_FLAGS.cashMode]: 'cashMode',
   [RIDES_FEATURE_FLAGS.splitSettlement]: 'splitSettlement',
   [RIDES_FEATURE_FLAGS.pass]: 'pass',
+  [RIDES_FEATURE_FLAGS.passAutopay]: 'passAutopay',
   [RIDES_FEATURE_FLAGS.instantPayout]: 'instantPayout',
+  [RIDES_FEATURE_FLAGS.referrals]: 'referrals',
+  [RIDES_FEATURE_FLAGS.scheduled]: 'scheduled',
+  [RIDES_FEATURE_FLAGS.splitFare]: 'splitFare',
+  [RIDES_FEATURE_FLAGS.combinedParcel]: 'combinedParcel',
+  [RIDES_FEATURE_FLAGS.advances]: 'advances',
+  [RIDES_FEATURE_FLAGS.supportSla]: 'supportSla',
+  [RIDES_FEATURE_FLAGS.loyaltyStreaks]: 'loyaltyStreaks',
 };
 
 export function isRideFeatureEnabled(flag: RideFeatureFlagName | string, env: NodeJS.ProcessEnv = process.env): boolean {

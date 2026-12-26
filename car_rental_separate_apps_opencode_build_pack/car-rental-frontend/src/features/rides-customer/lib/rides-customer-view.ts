@@ -16,6 +16,7 @@ import type {
   RidePincodeSuggestion,
   RideQuoteResponse,
   RideReceipt,
+  RideSavingsLine,
   RideStatus,
   RideVehicleClass,
   RideView,
@@ -62,6 +63,7 @@ export const RIDE_PAYMENT_MODE_META: Record<
 };
 
 export const RIDE_STATUS_LABELS: Record<string, string> = {
+  scheduled: 'Scheduled',
   searching_driver: 'Finding a driver',
   driver_assigned: 'Driver assigned',
   en_route_pickup: 'Driver on the way',
@@ -81,6 +83,8 @@ export const RIDE_STATUS_LABELS: Record<string, string> = {
 };
 
 export const RIDE_STATUS_DESCRIPTIONS: Record<string, string> = {
+  scheduled:
+    'Your ride is scheduled. A driver is assigned shortly before your pickup time; free cancellation applies until 15 minutes before pickup.',
   searching_driver:
     'Searching for a nearby driver. Offers are sent in waves; driver details appear only after a driver accepts.',
   driver_assigned: 'A driver accepted your ride and will start toward your pickup.',
@@ -101,6 +105,7 @@ export const RIDE_STATUS_DESCRIPTIONS: Record<string, string> = {
 };
 
 const STATUS_TONES: Record<string, 'ok' | 'info' | 'warn' | 'danger' | 'neutral'> = {
+  scheduled: 'info',
   searching_driver: 'info',
   driver_assigned: 'info',
   en_route_pickup: 'info',
@@ -120,6 +125,7 @@ const STATUS_TONES: Record<string, 'ok' | 'info' | 'warn' | 'danger' | 'neutral'
 };
 
 export const RIDE_ACTIVE_STATUSES = [
+  'scheduled',
   'searching_driver',
   'driver_assigned',
   'en_route_pickup',
@@ -130,6 +136,7 @@ export const RIDE_ACTIVE_STATUSES = [
 ] as const;
 
 export const RIDE_CANCELLABLE_STATUSES = [
+  'scheduled',
   'searching_driver',
   'driver_assigned',
   'en_route_pickup',
@@ -382,11 +389,41 @@ export interface FareDisplayLine {
   hint?: string;
 }
 
+export interface FareSavingsInput {
+  cashbackAppliedPaise?: number;
+  discountAppliedPaise?: number;
+  discountRuleLabel?: string;
+  savingsLines?: RideSavingsLine[];
+  payableTotalPaise?: number;
+}
+
+/** Prefer v3 instant discount; fall back to legacy cashback snapshots. */
+export function effectiveDiscountPaise(input: FareSavingsInput | null | undefined): number {
+  const discount = Number(input?.discountAppliedPaise);
+  if (Number.isFinite(discount) && discount > 0) return Math.trunc(discount);
+  const cashback = Number(input?.cashbackAppliedPaise);
+  return Number.isFinite(cashback) && cashback > 0 ? Math.trunc(cashback) : 0;
+}
+
+/** Net payable for a quote from server fields (never recomputes tax/discount). */
+export function quotePayableTotalPaise(
+  quote: RideQuoteResponse | null | undefined,
+): number {
+  if (!quote) return 0;
+  const payable = Number(quote.payableTotalPaise);
+  if (Number.isFinite(payable) && payable >= 0) return Math.trunc(payable);
+  const total = Math.trunc(Number(quote.fare?.totalChargePaise) || 0);
+  return Math.max(0, total - effectiveDiscountPaise(quote));
+}
+
 /**
  * Server-priced fare breakdown in display order. Never computes or mutates a
  * fare; it only formats the integer paise fields returned by the backend.
  */
-export function buildFareLines(fare: Partial<RideFareBreakdown> | null | undefined): FareDisplayLine[] {
+export function buildFareLines(
+  fare: Partial<RideFareBreakdown> | null | undefined,
+  savings?: FareSavingsInput | null,
+): FareDisplayLine[] {
   const src = fare ?? {};
   const num = (value: unknown) => {
     const parsed = Number(value);
@@ -405,6 +442,7 @@ export function buildFareLines(fare: Partial<RideFareBreakdown> | null | undefin
   const tax = num(src.taxPaise);
   const passThrough = num(src.passThroughPaise);
   const total = num(src.totalChargePaise);
+  const discount = effectiveDiscountPaise(savings);
 
   const lines: FareDisplayLine[] = [
     { key: 'base', label: 'Base fare', amountPaise: base },
@@ -423,7 +461,7 @@ export function buildFareLines(fare: Partial<RideFareBreakdown> | null | undefin
       key: 'platform_fee',
       label: 'Platform fee (waived)',
       amountPaise: 0,
-      hint: `Listed fee ${formatPaise(platformFee)} waived by your WheelHouse Pass.`,
+      hint: `Listed fee ${formatPaise(platformFee)} waived by your Kwiqdo Pass.`,
     });
   } else {
     lines.push({
@@ -434,14 +472,36 @@ export function buildFareLines(fare: Partial<RideFareBreakdown> | null | undefin
   }
   lines.push({ key: 'tax', label: 'Taxes (GST)', amountPaise: tax });
   if (passThrough > 0) lines.push({ key: 'pass_through', label: 'Tolls / pass-through', amountPaise: passThrough });
-  lines.push({ key: 'total', label: 'Total payable', amountPaise: total });
+  if (discount > 0) {
+    const explicitLabel = savings?.savingsLines?.[0]?.label;
+    lines.push({
+      key: 'ride_discount',
+      label: explicitLabel || savings?.discountRuleLabel || 'Ride discount (platform-funded)',
+      amountPaise: -discount,
+      hint: 'Platform-funded instant discount applied to fare before tax/fees.',
+    });
+  }
+  const payableTotal =
+    discount > 0
+      ? Math.max(
+          0,
+          Number.isFinite(Number(savings?.payableTotalPaise))
+            ? Math.trunc(Number(savings?.payableTotalPaise))
+            : total - discount,
+        )
+      : total;
+  lines.push({
+    key: 'total',
+    label: discount > 0 ? 'Total payable after discount' : 'Total payable',
+    amountPaise: payableTotal,
+  });
   return lines;
 }
 
 export function receiptFareLines(receipt: RideReceipt | null | undefined): FareDisplayLine[] {
   const breakdown = receipt?.fareBreakdown;
   if (!breakdown || typeof breakdown !== 'object') return [];
-  return buildFareLines(breakdown as Partial<RideFareBreakdown>);
+  return buildFareLines(breakdown as Partial<RideFareBreakdown>, receipt);
 }
 
 export function describeCancellationPolicy(policy: Record<string, any> | null | undefined): string[] {
@@ -756,20 +816,24 @@ export function buildCreateRidePayload(input: {
   paymentMode?: string;
   pickupNote?: string;
   dropNote?: string;
+  scheduledAt?: string;
 }): {
   quoteToken: string;
   paymentMode?: RidePaymentMode;
   pickupNote?: string;
   dropNote?: string;
+  scheduledAt?: string;
 } {
   const pickupNote = String(input.pickupNote ?? '').trim();
   const dropNote = String(input.dropNote ?? '').trim();
   const paymentMode = String(input.paymentMode ?? '').trim() as RidePaymentMode;
+  const scheduledAt = String(input.scheduledAt ?? '').trim();
   return {
     quoteToken: input.quoteToken,
     ...(RIDE_PAYMENT_MODE_ORDER.includes(paymentMode) ? { paymentMode } : {}),
     ...(pickupNote ? { pickupNote } : {}),
     ...(dropNote ? { dropNote } : {}),
+    ...(scheduledAt ? { scheduledAt } : {}),
   };
 }
 
@@ -890,8 +954,8 @@ const RIDE_ERROR_MESSAGES: Record<string, string> = {
   RIDE_QUOTE_EXPIRED: 'This fare quote expired. Refresh fares to get a new locked estimate before confirming.',
   RIDE_QUOTE_ALREADY_USED: 'This fare quote was already used. Refresh fares to book a new ride.',
   RIDE_QUOTE_INVALID: 'The fare quote is invalid. Refresh fares and try again.',
-  RIDE_PASS_NOT_ACTIVE: 'Your WheelHouse Pass entitlement changed. Refresh fares to see the current estimate.',
-  RIDE_PASS_NOT_ACTIVE_PASS_LIMIT_REACHED: 'Your WheelHouse Pass fee-waiver limit is used up. Refresh fares to see the current estimate.',
+  RIDE_PASS_NOT_ACTIVE: 'Your Kwiqdo Pass entitlement changed. Refresh fares to see the current estimate.',
+  RIDE_PASS_NOT_ACTIVE_PASS_LIMIT_REACHED: 'Your Kwiqdo Pass fee-waiver limit is used up. Refresh fares to see the current estimate.',
   RIDE_PROVIDER_NOT_CONFIGURED: 'This provider is not configured in this environment, so no action was completed.',
   RIDE_PAYMENT_PROVIDER_UNAVAILABLE:
     'The payment gateway is unavailable or not configured. No payment state was changed; retry or choose another available mode.',

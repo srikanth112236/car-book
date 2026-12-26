@@ -165,6 +165,29 @@ export interface RefundPaymentResult {
   disclosure: string;
 }
 
+export interface CreateSubscriptionInput {
+  amountPaise: number;
+  currency: 'INR';
+  planName: string;
+  planDescription?: string;
+  totalCount: number;
+  notes?: Record<string, string>;
+  idempotencyKey?: string;
+}
+
+export interface CreateSubscriptionResult {
+  subscriptionId: string;
+  shortUrl?: string;
+  status: string;
+  provider: string;
+  devMode: boolean;
+}
+
+export interface CancelSubscriptionResult {
+  subscriptionId: string;
+  status: string;
+}
+
 export interface PaymentProvider {
   readonly name: string;
   readonly live: boolean;
@@ -172,6 +195,9 @@ export interface PaymentProvider {
   createOrder(input: CreatePaymentOrderInput): Promise<CreatePaymentOrderResult>;
   verifyWebhook(input: VerifyWebhookInput): Promise<VerifyWebhookResult>;
   createRefund(input: RefundPaymentInput): Promise<RefundPaymentResult>;
+  /** Optional subscription/mandate capability (P1.5 Pass UPI autopay; Razorpay adapter). */
+  createSubscription?(input: CreateSubscriptionInput): Promise<CreateSubscriptionResult>;
+  cancelSubscription?(subscriptionId: string): Promise<CancelSubscriptionResult>;
 }
 
 export interface VerifyDocumentInput {

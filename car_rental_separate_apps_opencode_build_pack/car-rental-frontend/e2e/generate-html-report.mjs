@@ -110,7 +110,7 @@ const html = `<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>WheelHouse Mobility — E2E Application Audit</title>
+<title>Kwiqdo Mobility — E2E Application Audit</title>
 <style>
   :root {
     --bg:#f7f4ee; --paper:#ffffff; --ink:#101826; --soft:#475569; --mute:#64748b;
@@ -175,7 +175,7 @@ const html = `<!doctype html>
 <div class="wrap">
   <header class="hero">
     <p class="eyebrow">Playwright end-to-end audit</p>
-    <h1>WheelHouse Mobility — application readiness, role isolation & rental coverage</h1>
+    <h1>Kwiqdo Mobility — application readiness, role isolation & rental coverage</h1>
     <p class="lead">Automated end-to-end verification of the public website, admin console, platform superadmin, customer portal, API surfaces, role boundaries, cross-role data sync and responsive layouts.</p>
     <div class="kpis">
       <div class="kpi"><strong>${passed}</strong><span>Tests passed</span></div>
@@ -324,7 +324,7 @@ const html = `<!doctype html>
     <p class="muted">Artifacts: <span class="mono">playwright-report/index.html</span>, <span class="mono">test-results/results.json</span>, <span class="mono">e2e/</span>.</p>
   </section>
 
-  <p class="footer">Generated from Playwright JSON results · ${escapeHtml(runDate)} · WheelHouse Mobility</p>
+  <p class="footer">Generated from Playwright JSON results · ${escapeHtml(runDate)} · Kwiqdo Mobility</p>
 </div>
 </body>
 </html>`;

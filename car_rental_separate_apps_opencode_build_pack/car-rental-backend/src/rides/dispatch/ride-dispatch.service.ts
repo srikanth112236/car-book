@@ -12,11 +12,18 @@ import { RiderDocumentRecord } from '../../delivery/riders/schemas/rider-documen
 import { RiderSubscription } from '../../delivery/riders/schemas/rider-subscription.schema';
 import { RiderComplianceState } from '../compliance/schemas/rider-compliance-state.schema';
 import { normalizeSlabOverrideRateBps } from '../compliance/rider-compliance.rules';
+import { CombinedAssignmentService } from '../combined/combined-assignment.service';
+import {
+  buildCombinedOfferSnapshot,
+  combinedVehicleParcelCapacityKg,
+} from '../combined/ride-combined.rules';
+import { CommissionSlabService } from '../../delivery/rewards/commission-slab.service';
 import { evaluateRideRiderEligibility, type RideEligibilityCandidate, type RideEligibilityDocumentInput, type RideEligibilityResult } from './ride-eligibility';
 import { RidesPresenceService } from '../presence/rides-presence.service';
 import { buildRideEligibilityCandidateFromPresence } from '../presence/rides-presence.rules';
 import { RidesBackboneService } from '../backbone/rides-backbone.service';
 import { RidesMetricsService } from '../observability/rides-metrics.service';
+import { RidePushDispatcherService } from '../notifications/ride-push-dispatcher.service';
 import type { RideVehicleClass } from '../contracts/ride-domain';
 import { buildRideTransitionSet, planRideTransition } from '../rides/ride-state';
 import {
@@ -107,6 +114,7 @@ interface RideDispatchCandidateSource {
   availability: {
     status?: string;
     acceptingJobs?: boolean;
+    acceptsHourlyRentals?: boolean;
     lastHeartbeatAt?: any;
     stale?: boolean;
     since?: any;
@@ -343,6 +351,9 @@ export class RideDispatchService {
     @Optional() private readonly presence?: RidesPresenceService,
     @Optional() private readonly backbone?: RidesBackboneService,
     @Optional() private readonly metrics?: RidesMetricsService,
+    @Optional() private readonly commissionSlabs?: CommissionSlabService,
+    @Optional() private readonly combinedHooks?: CombinedAssignmentService,
+    @Optional() private readonly notifications?: RidePushDispatcherService,
   ) {}
 
   private async loadRide(input: RideDispatchInput): Promise<any | null> {
@@ -398,8 +409,52 @@ export class RideDispatchService {
       };
     }
 
+    // P2.2: combined Ride + Parcel dispatch eligibility (vehicle boot capacity).
+    const combinedContext = this.combinedHooks
+      ? await this.combinedHooks.getOfferCombinedContext(companyId, rideId)
+      : null;
+    if (combinedContext) {
+      const capacityKg = combinedVehicleParcelCapacityKg(ride.vehicleClass);
+      const weightKg = Number(combinedContext.job?.parcel?.weightKg);
+      if (
+        !capacityKg ||
+        (Number.isFinite(weightKg) && weightKg > capacityKg)
+      ) {
+        return {
+          rideId,
+          companyId,
+          status: String(ride.status),
+          now: now.toISOString(),
+          wave: null,
+          elapsedSec,
+          exhausted: false,
+          skipped: true,
+          skipReason: 'COMBINED_PARCEL_NOT_ELIGIBLE',
+          dispatchedOffers: [],
+          activeOffers: [],
+          expiredOffersCount: 0,
+          excluded: [],
+          alreadyOfferedRiderIds: [],
+          policy,
+        };
+      }
+    }
+
     // Expire open offers whose TTL lapsed on the server clock.
     let expiredOffersCount = 0;
+    let lapsedOffers: any[] = [];
+    try {
+      if (typeof (this.offers as any).find === 'function') {
+        lapsedOffers = await findManyLean(this.offers, {
+          companyId,
+          rideId,
+          status: 'sent',
+          expiresAt: { $lte: now },
+        });
+      }
+    } catch {
+      lapsedOffers = [];
+    }
     try {
       if (typeof (this.offers as any).updateMany === 'function') {
         const expired = await (this.offers as any).updateMany(
@@ -410,6 +465,16 @@ export class RideDispatchService {
       }
     } catch {
       /* expiry sweep is best effort; open check below still filters by date */
+    }
+    for (const offer of lapsedOffers) {
+      await this.notifyOfferCancelled({
+        companyId,
+        rideId,
+        offerId: String(offer.offerId ?? ''),
+        riderId: String(offer.riderId ?? ''),
+        now,
+        env,
+      });
     }
     const activeOffers = (await findManyLean(this.offers, { companyId, rideId, status: 'sent' })).filter((offer) => {
       const expires = asDate(offer.expiresAt);
@@ -449,6 +514,7 @@ export class RideDispatchService {
         if (modified > 0) {
           status = 'no_driver_found';
           await this.writeAudit(planned.audit);
+          await this.notifyTransition(planned, companyId, rideId, now, env);
         }
       } else {
         await this.persistDispatch(ride, companyId, rideId, exhaustedDispatch);
@@ -521,10 +587,67 @@ export class RideDispatchService {
       return a.riderId.localeCompare(b.riderId);
     });
     const selected = sorted.slice(0, remainingSlots);
+    let slabTableSlabs: Array<{ fromRide: number; toRide: number | null; rateBps: number }> | undefined;
+    if (this.commissionSlabs) {
+      try {
+        const table = await this.commissionSlabs.getSlabTable(
+          companyId,
+          now,
+          ride.vehicleClass,
+        );
+        slabTableSlabs = table.slabs.map((tier) => ({
+          fromRide: tier.fromRide,
+          toRide: tier.toRide,
+          rateBps: tier.rateBps,
+        }));
+      } catch {
+        slabTableSlabs = undefined;
+      }
+    }
     const dispatchedOffers: any[] = [];
     for (const entry of selected) {
       const offerId = newId('ro', now);
-      const offerSnapshot = buildRideOfferSnapshot({
+      let todayRideNumber = 1;
+      let commissionSlabConfig:
+        | {
+            configId?: string;
+            configVersion?: number;
+            slabNumber?: number;
+            fromRide?: number;
+            toRide?: number | null;
+            rateBps: number;
+            baseRateBps?: number;
+            freeDayActive?: boolean;
+            overrideReason?: string;
+            slabs?: Array<{ fromRide: number; toRide: number | null; rateBps: number }>;
+          }
+        | undefined;
+      if (this.commissionSlabs) {
+        try {
+          const resolved = await this.commissionSlabs.resolveNextTrip({
+            companyId,
+            riderId: entry.riderId,
+            now,
+            vehicleClass: ride.vehicleClass,
+          });
+          todayRideNumber = resolved.tripNumber;
+          commissionSlabConfig = {
+            ...(resolved.configId ? { configId: resolved.configId } : {}),
+            ...(resolved.configVersion !== undefined ? { configVersion: resolved.configVersion } : {}),
+            slabNumber: resolved.slabNumber,
+            fromRide: resolved.slab.fromRide,
+            toRide: resolved.slab.toRide,
+            rateBps: resolved.rateBps,
+            baseRateBps: resolved.baseRateBps,
+            freeDayActive: resolved.freeDayActive,
+            ...(resolved.overrideReason ? { overrideReason: resolved.overrideReason } : {}),
+            ...(slabTableSlabs ? { slabs: slabTableSlabs } : {}),
+          };
+        } catch {
+          commissionSlabConfig = undefined;
+        }
+      }
+      const baseOfferSnapshot = buildRideOfferSnapshot({
         vehicleClass: String(ride.vehicleClass),
         pickup: ride.pickup,
         drop: ride.drop,
@@ -536,11 +659,36 @@ export class RideDispatchService {
         platformFeeChargePaise: Number(ride.fareSnapshot?.platformFeeChargePaise ?? 0),
         pickupCompensationPaise: Number(ride.fareSnapshot?.pickupCompensationPaise ?? 0),
         approximate: ride.approximate === true,
-        todayRideNumber: 1,
+        todayRideNumber,
         ...(entry.commissionRateOverrideBps !== undefined
           ? { commissionRateOverrideBps: entry.commissionRateOverrideBps }
           : {}),
+        ...(commissionSlabConfig ? { commissionSlabConfig } : {}),
+        ...(ride.rideType === 'rental'
+          ? {
+              rideType: 'rental',
+              ...(ride.rentalSnapshot ? { rentalSnapshot: ride.rentalSnapshot } : {}),
+            }
+          : {}),
       });
+      const combinedOffer = combinedContext
+        ? buildCombinedOfferSnapshot({
+            combinedId: String(combinedContext.booking.combinedId),
+            jobId: String(combinedContext.booking.jobId),
+            rideId,
+            status: String(combinedContext.booking.status ?? 'searching_captain'),
+            parcel: combinedContext.job?.parcel,
+            pricingSnapshot: combinedContext.job?.pricingSnapshot,
+            rideNetEarningsPaise: Number(baseOfferSnapshot.netEarningsPaise ?? 0),
+            dropAreaLabel:
+              combinedContext.job?.drop?.line1 ??
+              combinedContext.job?.drop?.addressLine1 ??
+              baseOfferSnapshot.dropAreaLabel,
+          })
+        : null;
+      const offerSnapshot = combinedOffer
+        ? { ...baseOfferSnapshot, combined: combinedOffer }
+        : baseOfferSnapshot;
       const offerDoc = {
         offerId,
         companyId,
@@ -571,6 +719,15 @@ export class RideDispatchService {
         entity: 'rides.offer',
         entityId: offerId,
         after: { status: 'sent', rideId, riderId: entry.riderId, wave: waveDef.wave, expiresAt: offerDoc.expiresAt.toISOString() },
+      });
+      await this.notifyOfferSent({
+        companyId,
+        rideId,
+        offerId,
+        riderId: String(entry.riderId ?? ''),
+        expiresAt: offerDoc.expiresAt,
+        now,
+        env,
       });
     }
     if (dispatchedOffers.length > 0) {
@@ -727,6 +884,9 @@ export class RideDispatchService {
       { ...filter, offerId: { $in: offerIds } },
       { $set: { status: 'expired', expiredAt: now }, $inc: { version: 1 } },
     );
+    if (expiredCount > 0) {
+      this.metrics?.inc('rides_dispatch_offers_total', { event: 'expired' }, expiredCount);
+    }
     for (const offer of due) {
       await this.writeAudit({
         companyId: offer.companyId,
@@ -735,6 +895,14 @@ export class RideDispatchService {
         entityId: offer.offerId,
         before: { status: 'sent' },
         after: { status: 'expired', rideId: offer.rideId, riderId: offer.riderId, expiredAt: now.toISOString() },
+      });
+      await this.notifyOfferCancelled({
+        companyId: String(offer.companyId ?? ''),
+        rideId: String(offer.rideId ?? ''),
+        offerId: String(offer.offerId ?? ''),
+        riderId: String(offer.riderId ?? ''),
+        now,
+        env,
       });
     }
     const ridePairs = new Map<string, { companyId: string; rideId: string }>();
@@ -1256,7 +1424,8 @@ export class RideDispatchService {
     pickup: LatLngPoint,
     heartbeatMaxAgeSec: number,
   ): Promise<RideDispatchCandidateSource[]> {
-    if (this.presence?.isReady?.()) {
+    // Rental rides require authoritative Mongo `acceptsHourlyRentals` opt-in.
+    if (this.presence?.isReady?.() && String(ride?.rideType || 'standard') !== 'rental') {
       try {
         const hot = await this.presence.getCandidates(
           companyId,
@@ -1427,6 +1596,7 @@ export class RideDispatchService {
         availability: {
           status: String(availability.status ?? 'OFFLINE').toUpperCase(),
           acceptingJobs: availability.acceptingJobs === true,
+          acceptsHourlyRentals: availability.acceptsHourlyRentals === true,
           lastHeartbeatAt: availability.lastHeartbeatAt,
           stale: availability.stale === true,
           ...(availability.since ? { since: availability.since } : {}),
@@ -1567,9 +1737,38 @@ export class RideDispatchService {
         continue;
       }
       const availability = source.availability ?? {};
+      if (String(ride?.rideType || 'standard') === 'rental' && availability.acceptsHourlyRentals !== true) {
+        excluded.push({ riderId, reasonCodes: ['RENTAL_NOT_OPTED_IN'] });
+        continue;
+      }
       const location = source.location;
       const activeVehicle = source.vehicle;
       const pickupDistanceKm = source.pickupDistanceKm;
+      const preferredRadiusKm = Number((availability as any).preferredPickupRadiusKm);
+      if (
+        Number.isFinite(preferredRadiusKm) &&
+        preferredRadiusKm > 0 &&
+        Number.isFinite(pickupDistanceKm) &&
+        pickupDistanceKm > preferredRadiusKm
+      ) {
+        excluded.push({ riderId, reasonCodes: ['OUTSIDE_CAPTAIN_RADAR_RADIUS'] });
+        continue;
+      }
+      const rideDistanceKm = Number(
+        ride?.route?.distanceKm ?? ride?.estimatedDistanceKm ?? ride?.distanceKm ?? NaN,
+      );
+      const minTripKm = Number((availability as any).minTripKm);
+      const maxTripKm = Number((availability as any).maxTripKm);
+      if (Number.isFinite(rideDistanceKm) && rideDistanceKm > 0) {
+        if (Number.isFinite(minTripKm) && minTripKm > 0 && rideDistanceKm < minTripKm) {
+          excluded.push({ riderId, reasonCodes: ['OUTSIDE_TRIP_DISTANCE_PREF'] });
+          continue;
+        }
+        if (Number.isFinite(maxTripKm) && maxTripKm > 0 && rideDistanceKm > maxTripKm) {
+          excluded.push({ riderId, reasonCodes: ['OUTSIDE_TRIP_DISTANCE_PREF'] });
+          continue;
+        }
+      }
       const candidate: RideEligibilityCandidate = {
         rider: {
           riderId: String(rider.riderId ?? riderId),
@@ -1588,6 +1787,7 @@ export class RideDispatchService {
         availability: {
           status: String(availability.status ?? 'OFFLINE').toUpperCase(),
           acceptingJobs: availability.acceptingJobs === true,
+          acceptsHourlyRentals: availability.acceptsHourlyRentals === true,
           lastHeartbeatAt: availability.lastHeartbeatAt,
           stale: availability.stale === true,
         },
@@ -1669,6 +1869,71 @@ export class RideDispatchService {
       });
     }
 
+    if (eligible.length === 0 && excluded.length > 0) {
+      this.logger.warn(
+        `Ride ${String(ride.rideId)} wave ${options.waveDef.wave} excluded ${excluded.length} candidate(s) (class=${String(ride.vehicleClass)} zone=${String(ride.zoneId)}): ${JSON.stringify(excluded.slice(0, 5))}`,
+      );
+    }
+
     return { eligible, excluded, evaluatedCount: sources.length };
+  }
+
+  private async notifyTransition(
+    planned: any,
+    companyId: string,
+    rideId: string,
+    now: Date,
+    env?: NodeJS.ProcessEnv,
+  ): Promise<void> {
+    if (!this.notifications) return;
+    try {
+      const toStatus = String(planned?.ride?.status ?? '').trim();
+      const seq = Number(planned?.event?.seq ?? planned?.ride?.eventSequence ?? 0) || 1;
+      if (!toStatus) return;
+      await this.notifications.dispatchRideTransition({
+        companyId,
+        rideId,
+        seq,
+        toStatus,
+        now,
+        env,
+      });
+    } catch (error: any) {
+      this.logger.warn(`ride transition notification skipped: ${error?.message || error}`);
+    }
+  }
+
+  private async notifyOfferSent(input: {
+    companyId: string;
+    rideId: string;
+    offerId: string;
+    riderId: string;
+    expiresAt?: Date | string;
+    now: Date;
+    env?: NodeJS.ProcessEnv;
+  }): Promise<void> {
+    if (!this.notifications) return;
+    try {
+      await this.notifications.dispatchCaptainOffer(input);
+    } catch (error: any) {
+      this.logger.warn(`ride offer push skipped: ${error?.message || error}`);
+    }
+  }
+
+  private async notifyOfferCancelled(input: {
+    companyId: string;
+    rideId: string;
+    offerId: string;
+    riderId: string;
+    now: Date;
+    env?: NodeJS.ProcessEnv;
+  }): Promise<void> {
+    if (!this.notifications) return;
+    if (!input.companyId || !input.rideId || !input.offerId || !input.riderId) return;
+    try {
+      await this.notifications.dispatchOfferCancelled(input);
+    } catch (error: any) {
+      this.logger.warn(`ride offer cancelled notice skipped: ${error?.message || error}`);
+    }
   }
 }

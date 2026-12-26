@@ -411,7 +411,7 @@ export function SaasPage() {
           </>
         }
         body="The point is not more software. It is fewer places for the truth to hide."
-        columns={['Job', 'Spreadsheet world', 'WheelHouse platform']}
+        columns={['Job', 'Spreadsheet world', 'Kwiqdo platform']}
         rows={[
           ['Availability', 'Several tabs and a phone call', 'Live status by vehicle and branch'],
           ['Handover', 'Paper checklist in a folder', 'Digital checklist, photos and odometer'],

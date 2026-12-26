@@ -1,6 +1,6 @@
 {
-  "name": "WheelHouse Driver",
-  "short_name": "WH Driver",
+  "name": "Kwiqdo Driver",
+  "short_name": "Kwiqdo Driver",
   "description": "Duty console, dispatch offers, trips, payroll and safety tools.",
   "start_url": "/driver/duty",
   "scope": "/",

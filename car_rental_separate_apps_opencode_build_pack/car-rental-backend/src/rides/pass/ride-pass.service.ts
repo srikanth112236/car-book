@@ -23,19 +23,43 @@ import {
   findOneLean,
   normalizeNow,
 } from '../rides/ride-store.utils';
+import { RidePassEntitlementService } from './ride-pass-entitlement.service';
+import { NotificationDispatchService } from '../../push/notification-dispatch.service';
+import { dispatchNotificationBestEffort } from '../../push/notification-dispatch.helper';
+import {
+  addRidePassDaysIst,
+  buildRidePassAutopayView,
+  buildRidePassDiscountMath,
+  buildRidePassTrialView,
+  computeRidePassAutopayGraceUntil,
+  computeRidePassAutopayRetryAt,
+  deterministicRidePassAutopayId,
+  deterministicRidePassTrialId,
+  normalizeRidePassPlanChoice,
+  resolveRidePassAutopayConfig,
+  resolveRidePassTrialConfig,
+} from './ride-pass-autopay.rules';
 import {
   addRidePassOneMonthIst,
   deterministicRidePassPaymentId,
   normalizeRidePassPlanSnapshot,
   normalizeRidePassSubscribeInput,
   resolveRidePassPlanConfig,
+  resolveRidePassPublicStatus,
   type RidePassPlanConfig,
 } from './ride-pass.rules';
-import { RidePassEntitlementService } from './ride-pass-entitlement.service';
 import { CustomerPass, type CustomerPassDocument } from './schemas/customer-pass.schema';
+import {
+  CustomerPassAutopay,
+  type CustomerPassAutopayDocument,
+} from './schemas/customer-pass-autopay.schema';
+import {
+  CustomerPassTrial,
+  type CustomerPassTrialDocument,
+} from './schemas/customer-pass-trial.schema';
 
 /**
- * WheelHouse Pass product service (Phase 6.1).
+ * Kwiqdo Pass product service (Phase 6.1).
  *
  * - Purchase/renew creates a server-priced gateway order via the shared
  *   payment provider (`RIDES_GATEWAY_PROVIDER`; dev non-prod no-op / Razorpay;
@@ -92,6 +116,13 @@ export class RidePassService {
     private readonly entitlements: RidePassEntitlementService,
     @Optional() private readonly gateway?: RidesPaymentProviderService,
     @Optional() private readonly audit?: AuditLogService,
+    @Optional()
+    @InjectModel(CustomerPassTrial.name)
+    private readonly trials?: Model<CustomerPassTrialDocument>,
+    @Optional()
+    @InjectModel(CustomerPassAutopay.name)
+    private readonly autopays?: Model<CustomerPassAutopayDocument>,
+    @Optional() private readonly notifications?: NotificationDispatchService,
   ) {}
 
   private gatewayService(): RidesPaymentProviderService {
@@ -185,6 +216,29 @@ export class RidePassService {
       snapshot.activePass?.pricePaise !== undefined
         ? Math.max(0, Math.trunc(Number(snapshot.activePass.pricePaise) || 0))
         : plan.pricePaise;
+    const trialConfig = resolveRidePassTrialConfig(env);
+    const autopayConfig = resolveRidePassAutopayConfig(env);
+    const trialRowRaw = this.trials
+      ? await findOneLean(this.trials, { companyId, customerId })
+      : null;
+    const trialRow = this.trials
+      ? await this.syncTrialRow(companyId, customerId, trialRowRaw, now)
+      : null;
+    const trialView = buildRidePassTrialView({
+      trial: trialRow,
+      hasActivePass: Boolean(snapshot.active),
+      now,
+      config: trialConfig,
+    });
+    const autopayRow = this.autopays
+      ? await this.findPreferredAutopay(companyId, customerId)
+      : null;
+    const autopayView = buildRidePassAutopayView({
+      autopay: autopayRow,
+      planId: plan.planId,
+      amountPaise: plan.pricePaise,
+      config: autopayConfig,
+    });
     const entitlements = {
       planId: snapshot.planId,
       planName: snapshot.planName,
@@ -222,7 +276,176 @@ export class RidePassService {
       autoRenew: snapshot.autoRenew,
       ...(iso(passRow?.cancelledAt) ? { cancelledAt: iso(passRow.cancelledAt) } : {}),
       ...(pendingPayment ? { pendingPayment: pendingPayment as any } : {}),
+      trial: trialView as any,
+      autopay: autopayView as any,
+      discountMath: buildRidePassDiscountMath() as any,
+      disclosures: {
+        trial: trialConfig.disclosure,
+        autopay: autopayConfig.disclosure,
+      },
     };
+  }
+
+  // -------------------------------------------------------------------------
+  // P1.5 helpers: trial lifecycle + autopay views
+  // -------------------------------------------------------------------------
+
+  private async syncTrialRow(
+    companyId: string,
+    customerId: string,
+    trialRow: any | null,
+    now: Date,
+  ): Promise<any | null> {
+    if (!trialRow || !this.trials) return trialRow ?? null;
+    const status = clean(trialRow.status).toLowerCase();
+    if (status !== 'active') return trialRow;
+    const passRow = await findOneLean(this.passes, {
+      companyId,
+      customerId,
+      passId: clean(trialRow.passId),
+    });
+    if (!passRow) return trialRow;
+    const passStatus = clean(passRow.status).toLowerCase();
+    let nextStatus: string | null = null;
+    if (passStatus === 'refunded') nextStatus = 'refunded';
+    else if (passStatus !== 'active') nextStatus = 'expired';
+    else {
+      const state = resolveRidePassPublicStatus(passRow, now);
+      if (!state.active) nextStatus = 'expired';
+    }
+    if (!nextStatus) return trialRow;
+    const updated = await findOneAndUpdateLean(
+      this.trials,
+      { trialId: String(trialRow.trialId), version: Number(trialRow.version ?? 0) },
+      {
+        $set: {
+          status: nextStatus,
+          ...(nextStatus === 'refunded' ? { refundedAt: now } : { expiredAt: now }),
+          updatedAt: now,
+        },
+        $inc: { version: 1 },
+      },
+      { new: true },
+    );
+    return updated ?? { ...trialRow, status: nextStatus };
+  }
+
+  private async findPreferredAutopay(
+    companyId: string,
+    customerId: string,
+  ): Promise<any | null> {
+    if (!this.autopays) return null;
+    const live = await findOneLean(this.autopays, { companyId, customerId, isLive: true });
+    if (live) return live;
+    const latest = await findManyLean(
+      this.autopays,
+      { companyId, customerId },
+      undefined,
+      { sort: { createdAt: -1 }, limit: 1 },
+    );
+    return latest[0] ?? null;
+  }
+
+  private async findAutopayForWebhook(input: {
+    autopayId?: string;
+    providerSubscriptionId?: string;
+  }): Promise<any | null> {
+    if (!this.autopays) return null;
+    const or: Record<string, any>[] = [];
+    const autopayId = clean(input?.autopayId);
+    const providerSubscriptionId = clean(input?.providerSubscriptionId);
+    if (autopayId) or.push({ autopayId });
+    if (providerSubscriptionId) or.push({ providerSubscriptionId });
+    if (!or.length) return null;
+    return findOneLean(this.autopays, { $or: or });
+  }
+
+  private async findTrialByPassId(companyId: string, passId: string): Promise<any | null> {
+    if (!this.trials) return null;
+    const cleanPassId = clean(passId);
+    if (!cleanPassId) return null;
+    return findOneLean(this.trials, { companyId, passId: cleanPassId });
+  }
+
+  private async findTrialByCustomer(companyId: string, customerId: string): Promise<any | null> {
+    if (!this.trials) return null;
+    return findOneLean(this.trials, { companyId, customerId });
+  }
+
+  /** Mark a trial activated (verified capture or free trial) / converted on renewal. */
+  private async syncTrialOnPassActivation(input: {
+    companyId: string;
+    customerId: string;
+    passId: string;
+    order: Record<string, any>;
+    isRenewal: boolean;
+    now: Date;
+  }): Promise<void> {
+    if (!this.trials) return;
+    const { companyId, customerId, passId, order, isRenewal, now } = input;
+    const trialRow = await this.findTrialByPassId(companyId, passId);
+    if (!trialRow) return;
+    const status = clean(trialRow.status).toLowerCase();
+    if (isRenewal) {
+      if (status === 'active') {
+        const updated = await findOneAndUpdateLean(
+          this.trials,
+          { trialId: String(trialRow.trialId), version: Number(trialRow.version ?? 0), status: 'active' },
+          {
+            $set: {
+              status: 'converted',
+              convertedAt: now,
+              convertedPassId: passId,
+              updatedAt: now,
+            },
+            $inc: { version: 1 },
+          },
+          { new: true },
+        );
+        if (updated) {
+          await this.writeAudit({
+            companyId,
+            actorId: 'payment_webhook',
+            action: 'rides.pass.trial_converted',
+            entity: 'rides.customerPassTrial',
+            entityId: String(trialRow.trialId),
+            before: { status },
+            after: { status: 'converted', passId, convertedPassId: passId },
+          });
+        }
+      }
+      return;
+    }
+    if (status !== 'pending_payment') return;
+    const updated = await findOneAndUpdateLean(
+      this.trials,
+      { trialId: String(trialRow.trialId), version: Number(trialRow.version ?? 0) },
+      {
+        $set: {
+          status: 'active',
+          activatedAt: now,
+          updatedAt: now,
+        },
+        $inc: { version: 1 },
+      },
+      { new: true },
+    );
+    if (updated) {
+      await this.writeAudit({
+        companyId,
+        actorId: clean(order?.kind === 'trial' && order?.provider === 'trial_free' ? 'trial_free' : 'payment_webhook'),
+        action: 'rides.pass.trial_activated',
+        entity: 'rides.customerPassTrial',
+        entityId: String(trialRow.trialId),
+        before: { status },
+        after: {
+          status: 'active',
+          passId,
+          pricePaise: Math.max(0, Math.trunc(Number(order?.amountPaise ?? trialRow.pricePaise) || 0)),
+          periodEnd: iso(trialRow.periodEnd) ?? null,
+        },
+      });
+    }
   }
 
   async getStatus(
@@ -273,7 +496,7 @@ export class RidePassService {
       throw new ServiceUnavailableException({
         code: 'RIDES_DISABLED',
         flag: RIDES_FEATURE_FLAGS.pass,
-        message: 'WheelHouse Pass purchase is disabled by feature flag RIDES_PASS_ENABLED',
+        message: 'Kwiqdo Pass purchase is disabled by feature flag RIDES_PASS_ENABLED',
       });
     }
   }
@@ -285,6 +508,1108 @@ export class RidePassService {
     const hint = clean(paymentOrderId);
     if (!hint || !order) return false;
     return clean(order.paymentId) === hint || clean(order.providerOrderId) === hint;
+  }
+
+  private assertAutopayFlag(env: NodeJS.ProcessEnv): void {
+    this.assertPassFlags(env);
+    if (!isRideFeatureEnabled(RIDES_FEATURE_FLAGS.passAutopay, env)) {
+      throw new ServiceUnavailableException({
+        code: 'RIDES_DISABLED',
+        flag: RIDES_FEATURE_FLAGS.passAutopay,
+        message: 'Kwiqdo Pass autopay is disabled by feature flag RIDES_PASS_AUTOPAY_ENABLED',
+      });
+    }
+  }
+
+  private async subscribeTrial(
+    customer: RideCustomerPrincipal,
+    input: { autoConvert: boolean; paymentOrderId?: string },
+    options: RidePassOptions,
+  ): Promise<RidePassStatusDto> {
+    const { companyId, customerId, userId } = this.customerIdentity(customer);
+    const now = normalizeNow(options.now);
+    const env = options.env ?? process.env;
+    this.assertPassFlags(env);
+    if (!this.trials) {
+      throw new ServiceUnavailableException({
+        code: 'RIDE_PASS_TRIAL_UNAVAILABLE',
+        message: 'Pass trial storage is not configured',
+      });
+    }
+    const plan = resolveRidePassPlanConfig(env);
+    const trialConfig = resolveRidePassTrialConfig(env);
+    await this.entitlements.expireDuePass(companyId, customerId, now);
+    const active = await findOneLean(this.passes, { companyId, customerId, isActive: true });
+    const existingTrial = await findOneLean(this.trials, { companyId, customerId });
+    if (existingTrial) {
+      const status = clean(existingTrial.status).toLowerCase();
+      const trialPass = await findOneLean(this.passes, {
+        companyId,
+        customerId,
+        passId: clean(existingTrial.passId),
+      });
+      const order =
+        trialPass?.order && typeof trialPass.order === 'object' ? trialPass.order : null;
+      if (
+        status === 'pending_payment' &&
+        trialPass &&
+        order &&
+        orderStatus(order.status) === 'pending' &&
+        clean(order.providerOrderId)
+      ) {
+        // Idempotent retry of the same pending trial claim.
+        return this.buildStatusDto(customer, { now, env });
+      }
+      if (status === 'active' && active && clean(active.passId) === clean(existingTrial.passId)) {
+        return this.buildStatusDto(customer, { now, env });
+      }
+      throw new UnprocessableEntityException({
+        code: 'RIDE_PASS_TRIAL_NOT_ELIGIBLE',
+        reasonCode: 'TRIAL_ALREADY_CLAIMED',
+        message: 'The one-time Kwiqdo Pass trial has already been claimed for this customer',
+      });
+    }
+    if (active) {
+      throw new UnprocessableEntityException({
+        code: 'RIDE_PASS_TRIAL_NOT_ELIGIBLE',
+        reasonCode: 'ACTIVE_PASS_EXISTS',
+        message: 'A trial cannot be claimed while a Kwiqdo Pass is already active',
+      });
+    }
+    const passId = this.newPassId(now);
+    const trialId = deterministicRidePassTrialId(companyId, customerId);
+    const periodStart = now;
+    const periodEnd = addRidePassDaysIst(periodStart, trialConfig.trialDays);
+    const trialPricePaise = trialConfig.pricePaise;
+    const paymentId = deterministicRidePassPaymentId({
+      companyId,
+      customerId,
+      passId,
+      planId: plan.planId,
+      amountPaise: trialPricePaise,
+      periodStart,
+    });
+    let orderResult: Awaited<ReturnType<RidesPaymentProviderService['createPassOrder']>> | null =
+      null;
+    if (trialPricePaise > 0) {
+      orderResult = await this.gatewayService().createPassOrder({
+        companyId,
+        customerId,
+        passId,
+        planId: plan.planId,
+        amountPaise: trialPricePaise,
+        receipt: `trial_${passId}`.slice(0, 40),
+        idempotencyKey: `rides_pass_trial:${companyId}:${customerId}:${passId}:${paymentId}`,
+        notes: { paymentId, renewal: 'false', plan: 'trial' },
+        env,
+        now,
+      });
+    }
+    const order: Record<string, any> = trialPricePaise > 0
+      ? {
+          passId,
+          paymentId,
+          kind: 'trial',
+          planId: plan.planId,
+          planSnapshot: { ...plan },
+          provider: orderResult!.provider,
+          providerOrderId: orderResult!.providerOrderId,
+          amountPaise: orderResult!.amountPaise,
+          currency: 'INR',
+          status: 'pending',
+          live: orderResult!.live === true,
+          devMode: orderResult!.devMode === true,
+          gatewayMode: orderResult!.gatewayMode,
+          disclosure: orderResult!.disclosure,
+          ...(orderResult!.checkout ? { checkout: { ...orderResult!.checkout } } : {}),
+          periodStart: periodStart.toISOString(),
+          periodEnd: periodEnd.toISOString(),
+          renewal: false,
+          autoRenew: false,
+          trial: true,
+          trialDays: trialConfig.trialDays,
+          autoConvert: input.autoConvert,
+          createdAt: now.toISOString(),
+        }
+      : {
+          passId,
+          paymentId,
+          kind: 'trial',
+          planId: plan.planId,
+          planSnapshot: { ...plan },
+          provider: 'trial_free',
+          providerOrderId: `trial_free_${passId}`,
+          amountPaise: 0,
+          currency: 'INR',
+          status: 'paid',
+          live: false,
+          devMode: true,
+          gatewayMode: 'dev',
+          disclosure: resolveRidePassTrialConfig(env).disclosure,
+          periodStart: periodStart.toISOString(),
+          periodEnd: periodEnd.toISOString(),
+          renewal: false,
+          autoRenew: false,
+          trial: true,
+          trialDays: trialConfig.trialDays,
+          autoConvert: input.autoConvert,
+          createdAt: now.toISOString(),
+          paidAt: now.toISOString(),
+          freeTrial: true,
+        };
+    const freeTrial = trialPricePaise === 0;
+    const passDoc = {
+      passId,
+      companyId,
+      customerId,
+      planId: plan.planId,
+      planSnapshot: { ...plan },
+      pricePaise: trialPricePaise,
+      currency: 'INR',
+      status: freeTrial ? 'active' : 'pending_payment',
+      autoRenew: false,
+      periodStart,
+      periodEnd,
+      isActive: freeTrial,
+      order,
+      ...(freeTrial
+        ? { paymentReference: `trial_free_${passId}`, paidAt: now }
+        : {}),
+      receipts: [],
+      createdBy: userId ?? customerId,
+      version: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await createDoc(this.passes, passDoc);
+    await createDoc(this.trials, {
+      trialId,
+      companyId,
+      customerId,
+      passId,
+      planId: plan.planId,
+      pricePaise: trialPricePaise,
+      trialDays: trialConfig.trialDays,
+      autoConvert: input.autoConvert,
+      status: freeTrial ? 'active' : 'pending_payment',
+      periodStart,
+      periodEnd,
+      ...(freeTrial ? { activatedAt: now } : {}),
+      createdBy: userId ?? customerId,
+      version: 0,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await this.writeAudit({
+      companyId,
+      actorId: userId ?? customerId,
+      action: freeTrial ? 'rides.pass.trial_activated' : 'rides.pass.trial_claim_started',
+      entity: 'rides.customerPassTrial',
+      entityId: trialId,
+      after: {
+        trialId,
+        passId,
+        customerId,
+        planId: plan.planId,
+        pricePaise: trialPricePaise,
+        trialDays: trialConfig.trialDays,
+        autoConvert: input.autoConvert,
+        freeTrial,
+        paymentId,
+        providerOrderId: order.providerOrderId,
+        provider: order.provider,
+        periodStart: periodStart.toISOString(),
+        periodEnd: periodEnd.toISOString(),
+      },
+    });
+    return this.buildStatusDto(customer, { now, env });
+  }
+
+  /** GET /portal/pass/autopay — mandate status, disclosure and verified charge history. */
+  async getAutopayStatus(
+    customer: RideCustomerPrincipal,
+    options: RidePassOptions = {},
+  ): Promise<Record<string, any>> {
+    const { companyId, customerId } = this.customerIdentity(customer);
+    const now = normalizeNow(options.now);
+    const env = options.env ?? process.env;
+    await this.entitlements.expireDuePass(companyId, customerId, now);
+    const plan = resolveRidePassPlanConfig(env);
+    const row = await this.findPreferredAutopay(companyId, customerId);
+    return buildRidePassAutopayView({
+      autopay: row,
+      planId: plan.planId,
+      amountPaise: plan.pricePaise,
+      config: resolveRidePassAutopayConfig(env),
+    }) as unknown as Record<string, any>;
+  }
+
+  /**
+   * POST /portal/pass/autopay/start — create a UPI autopay mandate/subscription
+   * pending customer authorization. Activation happens only on a verified
+   * webhook; no charge happens here.
+   */
+  async startAutopay(
+    customer: RideCustomerPrincipal,
+    options: RidePassOptions = {},
+  ): Promise<Record<string, any>> {
+    const { companyId, customerId, userId } = this.customerIdentity(customer);
+    const now = normalizeNow(options.now);
+    const env = options.env ?? process.env;
+    this.assertAutopayFlag(env);
+    if (!this.autopays) {
+      throw new ServiceUnavailableException({
+        code: 'RIDE_PASS_AUTOPAY_UNAVAILABLE',
+        message: 'Pass autopay storage is not configured',
+      });
+    }
+    const plan = resolveRidePassPlanConfig(env);
+    const autopayConfig = resolveRidePassAutopayConfig(env);
+    await this.entitlements.expireDuePass(companyId, customerId, now);
+    const existingLive = await findOneLean(this.autopays, {
+      companyId,
+      customerId,
+      isLive: true,
+    });
+    if (existingLive) {
+      const existingStatus = clean(existingLive.status).toLowerCase();
+      if (existingStatus === 'pending_authorization' || existingStatus === 'active') {
+        return buildRidePassAutopayView({
+          autopay: existingLive,
+          planId: plan.planId,
+          amountPaise: plan.pricePaise,
+          config: autopayConfig,
+        }) as unknown as Record<string, any>;
+      }
+    }
+    const previousRows = await findManyLean(
+      this.autopays,
+      { companyId, customerId },
+      undefined,
+      { limit: 200 },
+    );
+    const autopayId = deterministicRidePassAutopayId({
+      companyId,
+      customerId,
+      sequence: previousRows.length,
+    });
+    const mandate = await this.gatewayService().createPassAutopayMandate({
+      companyId,
+      customerId,
+      autopayId,
+      planId: plan.planId,
+      planName: plan.planName,
+      amountPaise: plan.pricePaise,
+      maxCycles: autopayConfig.maxCycles,
+      idempotencyKey: `rides_pass_autopay:${companyId}:${customerId}:${autopayId}`,
+      notes: { paymentId: autopayId },
+      env,
+      now,
+    });
+    if (mandate.amountPaise !== plan.pricePaise) {
+      throw new BadRequestException({
+        code: 'RIDE_PASS_NOT_ACTIVE',
+        reasonCode: 'AUTOPAY_AMOUNT_MISMATCH',
+        message: 'Provider mandate amount does not match the locked pass price',
+      });
+    }
+    const doc = {
+      autopayId,
+      companyId,
+      customerId,
+      status: 'pending_authorization',
+      isLive: true,
+      provider: mandate.provider,
+      providerSubscriptionId: mandate.providerSubscriptionId,
+      planId: plan.planId,
+      planSnapshot: { ...plan },
+      amountPaise: mandate.amountPaise,
+      currency: 'INR',
+      maxCycles: autopayConfig.maxCycles,
+      cancelAtPeriodEnd: false,
+      authorization: mandate.authorization ?? {},
+      live: mandate.live === true,
+      devMode: mandate.devMode === true,
+      startedAt: now,
+      consecutiveFailures: 0,
+      charges: [],
+      createdBy: userId ?? customerId,
+      version: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await createDoc(this.autopays, doc);
+    await this.writeAudit({
+      companyId,
+      actorId: userId ?? customerId,
+      action: 'rides.pass.autopay_started',
+      entity: 'rides.customerPassAutopay',
+      entityId: autopayId,
+      after: {
+        autopayId,
+        customerId,
+        planId: plan.planId,
+        amountPaise: mandate.amountPaise,
+        maxCycles: autopayConfig.maxCycles,
+        provider: mandate.provider,
+        providerSubscriptionId: mandate.providerSubscriptionId,
+        live: mandate.live === true,
+        devMode: mandate.devMode === true,
+      },
+    });
+    return buildRidePassAutopayView({
+      autopay: doc,
+      planId: plan.planId,
+      amountPaise: plan.pricePaise,
+      config: autopayConfig,
+    }) as unknown as Record<string, any>;
+  }
+
+  /** Best-effort local + provider cancel-at-period-end for a live autopay mandate. */
+  private async stopLiveAutopay(
+    companyId: string,
+    customerId: string,
+    now: Date,
+    env: NodeJS.ProcessEnv,
+    actorId: string,
+    reasonAction: string,
+  ): Promise<void> {
+    if (!this.autopays) return;
+    const live = await findOneLean(this.autopays, { companyId, customerId, isLive: true });
+    if (!live) return;
+    let providerCancel: Record<string, any> = { ok: false, status: 'skipped' };
+    try {
+      providerCancel = await this.gatewayService().cancelPassAutopayMandate({
+        providerSubscriptionId: String(live.providerSubscriptionId ?? ''),
+        autopayId: String(live.autopayId ?? ''),
+        cancelAtCycleEnd: true,
+        env,
+      });
+    } catch {
+      providerCancel = { ok: false, status: 'provider_error' };
+    }
+    await findOneAndUpdateLean(
+      this.autopays,
+      { autopayId: String(live.autopayId), version: Number(live.version ?? 0) },
+      {
+        $set: {
+          status: 'cancel_at_period_end',
+          cancelAtPeriodEnd: true,
+          isLive: false,
+          cancelledAt: now,
+          updatedAt: now,
+        },
+        $unset: { nextRetryAt: '', nextChargeAt: '' },
+        $inc: { version: 1 },
+      },
+      { new: true },
+    );
+    await this.writeAudit({
+      companyId,
+      actorId,
+      action: reasonAction,
+      entity: 'rides.customerPassAutopay',
+      entityId: String(live.autopayId),
+      before: { status: String(live.status ?? ''), isLive: live.isLive === true },
+      after: {
+        status: 'cancel_at_period_end',
+        cancelAtPeriodEnd: true,
+        isLive: false,
+        providerCancel,
+      },
+    });
+  }
+
+  /**
+   * POST /portal/pass/autopay/cancel — stop future charges; benefits remain
+   * until the current period end (pass row moves to cancelled_at_period_end).
+   */
+  async cancelAutopay(
+    customer: RideCustomerPrincipal,
+    options: RidePassOptions = {},
+  ): Promise<Record<string, any>> {
+    const { companyId, customerId, userId } = this.customerIdentity(customer);
+    const now = normalizeNow(options.now);
+    const env = options.env ?? process.env;
+    if (!this.autopays) {
+      throw new UnprocessableEntityException({
+        code: 'RIDE_PASS_NOT_ACTIVE',
+        reasonCode: 'AUTOPAY_NOT_ACTIVE',
+        message: 'No Kwiqdo Pass autopay mandate to cancel',
+      });
+    }
+    const live = await findOneLean(this.autopays, { companyId, customerId, isLive: true });
+    if (!live) {
+      const latestRows = await findManyLean(
+        this.autopays,
+        { companyId, customerId },
+        undefined,
+        { sort: { createdAt: -1 }, limit: 1 },
+      );
+      const latest = latestRows[0];
+      if (latest && (latest.cancelAtPeriodEnd === true || clean(latest.status).toLowerCase() === 'cancel_at_period_end')) {
+        return buildRidePassAutopayView({
+          autopay: latest,
+          planId: resolveRidePassPlanConfig(env).planId,
+          amountPaise: resolveRidePassPlanConfig(env).pricePaise,
+          config: resolveRidePassAutopayConfig(env),
+        }) as unknown as Record<string, any>;
+      }
+      throw new UnprocessableEntityException({
+        code: 'RIDE_PASS_NOT_ACTIVE',
+        reasonCode: 'AUTOPAY_NOT_ACTIVE',
+        message: 'No live Kwiqdo Pass autopay mandate to cancel',
+      });
+    }
+    await this.stopLiveAutopay(
+      companyId,
+      customerId,
+      now,
+      env,
+      userId ?? customerId,
+      'rides.pass.autopay_cancelled',
+    );
+    // Keep entitlement until period end, matching POST /portal/pass/cancel.
+    const activePass = await findOneLean(this.passes, { companyId, customerId, isActive: true });
+    if (activePass && clean(activePass.status).toLowerCase() === 'active') {
+      const existingOrder =
+        activePass.order && typeof activePass.order === 'object' ? { ...activePass.order } : {};
+      if (orderStatus(existingOrder.status) === 'pending') {
+        existingOrder.status = 'cancelled';
+        existingOrder.cancelledAt = now.toISOString();
+      }
+      await findOneAndUpdateLean(
+        this.passes,
+        { passId: String(activePass.passId), version: Number(activePass.version ?? 0) },
+        {
+          $set: {
+            status: 'cancelled_at_period_end',
+            autoRenew: false,
+            cancelledAt: now,
+            order: existingOrder,
+            updatedAt: now,
+          },
+          $inc: { version: 1 },
+        },
+        { new: true },
+      );
+      await this.writeAudit({
+        companyId,
+        actorId: userId ?? customerId,
+        action: 'rides.pass.cancelled_at_period_end',
+        entity: 'rides.customerPass',
+        entityId: String(activePass.passId),
+        before: { status: String(activePass.status ?? ''), autoRenew: activePass.autoRenew !== false },
+        after: {
+          status: 'cancelled_at_period_end',
+          autoRenew: false,
+          periodEnd: iso(activePass.periodEnd) ?? null,
+          source: 'autopay_cancel',
+        },
+      });
+    }
+    const updated = await findOneLean(this.autopays, { autopayId: String(live.autopayId) });
+    const plan = resolveRidePassPlanConfig(env);
+    return buildRidePassAutopayView({
+      autopay: updated ?? { ...live, status: 'cancel_at_period_end', cancelAtPeriodEnd: true, isLive: false, cancelledAt: now },
+      planId: plan.planId,
+      amountPaise: plan.pricePaise,
+      config: resolveRidePassAutopayConfig(env),
+    }) as unknown as Record<string, any>;
+  }
+
+  /**
+   * Verified provider webhook handling for Pass autopay: activation,
+   * renewal/charge, failure retry+grace, cancel, revoke. Activation and
+   * charges ONLY happen here from verified webhook facts.
+   */
+  async handleAutopayWebhook(input: {
+    eventKind: string;
+    autopayId?: string;
+    providerSubscriptionId?: string;
+    providerPaymentId?: string;
+    amountPaise?: number;
+    currency?: string;
+    failureReason?: string;
+    eventId?: string;
+    actorId?: string;
+    now?: Date;
+    env?: NodeJS.ProcessEnv;
+  }): Promise<RidePassWebhookPassResult> {
+    const now = normalizeNow(input?.now);
+    const env = input?.env ?? process.env;
+    const autopay = await this.findAutopayForWebhook({
+      autopayId: input?.autopayId,
+      providerSubscriptionId: input?.providerSubscriptionId,
+    });
+    if (!autopay) {
+      return { status: 'deferred', reason: 'AUTOPAY_NOT_FOUND' };
+    }
+    const autopayId = String(autopay.autopayId);
+    const companyId = String(autopay.companyId);
+    const customerId = String(autopay.customerId);
+    const common = { companyId };
+    const kind = clean(input?.eventKind).toLowerCase();
+    const status = clean(autopay.status).toLowerCase();
+    const eventId = clean(input?.eventId);
+    const actor = clean(input?.actorId) || 'payment_webhook';
+
+    if (kind === 'autopay_authorized') {
+      if (status === 'active') {
+        return {
+          ...common,
+          status: 'replayed',
+          reason: 'AUTOPAY_ALREADY_ACTIVE',
+          result: { autopayId, status: 'active', replayed: true },
+        };
+      }
+      if (['cancelled', 'revoked', 'failed', 'cancel_at_period_end'].includes(status)) {
+        return {
+          ...common,
+          status: 'ignored',
+          reason: 'AUTOPAY_NOT_ACTIVE',
+          result: { autopayId, status },
+        };
+      }
+      const updated = await findOneAndUpdateLean(
+        this.autopays!,
+        { autopayId, version: Number(autopay.version ?? 0) },
+        {
+          $set: {
+            status: 'active',
+            isLive: true,
+            authorizedAt: now,
+            updatedAt: now,
+          },
+          $inc: { version: 1 },
+        },
+        { new: true },
+      );
+      if (!updated) return { ...common, status: 'deferred', reason: 'AUTOPAY_CHANGED' };
+      await this.writeAudit({
+        companyId,
+        actorId: actor,
+        action: 'rides.pass.autopay_activated',
+        entity: 'rides.customerPassAutopay',
+        entityId: autopayId,
+        before: { status },
+        after: { status: 'active', providerSubscriptionId: autopay.providerSubscriptionId, eventId: eventId || null },
+      });
+      return {
+        ...common,
+        status: 'processed',
+        result: { autopayId, status: 'active', active: true },
+      };
+    }
+
+    if (kind === 'autopay_charged') {
+      if (status === 'pending_authorization') {
+        return { ...common, status: 'deferred', reason: 'AUTOPAY_NOT_AUTHORIZED' };
+      }
+      if (['cancelled', 'revoked', 'failed', 'cancel_at_period_end'].includes(status)) {
+        return {
+          ...common,
+          status: 'ignored',
+          reason: 'AUTOPAY_CANCELLED',
+          result: { autopayId, status },
+        };
+      }
+      const currency = clean(input?.currency || 'INR').toUpperCase();
+      if (currency !== 'INR') {
+        throw new UnprocessableEntityException({
+          code: 'RIDE_PAYMENT_AMOUNT_MISMATCH',
+          reasonCode: 'AUTOPAY_CURRENCY_MISMATCH',
+          message: 'Autopay charge currency must be INR',
+          autopayId,
+          currency,
+        });
+      }
+      const expectedAmount = Math.max(0, Math.trunc(Number(autopay.amountPaise) || 0));
+      const receivedAmount = Number(input?.amountPaise);
+      if (!Number.isSafeInteger(receivedAmount) || receivedAmount <= 0) {
+        throw new UnprocessableEntityException({
+          code: 'RIDE_PAYMENT_AMOUNT_MISMATCH',
+          reasonCode: 'AUTOPAY_AMOUNT_REQUIRED',
+          message: 'Autopay charge webhook requires a positive integer paise amount',
+          autopayId,
+        });
+      }
+      if (!Number.isSafeInteger(expectedAmount) || receivedAmount !== expectedAmount) {
+        throw new UnprocessableEntityException({
+          code: 'RIDE_PAYMENT_AMOUNT_MISMATCH',
+          reasonCode: 'AUTOPAY_AMOUNT_MISMATCH',
+          message: `Autopay charge ${receivedAmount} does not match the locked pass price ${expectedAmount}`,
+          autopayId,
+          expectedAmountPaise: expectedAmount,
+          receivedAmountPaise: receivedAmount,
+        });
+      }
+      const providerPaymentId =
+        clean(input?.providerPaymentId) ||
+        clean(input?.eventId) ||
+        `autopay_${autopayId}_${now.getTime()}`;
+      const charges = Array.isArray(autopay.charges) ? autopay.charges.map((c: any) => ({ ...c })) : [];
+      const replay = charges.find(
+        (charge: any) =>
+          (clean(charge.providerPaymentId) && clean(charge.providerPaymentId) === providerPaymentId) ||
+          (eventId && clean(charge.eventId) === eventId),
+      );
+      if (replay) {
+        return {
+          ...common,
+          status: 'replayed',
+          reason: 'AUTOPAY_CHARGE_REPLAYED',
+          result: {
+            autopayId,
+            passId: clean(replay.passId) || undefined,
+            receiptId: clean(replay.receiptId) || undefined,
+            replayed: true,
+          },
+        };
+      }
+      const planSnapshot = normalizeRidePassPlanSnapshot(autopay.planSnapshot, env);
+      const planId = clean(autopay.planId) || planSnapshot.planId;
+      const trialRow = await this.findTrialByCustomer(companyId, customerId);
+      const trialActive = Boolean(trialRow && clean(trialRow.status).toLowerCase() === 'active');
+      let passRow: any;
+      let nextPeriodStart: Date;
+      let nextPeriodEnd: Date;
+      let renewal = false;
+      let passId: string;
+
+      // Resolve the current pass WITHOUT prematurely expiring an active trial.
+      if (trialActive && trialRow?.passId) {
+        passRow = await findOneLean(this.passes, {
+          companyId,
+          customerId,
+          passId: clean(trialRow.passId),
+        });
+      } else {
+        passRow = await findOneLean(this.passes, { companyId, customerId, isActive: true });
+      }
+      const passStillActive =
+        passRow &&
+        resolveRidePassPublicStatus(passRow, now).active === true &&
+        !(trialActive && passRow.passId === trialRow?.passId);
+      if (passRow && passStillActive) {
+        passId = String(passRow.passId);
+        const baseEnd = asValidDate(passRow.periodEnd) ?? now;
+        nextPeriodStart = baseEnd.getTime() > now.getTime() ? baseEnd : now;
+        nextPeriodEnd = addRidePassOneMonthIst(nextPeriodStart);
+        renewal = true;
+      } else if (trialActive && passRow) {
+        passId = String(passRow.passId);
+        const trialEnd = asValidDate(passRow.periodEnd) ?? now;
+        nextPeriodStart = trialEnd.getTime() > now.getTime() ? trialEnd : now;
+        nextPeriodEnd = addRidePassOneMonthIst(nextPeriodStart);
+        renewal = false;
+      } else {
+        passId = this.newPassId(now);
+        nextPeriodStart = now;
+        nextPeriodEnd = addRidePassOneMonthIst(now);
+        renewal = false;
+      }
+      const receipt = buildRidePassReceipt({
+        companyId,
+        customerId,
+        planId,
+        amountPaise: receivedAmount,
+        periodStart: nextPeriodStart,
+        periodEnd: nextPeriodEnd,
+        status: 'paid',
+        paymentReference: providerPaymentId,
+        provider: clean(autopay.provider) || 'rides-payment-gateway',
+        live: autopay.live === true,
+        devMode: autopay.devMode !== false,
+        disclosure: clean(planSnapshot.disclosure) || undefined,
+        now,
+      }) as unknown as Record<string, any>;
+      const existingReceipts = Array.isArray(passRow?.receipts)
+        ? passRow.receipts.map((r: any) => ({ ...r }))
+        : [];
+      if (!existingReceipts.some((r: any) => clean(r.receiptId) === clean(receipt.receiptId))) {
+        existingReceipts.push(receipt);
+      }
+      const paidOrder: Record<string, any> = {
+        ...(passRow?.order && typeof passRow.order === 'object' ? passRow.order : {}),
+        passId,
+        paymentId: providerPaymentId,
+        providerPaymentId,
+        kind: 'autopay',
+        planId,
+        planSnapshot: { ...planSnapshot },
+        provider: clean(autopay.provider) || 'rides-payment-gateway',
+        providerOrderId: clean(autopay.providerSubscriptionId),
+        amountPaise: receivedAmount,
+        currency: 'INR',
+        status: 'paid',
+        live: autopay.live === true,
+        devMode: autopay.devMode !== false,
+        disclosure: clean(planSnapshot.disclosure) || receipt.disclosure,
+        periodStart: nextPeriodStart.toISOString(),
+        periodEnd: nextPeriodEnd.toISOString(),
+        renewal,
+        autoRenew: true,
+        createdAt: passRow?.order?.createdAt ?? now.toISOString(),
+        paidAt: now.toISOString(),
+        receiptId: receipt.receiptId,
+      };
+      if (passRow) {
+        const updatedPass = await findOneAndUpdateLean(
+          this.passes,
+          { passId, version: Number(passRow.version ?? 0) },
+          {
+            $set: {
+              status: 'active',
+              isActive: true,
+              autoRenew: true,
+              planId,
+              planSnapshot: { ...planSnapshot },
+              pricePaise: receivedAmount,
+              periodEnd: nextPeriodEnd,
+              order: paidOrder,
+              providerPaymentId,
+              paymentReference: providerPaymentId,
+              paidAt: now,
+              receipts: existingReceipts,
+              updatedAt: now,
+            },
+            $unset: { graceUntil: '', failureReason: '', failedAt: '' },
+            $inc: { version: 1 },
+          },
+          { new: true },
+        );
+        if (!updatedPass) return { ...common, status: 'deferred', reason: 'AUTOPAY_CHANGED' };
+      } else {
+        await createDoc(this.passes, {
+          passId,
+          companyId,
+          customerId,
+          planId,
+          planSnapshot: { ...planSnapshot },
+          pricePaise: receivedAmount,
+          currency: 'INR',
+          status: 'active',
+          autoRenew: true,
+          periodStart: nextPeriodStart,
+          periodEnd: nextPeriodEnd,
+          isActive: true,
+          order: paidOrder,
+          providerPaymentId,
+          paymentReference: providerPaymentId,
+          paidAt: now,
+          receipts: existingReceipts,
+          createdBy: 'autopay',
+          version: 0,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+      const nextChargeCount = charges.length + 1;
+      const charge = {
+        chargeId: `rpc_${autopayId.slice(-8)}_${nextChargeCount}`,
+        providerPaymentId,
+        paymentId: providerPaymentId,
+        passId,
+        amountPaise: receivedAmount,
+        receiptId: receipt.receiptId,
+        periodStart: nextPeriodStart.toISOString(),
+        periodEnd: nextPeriodEnd.toISOString(),
+        chargedAt: now.toISOString(),
+        renewal,
+        eventId: eventId || null,
+      };
+      charges.push(charge);
+      const updatedAutopay = await findOneAndUpdateLean(
+        this.autopays!,
+        { autopayId, version: Number(autopay.version ?? 0) },
+        {
+          $set: {
+            status: 'active',
+            isLive: true,
+            cancelAtPeriodEnd: false,
+            lastChargeAt: now,
+            lastPaymentId: providerPaymentId,
+            lastChargeAmountPaise: receivedAmount,
+            consecutiveFailures: 0,
+            nextChargeAt: nextPeriodEnd,
+            charges,
+            updatedAt: now,
+          },
+          $unset: {
+            lastFailureReason: '',
+            lastFailureAt: '',
+            nextRetryAt: '',
+            graceUntil: '',
+            failedAt: '',
+          },
+          $inc: { version: 1 },
+        },
+        { new: true },
+      );
+      if (!updatedAutopay) return { ...common, status: 'deferred', reason: 'AUTOPAY_CHANGED' };
+      if (trialActive && trialRow) {
+        await findOneAndUpdateLean(
+          this.trials!,
+          { trialId: String(trialRow.trialId), version: Number(trialRow.version ?? 0) },
+          {
+            $set: {
+              status: 'converted',
+              convertedAt: now,
+              convertedPassId: passId,
+              updatedAt: now,
+            },
+            $inc: { version: 1 },
+          },
+          { new: true },
+        );
+        await this.writeAudit({
+          companyId,
+          actorId: actor,
+          action: 'rides.pass.trial_converted',
+          entity: 'rides.customerPassTrial',
+          entityId: String(trialRow.trialId),
+          before: { status: 'active' },
+          after: { status: 'converted', passId, convertedPassId: passId, source: 'autopay_charge' },
+        });
+      }
+      await this.writeAudit({
+        companyId,
+        actorId: actor,
+        action: 'rides.pass.autopay_charged',
+        entity: 'rides.customerPassAutopay',
+        entityId: autopayId,
+        after: {
+          autopayId,
+          passId,
+          receiptId: receipt.receiptId,
+          amountPaise: receivedAmount,
+          periodStart: nextPeriodStart.toISOString(),
+          periodEnd: nextPeriodEnd.toISOString(),
+          renewal,
+          providerPaymentId,
+          eventId: eventId || null,
+        },
+      });
+      const periodKey = nextPeriodStart.toISOString().slice(0, 7);
+      await dispatchNotificationBestEffort(this.notifications, {
+        companyId,
+        audience: 'customer',
+        principalId: customerId,
+        event: 'pass.autopay_success',
+        data: {
+          passId,
+          planId,
+          periodKey,
+          amountPaise: receivedAmount,
+          renewal,
+        },
+        dedupeKey: `pass:${passId}:autopay:${periodKey}`,
+        now,
+        env,
+      });
+      return {
+        ...common,
+        status: 'processed',
+        result: {
+          autopayId,
+          passId,
+          receiptId: receipt.receiptId,
+          amountPaise: receivedAmount,
+          periodStart: nextPeriodStart.toISOString(),
+          periodEnd: nextPeriodEnd.toISOString(),
+          renewal,
+        },
+      };
+    }
+
+    if (kind === 'autopay_failed' || kind === 'failed') {
+      if (['cancelled', 'revoked', 'cancel_at_period_end'].includes(status)) {
+        return {
+          ...common,
+          status: 'ignored',
+          reason: 'AUTOPAY_NOT_ACTIVE',
+          result: { autopayId, status },
+        };
+      }
+      if (status === 'pending_authorization') {
+        return {
+          ...common,
+          status: 'ignored',
+          reason: 'AUTOPAY_NOT_AUTHORIZED',
+          result: { autopayId, status },
+        };
+      }
+      const cfg = resolveRidePassAutopayConfig(env);
+      const reason = clean(input?.failureReason).slice(0, 300) || 'AUTOPAY_CHARGE_FAILED';
+      const attempts = Math.max(0, Math.trunc(Number(autopay.consecutiveFailures) || 0)) + 1;
+      const exhausted = attempts >= cfg.maxRetries;
+      const activePass = await findOneLean(this.passes, {
+        companyId,
+        customerId,
+        isActive: true,
+      });
+      const passStatus = clean(activePass?.status).toLowerCase();
+      let graceUntil: Date | undefined;
+      if (activePass && (passStatus === 'active' || passStatus === 'cancelled_at_period_end')) {
+        if (passStatus === 'active') {
+          graceUntil = computeRidePassAutopayGraceUntil(activePass.periodEnd, now, cfg.graceDays);
+          await findOneAndUpdateLean(
+            this.passes,
+            { passId: String(activePass.passId), version: Number(activePass.version ?? 0) },
+            {
+              $set: {
+                ...(graceUntil ? { graceUntil } : {}),
+                ...(exhausted ? { autoRenew: false } : {}),
+                updatedAt: now,
+              },
+              $inc: { version: 1 },
+            },
+            { new: true },
+          );
+        }
+      }
+      const nextRetryAt = exhausted
+        ? undefined
+        : computeRidePassAutopayRetryAt(now, attempts, cfg.retryBaseHours);
+      const updated = await findOneAndUpdateLean(
+        this.autopays!,
+        { autopayId, version: Number(autopay.version ?? 0) },
+        {
+          $set: {
+            ...(exhausted
+              ? { status: 'failed', isLive: false, failedAt: now }
+              : { status: 'active', isLive: true }),
+            consecutiveFailures: attempts,
+            lastFailureReason: reason,
+            lastFailureAt: now,
+            ...(graceUntil ? { graceUntil } : {}),
+            ...(nextRetryAt ? { nextRetryAt } : {}),
+            updatedAt: now,
+          },
+          ...(exhausted ? { $unset: { nextRetryAt: '' } } : {}),
+          $inc: { version: 1 },
+        },
+        { new: true },
+      );
+      if (!updated) return { ...common, status: 'deferred', reason: 'AUTOPAY_CHANGED' };
+      await this.writeAudit({
+        companyId,
+        actorId: actor,
+        action: 'rides.pass.autopay_charge_failed',
+        entity: 'rides.customerPassAutopay',
+        entityId: autopayId,
+        after: {
+          autopayId,
+          status: exhausted ? 'failed' : 'active',
+          attempts,
+          retryLimit: cfg.maxRetries,
+          failureReason: reason,
+          graceUntil: graceUntil ? graceUntil.toISOString() : null,
+          nextRetryAt: nextRetryAt ? nextRetryAt.toISOString() : null,
+          eventId: eventId || null,
+        },
+      });
+      const failedPassId = String(activePass?.passId ?? (autopay as any).passId ?? '').trim();
+      if (failedPassId) {
+        const periodKey = now.toISOString().slice(0, 7);
+        await dispatchNotificationBestEffort(this.notifications, {
+          companyId,
+          audience: 'customer',
+          principalId: customerId,
+          event: 'pass.autopay_failed',
+          data: {
+            passId: failedPassId,
+            periodKey,
+            attempts,
+            reason,
+          },
+          dedupeKey: `pass:${failedPassId}:autopay_failed:${periodKey}`,
+          now,
+          env,
+        });
+      }
+      return {
+        ...common,
+        status: 'processed',
+        result: {
+          autopayId,
+          status: exhausted ? 'failed' : 'active',
+          attempts,
+          retryLimit: cfg.maxRetries,
+          ...(graceUntil ? { graceUntil: graceUntil.toISOString() } : {}),
+          ...(nextRetryAt ? { nextRetryAt: nextRetryAt.toISOString() } : {}),
+        },
+      };
+    }
+
+    if (kind === 'autopay_cancelled' || kind === 'autopay_revoked') {
+      const revoked = kind === 'autopay_revoked';
+      const targetStatus = revoked ? 'revoked' : 'cancelled';
+      if (status === targetStatus) {
+        return {
+          ...common,
+          status: 'replayed',
+          reason: revoked ? 'AUTOPAY_ALREADY_REVOKED' : 'AUTOPAY_ALREADY_CANCELLED',
+          result: { autopayId, status: targetStatus, replayed: true },
+        };
+      }
+      const updated = await findOneAndUpdateLean(
+        this.autopays!,
+        { autopayId, version: Number(autopay.version ?? 0) },
+        {
+          $set: {
+            status: targetStatus,
+            cancelAtPeriodEnd: true,
+            isLive: false,
+            ...(revoked ? { revokedAt: now } : { cancelledAt: now }),
+            updatedAt: now,
+          },
+          $unset: { nextRetryAt: '', nextChargeAt: '' },
+          $inc: { version: 1 },
+        },
+        { new: true },
+      );
+      if (!updated) return { ...common, status: 'deferred', reason: 'AUTOPAY_CHANGED' };
+      const activePass = await findOneLean(this.passes, { companyId, customerId, isActive: true });
+      if (activePass && clean(activePass.status).toLowerCase() === 'active') {
+        await findOneAndUpdateLean(
+          this.passes,
+          { passId: String(activePass.passId), version: Number(activePass.version ?? 0) },
+          {
+            $set: {
+              status: 'cancelled_at_period_end',
+              autoRenew: false,
+              cancelledAt: now,
+              updatedAt: now,
+            },
+            $inc: { version: 1 },
+          },
+          { new: true },
+        );
+      }
+      await this.writeAudit({
+        companyId,
+        actorId: actor,
+        action: revoked ? 'rides.pass.autopay_revoked' : 'rides.pass.autopay_cancelled',
+        entity: 'rides.customerPassAutopay',
+        entityId: autopayId,
+        before: { status },
+        after: {
+          status: targetStatus,
+          cancelAtPeriodEnd: true,
+          isLive: false,
+          eventId: eventId || null,
+        },
+      });
+      return {
+        ...common,
+        status: 'processed',
+        result: { autopayId, status: targetStatus, cancelAtPeriodEnd: true },
+      };
+    }
+
+    return { ...common, status: 'ignored', reason: 'EVENT_TYPE_IGNORED', result: { autopayId } };
   }
 
   /**
@@ -302,6 +1627,14 @@ export class RidePassService {
     const env = options.env ?? process.env;
     this.assertPassFlags(env);
     const input = normalizeRidePassSubscribeInput(dto);
+    const planChoice = normalizeRidePassPlanChoice(dto);
+    if (planChoice.plan === 'trial') {
+      return this.subscribeTrial(
+        customer,
+        { autoConvert: planChoice.autoConvert, ...(input.paymentOrderId ? { paymentOrderId: input.paymentOrderId } : {}) },
+        { now, env },
+      );
+    }
     const plan = resolveRidePassPlanConfig(env);
     if (!Number.isSafeInteger(plan.pricePaise) || plan.pricePaise <= 0) {
       throw new BadRequestException({
@@ -433,7 +1766,7 @@ export class RidePassService {
       { sort: { createdAt: -1 }, limit: 1 },
     );
     const pending = pendingRows[0] ?? null;
-    if (pending) {
+    if (pending && !(pending.order && pending.order.kind === 'trial')) {
       const pendingOrder = pending.order && typeof pending.order === 'object' ? pending.order : null;
       const pendingEnd = asValidDate(pending.periodEnd);
       if (
@@ -564,7 +1897,7 @@ export class RidePassService {
     if (!active) {
       throw new UnprocessableEntityException({
         code: 'RIDE_PASS_NOT_ACTIVE',
-        message: 'No active WheelHouse Pass to cancel',
+        message: 'No active Kwiqdo Pass to cancel',
       });
     }
     if (
@@ -600,6 +1933,14 @@ export class RidePassService {
         message: 'Pass changed while cancelling; refresh and retry',
       });
     }
+    await this.stopLiveAutopay(
+      companyId,
+      customerId,
+      now,
+      env,
+      userId ?? customerId,
+      'rides.pass.autopay_cancelled',
+    );
     await this.writeAudit({
       companyId,
       actorId: userId ?? customerId,
@@ -860,6 +2201,14 @@ export class RidePassService {
       }
       return { ...common, status: 'deferred', reason: 'PASS_CHANGED' };
     }
+    await this.syncTrialOnPassActivation({
+      companyId,
+      customerId,
+      passId,
+      order,
+      isRenewal,
+      now,
+    });
     await this.writeAudit({
       companyId,
       actorId: clean(input?.actorId) || 'payment_webhook',
@@ -887,6 +2236,22 @@ export class RidePassService {
         devMode: order.devMode === true,
         eventId: clean(input?.eventId) || null,
       },
+    });
+    await dispatchNotificationBestEffort(this.notifications, {
+      companyId,
+      audience: 'customer',
+      principalId: customerId,
+      event: 'pass.purchased',
+      data: {
+        passId,
+        planId,
+        periodStart: nextPeriodStart.toISOString(),
+        periodEnd: nextPeriodEnd.toISOString(),
+        renewal: isRenewal,
+      },
+      dedupeKey: `pass:${passId}:purchased`,
+      now,
+      env,
     });
     return {
       ...common,
@@ -1084,6 +2449,23 @@ export class RidePassService {
     );
     if (!updated) {
       return { ...common, status: 'deferred', reason: 'PASS_CHANGED' };
+    }
+    if (this.trials) {
+      const trialRow = await this.findTrialByPassId(companyId, passId);
+      if (
+        trialRow &&
+        ['active', 'pending_payment', 'converted'].includes(clean(trialRow.status).toLowerCase())
+      ) {
+        await findOneAndUpdateLean(
+          this.trials,
+          { trialId: String(trialRow.trialId), version: Number(trialRow.version ?? 0) },
+          {
+            $set: { status: 'refunded', refundedAt: now, updatedAt: now },
+            $inc: { version: 1 },
+          },
+          { new: true },
+        );
+      }
     }
     await this.writeAudit({
       companyId,

@@ -19,6 +19,6 @@ import { MalwareScannerService } from './malware-scanner.service';
   ],
   controllers: [UploadsController, UploadSessionsController, MediaController],
   providers: [UploadsService, UploadSessionsService, StorageProvider, MalwareScannerService],
-  exports: [UploadsService, UploadSessionsService, StorageProvider],
+  exports: [UploadsService, UploadSessionsService, StorageProvider, MalwareScannerService],
 })
 export class UploadsModule {}

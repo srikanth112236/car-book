@@ -120,9 +120,19 @@ describe('local rides rate card rules (Phase 1.2)', () => {
     expect(pickActiveRateCard(cards, { zoneId: 'zone_a', cityTier: 'tier_1', vehicleClass: 'CAB_SUV', at })).toBeNull();
   });
 
-  it('locks Tier 1/2/3 presets for all 5 classes and builds deterministic seed records', () => {
+  it('locks Tier 1/2/3 presets for all 9 classes and builds deterministic seed records', () => {
     expect(RIDE_RATE_CARD_PRESET_TIERS).toEqual(['tier_1', 'tier_2', 'tier_3']);
-    expect(RIDE_RATE_CARD_PRESET_CLASSES).toEqual(['BIKE', 'AUTO', 'CAB_MINI', 'CAB_PRIME', 'CAB_SUV']);
+    expect(RIDE_RATE_CARD_PRESET_CLASSES).toEqual([
+      'SCOOTY',
+      'BIKE_LITE',
+      'BIKE',
+      'E_AUTO',
+      'AUTO',
+      'CAB_ECONOMY',
+      'CAB_MINI',
+      'CAB_PRIME',
+      'CAB_SUV',
+    ]);
     for (const tier of RIDE_RATE_CARD_PRESET_TIERS) {
       for (const cls of RIDE_RATE_CARD_PRESET_CLASSES) {
         const preset = RIDE_RATE_CARD_TIER_PRESETS[tier][cls];
@@ -133,18 +143,18 @@ describe('local rides rate card rules (Phase 1.2)', () => {
       }
     }
     const all = buildRateCardSeedRecords({ companyId: 'comp_a', tier: 'all' });
-    expect(all).toHaveLength(15);
+    expect(all).toHaveLength(27);
     expect(all[0]).toMatchObject({
-      rateCardId: 'rc_tier_1_bike',
+      rateCardId: 'rc_tier_1_scooty',
       version: 1,
       companyId: 'comp_a',
       currency: 'INR',
       cityTier: 'tier_1',
-      vehicleClass: 'BIKE',
+      vehicleClass: 'SCOOTY',
       active: true,
     });
     const tier3 = buildRateCardSeedRecords({ companyId: 'comp_a', tier: 'tier_3' });
-    expect(tier3).toHaveLength(5);
+    expect(tier3).toHaveLength(9);
     expect(tier3.every((record) => record.cityTier === 'tier_3')).toBe(true);
     expect(() => buildRateCardSeedRecords({ companyId: '' })).toThrow();
   });

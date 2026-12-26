@@ -116,6 +116,25 @@ export function RidesZonesPage() {
     setNotice(null);
   };
 
+  const onToggleActive = async (zone: RideZoneView) => {
+    setSubmitting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await ridesConfigApi.updateZone(
+        zone.zoneId,
+        { active: !zone.active },
+        newRidesConfigIdempotencyKey(),
+      );
+      setNotice(`${zone.name} is now ${!zone.active ? 'active' : 'inactive'}.`);
+      await load();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const toggleClass = (klass: string) => {
     setForm((current) => ({
       ...current,
@@ -269,9 +288,20 @@ export function RidesZonesPage() {
                     <td className="py-2 pr-3">{String((zone.launchConfig as any)?.launchMode ?? 'unset')}</td>
                     <td className="py-2 pr-3"><Badge tone={zone.active ? 'ok' : 'neutral'}>{zone.active ? 'active' : 'inactive'}</Badge></td>
                     <td className="py-2 text-right">
-                      <Button size="sm" variant="secondary" onClick={() => onEdit(zone)} data-testid={`rides-zone-edit-${zone.zoneId}`}>
-                        Edit
-                      </Button>
+                      <div className="flex justify-end gap-1.5">
+                        <Button
+                          size="sm"
+                          variant={zone.active ? 'secondary' : 'primary'}
+                          disabled={submitting}
+                          onClick={() => void onToggleActive(zone)}
+                          data-testid={`rides-zone-toggle-${zone.zoneId}`}
+                        >
+                          {zone.active ? 'Deactivate' : 'Activate'}
+                        </Button>
+                        <Button size="sm" variant="secondary" onClick={() => onEdit(zone)} data-testid={`rides-zone-edit-${zone.zoneId}`}>
+                          Edit
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 ))}

@@ -35,7 +35,7 @@ import { CustomerPass, type CustomerPassDocument } from './schemas/customer-pass
 import { CustomerPassUsage, type CustomerPassUsageDocument } from './schemas/customer-pass-usage.schema';
 
 /**
- * WheelHouse Pass entitlement + usage-counter service (Phase 6.1).
+ * Kwiqdo Pass entitlement + usage-counter service (Phase 6.1).
  *
  * - Usage counters are stored per `(companyId, customerId, istMonthKey)` in
  *   `customer_pass_usages`; counters reset at each IST calendar month boundary.
@@ -163,7 +163,13 @@ export class RidePassEntitlementService {
     const active = await findOneLean(this.passes, { companyId, customerId, isActive: true });
     if (!active) return;
     const end = asValidDate(active.periodEnd);
-    if (end && end.getTime() <= now.getTime()) {
+    const graceMatches =
+      String(active.status ?? '').trim().toLowerCase() === 'active'
+        ? asValidDate(active.graceUntil)
+        : null;
+    const effectiveEnd =
+      graceMatches && (!end || graceMatches.getTime() > end.getTime()) ? graceMatches : end;
+    if (effectiveEnd && effectiveEnd.getTime() <= now.getTime()) {
       await findOneAndUpdateLean(
         this.passes,
         { passId: String(active.passId), isActive: true },
@@ -180,7 +186,7 @@ export class RidePassEntitlementService {
         entity: 'rides.customerPass',
         entityId: String(active.passId),
         before: { status: String(active.status ?? ''), isActive: true },
-        after: { status: 'expired', isActive: false, periodEnd: end.toISOString() },
+        after: { status: 'expired', isActive: false, periodEnd: effectiveEnd.toISOString() },
       });
     }
   }

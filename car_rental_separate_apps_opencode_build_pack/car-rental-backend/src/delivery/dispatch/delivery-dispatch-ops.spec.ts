@@ -558,6 +558,11 @@ function makeOpsHarness(
   const ridersModel = new FakeModel(data.riders ?? seed.riders);
   const availModel = new FakeModel(data.availabilities ?? seed.availabilities);
   const zonesModel = new FakeModel(data.zones ?? []);
+  const realtime = {
+    publishToJob: jest.fn(async () => ({})),
+    publishToRider: jest.fn(async () => ({})),
+    publishToZone: jest.fn(async () => ({})),
+  };
   const eventsModel = new FakeModel([]);
   const stopsModel = new FakeModel([]);
   const parcelsModel = new FakeModel([]);
@@ -594,6 +599,7 @@ function makeOpsHarness(
     audit as any,
     notifications as any,
     zonesModel as any,
+    realtime as any,
   );
   const accept = new DispatchAcceptService(
     offersModel as any,
@@ -612,6 +618,7 @@ function makeOpsHarness(
     stateService,
     lockService,
     matching,
+    realtime,
     jobsModel,
     assignmentsModel,
     offersModel,
@@ -698,6 +705,26 @@ describe('delivery dispatch ops manual reassign (Chunk 3.7)', () => {
     });
     expect(newDoc.leaseToken).toMatch(/^lease_/);
     expect(newDoc.leaseToken).not.toBe('lease_old_token');
+    // Tracking snapshot on the job carries the new rider live (masked phone only).
+    expect(h.jobsModel.docs[0].assignment.rider).toMatchObject({
+      name: 'rider_new',
+      vehicleClass: '2W',
+      phoneMasked: '98******10',
+    });
+    expect(JSON.stringify(h.jobsModel.docs[0].assignment.rider)).not.toContain('9876543210');
+    expect(h.realtime.publishToJob).toHaveBeenCalledWith(
+      'job_1',
+      'tracking:updated',
+      expect.objectContaining({
+        jobId: 'job_1',
+        status: 'rider_assigned',
+        rider: expect.objectContaining({ name: 'rider_new', vehicleClass: '2W' }),
+        tracking: expect.objectContaining({
+          status: 'rider_assigned',
+          rider: expect.objectContaining({ phoneMasked: '98******10' }),
+        }),
+      }),
+    );
 
     // Old rider availability released to IDLE; target becomes BUSY.
     const oldAvail = h.availModel.docs.find((a: any) => a.riderId === 'rider_old');

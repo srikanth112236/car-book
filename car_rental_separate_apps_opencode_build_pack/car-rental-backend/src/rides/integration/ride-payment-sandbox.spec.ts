@@ -145,7 +145,7 @@ function createQrFetch(calls: Array<{ url: string; init: any }>): FetchImpl {
     }
     const body = JSON.parse(init?.body ?? '{}');
     const amount = (Number(body.amountPaise) / 100).toFixed(2);
-    const upiUri = `upi://pay?pa=wheelhouse@upi&pn=WheelHouse&am=${amount}&cu=INR&tr=${body.rideId}`;
+    const upiUri = `upi://pay?pa=wheelhouse@upi&pn=Kwiqdo&am=${amount}&cu=INR&tr=${body.rideId}`;
     return {
       ok: true,
       status: 200,

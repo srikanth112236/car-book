@@ -20,9 +20,29 @@ import { RideSettlementBankCreditSchema } from '../finance/schemas/ride-settleme
 import { RideManualPayoutBatchSchema } from '../finance/schemas/ride-manual-payout-batch.schema';
 import { CustomerPassSchema } from '../pass/schemas/customer-pass.schema';
 import { CustomerPassUsageSchema } from '../pass/schemas/customer-pass-usage.schema';
+import { CustomerPassTrialSchema } from '../pass/schemas/customer-pass-trial.schema';
+import { CustomerPassAutopaySchema } from '../pass/schemas/customer-pass-autopay.schema';
 import { RidePenaltySchema } from '../penalties/schemas/ride-penalty.schema';
 import { buildRideCollectionSpecs } from '../schemas/rides-index-manifest';
 import { RideZoneSchema } from './schemas/ride-zone.schema';
+import { RidePayoutRequestSchema } from '../finance/schemas/rider-payout-request.schema';
+import { RidePayoutScheduleSchema } from '../finance/schemas/rider-payout-schedule.schema';
+import { RideCompanyRevenueEntrySchema } from '../finance/schemas/ride-company-revenue-entry.schema';
+import { NotificationDeliverySchema } from '../../push/schemas/notification-delivery.schema';
+import { RiderAdvanceSchema } from '../advances/schemas/rider-advance.schema';
+import { RideSupportTicketSchema } from '../support/schemas/ride-support-ticket.schema';
+import { LoyaltyProfileSchema } from '../loyalty/schemas/loyalty-profile.schema';
+import { EngagementPushLogSchema } from '../engagement/schemas/engagement-push-log.schema';
+import { EngagementMuteRuleSchema } from '../engagement/schemas/engagement-mute-rule.schema';
+import { EngagementTemplateConfigSchema } from '../engagement/schemas/engagement-template-config.schema';
+import { InAppNotificationSchema } from '../engagement/schemas/in-app-notification.schema';
+import { RideRecurringScheduleSchema } from '../engagement/schemas/ride-recurring-schedule.schema';
+import { SmsFallbackLogSchema } from '../engagement/schemas/sms-fallback-log.schema';
+import { ReferralCodeSchema } from '../referrals/schemas/referral-code.schema';
+import { ReferralEventSchema } from '../referrals/schemas/referral-event.schema';
+import { RideSplitPlanSchema } from '../split/schemas/ride-split-plan.schema';
+import { RideSplitInviteSchema } from '../split/schemas/ride-split-invite.schema';
+import { CombinedBookingSchema } from '../combined/schemas/combined-booking.schema';
 
 function actualIndexes(schema: any) {
   return (schema.indexes() as Array<[Record<string, any>, Record<string, any>]>).map(([key, options]) => ({
@@ -122,6 +142,30 @@ describe('rides mongoose schema index sync with manifest (Phase 1.1)', () => {
     assertSchemaMatchesManifest(RiderLinkedAccountSchema, 'rider_linked_accounts');
   });
 
+  it('RidePayoutRequest schema uses collection rider_payout_requests with manifest indexes (P1.1)', () => {
+    assertSchemaMatchesManifest(RidePayoutRequestSchema, 'rider_payout_requests');
+  });
+
+  it('RidePayoutSchedule schema uses collection rider_payout_schedules with manifest indexes (P1.1)', () => {
+    assertSchemaMatchesManifest(RidePayoutScheduleSchema, 'rider_payout_schedules');
+  });
+
+  it('RideCompanyRevenueEntry schema uses collection ride_company_revenue_entries with manifest indexes', () => {
+    assertSchemaMatchesManifest(RideCompanyRevenueEntrySchema, 'ride_company_revenue_entries');
+  });
+
+  it('NotificationDelivery schema uses collection notification_deliveries with manifest indexes', () => {
+    assertSchemaMatchesManifest(NotificationDeliverySchema, 'notification_deliveries');
+  });
+
+  it('ReferralCode schema uses collection referral_codes with manifest indexes (P1.2)', () => {
+    assertSchemaMatchesManifest(ReferralCodeSchema, 'referral_codes');
+  });
+
+  it('ReferralEvent schema uses collection referral_events with manifest indexes (P1.2)', () => {
+    assertSchemaMatchesManifest(ReferralEventSchema, 'referral_events');
+  });
+
   it('RideSettlementTransfer schema uses collection settlement_transfers with manifest indexes (Phase 5.3)', () => {
     assertSchemaMatchesManifest(RideSettlementTransferSchema, 'settlement_transfers');
   });
@@ -151,5 +195,61 @@ describe('rides mongoose schema index sync with manifest (Phase 1.1)', () => {
 
   it('CustomerPassUsage schema uses collection customer_pass_usages with manifest indexes (Phase 6.1)', () => {
     assertSchemaMatchesManifest(CustomerPassUsageSchema, 'customer_pass_usages');
+  });
+
+  it('CustomerPassTrial schema uses collection customer_pass_trials with manifest indexes (P1.5)', () => {
+    assertSchemaMatchesManifest(CustomerPassTrialSchema, 'customer_pass_trials');
+  });
+
+  it('CustomerPassAutopay schema uses collection customer_pass_autopays with manifest indexes (P1.5)', () => {
+    assertSchemaMatchesManifest(CustomerPassAutopaySchema, 'customer_pass_autopays');
+  });
+
+  it('RideSplitPlan schema uses collection ride_split_plans with manifest indexes (P2.1)', () => {
+    assertSchemaMatchesManifest(RideSplitPlanSchema, 'ride_split_plans');
+  });
+
+  it('RideSplitInvite schema uses collection ride_split_invites with manifest indexes (P2.1)', () => {
+    assertSchemaMatchesManifest(RideSplitInviteSchema, 'ride_split_invites');
+  });
+
+  it('CombinedBooking schema uses collection combined_bookings with manifest indexes (P2.2)', () => {
+    assertSchemaMatchesManifest(CombinedBookingSchema, 'combined_bookings');
+  });
+
+  it('RiderAdvance schema uses collection rider_advances with manifest indexes (P2.3)', () => {
+    assertSchemaMatchesManifest(RiderAdvanceSchema, 'rider_advances');
+  });
+
+  it('RideSupportTicket schema uses collection ride_support_tickets with manifest indexes (P2.4)', () => {
+    assertSchemaMatchesManifest(RideSupportTicketSchema, 'ride_support_tickets');
+  });
+
+  it('LoyaltyProfile schema uses collection loyalty_profiles with manifest indexes (P2.5)', () => {
+    assertSchemaMatchesManifest(LoyaltyProfileSchema, 'loyalty_profiles');
+  });
+
+  it('EngagementPushLog schema uses collection engagement_push_logs with manifest indexes (Phase 1)', () => {
+    assertSchemaMatchesManifest(EngagementPushLogSchema, 'engagement_push_logs');
+  });
+
+  it('EngagementMuteRule schema uses collection engagement_mute_rules with manifest indexes (Phase 1)', () => {
+    assertSchemaMatchesManifest(EngagementMuteRuleSchema, 'engagement_mute_rules');
+  });
+
+  it('EngagementTemplateConfig schema uses collection engagement_template_configs with manifest indexes (Phase 1)', () => {
+    assertSchemaMatchesManifest(EngagementTemplateConfigSchema, 'engagement_template_configs');
+  });
+
+  it('InAppNotification schema uses collection in_app_notifications with manifest indexes (Phase 1)', () => {
+    assertSchemaMatchesManifest(InAppNotificationSchema, 'in_app_notifications');
+  });
+
+  it('RideRecurringSchedule schema uses collection ride_recurring_schedules with manifest indexes (Phase 1)', () => {
+    assertSchemaMatchesManifest(RideRecurringScheduleSchema, 'ride_recurring_schedules');
+  });
+
+  it('SmsFallbackLog schema uses collection sms_fallback_logs with manifest indexes (Phase 1)', () => {
+    assertSchemaMatchesManifest(SmsFallbackLogSchema, 'sms_fallback_logs');
   });
 });

@@ -5,7 +5,9 @@ import { AuditLogService } from '../../common/audit/audit-log.service';
 import { RidePaymentIntentService } from '../finance/ride-payment-intent.service';
 import { RidePaymentService } from '../finance/ride-payment.service';
 import { RideSettlementTransferService } from '../finance/ride-settlement-transfer.service';
+import { RidePayoutRequestService } from '../finance/ride-payout-request.service';
 import { RidePassService } from '../pass/ride-pass.service';
+import { RideSplitFareService } from '../split/ride-split-fare.service';
 import {
   createDoc,
   findOneAndUpdateLean,
@@ -123,6 +125,8 @@ export class RidePaymentWebhookService {
     @Optional() private readonly options: RideWebhookServiceOptions = {},
     @Optional() private readonly settlement?: RideSettlementTransferService,
     @Optional() private readonly passes?: RidePassService,
+    @Optional() private readonly payouts?: RidePayoutRequestService,
+    @Optional() private readonly splitFare?: RideSplitFareService,
   ) {}
 
   private env(inputEnv?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -200,6 +204,10 @@ export class RidePaymentWebhookService {
         passId: normalized.passId || undefined,
         customerId: normalized.customerId || undefined,
         planId: normalized.planId || undefined,
+        autopayId: normalized.autopayId || undefined,
+        providerSubscriptionId: normalized.providerSubscriptionId || undefined,
+        splitId: normalized.splitId || undefined,
+        splitInviteId: normalized.splitInviteId || undefined,
         providerOrderId: normalized.providerOrderId || undefined,
         paymentId: normalized.paymentId || undefined,
         providerPaymentId: normalized.providerPaymentId || undefined,
@@ -396,7 +404,158 @@ export class RidePaymentWebhookService {
     if (row.eventKind === 'ignored') {
       return { status: 'ignored', reason: 'EVENT_TYPE_IGNORED' };
     }
+    // P1.5: Kwiqdo Pass autopay mandate/subscription webhooks route to the
+    // pass service (event kind autopay_* or payment.failed carrying autopay ids).
+    const autopayEventKind = String(row.eventKind ?? '').trim().toLowerCase();
+    const rowAutopayId = String(row.autopayId ?? '').trim();
+    const rowProviderSubscriptionId = String(row.providerSubscriptionId ?? '').trim();
+    if (
+      autopayEventKind.startsWith('autopay_') ||
+      rowAutopayId ||
+      (autopayEventKind === 'failed' && rowProviderSubscriptionId)
+    ) {
+      if (!this.passes) {
+        return { status: 'deferred', reason: 'AUTOPAY_SERVICE_UNAVAILABLE' };
+      }
+      const outcome = await this.passes.handleAutopayWebhook({
+        eventKind: autopayEventKind,
+        ...(rowAutopayId ? { autopayId: rowAutopayId } : {}),
+        ...(rowProviderSubscriptionId ? { providerSubscriptionId: rowProviderSubscriptionId } : {}),
+        ...(String(row.providerPaymentId ?? '').trim()
+          ? { providerPaymentId: String(row.providerPaymentId).trim() }
+          : {}),
+        ...(row.amountPaise !== undefined && row.amountPaise !== null
+          ? { amountPaise: Number(row.amountPaise) }
+          : {}),
+        ...(String(row.currency ?? '').trim() ? { currency: String(row.currency).trim() } : {}),
+        ...(String(row.failureReason ?? '').trim()
+          ? { failureReason: String(row.failureReason).trim() }
+          : {}),
+        eventId: String(row.eventId ?? ''),
+        now,
+        env,
+      });
+      if (outcome.status === 'deferred') {
+        return {
+          ...(outcome.companyId ? { companyId: outcome.companyId } : {}),
+          status: 'deferred',
+          reason: outcome.reason || 'AUTOPAY_NOT_FOUND',
+        };
+      }
+      if (outcome.status === 'ignored') {
+        return {
+          ...(outcome.companyId ? { companyId: outcome.companyId } : {}),
+          status: 'ignored',
+          ...(outcome.reason ? { reason: outcome.reason } : {}),
+          result: outcome.result ?? {},
+        };
+      }
+      return {
+        ...(outcome.companyId ? { companyId: outcome.companyId } : {}),
+        status: 'processed',
+        ...(outcome.reason ? { reason: outcome.reason } : {}),
+        result: {
+          ...(outcome.result ?? {}),
+          replayed: outcome.status === 'replayed' || Boolean(outcome.result?.replayed),
+        },
+      };
+    }
+    // P2.1: split-fare share payment webhooks route to the split fare service
+    // (notes carry splitId + optional inviteId/paymentId).
+    const rowSplitId = String(row.splitId ?? '').trim();
+    if (rowSplitId) {
+      if (!this.splitFare) {
+        return { status: 'deferred', reason: 'SPLIT_SERVICE_UNAVAILABLE' };
+      }
+      const splitOutcome = await this.splitFare.handleSplitWebhook({
+        eventKind: String(row.eventKind ?? ''),
+        splitId: rowSplitId,
+        ...(String(row.splitInviteId ?? '').trim()
+          ? { splitInviteId: String(row.splitInviteId).trim() }
+          : {}),
+        ...(String(row.rideId ?? '').trim() ? { rideId: String(row.rideId).trim() } : {}),
+        ...(String(row.paymentId ?? '').trim() ? { paymentId: String(row.paymentId).trim() } : {}),
+        ...(String(row.providerOrderId ?? '').trim()
+          ? { providerOrderId: String(row.providerOrderId).trim() }
+          : {}),
+        ...(String(row.providerPaymentId ?? '').trim()
+          ? { providerPaymentId: String(row.providerPaymentId).trim() }
+          : {}),
+        ...(row.amountPaise !== undefined && row.amountPaise !== null
+          ? { amountPaise: Number(row.amountPaise) }
+          : {}),
+        ...(String(row.currency ?? '').trim() ? { currency: String(row.currency).trim() } : {}),
+        ...(String(row.failureReason ?? '').trim()
+          ? { failureReason: String(row.failureReason).trim() }
+          : {}),
+        ...(String(row.refundId ?? '').trim() ? { refundId: String(row.refundId).trim() } : {}),
+        eventId: String(row.eventId ?? ''),
+        now,
+        env,
+        actorId: 'payment_webhook',
+      });
+      if (splitOutcome.status === 'deferred') {
+        return {
+          ...(splitOutcome.companyId ? { companyId: splitOutcome.companyId } : {}),
+          ...(splitOutcome.rideId ? { rideId: splitOutcome.rideId } : {}),
+          status: 'deferred',
+          reason: splitOutcome.reason || 'SPLIT_NOT_FOUND',
+        };
+      }
+      if (splitOutcome.status === 'ignored') {
+        return {
+          ...(splitOutcome.companyId ? { companyId: splitOutcome.companyId } : {}),
+          ...(splitOutcome.rideId ? { rideId: splitOutcome.rideId } : {}),
+          status: 'ignored',
+          ...(splitOutcome.reason ? { reason: splitOutcome.reason } : {}),
+          result: splitOutcome.result ?? {},
+        };
+      }
+      return {
+        ...(splitOutcome.companyId ? { companyId: splitOutcome.companyId } : {}),
+        ...(splitOutcome.rideId ? { rideId: splitOutcome.rideId } : {}),
+        status: 'processed',
+        ...(splitOutcome.reason ? { reason: splitOutcome.reason } : {}),
+        result: {
+          ...(splitOutcome.result ?? {}),
+          replayed: splitOutcome.status === 'replayed' || Boolean(splitOutcome.result?.replayed),
+        },
+      };
+    }
     if (isRideWebhookTransferEventKind(row.eventKind)) {
+      // P1.1 rider instant payouts use transferId = payoutId; try them first.
+      if (this.payouts) {
+        const payoutOutcome = await this.payouts.applyPayoutWebhook({
+          ...(String(row.companyId ?? '').trim() ? { companyId: String(row.companyId).trim() } : {}),
+          ...(String(row.transferId ?? '').trim() ? { transferId: String(row.transferId).trim() } : {}),
+          ...(String(row.providerReference ?? '').trim()
+            ? { providerReference: String(row.providerReference).trim() }
+            : {}),
+          eventId: String(row.eventId ?? ''),
+          eventKind: String(row.eventKind),
+          ...(String(row.providerPaymentStatus ?? '').trim()
+            ? { providerStatus: String(row.providerPaymentStatus).trim() }
+            : {}),
+          ...(row.amountPaise !== undefined && row.amountPaise !== null
+            ? { amountPaise: Number(row.amountPaise) }
+            : {}),
+          ...(row.failureReason ? { failureReason: String(row.failureReason) } : {}),
+          actorId: 'payout_webhook',
+          now,
+          env,
+        });
+        if (payoutOutcome.status !== 'not_found') {
+          return {
+            status: payoutOutcome.status === 'processed' ? 'processed' : payoutOutcome.status === 'replayed' ? 'processed' : 'ignored',
+            ...(payoutOutcome.reason ? { reason: payoutOutcome.reason } : {}),
+            result: {
+              payoutStatus: payoutOutcome.payout?.status ?? null,
+              payoutId: payoutOutcome.payout?.payoutId ?? null,
+              replayed: payoutOutcome.status === 'replayed',
+            },
+          };
+        }
+      }
       if (!this.settlement) {
         throw new Error('RideSettlementTransferService is not available');
       }
@@ -451,7 +610,7 @@ export class RidePaymentWebhookService {
         },
       };
     }
-    // Phase 6.1: WheelHouse Pass purchase/renewal/refund webhooks route to the
+    // Phase 6.1: Kwiqdo Pass purchase/renewal/refund webhooks route to the
     // pass service (notes carry passId/customerId/planId). Only verified
     // webhook payment facts may activate/renew/refund a pass.
     const passIdRaw = String(row.passId ?? '').trim();
@@ -633,6 +792,23 @@ export class RidePaymentWebhookService {
       }
       if (result?.status === 'ignored') {
         return { ...base, status: 'ignored', reason: result.reason || 'REFUND_IGNORED' };
+      }
+      if (this.splitFare) {
+        try {
+          await this.splitFare.applyRideRefundForRide({
+            companyId: target.companyId,
+            rideId: target.rideId,
+            ...(row.amountPaise !== undefined && row.amountPaise !== null
+              ? { refundPaise: Number(row.amountPaise) }
+              : {}),
+            refundId: String(row.refundId || row.eventId),
+            now,
+            env,
+            actorId: 'payment_webhook',
+          });
+        } catch {
+          /* split refund allocation is best-effort; ride refund already recorded */
+        }
       }
       return { ...base, status: 'processed', result: { recorded: true } };
     }

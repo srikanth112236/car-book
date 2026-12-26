@@ -94,7 +94,17 @@ describe('ride eligibility rules (Phase 2.1)', () => {
     expect(Object.values(result.checks).every((check) => check.passed)).toBe(true);
     expect(isDispatchEligible(result)).toBe(true);
     expect(rideEligibilityGate.evaluate(candidate(), context(), { now: NOW }).eligible).toBe(true);
-    expect(RIDE_CLASS_MIN_SEATS).toEqual({ BIKE: 1, AUTO: 3, CAB_MINI: 4, CAB_PRIME: 4, CAB_SUV: 6 });
+    expect(RIDE_CLASS_MIN_SEATS).toEqual({
+      SCOOTY: 1,
+      BIKE_LITE: 1,
+      BIKE: 1,
+      E_AUTO: 3,
+      AUTO: 3,
+      CAB_ECONOMY: 4,
+      CAB_MINI: 4,
+      CAB_PRIME: 4,
+      CAB_SUV: 6,
+    });
     expect(RIDE_DEFAULT_WAVE_LIMITS[2]).toEqual({ maxDistanceKm: 5, maxEtaMin: 20 });
   });
 

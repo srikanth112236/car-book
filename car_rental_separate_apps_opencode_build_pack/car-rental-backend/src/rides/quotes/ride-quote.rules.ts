@@ -9,11 +9,16 @@ import {
 
 const PIN_RE = /^[1-9][0-9]{5}$/;
 
+export const MAX_RIDE_STOPS = 3;
+export const MAX_PLANNED_STOP_WAIT_MINUTES = 120;
+export const DEFAULT_EXTRA_STOP_FEE_PAISE = 2000;
+
 export interface RideQuotePoint {
   lat: number;
   lng: number;
   pincode?: string;
   addressLabel?: string;
+  plannedWaitMinutes?: number;
 }
 
 export interface RideQuoteTokenPayload {
@@ -85,7 +90,27 @@ export function normalizeRideQuotePoint(raw: unknown, label: string): RideQuoteP
     if (addressLabel.length > 200) throw new BadRequestException(`${label}.addressLabel must be 200 characters or fewer`);
     out.addressLabel = addressLabel;
   }
+  if (source.plannedWaitMinutes !== undefined && source.plannedWaitMinutes !== null && String(source.plannedWaitMinutes).trim() !== '') {
+    const wait = Number(source.plannedWaitMinutes);
+    if (!Number.isFinite(wait) || wait < 0 || wait > MAX_PLANNED_STOP_WAIT_MINUTES) {
+      throw new BadRequestException(
+        `${label}.plannedWaitMinutes must be between 0 and ${MAX_PLANNED_STOP_WAIT_MINUTES}`,
+      );
+    }
+    out.plannedWaitMinutes = Math.round(wait);
+  }
   return out;
+}
+
+export function normalizeRideQuoteStops(raw: unknown): RideQuotePoint[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    throw new BadRequestException('stops must be an array');
+  }
+  if (raw.length > MAX_RIDE_STOPS) {
+    throw new BadRequestException(`Maximum ${MAX_RIDE_STOPS} intermediate stops are allowed`);
+  }
+  return raw.map((item, idx) => normalizeRideQuotePoint(item, `stops[${idx}]`));
 }
 
 export function normalizeRideQuotePaymentMode(raw: unknown): string | undefined {

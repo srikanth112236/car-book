@@ -94,6 +94,16 @@ const RidesPassConfigPage = lazy(() =>
     default: m.RidesPassConfigPage,
   })),
 );
+const RidesSupportPage = lazy(() =>
+  import('@/features/rides-admin/pages/RidesSupportPage').then((m) => ({
+    default: m.RidesSupportPage,
+  })),
+);
+const RidesEngagementPage = lazy(() =>
+  import('@/features/rides-admin/pages/RidesEngagementPage').then((m) => ({
+    default: m.RidesEngagementPage,
+  })),
+);
 const DeliveryObservabilityPage = lazy(() =>
   import('@/features/delivery-admin/pages/DeliveryObservabilityPage').then((m) => ({
     default: m.DeliveryObservabilityPage,
@@ -125,6 +135,21 @@ const DiscountsPage = lazy(() => import('@/features/finance/pages/DiscountsPage'
 const OffersPage = lazy(() => import('@/features/finance/pages/OffersPage').then((m) => ({ default: m.OffersPage })));
 const RewardsPage = lazy(() => import('@/features/rewards/pages/RewardsPage').then((m) => ({ default: m.RewardsPage })));
 const ReferralsPage = lazy(() => import('@/features/rewards/pages/ReferralsPage').then((m) => ({ default: m.ReferralsPage })));
+const RewardProgramsAdminPage = lazy(() =>
+  import('@/features/reward-programs/pages/RewardProgramsAdminPage').then((m) => ({
+    default: m.RewardProgramsAdminPage,
+  })),
+);
+const RewardProgramEditorPage = lazy(() =>
+  import('@/features/reward-programs/pages/RewardProgramEditorPage').then((m) => ({
+    default: m.RewardProgramEditorPage,
+  })),
+);
+const RewardGrantsBudgetPage = lazy(() =>
+  import('@/features/reward-programs/pages/RewardGrantsBudgetPage').then((m) => ({
+    default: m.RewardGrantsBudgetPage,
+  })),
+);
 const ReportsHubPage = lazy(() => import('@/features/reports/pages/ReportsHubPage').then((m) => ({ default: m.ReportsHubPage })));
 const ReportDetailPage = lazy(() => import('@/features/reports/pages/ReportDetailPage').then((m) => ({ default: m.ReportDetailPage })));
 const ConsolidatedDashboardPage = lazy(() => import('@/features/reports/pages/ConsolidatedDashboardPage').then((m) => ({ default: m.ConsolidatedDashboardPage })));
@@ -146,6 +171,8 @@ const TenantAuditLogsPage = lazy(() => import('@/features/settings/pages/TenantA
 const PilotUatPage = lazy(() => import('@/features/pilot-uat/pages/PilotUatPage').then((m) => ({ default: m.PilotUatPage })));
 import { PortalGuard } from '@/features/customer-portal/components/PortalGuard';
 const PortalLoginPage = lazy(() => import('@/features/customer-portal/pages/PortalLoginPage').then((m) => ({ default: m.PortalLoginPage })));
+const PortalRegisterPage = lazy(() => import('@/features/customer-portal/pages/CustomerRegisterPage').then((m) => ({ default: m.CustomerRegisterPage })));
+const PortalDeliveriesPage = lazy(() => import('@/features/customer-portal/pages/PortalDeliveriesPage').then((m) => ({ default: m.PortalDeliveriesPage })));
 const PortalDashboardPage = lazy(() => import('@/features/customer-portal/pages/PortalDashboardPage').then((m) => ({ default: m.PortalDashboardPage })));
 const PortalBookingsPage = lazy(() => import('@/features/customer-portal/pages/PortalBookingsPage').then((m) => ({ default: m.PortalBookingsPage })));
 const PortalMarketplacePage = lazy(() => import('@/features/customer-portal/pages/PortalMarketplacePage').then((m) => ({ default: m.PortalMarketplacePage })));
@@ -164,6 +191,7 @@ const PortalInvoicesPage = lazy(() => import('@/features/customer-portal/pages/P
 const PortalPaymentsPage = lazy(() => import('@/features/customer-portal/pages/PortalMoneyPages').then((m) => ({ default: m.PortalPaymentsPage })));
 const PortalReferralsPage = lazy(() => import('@/features/customer-portal/pages/PortalRewardsPages').then((m) => ({ default: m.PortalReferralsPage })));
 const PortalRewardsPage = lazy(() => import('@/features/customer-portal/pages/PortalRewardsPages').then((m) => ({ default: m.PortalRewardsPage })));
+const PortalSavingsPage = lazy(() => import('@/features/customer-portal/pages/PortalSavingsPage').then((m) => ({ default: m.PortalSavingsPage })));
 const PortalOffersPage = lazy(() => import('@/features/customer-portal/pages/PortalMorePages').then((m) => ({ default: m.PortalOffersPage })));
 const PortalProfilePage = lazy(() => import('@/features/customer-portal/pages/PortalMorePages').then((m) => ({ default: m.PortalProfilePage })));
 const PortalReviewsPage = lazy(() => import('@/features/customer-portal/pages/PortalMorePages').then((m) => ({ default: m.PortalReviewsPage })));
@@ -201,6 +229,9 @@ const RiderHomePage = lazy(() =>
 );
 const RiderEarningsPage = lazy(() =>
   import('@/features/rider/pages/RiderEarningsPage').then((m) => ({ default: m.RiderEarningsPage })),
+);
+const RiderMilestonesPage = lazy(() =>
+  import('@/features/rider/pages/RiderMilestonesPage').then((m) => ({ default: m.RiderMilestonesPage })),
 );
 const RiderPlanPage = lazy(() =>
   import('@/features/rider/pages/RiderPlanPage').then((m) => ({ default: m.RiderPlanPage })),
@@ -328,6 +359,11 @@ const SuperadminTenantsPage = lazy(() =>
 const SuperadminPlansPage = lazy(() =>
   import(/* webpackChunkName: "superadmin-pages" */ '@/features/superadmin/SuperadminPlansPage').then((m) => ({
     default: m.SuperadminPlansPage,
+  })),
+);
+const SuperadminRewardProgramsPage = lazy(() =>
+  import(/* webpackChunkName: "superadmin-pages" */ '@/features/superadmin/SuperadminRewardProgramsPage').then((m) => ({
+    default: m.SuperadminRewardProgramsPage,
   })),
 );
 const SuperadminCostGovernancePage = lazy(() =>
@@ -617,9 +653,11 @@ export const router = createBrowserRouter(
     ),
     children: [
       { index: true, element: <Chunk><RiderHomePage /></Chunk> },
+      { path: 'login', element: <Navigate to="/rider/ride" replace /> },
       { path: 'jobs', element: <Chunk><RiderJobFlowPage /></Chunk> },
       { path: 'ride', element: <Chunk><RiderRideModePage /></Chunk> },
       { path: 'earnings', element: <Chunk><RiderEarningsPage /></Chunk> },
+      { path: 'milestones', element: <Chunk><RiderMilestonesPage /></Chunk> },
       { path: 'plan', element: <Chunk><RiderPlanPage /></Chunk> },
       { path: 'subscription', element: <Chunk><RiderPlanPage /></Chunk> },
       { path: 'shift', element: <Chunk><RiderShiftPage /></Chunk> },
@@ -656,6 +694,7 @@ export const router = createBrowserRouter(
       { path: 'system-health', element: <SuperadminSystemHealthPage />, handle: { crumb: 'System Health' } },
       { path: 'team', element: <SuperadminTeamPage />, handle: { crumb: 'Team Roster' } },
       { path: 'commissions', element: <SuperadminPartnerCommissionsPage />, handle: { crumb: 'Partner Commissions Hub' } },
+      { path: 'reward-programs', element: <SuperadminRewardProgramsPage />, handle: { crumb: 'Reward Programs' } },
       { path: 'support-tickets', element: <SuperadminSupportTicketsPage />, handle: { crumb: 'Support Desk Tickets' } },
       { path: 'knowledge-base', element: <SuperadminKnowledgeBasePage />, handle: { crumb: 'Support Knowledge Base' } },
       { path: 'catalogue', element: <CataloguePage />, handle: { crumb: 'Unified Catalogue' } },
@@ -1104,6 +1143,24 @@ export const router = createBrowserRouter(
         handle: { crumb: 'Rides pass config' },
       },
       {
+        path: 'rides/support',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.ridesSupport}>
+            <RidesSupportPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Rides support queue' },
+      },
+      {
+        path: 'rides/engagement',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.ridesEngagement}>
+            <RidesEngagementPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Engagement pushes' },
+      },
+      {
         path: 'delivery/observability',
         element: (
           <RequirePermission permission={ROUTE_PERMISSIONS.deliveryObservability}>
@@ -1138,6 +1195,33 @@ export const router = createBrowserRouter(
           </RequirePermission>
         ),
         handle: { crumb: 'Rider payouts' },
+      },
+      {
+        path: 'reward-programs',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.rewardPrograms}>
+            <RewardProgramsAdminPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Reward programs' },
+      },
+      {
+        path: 'reward-programs/grants',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.rewardProgramGrants}>
+            <RewardGrantsBudgetPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Reward grants & budget' },
+      },
+      {
+        path: 'reward-programs/:programId',
+        element: (
+          <RequirePermission permission={ROUTE_PERMISSIONS.rewardPrograms}>
+            <RewardProgramEditorPage />
+          </RequirePermission>
+        ),
+        handle: { crumb: 'Reward program editor' },
       },
       {
         path: 'ai-optimizer',
@@ -2017,6 +2101,8 @@ export const router = createBrowserRouter(
     children: [
       { index: true, element: <CustomerHomePage /> },
       { path: 'login', element: <PortalLoginPage /> },
+      { path: 'register', element: <PortalRegisterPage /> },
+      { path: 'deliveries', element: <PortalGuard><PortalDeliveriesPage /></PortalGuard> },
       { path: 'rides', element: <PortalGuard><CustomerRideBookPage /></PortalGuard> },
       { path: 'rides/:rideId', element: <PortalGuard><CustomerRideDetailPage /></PortalGuard> },
       { path: 'quote', element: <PortalQuotePage /> },
@@ -2036,6 +2122,7 @@ export const router = createBrowserRouter(
       { path: 'payments', element: <PortalGuard><PortalPaymentsPage /></PortalGuard> },
       { path: 'invoices', element: <PortalGuard><PortalInvoicesPage /></PortalGuard> },
       { path: 'rewards', element: <PortalGuard><PortalRewardsPage /></PortalGuard> },
+      { path: 'savings', element: <PortalGuard><PortalSavingsPage /></PortalGuard> },
       { path: 'referrals', element: <PortalGuard><PortalReferralsPage /></PortalGuard> },
       { path: 'offers', element: <PortalGuard><PortalOffersPage /></PortalGuard> },
       { path: 'reviews', element: <PortalGuard><PortalReviewsPage /></PortalGuard> },

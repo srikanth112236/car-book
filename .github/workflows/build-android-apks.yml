@@ -1,0 +1,196 @@
+name: Build Android APKs & AABs (Kwiqdo + Pilot)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Which app to build'
+        required: true
+        default: 'both'
+        type: choice
+        options: [both, customer, captain]
+      format:
+        description: 'Artifact format (apk = release APK, debug = hot-reload dev-client APK, aab = Play Store)'
+        required: true
+        default: 'apk'
+        type: choice
+        options: [apk, debug, aab]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.app }} (${{ inputs.format }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: customer
+            dir: car_rental_separate_apps_opencode_build_pack/car-rental-mobile
+            secret_gs: GOOGLE_SERVICES_JSON_CUSTOMER_B64
+            secret_ks: ANDROID_KEYSTORE_CUSTOMER_B64
+            secret_pw: ANDROID_KEYSTORE_CUSTOMER_PASSWORD
+            alias: kwiqdo-customer
+            artifact: kwiqdo-customer
+          - app: captain
+            dir: car_rental_separate_apps_opencode_build_pack/car-rental-captain
+            secret_gs: GOOGLE_SERVICES_JSON_CAPTAIN_B64
+            secret_ks: ANDROID_KEYSTORE_CAPTAIN_B64
+            secret_pw: ANDROID_KEYSTORE_CAPTAIN_PASSWORD
+            alias: kwiqdo-pilot
+            artifact: kwiqdo-pilot
+    steps:
+      - name: Check target filter
+        id: filter
+        run: |
+          if [ "${{ inputs.target }}" = "both" ] || [ "${{ inputs.target }}" = "${{ matrix.app }}" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Free runner disk space
+        if: steps.filter.outputs.run == 'true'
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/system-images /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/share/powershell /usr/share/swift || true
+          docker image prune -af >/dev/null 2>&1 || true
+          df -h /
+
+      - name: Checkout
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: ${{ matrix.dir }}/package-lock.json
+
+      - name: Setup Java 17
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Accept Android SDK licenses
+        if: steps.filter.outputs.run == 'true'
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || yes | /usr/local/lib/android/sdk/cmdline-tools/*/bin/sdkmanager --licenses >/dev/null 2>&1 || true
+
+      - name: Setup Gradle cache
+        if: steps.filter.outputs.run == 'true'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        if: steps.filter.outputs.run == 'true'
+        working-directory: ${{ matrix.dir }}
+        run: npm ci
+
+      - name: Restore google-services.json
+        if: steps.filter.outputs.run == 'true'
+        working-directory: ${{ matrix.dir }}
+        env:
+          GS_B64: ${{ secrets[matrix.secret_gs] }}
+        run: |
+          if [ -z "$GS_B64" ]; then
+            echo "::error::Missing GitHub Secret ${{ matrix.secret_gs }}. Upload base64 of google-services.json."
+            exit 1
+          fi
+          echo "$GS_B64" | base64 -d > google-services.json
+
+      - name: Prebuild Android project
+        if: steps.filter.outputs.run == 'true'
+        working-directory: ${{ matrix.dir }}
+        env:
+          EXPO_PUBLIC_API_URL: https://kwiqdo-api.vedasynk.com/api/v1
+          EXPO_PUBLIC_SOCKET_URL: https://kwiqdo-ws.vedasynk.com
+          EXPO_PUBLIC_COMPANY_ID: comp_demo_seed01
+          EXPO_PUBLIC_MAPS_PROVIDER: ${{ secrets.EXPO_PUBLIC_MAPS_PROVIDER || (inputs.format == 'debug' && 'geoapify' || 'google') }}
+          EXPO_PUBLIC_GEOAPIFY_KEY: ${{ secrets.EXPO_PUBLIC_GEOAPIFY_KEY }}
+          EXPO_PUBLIC_GOOGLE_MAPS_KEY: ${{ secrets.EXPO_PUBLIC_GOOGLE_MAPS_KEY }}
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY || secrets.EXPO_PUBLIC_GOOGLE_MAPS_KEY }}
+          SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+        run: |
+          if [ -z "$GOOGLE_MAPS_API_KEY" ]; then
+            echo "::warning::GOOGLE_MAPS_API_KEY is not set; AndroidManifest.xml will omit com.google.android.geo.API_KEY."
+          fi
+          npx expo prebuild --platform android --no-install --non-interactive
+
+      - name: Configure release signing (optional secret)
+        if: steps.filter.outputs.run == 'true'
+        working-directory: ${{ matrix.dir }}/android
+        env:
+          KS_B64: ${{ secrets[matrix.secret_ks] }}
+          KS_PW: ${{ secrets[matrix.secret_pw] }}
+          KS_ALIAS: ${{ matrix.alias }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PW" ]; then
+            echo "$KS_B64" | base64 -d > app/release.jks
+            cat >> gradle.properties <<EOF
+          KWIQDO_RELEASE_STORE_FILE=release.jks
+          KWIQDO_RELEASE_STORE_PASSWORD=${KS_PW}
+          KWIQDO_RELEASE_KEY_ALIAS=${KS_ALIAS}
+          KWIQDO_RELEASE_KEY_PASSWORD=${KS_PW}
+          EOF
+            echo "Release keystore configured"
+          else
+            echo "No release keystore secret set; Gradle will use default signingConfig."
+          fi
+
+      - name: Patch expo-modules-autolinking watchedDirectories JSON parse (Expo 58 + Gradle 9)
+        if: steps.filter.outputs.run == 'true'
+        working-directory: ${{ matrix.dir }}
+        run: |
+          node <<'EOF'
+          const fs = require('fs');
+          const p = 'node_modules/expo-modules-autolinking/build/commands/mirrorKotlinInlineModulesCommand.js';
+          if (fs.existsSync(p)) {
+            let s = fs.readFileSync(p, 'utf8');
+            const target = 'const watchedDirectories = JSON.parse(watchedDirectoriesSerialized);';
+            const rep = 'const watchedDirectories = (() => { try { return JSON.parse(watchedDirectoriesSerialized); } catch { return []; } })();';
+            if (s.includes(target)) {
+              fs.writeFileSync(p, s.replace(target, rep), 'utf8');
+              console.log('Patched', p);
+            }
+          }
+          EOF
+
+      - name: Build Android ${{ inputs.format }}
+        if: steps.filter.outputs.run == 'true'
+        working-directory: ${{ matrix.dir }}/android
+        env:
+          EXPO_PUBLIC_API_URL: https://kwiqdo-api.vedasynk.com/api/v1
+          EXPO_PUBLIC_SOCKET_URL: https://kwiqdo-ws.vedasynk.com
+          EXPO_PUBLIC_COMPANY_ID: comp_demo_seed01
+          EXPO_PUBLIC_MAPS_PROVIDER: ${{ secrets.EXPO_PUBLIC_MAPS_PROVIDER || (inputs.format == 'debug' && 'geoapify' || 'google') }}
+          EXPO_PUBLIC_GEOAPIFY_KEY: ${{ secrets.EXPO_PUBLIC_GEOAPIFY_KEY }}
+          EXPO_PUBLIC_GOOGLE_MAPS_KEY: ${{ secrets.EXPO_PUBLIC_GOOGLE_MAPS_KEY }}
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY || secrets.EXPO_PUBLIC_GOOGLE_MAPS_KEY }}
+          SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4096m
+        run: |
+          chmod +x gradlew
+          if [ "${{ inputs.format }}" = "aab" ]; then
+            ./gradlew bundleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon
+          elif [ "${{ inputs.format }}" = "debug" ]; then
+            ./gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a --no-daemon
+          else
+            ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon
+          fi
+
+      - name: Upload artifact
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}-${{ inputs.format }}
+          path: |
+            ${{ matrix.dir }}/android/app/build/outputs/apk/release/*.apk
+            ${{ matrix.dir }}/android/app/build/outputs/apk/debug/*.apk
+            ${{ matrix.dir }}/android/app/build/outputs/bundle/release/*.aab
+          retention-days: 14

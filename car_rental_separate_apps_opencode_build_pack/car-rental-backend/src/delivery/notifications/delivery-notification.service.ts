@@ -30,6 +30,7 @@ import {
   type DeliveryNotificationChannel,
   type ResolvedDeliveryNotificationRoute,
 } from './delivery-notification-matrix';
+import { isHardBlockedSmsTemplate } from '../../rides/engagement/engagement-push.rules';
 
 export interface DeliveryNotificationRecipient {
   audience: DeliveryNotificationAudience;
@@ -665,8 +666,6 @@ export class DeliveryNotificationService {
               eventSeq,
               read: false,
               deliveredAt: now,
-              createdAt: now,
-              updatedAt: now,
             },
           },
           { upsert: true, new: true },
@@ -680,7 +679,13 @@ export class DeliveryNotificationService {
       : normalizedInput.includeOptionalChannels
         ? route.optionalChannels
         : [];
-    const channels = [...new Set([...route.channels, ...optional])];
+    // Promo/milestone/discount/engagement templates are hard-blocked from
+    // SMS/WhatsApp even if a legacy route/caller opts into fallback channels.
+    const smsHardBlocked = isHardBlockedSmsTemplate(event);
+    const channels = [...new Set([...route.channels, ...optional])].filter(
+      (channel) =>
+        !((channel === 'sms' || channel === 'whatsapp') && smsHardBlocked),
+    );
     const results: DeliveryNotificationChannelResult[] = [];
 
     let devices: RiderPushDevice[] = [];
@@ -862,18 +867,27 @@ export class DeliveryNotificationService {
       .skip((page - 1) * limit)
       .limit(limit)
       .lean();
-    return (rows ?? []).map((row) => ({
-      notificationId: String(row.notificationId ?? ''),
-      type: String(row.type ?? row.event ?? 'delivery'),
-      title: String(row.title ?? 'Notification'),
-      ...(row.body ? { body: String(row.body) } : {}),
-      createdAt:
-        row.createdAt instanceof Date
-          ? row.createdAt.toISOString()
-          : new Date(String(row.createdAt ?? Date.now())).toISOString(),
-      ...(row.eventSeq !== undefined && row.eventSeq !== null ? { eventSeq: Number(row.eventSeq) } : {}),
-      read: Boolean(row.read),
-    }));
+    return (rows ?? []).map((row) => {
+      const created = row.createdAt;
+      let createdAtIso = '';
+      if (created instanceof Date && Number.isFinite(created.getTime())) {
+        createdAtIso = created.toISOString();
+      } else if (typeof created === 'string' || typeof created === 'number') {
+        const parsed = new Date(created);
+        createdAtIso = Number.isFinite(parsed.getTime()) ? parsed.toISOString() : new Date().toISOString();
+      } else {
+        createdAtIso = new Date().toISOString();
+      }
+      return {
+        notificationId: String(row.notificationId ?? ''),
+        type: String(row.type ?? row.event ?? 'delivery'),
+        title: String(row.title ?? 'Notification'),
+        ...(row.body ? { body: String(row.body) } : {}),
+        createdAt: createdAtIso,
+        ...(row.eventSeq !== undefined && row.eventSeq !== null ? { eventSeq: Number(row.eventSeq) } : {}),
+        read: Boolean(row.read),
+      };
+    });
   }
 
   async markRiderNotificationRead(
@@ -889,7 +903,7 @@ export class DeliveryNotificationService {
     const now = new Date();
     const updated: any = await this.riderNotifications.findOneAndUpdate(
       { companyId, riderId, notificationId },
-      { $set: { read: true, readAt: now, updatedAt: now } },
+      { $set: { read: true, readAt: now } },
       { new: true },
     );
     if (!updated) {
@@ -912,7 +926,7 @@ export class DeliveryNotificationService {
     const now = new Date();
     const result: any = await this.riderNotifications.updateMany(
       { companyId, riderId, read: false },
-      { $set: { read: true, readAt: now, updatedAt: now } },
+      { $set: { read: true, readAt: now } },
     );
     const count = Number(result?.modifiedCount ?? 0);
     return {

@@ -8,7 +8,7 @@ import { MapTileConfig, MapTileProvider } from './provider.interfaces';
  * expected by the map client (Mapbox public token semantics).
  */
 
-export type LiveMapProviderName = 'osm' | 'mapbox';
+export type LiveMapProviderName = 'osm' | 'mapbox' | 'google';
 
 export interface MapConfigValidation {
   ok: boolean;
@@ -77,6 +77,20 @@ export function validateLiveMapConfig(
     }
     return { ok: true, missingEnv: [] };
   }
+  if (selected === 'google') {
+    const apiKey = clean(env?.DELIVERY_ROUTING_API_KEY || env?.GOOGLE_MAPS_API_KEY);
+    if (!apiKey) {
+      return {
+        ok: false,
+        missingEnv: ['DELIVERY_ROUTING_API_KEY'],
+        reason: 'MISSING_PROVIDER_CREDENTIALS',
+      };
+    }
+    if (isPlaceholder(apiKey)) {
+      return { ok: false, missingEnv: [], reason: 'MAP_PLACEHOLDER_CREDENTIALS' };
+    }
+    return { ok: true, missingEnv: [] };
+  }
   return { ok: false, missingEnv: [], reason: `UNSUPPORTED_PROVIDER:${selected || 'unset'}` };
 }
 
@@ -134,6 +148,32 @@ export class MapboxMapTileProvider implements MapTileProvider {
   }
 }
 
+export class GoogleMapEmbedProvider implements MapTileProvider {
+  readonly name = 'google';
+  readonly live: boolean;
+  readonly devMode = false;
+
+  constructor(private readonly env: NodeJS.ProcessEnv = process.env) {
+    this.live = validateLiveMapConfig('google', env).ok;
+  }
+
+  /**
+   * Google Maps is rendered client-side via the keyless Maps Embed iframe or
+   * the Google Maps JavaScript API when VITE_GOOGLE_MAPS_API_KEY is provided.
+   * The backend config carries attribution only; no tile URL is exposed.
+   */
+  config(): MapTileConfig {
+    if (!this.live) throw new Error('Google Maps provider is not configured');
+    return {
+      provider: this.name,
+      styleUrl: null,
+      attribution: 'Google Maps',
+      offlinePlaceholder: false,
+      devMode: false,
+    };
+  }
+}
+
 export function createLiveMapProvider(
   selectedProvider: string,
   env: NodeJS.ProcessEnv = process.env,
@@ -141,5 +181,6 @@ export function createLiveMapProvider(
   const selected = clean(selectedProvider || env?.DELIVERY_MAP_PROVIDER).toLowerCase();
   if (selected === 'osm') return new OsmMapTileProvider(env);
   if (selected === 'mapbox') return new MapboxMapTileProvider(env);
+  if (selected === 'google') return new GoogleMapEmbedProvider(env);
   throw new Error(`Unsupported live map provider: ${selected || 'unset'}`);
 }

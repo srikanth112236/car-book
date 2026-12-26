@@ -9,6 +9,11 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { AuditLogService } from '../../common/audit/audit-log.service';
+import { MilestoneOutboxService } from '../../delivery/rewards/milestone-outbox.service';
+import {
+  MILESTONE_OUTBOX_TYPES,
+  deterministicOutboxEventId,
+} from '../../delivery/rewards/milestone-engine.rules';
 import { Rider } from '../../delivery/riders/schemas/rider.schema';
 import type { RideRateRequestDto } from '../contracts/ride.dto';
 import type { RideSmoothDriverSignalRequestDto } from '../contracts/rider-ride.dto';
@@ -51,6 +56,7 @@ export class RideFeedbackService {
     @InjectModel(Ride.name) private readonly rides: Model<RideDocument>,
     @Optional() @InjectModel(Rider.name) private readonly riders?: Model<any>,
     @Optional() private readonly audit?: AuditLogService,
+    @Optional() private readonly milestoneOutbox?: MilestoneOutboxService,
   ) {}
 
   private async writeAudit(entry: any): Promise<void> {
@@ -166,6 +172,36 @@ export class RideFeedbackService {
         /* aggregate update never blocks a recorded customer rating */
       }
     }
+    if (riderId && this.milestoneOutbox) {
+      const completedAtRaw = ride.completedAt ? new Date(ride.completedAt) : null;
+      const completedAt =
+        completedAtRaw && Number.isFinite(completedAtRaw.getTime())
+          ? completedAtRaw.toISOString()
+          : undefined;
+      try {
+        await this.milestoneOutbox.appendEvent({
+          eventId: deterministicOutboxEventId({
+            type: MILESTONE_OUTBOX_TYPES.ratingSubmitted,
+            companyId,
+            subjectKey: rideId,
+          }),
+          companyId,
+          type: MILESTONE_OUTBOX_TYPES.ratingSubmitted,
+          payload: {
+            rideId,
+            riderId,
+            customerId,
+            service: 'ride',
+            rating: normalized.rating,
+            ratedAt: now.toISOString(),
+            ...(completedAt ? { completedAt } : {}),
+          },
+          now,
+        });
+      } catch {
+        /* rating is recorded; outbox append is retried by reconciler */
+      }
+    }
     await this.writeAudit({
       companyId,
       actorId: customerId,
@@ -186,6 +222,89 @@ export class RideFeedbackService {
       rideId,
       status: 'rated',
       message: 'Rating submitted',
+    };
+  }
+
+  async rateCustomer(
+    rider: RideRiderPrincipal,
+    rideIdInput: string,
+    dto: RideRateRequestDto | Record<string, any>,
+    options: RideFeedbackOptions = {},
+  ): Promise<Record<string, any>> {
+    const { companyId, riderId } = this.riderScope(rider);
+    const rideId = clean(rideIdInput, 'rideId', 120);
+    const ride = await findOneLean(this.rides, { companyId, rideId });
+    if (!ride) {
+      throw new NotFoundException({ code: 'RIDE_NOT_FOUND', message: 'Ride not found', rideId });
+    }
+    if (String(ride.assignment?.riderId || '').trim() !== riderId) {
+      throw new ForbiddenException({ code: 'RIDE_FORBIDDEN', message: 'Ride is not assigned to this driver' });
+    }
+    const status = String(ride.status || '');
+    if (!(RIDE_RATING_ELIGIBLE_STATUSES as readonly string[]).includes(status) && status !== 'payment_pending') {
+      throw new ConflictException({
+        code: 'RIDE_INVALID_TRANSITION',
+        reasonCode: 'RIDE_RATING_REQUIRES_COMPLETED_RIDE',
+        message: `Rating requires a completed ride (status ${status})`,
+        rideId,
+        status,
+      });
+    }
+    const normalized = normalizeRideRatingInput(dto as Record<string, any>);
+    if (ride.customerRating !== undefined && ride.customerRating !== null) {
+      throw new ConflictException({
+        code: 'RIDE_INVALID_TRANSITION',
+        reasonCode: 'CUSTOMER_ALREADY_RATED',
+        message: 'Customer has already been rated for this ride',
+        rideId,
+      });
+    }
+    const now =
+      options.now instanceof Date && Number.isFinite(options.now.getTime()) ? options.now : new Date();
+    const modified = await updateOneModel(
+      this.rides,
+      {
+        companyId,
+        rideId,
+        customerRating: { $exists: false },
+      },
+      {
+        $set: {
+          customerRating: normalized.rating,
+          customerRatedAt: now,
+          customerRatingTags: normalized.tags,
+          ...(normalized.comment ? { customerRatingComment: normalized.comment } : {}),
+        },
+      },
+    );
+    if (modified === 0) {
+      throw new ConflictException({
+        code: 'RIDE_INVALID_TRANSITION',
+        reasonCode: 'CUSTOMER_ALREADY_RATED',
+        message: 'Customer has already been rated for this ride',
+        rideId,
+      });
+    }
+    await this.writeAudit({
+      companyId,
+      actorId: riderId,
+      action: 'rides.customer.rated',
+      entity: 'rides.ride',
+      entityId: rideId,
+      after: {
+        rideId,
+        customerId: String(ride.customerId || '') || null,
+        rating: normalized.rating,
+        hasComment: Boolean(normalized.comment),
+        tagCount: normalized.tags.length,
+        ratedAt: now.toISOString(),
+      },
+    });
+    return {
+      ok: true,
+      rideId,
+      status: 'customer_rated',
+      message: 'Customer rating submitted',
     };
   }
 

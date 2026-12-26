@@ -1,4 +1,4 @@
-/* WheelHouse app shell service worker.
+/* Kwiqdo app shell service worker.
  * Caches the shell and same-origin static assets. Authenticated API traffic is
  * never cached; private media stays network-only.
  */
@@ -127,16 +127,20 @@ self.addEventListener('push', (event) => {
   try {
     payload = event.data ? event.data.json() : {};
   } catch {
-    payload = { title: 'WheelHouse update', body: event.data ? event.data.text() : '' };
+    payload = { title: 'Kwiqdo update', body: event.data ? event.data.text() : '' };
   }
   const data = payload && typeof payload.data === 'object' && payload.data ? payload.data : {};
   const field = (key) => (payload[key] !== undefined && payload[key] !== null ? payload[key] : data[key]);
-  const title = payload.title || data.title || 'WheelHouse update';
+  const title = payload.title || data.title || 'Kwiqdo update';
   const safeDeepLink = (raw) => {
     const fallback = new URL('/', self.location.origin).href;
     try {
-      const text = String(raw || '').trim();
+      let text = String(raw || '').trim();
       if (!text || text.length > 1000 || /[\u0000-\u001f\u007f\\]/.test(text)) return fallback;
+      const scheme = (text.match(/^([a-z][a-z0-9+.-]*):\/\//i) || [])[1] || '';
+      if (scheme.toLowerCase() === 'wheelhouse-captain') {
+        text = /free-day/i.test(text) ? '/rider/milestones?tab=wallet' : '/rider/milestones';
+      } else if (scheme.toLowerCase() === 'wheelhouse') text = '/portal/rewards';
       if (/^[a-z][a-z0-9+.-]*:/i.test(text) && !/^https?:\/\//i.test(text)) return fallback;
       if (text.startsWith('//') || (text.startsWith('/') && text.includes('..'))) return fallback;
       const parsed = new URL(text, self.location.origin);
@@ -174,7 +178,7 @@ self.addEventListener('push', (event) => {
         await self.registration.sync.register('wh-inspection-sync').catch(() => undefined);
       }
       await self.registration.showNotification(title, {
-        body: payload.body || data.body || 'Open WheelHouse for details.',
+        body: payload.body || data.body || 'Open Kwiqdo for details.',
         tag: notificationId || payload.tag || data.tag || 'wheelhouse',
         icon: '/favicon.svg',
         badge: '/favicon.svg',

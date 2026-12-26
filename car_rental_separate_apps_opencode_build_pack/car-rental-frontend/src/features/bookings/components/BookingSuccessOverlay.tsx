@@ -71,7 +71,7 @@ export function BookingSuccessOverlay({
   const shareEmail = () => {
     const subject = encodeURIComponent(`Booking ${booking.bookingNumber} confirmed — invoice attached`);
     const body = encodeURIComponent(
-      `${shareText}\n\nPlease find the booking invoice PDF downloaded from the confirmation screen attached.\n— WheelHouse Ops`,
+      `${shareText}\n\nPlease find the booking invoice PDF downloaded from the confirmation screen attached.\n— Kwiqdo Ops`,
     );
     window.location.href = `mailto:${customerEmail ?? ''}?subject=${subject}&body=${body}`;
   };
@@ -122,7 +122,7 @@ export function BookingSuccessOverlay({
         <div id="booking-invoice-pdf" className="rounded-lg border border-line bg-white p-5 text-slate-900">
           <div className="flex items-start justify-between border-b-2 border-slate-900 pb-3">
             <div>
-              <p className="text-lg font-black">WheelHouse Ops — Car Rental</p>
+              <p className="text-lg font-black">Kwiqdo Ops — Car Rental</p>
               <p className="text-xs text-slate-500">Booking reference invoice (basic)</p>
             </div>
             <div className="text-right">

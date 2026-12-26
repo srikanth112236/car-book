@@ -22,7 +22,7 @@ const USER = {
   permissions: ['rides.disputes.manage'],
 } as any;
 
-function buildHarness() {
+function buildHarness(options: { milestoneOutbox?: any; cashback?: any } = {}) {
   const disputes = createInMemoryModel({
     name: 'ride_disputes',
     unique: [{ fields: ['disputeId'] }],
@@ -39,7 +39,15 @@ function buildHarness() {
   const audit = { write: jest.fn(async (_entry?: any) => undefined) };
   const ledger = new MobilityLedgerService(entries.model, states.model, audit as any);
   const refunds = new RideRefundService(ledger);
-  const service = new RideDisputeService(disputes.model, rides.model, refunds, audit as any);
+  const service = new RideDisputeService(
+    disputes.model,
+    rides.model,
+    refunds,
+    audit as any,
+    undefined,
+    options.milestoneOutbox as any,
+    options.cashback as any,
+  );
   return { service, disputes, rides, states, entries, audit, ledger, refunds };
 }
 
@@ -551,5 +559,62 @@ describe('RideDisputeService refund/reversal flow (Phase 3.5)', () => {
     expect(h.rides.rows[0].status).toBe('disputed');
     expect(h.disputes.rows[0].status).toBe('open');
     expect(h.entries.rows).toHaveLength(2);
+  });
+
+  it('appends a trip.reversed outbox event when a refund reverses a completed ride', async () => {
+    const outbox = {
+      appendEvent: jest.fn(async (input: any) => ({
+        event: { ...input },
+        duplicate: false,
+        created: true,
+      })),
+    };
+    const h = buildHarness({ milestoneOutbox: outbox });
+    await seed(h);
+    const ack = await open(h);
+    const resolvedAt = new Date(NOW.getTime() + 60_000);
+    await h.service.resolveDispute(
+      USER,
+      ack.disputeId,
+      { action: 'refund', note: 'Full refund approved' },
+      { now: resolvedAt },
+    );
+    expect(outbox.appendEvent).toHaveBeenCalledTimes(1);
+    const input = outbox.appendEvent.mock.calls[0][0];
+    expect(input).toMatchObject({
+      companyId: 'comp_a',
+      type: 'trip.reversed',
+      payload: {
+        rideId: 'rd_1',
+        riderId: 'rider_1',
+        customerId: 'cust_1',
+        service: 'ride',
+        completedAt: NOW.toISOString(),
+        reversedAt: resolvedAt.toISOString(),
+        refundPaise: 7400,
+      },
+    });
+    expect(input.eventId).toMatch(/^mev_[a-f0-9]{24}$/);
+  });
+
+  it('reverses redeemed cashback when a dispute refund is resolved', async () => {
+    const cashback = { reverseRideCashback: jest.fn(async () => ({ reversed: true })) };
+    const h = buildHarness({ cashback });
+    await seed(h);
+    const ack = await open(h);
+    const resolvedAt = new Date(NOW.getTime() + 60_000);
+    await h.service.resolveDispute(
+      USER,
+      ack.disputeId,
+      { action: 'refund', note: 'Full refund approved' },
+      { now: resolvedAt },
+    );
+    expect(cashback.reverseRideCashback).toHaveBeenCalledWith({
+      companyId: 'comp_a',
+      customerId: 'cust_1',
+      rideId: 'rd_1',
+      reason: 'dispute_refund',
+      now: resolvedAt,
+    });
   });
 });

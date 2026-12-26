@@ -62,7 +62,7 @@ const ZONE = {
   cancellationPolicy: { freeWindowMinutes: 3, customerFeePaise: 500 },
 };
 
-function buildHarness(overrides: { quote?: any; zone?: any; zoneFailure?: any; env?: NodeJS.ProcessEnv } = {}) {
+function buildHarness(overrides: { quote?: any; zone?: any; zoneFailure?: any; env?: NodeJS.ProcessEnv; cashback?: any; discount?: any } = {}) {
   const ridesStore = createInMemoryModel({ name: 'rides' });
   const quote = { ...QUOTE, ...(overrides.quote ?? {}) };
   const zone = overrides.zone === undefined ? ZONE : overrides.zone;
@@ -85,7 +85,16 @@ function buildHarness(overrides: { quote?: any; zone?: any; zoneFailure?: any; e
   };
   const dispatch: any = { startDispatch: jest.fn(async () => ({ skipped: false, dispatchedOffers: [] })) };
   const audit: any = { write: jest.fn(async () => undefined) };
-  const service = new RideCreateService(ridesStore.model, quotes, zones, dispatch, audit);
+  const service = new RideCreateService(
+    ridesStore.model,
+    quotes,
+    zones,
+    dispatch,
+    audit,
+    undefined,
+    overrides.cashback as any,
+    overrides.discount as any,
+  );
   return { service, ridesStore, quotes, zones, dispatch, audit };
 }
 
@@ -297,5 +306,141 @@ describe('RideCreateService + create rules (Phase 2.3)', () => {
     });
     expect(built.event.type).toBe('ride.created');
     expect(built.audit.action).toBe('rides.ride.create');
+  });
+
+  it('reserves the monthly cashback installment and snapshots pass-active + net payable on booking', async () => {
+    const cashback = {
+      isPassActiveAt: jest.fn(async () => true),
+      reserveForRide: jest.fn(async () => ({
+        cashbackAppliedPaise: 5_000,
+        savingsLines: [
+          {
+            code: 'MONTHLY_CASHBACK',
+            label: 'Monthly cashback installment (2026-12)',
+            amountPaise: 5_000,
+            walletId: 'ccw_1',
+            monthKey: '2026-12',
+            installmentIndex: 0,
+          },
+        ],
+        walletId: 'ccw_1',
+        monthKey: '2026-12',
+        installmentIndex: 0,
+      })),
+      reverseRideCashback: jest.fn(async () => ({ reversed: true })),
+    };
+    const { service, ridesStore } = buildHarness({ cashback });
+    const res = await service.createRide(
+      CUSTOMER,
+      { quoteToken: QUOTE.quoteToken, paymentMode: 'online' },
+      { now: NOW, env: {} },
+    );
+    expect(cashback.isPassActiveAt).toHaveBeenCalledWith('comp_a', 'cust_1', NOW);
+    expect(cashback.reserveForRide).toHaveBeenCalledWith({
+      companyId: 'comp_a',
+      customerId: 'cust_1',
+      rideId: expect.stringMatching(/^rd_/),
+      farePaise: 6900,
+      now: NOW,
+    });
+    const stored = ridesStore.rows[0];
+    expect(stored).toMatchObject({
+      passActive: true,
+      cashbackAppliedPaise: 5_000,
+      savingsLines: [expect.objectContaining({ code: 'MONTHLY_CASHBACK', amountPaise: 5_000 })],
+      amountDuePaise: 1_900,
+      payment: expect.objectContaining({
+        amountDuePaise: 1_900,
+        cashbackAppliedPaise: 5_000,
+      }),
+    });
+    expect(stored.fareSnapshot.totalChargePaise).toBe(6900);
+    expect(res).toMatchObject({
+      cashbackAppliedPaise: 5_000,
+      passActive: true,
+      savingsLines: [expect.objectContaining({ amountPaise: 5_000 })],
+    });
+    expect(cashback.reverseRideCashback).not.toHaveBeenCalled();
+  });
+
+  it('reserves the v3 instant ride discount and stores discount fields when enabled', async () => {
+    const previous = process.env.REWARDS_CUSTOMER_DISCOUNT_ENABLED;
+    process.env.REWARDS_CUSTOMER_DISCOUNT_ENABLED = 'true';
+    try {
+      const discount = {
+        isPassActiveAt: jest.fn(async () => false),
+        reserveForRide: jest.fn(async () => ({
+          discountAppliedPaise: 345,
+          passActive: false,
+          rideOrdinal: 1,
+          rateBps: 500,
+          perRideCapPaise: 3000,
+          ruleLabel: '5% off on rides 1, 3, 5 (up to ₹30/ride, ₹199/month)',
+          monthlyCapPaise: 20_000,
+          monthlyUsedPaise: 0,
+          monthlyReservedPaise: 345,
+          monthlyRemainingPaise: 19_555,
+          eligible: true,
+          discountId: 'cd_rd_test',
+          monthKey: '2026-12',
+          savingsLines: [
+            {
+              code: 'RIDE_DISCOUNT',
+              label: 'Ride discount · 5% off on rides 1, 3, 5 (up to ₹30/ride, ₹199/month)',
+              amountPaise: 345,
+              source: 'customer_ride_discount',
+              discountId: 'cd_rd_test',
+              monthKey: '2026-12',
+              rideOrdinal: 1,
+            },
+          ],
+        })),
+        reverseRideDiscount: jest.fn(async () => ({ reversed: true })),
+      };
+      const cashback = { isPassActiveAt: jest.fn(), reserveForRide: jest.fn() };
+      const { service, ridesStore } = buildHarness({ discount, cashback });
+      const res = await service.createRide(
+        CUSTOMER,
+        { quoteToken: QUOTE.quoteToken, paymentMode: 'online' },
+        { now: NOW, env: {} },
+      );
+      expect(discount.isPassActiveAt).toHaveBeenCalledWith('comp_a', 'cust_1', NOW);
+      expect(discount.reserveForRide).toHaveBeenCalledWith({
+        companyId: 'comp_a',
+        customerId: 'cust_1',
+        rideId: expect.stringMatching(/^rd_/),
+        farePaise: 6900,
+        now: NOW,
+      });
+      expect(cashback.reserveForRide).not.toHaveBeenCalled();
+      const stored = ridesStore.rows[0];
+      expect(stored).toMatchObject({
+        passActive: false,
+        discountAppliedPaise: 345,
+        discountId: 'cd_rd_test',
+        discountRuleLabel: '5% off on rides 1, 3, 5 (up to ₹30/ride, ₹199/month)',
+        discountMonthlyCapPaise: 20_000,
+        discountMonthlyUsedPaise: 0,
+        discountMonthlyRemainingPaise: 19_555,
+        cashbackAppliedPaise: 0,
+        amountDuePaise: 6_555,
+        savingsLines: [expect.objectContaining({ code: 'RIDE_DISCOUNT', amountPaise: 345 })],
+      });
+      expect(stored.payment).toMatchObject({
+        amountDuePaise: 6_555,
+        discountAppliedPaise: 345,
+      });
+      expect(res).toMatchObject({
+        discountAppliedPaise: 345,
+        discountRuleLabel: '5% off on rides 1, 3, 5 (up to ₹30/ride, ₹199/month)',
+        discountMonthlyCapPaise: 20_000,
+        discountMonthlyRemainingPaise: 19_555,
+        savingsLines: [expect.objectContaining({ amountPaise: 345 })],
+      });
+      expect(discount.reverseRideDiscount).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env.REWARDS_CUSTOMER_DISCOUNT_ENABLED;
+      else process.env.REWARDS_CUSTOMER_DISCOUNT_ENABLED = previous;
+    }
   });
 });

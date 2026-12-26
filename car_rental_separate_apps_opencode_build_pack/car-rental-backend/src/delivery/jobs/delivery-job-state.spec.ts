@@ -127,7 +127,7 @@ function fakeJobsModel() {
   return base;
 }
 
-function harness(overrides: { outbox?: any; audit?: any; jobs?: any; stops?: any; parcels?: any; events?: any; handoverOtp?: any } = {}) {
+function harness(overrides: { outbox?: any; audit?: any; jobs?: any; stops?: any; parcels?: any; events?: any; handoverOtp?: any; milestoneOutbox?: any; rewardsRealtime?: any } = {}) {
   const jobs = overrides.jobs ?? fakeJobsModel();
   const stops = overrides.stops ?? fakeModel({ createAsArray: true });
   const parcels = overrides.parcels ?? fakeModel();
@@ -144,6 +144,9 @@ function harness(overrides: { outbox?: any; audit?: any; jobs?: any; stops?: any
     undefined,
     undefined,
     overrides.handoverOtp as any,
+    undefined,
+    overrides.milestoneOutbox as any,
+    overrides.rewardsRealtime as any,
   );
   const runSpy = jest.fn(async (fn: any) => fn(SESSION));
   (service as any).runInTransaction = runSpy;
@@ -452,6 +455,87 @@ describe('DeliveryJobStateMachineService transitions + transactional outbox (Chu
     await expect(
       h.service.transitionJob({ jobId: 'job_1', expectedVersion: 9, to: 'booked', actor: { type: 'admin' } }),
     ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('appends a trip.completed milestone outbox event when a job is delivered', async () => {
+    const milestoneOutbox = {
+      appendEvent: jest.fn(async (input: any) => ({
+        event: { ...input },
+        duplicate: false,
+        created: true,
+      })),
+    };
+    const rewardsRealtime = {
+      publishCaptain: jest.fn(async () => ({ published: true })),
+    };
+    const h = harness({ milestoneOutbox, rewardsRealtime });
+    await seedJob(h);
+    const steps: Array<[any, any, Record<string, any>?]> = [
+      ['booked', 'searching_rider'],
+      [
+        'searching_rider',
+        'rider_assigned',
+        {
+          actor: { type: 'system' },
+          patch: { assignment: { riderId: 'rider_1', leaseToken: 'lease-1' } },
+        },
+      ],
+      ['rider_assigned', 'en_route_pickup'],
+      ['en_route_pickup', 'arrived_pickup'],
+      ['arrived_pickup', 'picked_up'],
+      ['picked_up', 'in_transit'],
+      ['in_transit', 'arrived_drop'],
+      ['arrived_drop', 'delivered'],
+    ];
+    let job: any = h.jobs.docs[0];
+    let expectedVersion = 0;
+    for (const [from, to, extra] of steps) {
+      const actor = extra?.actor ?? { type: 'rider', id: 'rider_1' };
+      const leaseToken = job.assignment?.leaseToken ? 'lease-1' : undefined;
+      job = await h.service.transitionJob({
+        jobId: 'job_1',
+        companyId: 'comp_a',
+        expectedVersion,
+        from,
+        to,
+        actor,
+        ...(leaseToken ? { leaseToken } : {}),
+        ...(extra?.patch ? { patch: extra.patch } : {}),
+        now: new Date(Date.UTC(2026, 11, 19, 10, expectedVersion + 1)),
+      });
+      expectedVersion += 1;
+    }
+    expect(job.status).toBe('delivered');
+    expect(job.deliveredAt).toEqual(new Date(Date.UTC(2026, 11, 19, 10, 8)));
+    expect(milestoneOutbox.appendEvent).toHaveBeenCalledTimes(1);
+    const input = milestoneOutbox.appendEvent.mock.calls[0][0];
+    expect(input).toMatchObject({
+      companyId: 'comp_a',
+      type: 'trip.completed',
+      payload: {
+        jobId: 'job_1',
+        jobNumber: 'DEL-20261219-0001',
+        riderId: 'rider_1',
+        customerId: 'cust_1',
+        service: 'delivery',
+        completedAt: new Date(Date.UTC(2026, 11, 19, 10, 8)).toISOString(),
+        parcelValuePaise: 13924,
+      },
+      session: SESSION,
+    });
+    expect(input.eventId).toMatch(/^mev_[a-f0-9]{24}$/);
+    // Phase 5: delivered job publishes a captain milestone.progress hint.
+    expect(rewardsRealtime.publishCaptain).toHaveBeenCalledWith(
+      'comp_a',
+      'rider_1',
+      'milestone.progress',
+      expect.objectContaining({
+        source: 'delivery_job_completed',
+        jobId: 'job_1',
+        completedAt: new Date(Date.UTC(2026, 11, 19, 10, 8)).toISOString(),
+      }),
+      new Date(Date.UTC(2026, 11, 19, 10, 8)),
+    );
   });
 
   it('rejects invalid transitions/version conflicts/unknown jobs/bad actors/leases without writing events or outbox', async () => {

@@ -146,7 +146,7 @@ describe('RideFinancialService commission slabs + immutable financial record (Ph
     await expect(h.service.getFinancialByRideId('', 'rd_1')).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('assigns marginal slab positions 1..10 = 15%, 11..20 = 12%, 21+ = 10% per driver per IST day', async () => {
+  it('assigns marginal v3 slab positions 1..10 = 15%, 11..15 = 12%, 16+ = 10% per driver per IST day', async () => {
     const h = buildHarness();
     const results: any[] = [];
     for (let i = 1; i <= 25; i += 1) {
@@ -161,11 +161,11 @@ describe('RideFinancialService commission slabs + immutable financial record (Ph
     const financials = h.financials.rows.sort((a, b) => a.rideNumberToday - b.rideNumberToday);
     expect(financials.map((row) => row.rideNumberToday)).toEqual(Array.from({ length: 25 }, (_, i) => i + 1));
     expect(financials.slice(0, 10).every((row) => row.rateBps === 1500 && row.slabNumber === 1)).toBe(true);
-    expect(financials.slice(10, 20).every((row) => row.rateBps === 1200 && row.slabNumber === 2)).toBe(true);
-    expect(financials.slice(20).every((row) => row.rateBps === 1000 && row.slabNumber === 3)).toBe(true);
+    expect(financials.slice(10, 15).every((row) => row.rateBps === 1200 && row.slabNumber === 2)).toBe(true);
+    expect(financials.slice(15).every((row) => row.rateBps === 1000 && row.slabNumber === 3)).toBe(true);
     expect(financials[0]).toMatchObject({ commissionPaise: 1065, riderFareNetPaise: 6035 });
     expect(financials[10]).toMatchObject({ commissionPaise: 852, riderFareNetPaise: 6248 });
-    expect(financials[20]).toMatchObject({ commissionPaise: 710, riderFareNetPaise: 6390 });
+    expect(financials[15]).toMatchObject({ commissionPaise: 710, riderFareNetPaise: 6390 });
     expect(h.counters.rows).toHaveLength(1);
     expect(h.counters.rows[0]).toMatchObject({ completedRides: 25, onlineRides: 25, cashRides: 0 });
 
@@ -198,6 +198,59 @@ describe('RideFinancialService commission slabs + immutable financial record (Ph
     });
     const oldCounter = h.counters.rows.find((row) => row.riderId === 'rider_1' && row.istDayKey === DAY_KEY);
     expect(oldCounter.completedRides).toBe(25);
+  });
+
+  it('keeps low-fare rides out of the daily slab counter while still charging current slab rate', async () => {
+    const h = buildHarness();
+    for (let i = 1; i <= 10; i += 1) {
+      await h.service.recordRideCompletion({
+        ride: buildRide(`rd_q_${i}`),
+        completedAt: NOW,
+        env: {},
+      });
+    }
+    const lowFare = await h.service.recordRideCompletion({
+      ride: buildRide('rd_low_fare', {
+        amountPaidPaise: 5_000,
+        fareSnapshot: {
+          baseFarePaise: 2000,
+          distanceFarePaise: 2000,
+          timeFarePaise: 700,
+          nightFarePaise: 0,
+          waitingFarePaise: 0,
+          pickupCompensationPaise: 0,
+          extraStopFarePaise: 0,
+          fareSubtotalPaise: 4700,
+          platformFeePaise: 300,
+          platformFeeChargePaise: 300,
+          taxPaise: 0,
+          passThroughPaise: 0,
+          totalChargePaise: 5_000,
+          currency: 'INR',
+        },
+      }),
+      completedAt: new Date(NOW.getTime() + 1_000),
+      env: {},
+    });
+    expect(lowFare.financial).toMatchObject({
+      rideId: 'rd_low_fare',
+      rideNumberToday: 10,
+      slabNumber: 1,
+      rateBps: 1500,
+    });
+    expect(h.counters.rows[0]).toMatchObject({ completedRides: 10, onlineRides: 11 });
+    const nextQualifying = await h.service.recordRideCompletion({
+      ride: buildRide('rd_q_11'),
+      completedAt: new Date(NOW.getTime() + 2_000),
+      env: {},
+    });
+    expect(nextQualifying.financial).toMatchObject({
+      rideId: 'rd_q_11',
+      rideNumberToday: 11,
+      slabNumber: 2,
+      rateBps: 1200,
+    });
+    expect(h.counters.rows[0]).toMatchObject({ completedRides: 11, onlineRides: 12 });
   });
 
   it('handles concurrent completions for one driver with unique slab positions and no duplicate records', async () => {

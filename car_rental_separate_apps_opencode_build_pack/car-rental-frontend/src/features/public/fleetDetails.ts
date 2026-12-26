@@ -210,7 +210,7 @@ export const FLEET_DETAILS: Record<string, FleetDetail> = {
       'Rear AC vents',
       'Touchscreen infotainment',
       'Cruise control',
-      'Captain seats on select trims',
+      'Pilot seats on select trims',
     ],
     inclusions: ['Comprehensive insurance', '24/7 roadside assistance', 'Digital handover checklist', 'Outstation support'],
     addOns: ['Chauffeur', 'Child seat', 'Outstation permit', 'Extra km pack'],

@@ -8,6 +8,7 @@ import {
 import { RideFinancialService } from './ride-financial.service';
 import { MobilityLedgerService } from './mobility-ledger.service';
 import { RidePaymentService } from './ride-payment.service';
+import { RideCompanyRevenueService } from './ride-company-revenue.service';
 import { createInMemoryModel } from '../rides/ride-test.models';
 
 const NOW = new Date('2026-12-20T07:00:00.000Z');
@@ -76,7 +77,7 @@ function buildRide(rideId: string, overrides: Record<string, any> = {}) {
   };
 }
 
-function buildHarness() {
+function buildHarness(options: { cashback?: any } = {}) {
   const financials = createInMemoryModel({
     name: 'ride_financials',
     unique: [{ fields: ['rideId'] }],
@@ -110,6 +111,17 @@ function buildHarness() {
     ],
   });
   const audit = { write: jest.fn(async (_entry?: any) => undefined) };
+  const companyRevenueModel = createInMemoryModel({
+    name: 'ride_company_revenue_entries',
+    unique: [
+      { fields: ['revenueId'] },
+      { fields: ['rideId'] },
+    ],
+  });
+  const companyRevenue = new RideCompanyRevenueService(
+    companyRevenueModel.model,
+    audit as any,
+  );
   const financialService = new RideFinancialService(
     financials.model,
     counters.model,
@@ -127,11 +139,20 @@ function buildHarness() {
     ledgerService,
     audit as any,
     paymentIntents.model,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    options.cashback as any,
+    undefined,
+    companyRevenue,
   );
   return {
     paymentService,
     financialService,
     ledgerService,
+    companyRevenue,
+    companyRevenueModel,
     financials,
     paymentIntents,
     counters,
@@ -1466,5 +1487,307 @@ describe('RidePaymentService cash collection flow (Phase 4.4)', () => {
     await expect(
       h.paymentService.getCustomerReceipt(CUSTOMER, 'rd_missing_receipt', { now: NOW }),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('applies booked cashback to the payable charge and redeems it on completion', async () => {
+    const cashback = {
+      handleRideCompleted: jest.fn(async () => undefined),
+      reverseRideCashback: jest.fn(async () => ({ reversed: true })),
+    };
+    const h = buildHarness({ cashback });
+    await seedRide(
+      h,
+      buildRide('rd_cash_cb', {
+        cashbackAppliedPaise: 1_000,
+        amountDuePaise: 6_400,
+      }),
+    );
+    const result = await h.paymentService.selectPaymentMode(
+      RIDER,
+      'rd_cash_cb',
+      { mode: 'cash' },
+      { now: NOW, env: CASH_ENV },
+    );
+    expect(result).toMatchObject({
+      rideId: 'rd_cash_cb',
+      mode: 'cash',
+      status: 'paid',
+      amountDuePaise: 6_400,
+      amountPaidPaise: 6_400,
+    });
+    expect(h.rides.rows[0]).toMatchObject({
+      status: 'completed',
+      amountDuePaise: 6_400,
+      amountPaidPaise: 6_400,
+    });
+    expect(h.financials.rows[0]).toMatchObject({
+      rideId: 'rd_cash_cb',
+      totalChargePaise: 7400,
+    });
+    expect(cashback.handleRideCompleted).toHaveBeenCalledWith(
+      expect.objectContaining({
+        companyId: 'comp_a',
+        customerId: 'cust_1',
+        rideId: 'rd_cash_cb',
+        completedAt: NOW,
+        now: NOW,
+      }),
+    );
+  });
+});
+
+describe('booking payment split wiring (split_70_30 and online_100)', () => {
+  it('split_70_30 collects only the company online share, credits the pilot wallet once, and exposes the split', async () => {
+    const h = buildHarness();
+    await seedRide(h, buildRide('rd_split', { bookingPaymentMode: 'split_70_30' }));
+    // fare subtotal 7100 + fee 300 = total 7400; CAB_MINI ride 1 @ 15% => commission 1065
+    // split: target round(7400*30%) = 2220; min = 1065 + 300 = 1365
+    // => companyCollect 2220, pilotDirect 5180, pilotWalletCredit 2220 - 1065 - 300 = 855
+    const pending = await h.paymentService.selectPaymentMode(
+      RIDER,
+      'rd_split',
+      { mode: 'online' },
+      { now: NOW, env: {} },
+    );
+    expect(pending).toMatchObject({
+      status: 'pending',
+      bookingPaymentMode: 'split_70_30',
+      companyCollectPaise: 2220,
+      pilotDirectPaise: 5180,
+      pilotWalletCreditPaise: 855,
+      companyRetainedPaise: 1365,
+      companyShareStatus: 'pending',
+      amountDuePaise: 2220,
+    });
+    const storedOrder = h.rides.rows[0].payment.order;
+    expect(storedOrder.amountPaise).toBe(2220);
+
+    const confirmation = {
+      companyId: 'comp_a',
+      rideId: 'rd_split',
+      mode: 'online',
+      amountPaise: 2220,
+      currency: 'INR',
+      paymentId: storedOrder.paymentId,
+      providerOrderId: storedOrder.providerOrderId,
+      providerPaymentId: 'pay_split_1',
+      actorId: 'webhook',
+      now: NOW,
+      env: {},
+    };
+    // The full customer total is not the online-collected amount on a split ride.
+    await expect(
+      h.paymentService.confirmOnlinePayment({ ...confirmation, amountPaise: 7400 }),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+    const paid = await h.paymentService.confirmOnlinePayment(confirmation);
+    expect(paid).toMatchObject({
+      status: 'paid',
+      amountDuePaise: 2220,
+      amountPaidPaise: 2220,
+      bookingPaymentMode: 'split_70_30',
+      companyCollectPaise: 2220,
+      pilotDirectPaise: 5180,
+      pilotWalletCreditPaise: 855,
+      companyRetainedPaise: 1365,
+      companyShareStatus: 'confirmed',
+      replayed: false,
+      completed: true,
+    });
+    expect(h.financials.rows[0]).toMatchObject({
+      bookingPaymentMode: 'split_70_30',
+      commissionBasePaise: 7100,
+      commissionPaise: 1065,
+      totalChargePaise: 7400,
+      companyCollectPaise: 2220,
+      pilotDirectPaise: 5180,
+      pilotWalletCreditPaise: 855,
+      companyRetainedPaise: 1365,
+      companyShareStatus: 'confirmed',
+    });
+    expect(h.entries.rows.map((entry) => [entry.type, entry.amountPaise])).toEqual([
+      ['ride_fare', 2220],
+      ['commission', -1065],
+      ['platform_fee', -300],
+    ]);
+    expect(await h.ledgerService.getBalance('comp_a', 'rider_1')).toMatchObject({
+      payablePaise: 855,
+      duesPaise: 0,
+    });
+    // Explicit company-revenue ledger row: retained = commission + fee.
+    expect(h.companyRevenueModel.rows).toHaveLength(1);
+    expect(h.companyRevenueModel.rows[0]).toMatchObject({
+      rideId: 'rd_split',
+      companyId: 'comp_a',
+      riderId: 'rider_1',
+      bookingPaymentMode: 'split_70_30',
+      collectionStatus: 'collected_online',
+      totalChargePaise: 7400,
+      commissionPaise: 1065,
+      platformFeePaise: 300,
+      taxPaise: 0,
+      companyCollectPaise: 2220,
+      companyRetainedPaise: 1365,
+      pilotDirectPaise: 5180,
+      pilotWalletCreditPaise: 855,
+      companyShareStatus: 'confirmed',
+    });
+
+    // Duplicate webhook confirmation replays without double-crediting the wallet.
+    const replay = await h.paymentService.confirmOnlinePayment({
+      ...confirmation,
+      now: new Date(NOW.getTime() + 1000),
+    });
+    expect(replay).toMatchObject({ status: 'paid', replayed: true, pilotWalletCreditPaise: 855 });
+    expect(h.entries.rows).toHaveLength(3);
+    expect(h.companyRevenueModel.rows).toHaveLength(1);
+    expect((await h.ledgerService.getBalance('comp_a', 'rider_1')).payablePaise).toBe(855);
+  });
+
+  it('online_100 collects the full fare online and credits net earnings (fee + tax retained)', async () => {
+    const h = buildHarness();
+    await seedRide(h, buildRide('rd_online100', { bookingPaymentMode: 'online_100' }));
+    const pending = await h.paymentService.selectPaymentMode(
+      RIDER,
+      'rd_online100',
+      { mode: 'online' },
+      { now: NOW, env: {} },
+    );
+    expect(pending).toMatchObject({
+      status: 'pending',
+      bookingPaymentMode: 'online_100',
+      companyCollectPaise: 7400,
+      pilotDirectPaise: 0,
+      pilotWalletCreditPaise: 6035,
+      companyRetainedPaise: 1365,
+      companyShareStatus: 'pending',
+      amountDuePaise: 7400,
+    });
+    const storedOrder = h.rides.rows[0].payment.order;
+    expect(storedOrder.amountPaise).toBe(7400);
+    const paid = await h.paymentService.confirmOnlinePayment({
+      companyId: 'comp_a',
+      rideId: 'rd_online100',
+      mode: 'online',
+      amountPaise: 7400,
+      currency: 'INR',
+      paymentId: storedOrder.paymentId,
+      providerOrderId: storedOrder.providerOrderId,
+      providerPaymentId: 'pay_online100_1',
+      actorId: 'webhook',
+      now: NOW,
+      env: {},
+    });
+    expect(paid).toMatchObject({
+      status: 'paid',
+      amountDuePaise: 7400,
+      amountPaidPaise: 7400,
+      bookingPaymentMode: 'online_100',
+      companyCollectPaise: 7400,
+      pilotDirectPaise: 0,
+      pilotWalletCreditPaise: 6035,
+      companyRetainedPaise: 1365,
+      companyShareStatus: 'confirmed',
+    });
+    expect(h.entries.rows.map((entry) => [entry.type, entry.amountPaise])).toEqual([
+      ['ride_fare', 7400],
+      ['commission', -1065],
+      ['platform_fee', -300],
+    ]);
+    expect(await h.ledgerService.getBalance('comp_a', 'rider_1')).toMatchObject({
+      payablePaise: 6035,
+      duesPaise: 0,
+    });
+    expect(h.companyRevenueModel.rows).toHaveLength(1);
+    expect(h.companyRevenueModel.rows[0]).toMatchObject({
+      rideId: 'rd_online100',
+      bookingPaymentMode: 'online_100',
+      collectionStatus: 'collected_online',
+      companyCollectPaise: 7400,
+      companyRetainedPaise: 1365,
+      pilotWalletCreditPaise: 6035,
+    });
+  });
+
+  it('prepaid order before pilot assignment collects only the split company share', async () => {
+    const h = buildHarness();
+    await seedRide(
+      h,
+      buildRide('rd_prepaid_split', {
+        status: 'searching_driver',
+        bookingPaymentMode: 'split_70_30',
+        assignment: {},
+      }),
+    );
+    const order = await h.paymentService.createPaymentOrder(
+      CUSTOMER,
+      'rd_prepaid_split',
+      { mode: 'online', prepaid: true },
+      { now: NOW, env: {} },
+    );
+    // 30% of 7400 = 2220 (floor: commission 1065 + fee 300 = 1365)
+    expect(order).toMatchObject({ amountPaise: 2220, status: 'pending' });
+  });
+
+  it('split ride completed with cash records company revenue as dues accrued', async () => {
+    const h = buildHarness();
+    await seedRide(h, buildRide('rd_split_cash', { bookingPaymentMode: 'split_70_30' }));
+    const result = await h.paymentService.selectPaymentMode(
+      RIDER,
+      'rd_split_cash',
+      { mode: 'cash' },
+      { now: NOW, env: CASH_ENV },
+    );
+    expect(result).toMatchObject({ status: 'paid', mode: 'cash' });
+    // Cash rail keeps legacy postings: pilot collected the full fare, owes commission + fee.
+    expect(h.entries.rows.map((entry) => [entry.type, entry.amountPaise])).toEqual([
+      ['ride_fare', 7100],
+      ['commission', -1065],
+      ['cash_collected', -7400],
+    ]);
+    expect(h.companyRevenueModel.rows).toHaveLength(1);
+    expect(h.companyRevenueModel.rows[0]).toMatchObject({
+      rideId: 'rd_split_cash',
+      bookingPaymentMode: 'split_70_30',
+      paymentMode: 'cash',
+      collectionStatus: 'dues_accrued',
+      totalChargePaise: 7400,
+      companyCollectPaise: 2220,
+      companyRetainedPaise: 1365,
+      pilotWalletCreditPaise: 855,
+      companyShareStatus: 'confirmed',
+    });
+  });
+
+  it('logs an NSF carry-over marker without capturing payment', async () => {
+    const h = buildHarness();
+    await seedRide(h, buildRide('rd_nsf_split', { bookingPaymentMode: 'split_70_30' }));
+    const result = await h.paymentService.logNsfCarryOver(
+      RIDER,
+      'rd_nsf_split',
+      { note: 'Customer will pay tomorrow' },
+      { now: NOW, env: {} },
+    );
+    expect(result).toMatchObject({
+      status: 'pending',
+      bookingPaymentMode: 'split_70_30',
+      companyCollectPaise: 2220,
+      nsfCarryOver: {
+        logged: true,
+        status: 'carried_over',
+        pendingOnlinePaise: 2220,
+        note: 'Customer will pay tomorrow',
+        loggedAt: NOW.toISOString(),
+        loggedBy: 'rider_1',
+      },
+    });
+    expect(h.rides.rows[0]).toMatchObject({ status: 'payment_pending', paymentStatus: 'pending' });
+    expect(h.rides.rows[0].payment.nsfCarryOver).toMatchObject({
+      logged: true,
+      pendingOnlinePaise: 2220,
+    });
+    expect(h.financials.rows).toHaveLength(0);
+    expect(h.entries.rows).toHaveLength(0);
+    expect(auditCalls(h, 'rides.payment.nsf_carry_over_logged')).toHaveLength(1);
   });
 });

@@ -211,6 +211,16 @@ test.describe('delivery tracking fallback (Chunk 4.2)', () => {
     await page.goto('/delivery/track/trk_map.token', { waitUntil: 'domcontentloaded' });
     const map = page.getByTestId('delivery-tracking-map');
     await expect(map).toBeVisible();
+    const googleEmbed = page.getByTestId('google-map-embed');
+    await expect(googleEmbed).toBeVisible();
+    await expect(googleEmbed.locator('iframe')).toHaveAttribute(
+      'src',
+      /^https:\/\/maps\.google\.com\/maps\?output=embed&z=14&saddr=12\.971600%2C77\.594600&daddr=12\.972600%2C77\.595600$/,
+    );
+    await expect(page.getByTestId('google-maps-link')).toHaveAttribute(
+      'href',
+      /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&origin=12\.971600%2C77\.594600&destination=12\.972600%2C77\.595600&travelmode=driving$/,
+    );
     await expect(page.getByTestId('delivery-tracking-route')).toHaveAttribute('data-point-count', '3');
     await expect(page.getByTestId('delivery-tracking-route')).toHaveAttribute('data-approximate', 'true');
     await expect(page.getByTestId('delivery-tracking-route-label')).toContainText('Approximate route');

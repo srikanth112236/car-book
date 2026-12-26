@@ -616,8 +616,12 @@ describe('hard eligibility gate passing candidate + full failing-condition matri
       run((c) => ((c.vehicle as any).capacityCbm = 0.0029)).reasonCodes,
     ).toEqual(['VEHICLE_CAPACITY_VOLUME_EXCEEDED']);
     expect(run((c) => ((c.vehicle as any).capacityCbm = 0.003)).eligible).toBe(true);
+    // Missing/invalid volume capacity has its own reason (distinct from a real shortfall).
     expect(run((c) => delete (c.vehicle as any).capacityCbm).reasonCodes).toEqual([
-      'VEHICLE_CAPACITY_VOLUME_EXCEEDED',
+      'VEHICLE_CAPACITY_VOLUME_MISSING',
+    ]);
+    expect(run((c) => ((c.vehicle as any).capacityCbm = 0)).reasonCodes).toEqual([
+      'VEHICLE_CAPACITY_VOLUME_MISSING',
     ]);
     // No parcel means capacity checks are skipped.
     expect(

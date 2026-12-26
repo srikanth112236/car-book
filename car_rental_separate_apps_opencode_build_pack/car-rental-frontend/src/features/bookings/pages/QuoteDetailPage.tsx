@@ -71,7 +71,7 @@ export function QuoteDetailPage() {
     }
     const cleanPhone = clientPhone.replace(/[^0-9]/g, '');
     const clientName = customer?.name || lead?.name || 'Customer';
-    const message = `Hello ${clientName}, here is your quotation ${quote.quoteNumber} for ${quote.vehicleCategory} from WheelHouse Rentals. Total: ₹${Number(quote.total).toLocaleString('en-IN')} (incl. GST). View & approve online: ${publicPortalUrl}`;
+    const message = `Hello ${clientName}, here is your quotation ${quote.quoteNumber} for ${quote.vehicleCategory} from Kwiqdo Rentals. Total: ₹${Number(quote.total).toLocaleString('en-IN')} (incl. GST). View & approve online: ${publicPortalUrl}`;
     const whatsappUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
     window.open(whatsappUrl, '_blank');
   };

@@ -336,7 +336,7 @@ export function buildDeliveryOpenApiDocument(): Record<string, unknown> {
   return {
     openapi: '3.0.3',
     info: {
-      title: 'WheelHouse Delivery & Rider API',
+      title: 'Kwiqdo Delivery & Rider API',
       version: DELIVERY_CONTRACT_VERSION,
       description:
         'Contract for local delivery (<=40 km), rider workspace and admin ops. ' +
@@ -347,6 +347,8 @@ export function buildDeliveryOpenApiDocument(): Record<string, unknown> {
     tags: [
       { name: 'delivery-public', description: 'Customer/guest delivery APIs' },
       { name: 'delivery-rider-auth', description: 'Separate rider auth namespace (/rider/auth/*)' },
+      { name: 'delivery-public', description: 'Public delivery serviceability, quote, legacy lookup and tracking' },
+      { name: 'delivery-customer', description: 'Customer signup (public) and authenticated customer delivery booking APIs (customerBearer only)' },
       { name: 'delivery-rider', description: 'Rider workspace APIs (riderBearer only)' },
       { name: 'delivery-admin', description: 'Admin/support ops APIs (staff bearer)' },
       { name: 'delivery-seller', description: 'Seller-owned fleet delivery jobs' },
@@ -361,6 +363,12 @@ export function buildDeliveryOpenApiDocument(): Record<string, unknown> {
           scheme: 'bearer',
           bearerFormat: 'JWT',
           description: 'Rider-namespace token only; staff cookies/tokens are never accepted.',
+        },
+        customerBearer: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+          description: 'Customer portal token only (verified CUSTOMER account); staff and rider tokens are rejected.',
         },
         webhookSignature: {
           type: 'apiKey',

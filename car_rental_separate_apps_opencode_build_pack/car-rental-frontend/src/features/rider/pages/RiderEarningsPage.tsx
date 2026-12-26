@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, RefreshCw, Wallet } from 'lucide-react';
 import {
   RiderApiError,
@@ -104,7 +105,7 @@ export function RiderEarningsPage() {
     <div data-testid="rider-earnings-page" className="space-y-4">
       <header>
         <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#837b6f]">
-          WheelHouse Rider
+          Kwiqdo Rider
         </p>
         <h1 className="mt-0.5 text-lg font-extrabold">Earnings &amp; ledger</h1>
         <p className="mt-0.5 text-[11px] leading-relaxed text-[#6c655c]">
@@ -187,6 +188,13 @@ export function RiderEarningsPage() {
           {formatRiderMoney(summary?.lifetimePenalties)} · Paid out{' '}
           {formatRiderMoney(summary?.totalPaidOut)}
         </p>
+        <Link
+          to="/rider/milestones"
+          data-testid="rider-earnings-milestones-link"
+          className="mt-3 inline-flex items-center gap-1 rounded-xl border border-[#1f6b3a] px-3 py-1.5 text-[11px] font-bold text-[#1f6b3a]"
+        >
+          View rewards, milestones &amp; free days
+        </Link>
       </section>
 
       <section className="rounded-2xl border border-[#e5e2dc] bg-white p-4 shadow-sm">

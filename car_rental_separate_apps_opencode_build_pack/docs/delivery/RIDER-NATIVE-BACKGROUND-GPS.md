@@ -3,7 +3,7 @@
 Date: 20 Dec 2026
 Plan: `docs/LOCAL-DELIVERY-RIDER-PLATFORM-PLAN.md` Section 8.4, Section 16 Track 8 row 8.5, D12 (PWA-first)
 
-Status: **BLOCKED - client foundations landed; external store/native closure pending.** No native project, build, signing key, store listing, review or real-device background tracking evidence exists yet. Track 8 is not complete.
+Status: **BLOCKED - client foundations + native wrapper scaffold landed locally; external store/native/device closure pending.** A React Native/Expo WebView wrapper scaffold now exists in `car-rental-mobile`, but no native project build, signing key, store listing, review, real-device background tracking evidence or store approval exists yet. Track 8 is not complete.
 
 ## 1. What landed (client code foundation)
 
@@ -66,8 +66,8 @@ interface WheelHouseNativeBridge {
 - Frontend `npx tsc --noEmit`: exit 0.
 - Frontend `npx vitest run src/features/rider`: **4 files / 26 tests passed** (new `rider-gps.test.ts` **11 tests**: capability/labels, adaptive schedule/clamps/hidden-PWA pause, fix validation + send decision, bridge detection, native permission read/request matrix, PWA tracker watch/visibility/throttle/stop, denied start, native bridge tracking with battery+mock+offline pause/resume, missing background permission + failed start, browser permission reader, honest SSR panel states).
 - Full frontend `npm test -- --run`: **50 files / 237 tests passed** (baseline was 49/226; +1 file / +11 tests).
-- Delivery Playwright desktop-chrome `npm run test:e2e:delivery`: recorded below after run (24 baseline tests + updated rider app spec assertions).
-- Static quality gate `node scripts/quality-gate.mjs static --no-report`: recorded below after run.
+- Delivery Playwright desktop-chrome `npm run test:e2e:delivery`: **24/24 tests passed across 11 specs** in 3.1m (includes updated `ui-delivery-rider-app.spec.ts` shift tour assertions: panel visible, PWA foreground-only runtime/disclosure/limitation, Start live GPS enabled once online).
+- Static quality gate `node scripts/quality-gate.mjs static --no-report`: **3/3 gates green**, **12/12 static checks**; backend ESLint 0 errors / 9674 warnings, frontend ESLint 0 errors / 2506 warnings.
 - Backend unaffected: no backend source/test/package changes in 8.5; prior verified baseline delivery Jest **58 suites / 592 tests**, build/tsc/eslint pass, OpenAPI **123/107/150**, manifest **39/114/153**, readiness scripts non-prod okay / production exit 1.
 
 All tests use injected geolocation/bridge/permission stubs and SSR markup only; no physical-device background tracking, store build, signing or store approval has been performed or is claimed.
@@ -84,3 +84,25 @@ All tests use injected geolocation/bridge/permission stubs and SSR markup only; 
 - Current shipped rider app is still the PWA; it cannot offer reliable background GPS while hidden/locked. Riders must keep the job screen open while en route.
 - This chunk provides the tested bridge contract and tracker so the native wrapper can plug in without rewriting app logic; it does not create or ship a native binary or store listing.
 - No readiness/sign-off command is added for native store evidence; store/legal approval remains manual owner sign-off under Track 8.5/8.6/8.7.
+
+## 7. Native wrapper scaffold landed locally (20 Dec 2026) — not device/store tested
+
+The existing `car_rental_separate_apps_opencode_build_pack/car-rental-mobile` Expo app now includes a rider native
+container route `/rider-native` hosting the rider PWA in a locked-down WebView with the `WheelHouseNative` bridge:
+
+| File | Purpose |
+|---|---|
+| `car-rental-mobile/src/rider/locationTask.ts` | `expo-location` + `expo-task-manager` background location task (`wheelhouse-rider-background-location`): Android foreground-service notification (`foregroundServiceType: location` via plugin), iOS background location indicator/activity type, fixes include lat/lng/accuracy/heading/speed/timestamp/`mockLocationFlagged` from OS; permission read/request helpers; real stop/start/listener helpers. Optional battery is omitted (no fabrication). |
+| `car-rental-mobile/src/rider/bridgePolicy.ts` | Pure security helpers: `parseRiderWebUrl` (HTTPS; HTTP only for localhost/127.0.0.1/10.0.2.2 dev hosts, no credentials), same-origin navigation allowlist, bridge message validation, background option clamping, generated `WheelHouseNative` injection script and safe native->web event injection. |
+| `car-rental-mobile/src/screens/RiderNativeScreen.tsx` | Loads configured `EXPO_PUBLIC_RIDER_WEB_URL` (rider PWA `/rider`); blocks navigation outside the configured origin; handles `bridge-call` methods (`getLocationPermission`, `requestLocationPermission`, `getBackgroundLocationPermission`, `requestBackgroundLocationPermission`, `startBackgroundLocation`, `stopBackgroundLocation`, `subscribeLocation`) and `bridge-unsubscribe`; sends validated results/location fixes to the web page; cleans up listeners/task on unmount; shows honest "not configured" screen when URL is missing. |
+| `car-rental-mobile/src/app/rider-native.tsx`, `src/app/_layout.tsx`, `src/screens/LoginScreen.tsx`, `ProfileScreen.tsx` | Route + task module import at app root + "Open rider app" links from login/profile. |
+| `car-rental-mobile/app.json` | `expo-location` config plugin with iOS permission descriptions + `isIosBackgroundLocationEnabled`, Android `ACCESS_BACKGROUND_LOCATION` + foreground-service location enabled. |
+| `car-rental-mobile/src/rider/bridgePolicy.test.mjs`, `.env.example`, `README.md`, `package.json` | 5 Node unit tests (no device/store) covering URL/origin allowlist, message validation, clamping, and simulated WebView bridge call/listener round-trip; env/readme docs; `npm test` script. |
+
+Verification (local only): `npx tsc --noEmit` exit 0; `node --test src/rider/bridgePolicy.test.mjs` **5/5 passed**;
+mobile dependencies installed via `npx expo install expo-location expo-task-manager react-native-webview` (SDK 58 versions).
+
+Still not done / not claimed: Android or iOS native build/emulator/device run, `expo prebuild` native projects, EAS
+build/signing, store metadata/review/approval, Play background-location declaration, App Store review justification, and
+any real-device background tracking evidence while locked/killed. `EXPO_PUBLIC_RIDER_WEB_URL` is not set to a live
+production URL in the repo.

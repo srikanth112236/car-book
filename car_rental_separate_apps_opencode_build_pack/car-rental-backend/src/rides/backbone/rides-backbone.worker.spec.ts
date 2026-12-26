@@ -350,4 +350,78 @@ describe('RidesBackboneWorkerService (Phase 8.2)', () => {
     expect(streamLen(client)).toBe(0);
     expect(await backbone.listDlq({ partition: PARTITION })).toEqual([]);
   });
+
+  it('dispatches ride.created + ride.state_changed events to RidePushDispatcherService best-effort', async () => {
+    const { client, worker } = harness();
+    const notifications = {
+      dispatchRideLifecycleCreated: jest.fn(async () => ({})),
+      dispatchRideTransition: jest.fn(async () => ({})),
+    };
+    await pushEvent(client, {
+      eventId: 'evt_notify_created',
+      kind: 'ride_event',
+      type: 'ride.created',
+      payload: {
+        seq: 1,
+        sentAt: NOW.toISOString(),
+        data: { status: 'searching_driver' },
+      },
+    });
+    await pushEvent(client, {
+      eventId: 'evt_notify_state',
+      kind: 'ride_event',
+      type: 'ride.state_changed',
+      payload: {
+        seq: 4,
+        sentAt: NOW.toISOString(),
+        data: { from: 'en_route_pickup', to: 'arrived_pickup', status: 'arrived_pickup' },
+      },
+    });
+    const result = await worker.drainAllPartitions({ now: NOW, env: ENV, notifications });
+    expect(result).toMatchObject({ drained: 2, ok: 2, retried: 0, dlq: 0, errors: 0 });
+    expect(notifications.dispatchRideLifecycleCreated).toHaveBeenCalledWith({
+      companyId: 'comp_a',
+      rideId: 'rd_1',
+      seq: 1,
+      status: 'searching_driver',
+      now: NOW,
+      env: ENV,
+    });
+    expect(notifications.dispatchRideTransition).toHaveBeenCalledWith({
+      companyId: 'comp_a',
+      rideId: 'rd_1',
+      seq: 4,
+      toStatus: 'arrived_pickup',
+      now: NOW,
+      env: ENV,
+    });
+    expect(streamLen(client)).toBe(0);
+
+    // Notification failure must not block ack/retry/DLQ of the ride event.
+    await pushEvent(client, {
+      eventId: 'evt_notify_fail',
+      kind: 'ride_event',
+      type: 'ride.state_changed',
+      payload: {
+        seq: 5,
+        sentAt: NOW.toISOString(),
+        data: { from: 'arrived_pickup', to: 'cancelled_by_customer' },
+      },
+    });
+    const failing = {
+      dispatchRideTransition: jest.fn(async () => {
+        throw new Error('push pipeline down');
+      }),
+    };
+    const failed = await worker.drainAllPartitions({
+      now: NOW,
+      env: ENV,
+      notifications: failing,
+    });
+    expect(failed).toMatchObject({ drained: 1, ok: 1, retried: 0, dlq: 0, errors: 0 });
+    expect(failing.dispatchRideTransition).toHaveBeenCalledWith(
+      expect.objectContaining({ toStatus: 'cancelled_by_customer', seq: 5 }),
+    );
+    expect(streamLen(client)).toBe(0);
+  });
 });

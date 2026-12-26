@@ -4,6 +4,7 @@ import {
   commissionSlabForRideNumber,
   computeCommissionPaise,
 } from '../contracts/ride-money.rules';
+import { kwiqdoCommissionSlabsForVehicle } from '../pricing/ride-kwiqdo.rules';
 import { normalizeSlabOverrideRateBps } from '../compliance/rider-compliance.rules';
 import { RIDE_VEHICLE_CLASSES, type RideVehicleClass } from '../contracts/ride-domain';
 import {
@@ -129,6 +130,21 @@ export interface RideOfferSnapshotInput {
   todayRideNumber?: number | null;
   /** Rider compliance slab/abuse override rate (bps, e.g. 1500 = 15%). */
   commissionRateOverrideBps?: number | null;
+  /** Runtime configured slab/free-day resolution (Phase 2). */
+  commissionSlabConfig?: {
+    configId?: string;
+    configVersion?: number;
+    slabNumber?: number;
+    fromRide?: number;
+    toRide?: number | null;
+    rateBps: number;
+    baseRateBps?: number;
+    freeDayActive?: boolean;
+    overrideReason?: string;
+    slabs?: Array<{ fromRide: number; toRide: number | null; rateBps: number }>;
+  };
+  rideType?: string | null;
+  rentalSnapshot?: Record<string, any> | null;
 }
 
 export interface RideOfferSlabPreview {
@@ -137,6 +153,10 @@ export interface RideOfferSlabPreview {
   commissionPaise: number;
   slabLabel: string;
   slabOverrideApplied?: boolean;
+  baseRateBps?: number;
+  configVersion?: number;
+  freeDayActive?: boolean;
+  overrideReason?: string;
   slabs: Array<{ fromRide: number; toRide: number | null; rateBps: number; label: string }>;
 }
 
@@ -147,15 +167,20 @@ export interface RideOfferSnapshot {
   pickupDistanceKm: number | null;
   pickupDistanceApproximate: boolean;
   roadKm: number;
+  tripDistanceKm: number;
   estimatedDurationMin: number;
   paymentMode: string;
   fareSubtotalPaise: number;
+  grossFarePaise: number;
   platformFeeChargePaise: number;
   pickupCompensationPaise: number;
+  commissionBps: number;
   commissionPaise: number;
   netEarningsPaise: number;
   slabPreview: RideOfferSlabPreview;
   approximate: boolean;
+  rideType?: string;
+  rentalSnapshot?: Record<string, any>;
 }
 
 function areaLabel(point: Record<string, any> | null | undefined, fallbackLabel?: string | null): string {
@@ -189,9 +214,19 @@ export function buildRideOfferSnapshot(input: RideOfferSnapshotInput): RideOffer
   const platformFeeChargePaise = nonNegativeInt(input.platformFeeChargePaise, 0);
   const pickupCompensationPaise = nonNegativeInt(input.pickupCompensationPaise, 0);
   const rideNumberToday = Math.max(1, Math.trunc(Number(input.todayRideNumber ?? 1) || 1));
-  const slab = commissionSlabForRideNumber(rideNumberToday);
+  const legacySlab = commissionSlabForRideNumber(rideNumberToday, vehicleClass);
+  const config = input.commissionSlabConfig;
+  const slab = config
+    ? {
+        slab: config.slabNumber ?? legacySlab.slab,
+        fromRide: config.fromRide ?? legacySlab.fromRide,
+        toRide: config.toRide === undefined ? legacySlab.toRide : config.toRide,
+        rateBps: config.rateBps,
+      }
+    : legacySlab;
+  const baseRateBps = config ? config.rateBps : legacySlab.rateBps;
   const overrideRateBps = normalizeSlabOverrideRateBps(input.commissionRateOverrideBps);
-  const effectiveRateBps = overrideRateBps !== undefined ? overrideRateBps : slab.rateBps;
+  const effectiveRateBps = overrideRateBps !== undefined ? overrideRateBps : baseRateBps;
   // Preview commission on the driver fare subtotal (locked commission base excludes fee/tax/tolls).
   const commissionPaise = Math.min(
     fareSubtotalPaise,
@@ -202,6 +237,15 @@ export function buildRideOfferSnapshot(input: RideOfferSnapshotInput): RideOffer
   const pickupDistanceKm = Number.isFinite(pickupDistanceRaw) && pickupDistanceRaw >= 0
     ? roundFixed(pickupDistanceRaw, 2)
     : null;
+  const previewSlabs =
+    config?.slabs && config.slabs.length > 0
+      ? config.slabs
+      : kwiqdoCommissionSlabsForVehicle(vehicleClass).map((entry) => ({
+          fromRide: entry.fromRide,
+          toRide: entry.toRide ?? null,
+          rateBps: entry.rateBps,
+        }));
+  const freeDayActive = config?.freeDayActive === true;
 
   return {
     vehicleClass,
@@ -210,11 +254,14 @@ export function buildRideOfferSnapshot(input: RideOfferSnapshotInput): RideOffer
     pickupDistanceKm,
     pickupDistanceApproximate: pickupDistanceKm !== null,
     roadKm,
+    tripDistanceKm: roadKm,
     estimatedDurationMin,
     paymentMode,
     fareSubtotalPaise,
+    grossFarePaise: fareSubtotalPaise,
     platformFeeChargePaise,
     pickupCompensationPaise,
+    commissionBps: effectiveRateBps,
     commissionPaise,
     netEarningsPaise,
     slabPreview: {
@@ -224,16 +271,28 @@ export function buildRideOfferSnapshot(input: RideOfferSnapshotInput): RideOffer
       slabLabel:
         overrideRateBps !== undefined
           ? `override_${effectiveRateBps}bps`
-          : `slab_${slab.slab}_${slab.fromRide}-${slab.toRide ?? 'plus'}`,
+          : freeDayActive
+            ? `free_day_0bps`
+            : `slab_${slab.slab}_${slab.fromRide}-${slab.toRide ?? 'plus'}`,
       ...(overrideRateBps !== undefined ? { slabOverrideApplied: true } : {}),
-      slabs: RIDE_COMMISSION_SLABS.map((entry) => ({
+      ...(config ? { baseRateBps: config.baseRateBps ?? config.rateBps } : {}),
+      ...(config?.configVersion !== undefined ? { configVersion: config.configVersion } : {}),
+      ...(config?.freeDayActive !== undefined ? { freeDayActive } : {}),
+      ...(config?.overrideReason ? { overrideReason: config.overrideReason } : {}),
+      slabs: previewSlabs.map((entry, index) => ({
         fromRide: entry.fromRide,
         toRide: entry.toRide ?? null,
         rateBps: entry.rateBps,
-        label: `slab_${entry.slab}_${entry.fromRide}-${entry.toRide ?? 'plus'}`,
+        label: `slab_${index + 1}_${entry.fromRide}-${entry.toRide ?? 'plus'}`,
       })),
     },
     approximate: input.approximate === true,
+    ...(input.rideType === 'rental'
+      ? {
+          rideType: 'rental',
+          ...(input.rentalSnapshot ? { rentalSnapshot: { ...input.rentalSnapshot } } : {}),
+        }
+      : {}),
   };
 }
 

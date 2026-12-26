@@ -1,5 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import {
+  captainRoom,
+  customerRoom,
+  isRideRewardsRealtimeEvent,
   rideRoom,
   toRideRealtimeEnvelope,
   type RideRealtimeEnvelope,
@@ -84,6 +87,30 @@ export function zoneRealtimeChannel(companyId: string, zoneId: string): string {
   return `rides:rt:zone:${channelPart(companyId, 'companyId')}:${channelPart(zoneId, 'zoneId')}`;
 }
 
+/** Redis Pub/Sub channel dedicated to one captain subject (rewards hints). */
+export function captainRealtimeChannel(companyId: string, riderId: string): string {
+  return `rides:rt:captain:${channelPart(companyId, 'companyId')}:${channelPart(riderId, 'riderId')}`;
+}
+
+/** Redis Pub/Sub channel dedicated to one customer subject (savings hints). */
+export function customerRealtimeChannel(companyId: string, customerId: string): string {
+  return `rides:rt:customer:${channelPart(companyId, 'companyId')}:${channelPart(customerId, 'customerId')}`;
+}
+
+export function subjectRealtimeChannel(
+  role: 'captain' | 'customer',
+  companyId: string,
+  subjectId: string,
+): string {
+  return role === 'captain'
+    ? captainRealtimeChannel(companyId, subjectId)
+    : customerRealtimeChannel(companyId, subjectId);
+}
+
+export function subjectRealtimeRoom(role: 'captain' | 'customer', subjectId: string): string {
+  return role === 'captain' ? captainRoom(subjectId) : customerRoom(subjectId);
+}
+
 export function rideZoneRoom(zoneIdInput: string): string {
   const zoneId = typeof zoneIdInput === 'string' ? zoneIdInput.trim() : '';
   if (!zoneId) throw new BadRequestException('zoneId is required');
@@ -133,9 +160,23 @@ export interface RideRealtimeZoneMessage {
   envelope: RideRealtimeEnvelope;
 }
 
+export interface RideRealtimeSubjectMessage {
+  v: 1;
+  kind: 'subject_event';
+  companyId: string;
+  role: 'captain' | 'customer';
+  subjectId: string;
+  room: string;
+  channel: string;
+  event: string;
+  data: Record<string, any>;
+  ts: string;
+}
+
 export type RidesRealtimePubSubMessage =
   | RideRealtimeRideMessage
-  | RideRealtimeZoneMessage;
+  | RideRealtimeZoneMessage
+  | RideRealtimeSubjectMessage;
 
 function cleanOptional(value: unknown, max = 160): string | undefined {
   const raw = typeof value === 'string' ? value.trim() : '';
@@ -290,6 +331,87 @@ export function parseRideRealtimeZoneMessage(raw: unknown): RideRealtimeZoneMess
   };
 }
 
+export function buildRideRealtimeSubjectMessage(input: {
+  companyId: string;
+  role: 'captain' | 'customer';
+  subjectId: string;
+  event: string;
+  data?: Record<string, any>;
+  now?: Date;
+}): RideRealtimeSubjectMessage | null {
+  const companyId = cleanOptional(input?.companyId, 160);
+  const subjectId = cleanOptional(input?.subjectId, 160);
+  const role = input?.role === 'captain' || input?.role === 'customer' ? input.role : null;
+  const event = cleanOptional(input?.event, 120);
+  if (!companyId || !subjectId || !role || !event) return null;
+  if (!isRideRewardsRealtimeEvent(event)) return null;
+  let channel: string;
+  let room: string;
+  try {
+    channel = subjectRealtimeChannel(role, companyId, subjectId);
+    room = subjectRealtimeRoom(role, subjectId);
+  } catch {
+    return null;
+  }
+  const now = input?.now instanceof Date && Number.isFinite(input.now.getTime())
+    ? input.now
+    : new Date();
+  return {
+    v: 1,
+    kind: 'subject_event',
+    companyId,
+    role,
+    subjectId,
+    room,
+    channel,
+    event,
+    data:
+      input?.data && typeof input.data === 'object' && !Array.isArray(input.data)
+        ? { ...input.data }
+        : {},
+    ts: now.toISOString(),
+  };
+}
+
+export function parseRideRealtimeSubjectMessage(raw: unknown): RideRealtimeSubjectMessage | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const value = raw as Record<string, any>;
+  if (value.v !== 1 || value.kind !== 'subject_event') return null;
+  const companyId = typeof value.companyId === 'string' ? value.companyId.trim() : '';
+  const subjectId = typeof value.subjectId === 'string' ? value.subjectId.trim() : '';
+  const role = value.role === 'captain' || value.role === 'customer' ? value.role : null;
+  const event = typeof value.event === 'string' ? value.event.trim() : '';
+  if (!companyId || !subjectId || !role || !isRideRewardsRealtimeEvent(event)) return null;
+  let expectedChannel: string;
+  let expectedRoom: string;
+  try {
+    expectedChannel = subjectRealtimeChannel(role, companyId, subjectId);
+    expectedRoom = subjectRealtimeRoom(role, subjectId);
+  } catch {
+    return null;
+  }
+  if (value.channel !== expectedChannel || value.room !== expectedRoom) return null;
+  const ts =
+    typeof value.ts === 'string' && Number.isFinite(new Date(value.ts).getTime())
+      ? new Date(value.ts).toISOString()
+      : new Date().toISOString();
+  return {
+    v: 1,
+    kind: 'subject_event',
+    companyId,
+    role,
+    subjectId,
+    room: expectedRoom,
+    channel: expectedChannel,
+    event,
+    data:
+      value.data && typeof value.data === 'object' && !Array.isArray(value.data)
+        ? { ...value.data }
+        : {},
+    ts,
+  };
+}
+
 export function parseRidesRealtimePubSubMessage(
   raw: unknown,
 ): RidesRealtimePubSubMessage | null {
@@ -297,5 +419,6 @@ export function parseRidesRealtimePubSubMessage(
   const kind = (raw as any).kind;
   if (kind === 'ride_event') return parseRideRealtimeRideMessage(raw);
   if (kind === 'zone_ride_event') return parseRideRealtimeZoneMessage(raw);
+  if (kind === 'subject_event') return parseRideRealtimeSubjectMessage(raw);
   return null;
 }

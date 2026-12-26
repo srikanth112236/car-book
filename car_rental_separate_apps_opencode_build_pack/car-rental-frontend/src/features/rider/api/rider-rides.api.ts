@@ -7,6 +7,14 @@ import type {
   RideOfferView,
   RidePaymentStatusView,
   RideView,
+  RiderPayoutItemView,
+  RiderPayoutsView,
+  RiderReferralEventView,
+  RiderReferralShareView,
+  RiderReferralSummaryView,
+  RiderShiftSuggestionsView,
+  RiderShiftWindowView,
+  RiderStatementView,
   RiderFinanceSummaryView,
 } from '../lib/rider-rides-view';
 
@@ -209,5 +217,74 @@ export const riderRidesApi = {
       `/rider/rides/${encodeURIComponent(rideId)}/cancel`,
       body,
       idempotencyKey,
+    ),
+
+  /** Instant payout snapshot: history + available balance + schedule (P1.1). */
+  getPayouts: (token: string, page = 1, limit = 20) =>
+    riderRequest<RiderPayoutsView>(
+      `/rider/rides/finance/payouts?page=${encodeURIComponent(String(page))}&limit=${encodeURIComponent(String(limit))}`,
+      { method: 'GET' },
+      token,
+    ),
+
+  /** Withdraw settled payable instantly; same key returns the same payout. */
+  requestInstantPayout: (
+    token: string,
+    body: { amountPaise?: number },
+    idempotencyKey: string,
+  ) => mutate<RiderPayoutItemView>(token, '/rider/rides/finance/payouts/instant', body ?? {}, idempotencyKey),
+
+  /** Set daily/weekly/manual automatic payout schedule. */
+  setPayoutSchedule: (
+    token: string,
+    body: { schedule: 'manual' | 'daily' | 'weekly'; enabled?: boolean; weeklyDay?: number; minAmountPaise?: number },
+    idempotencyKey: string,
+  ) => mutate<RiderPayoutsView['schedule']>(token, '/rider/rides/finance/payouts/schedule', body, idempotencyKey),
+
+  /** Earnings statement json/csv for a range (reconciled to ledger). */
+  getStatement: (
+    token: string,
+    input: { from: string; to: string; format?: 'json' | 'csv' },
+  ) =>
+    riderRequest<RiderStatementView>(
+      `/rider/rides/finance/statement?from=${encodeURIComponent(input.from)}&to=${encodeURIComponent(input.to)}&format=${encodeURIComponent(input.format ?? 'json')}`,
+      { method: 'GET' },
+      token,
+    ),
+
+  /** Referral summary: my code, share payload, invited events (P1.2). */
+  getReferrals: (token: string) =>
+    riderRequest<RiderReferralSummaryView>('/rider/rides/referrals', { method: 'GET' }, token),
+
+  /** Apply a referrer code (joining bonus pending qualification). */
+  applyReferral: (token: string, code: string, idempotencyKey: string) =>
+    mutate<RiderReferralEventView>(token, '/rider/rides/referrals/apply', { code }, idempotencyKey),
+
+  /** Referral share payload with wheelhouse-captain://invite deep link. */
+  getReferralShare: (token: string) =>
+    riderRequest<RiderReferralShareView>(
+      '/rider/rides/referrals/share',
+      { method: 'POST', body: JSON.stringify({}) },
+      token,
+    ),
+
+  /** Ranked shift-window suggestions from 28-day IST demand history (P1.3). */
+  getShiftSuggestions: (token: string) =>
+    riderRequest<RiderShiftSuggestionsView>('/rider/rides/shift/suggestions', { method: 'GET' }, token),
+
+  /** Save weekly shift plan windows + reminder toggle (P1.3). */
+  saveShiftPlan: (
+    token: string,
+    body: { windows: RiderShiftWindowView[]; remindersEnabled?: boolean },
+    idempotencyKey: string,
+  ) =>
+    riderRequest<{ windows?: RiderShiftWindowView[] }>(
+      '/rider/rides/shift/plan',
+      {
+        method: 'PUT',
+        body: JSON.stringify(body),
+        headers: { 'Idempotency-Key': idempotencyKey },
+      },
+      token,
     ),
 };

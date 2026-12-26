@@ -1,7 +1,7 @@
 # Maps, Routing & Geocoding Providers (Track 8 / Chunk 8.3)
 
 Date: 20 Dec 2026
-Status: **Chunk 8.3 code foundations landed; NOT DONE — blocked on real provider accounts/keys/token scopes, provider quota/budget approval (`DELIVERY_MAPS_BUDGET_APPROVAL_REF`), real staging/production route matrix + ETA + geocoding accuracy evidence, provider cost-alert/quota monitoring sign-off and legal/attribution terms.**
+Status: **Chunk 8.3 code foundations landed (now incl. Google map provider option + keyless Google Maps embed/link frontend integration); NOT DONE - blocked on real provider accounts/keys/token scopes, provider quota/budget approval (`DELIVERY_MAPS_BUDGET_APPROVAL_REF`), real staging/production route matrix + ETA + geocoding accuracy evidence, provider cost-alert/quota monitoring sign-off and legal/attribution terms.**
 
 Scope: live routing (OSRM, Google Routes API v2, Mapbox Directions), live map tile configs (OSM, Mapbox), live geocoding (OSM Nominatim, Google Geocoding, Mapbox Geocoding), conservative production config validation, server-side daily provider call caps/cost guard, and env-only maps readiness reporting. Existing D2 fail-closed road-distance policy (<=40 km exact road distance for dispatch) is unchanged.
 
@@ -86,3 +86,29 @@ These cannot be completed by code alone; **do not mark 8.3 DONE or claim live ro
 - [ ] Real geocoding accuracy/coverage evidence for Bengaluru pilot addresses (PIN/city/locality/landmark queries), ambiguous results handling, provider attribution/terms compliance, and no silent substitution for explicit customer map pins.
 - [ ] Multi-instance/distributed daily budget + provider cost-alert monitoring sign-off (current caps are in-process per API pod); provider status-page/on-call runbook drill.
 - [ ] Ops/owner sign-off on fallback policy (D2 fail-closed dispatch; approximate only where labelled) and budget approval; legal/provider ToS/attribution review remains part of Track 8.6.
+
+---
+
+## 7. Google Maps local integration (20 Dec 2026) — no live Google key claimed
+
+- Backend `MapTileProvider` option `DELIVERY_MAP_PROVIDER=google` (`GoogleMapEmbedProvider`): validates a non-placeholder
+  `DELIVERY_ROUTING_API_KEY`/`GOOGLE_MAPS_API_KEY` (required in production readiness, fails closed when missing); returns
+  attribution `Google Maps` with no server tile URL since rendering is client-side. `delivery-provider-config.ts` now lists
+  `google` in supported live map providers; `validateLiveMapConfig('google', ...)` checks credentials.
+- Frontend `src/features/public/lib/google-maps.ts` (keyless, no API key bundled): builds Google Maps Embed directions /
+  place URLs (`https://maps.google.com/maps?output=embed...`), Google Maps directions/search deep links, and `mapsProvider()`
+  (`VITE_MAPS_PROVIDER=google` default; `osm`/`leaflet` falls back to the prior SVG/Leaflet presentation).
+- `DeliveryTrackingMap.tsx`: when `mapsProvider()==='google'` and verified pickup/drop or rider geo exists, renders a
+  keyless Google Maps embed iframe (`data-testid="google-map-embed"`) plus "Open in Google Maps" link
+  (`data-testid="google-maps-link"`), keeping the server route polyline/SVG as fallback and keeping approximate-route
+  labels explicit. `MarketplaceMap.tsx` keeps Leaflet/OSM map interaction and adds an "Open in Google Maps" link
+  (`data-testid="marketplace-google-maps-link"`) for the highlighted city or route.
+- `index.html` CSP `frame-src` adds `https://maps.google.com` and `https://www.google.com` for the embed iframe.
+- Tests: `car-rental-frontend/src/features/public/lib/google-maps.test.ts` **3 tests**; backend
+  `src/delivery/providers/google-map-provider.spec.ts` **2 tests** (key validation, production resolution/fail-closed);
+  `e2e/ui-delivery-tracking-fallback.spec.ts` asserts the rendered Google embed iframe `src` and directions link in a
+  real browser (3/3 passed). The browser assertion verifies rendered URLs only — it does not verify live Google tile
+  loading, network availability, quota or terms compliance. No live Google API key/network call is used in tests.
+
+Still blocked: real Google Maps Platform billing/API key (Routes/Geocoding JS embed), quota/budget approval, staging/production
+route matrix + ETA + geocoding accuracy evidence, provider cost alerts and legal attribution terms.

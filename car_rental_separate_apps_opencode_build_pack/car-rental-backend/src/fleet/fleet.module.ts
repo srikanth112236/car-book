@@ -42,7 +42,7 @@ import { InspectionTemplate, InspectionTemplateSchema } from '../inspections/sch
 import { AssetClassRegistryService } from './asset-class-registry.service';
 import { AssetClassReadinessService } from './asset-class-readiness.service';
 import { FleetComplianceService } from './fleet-compliance.service';
-import { Ride, RideSchema } from './schemas/ride.schema';
+import { FLEET_RIDE_MODEL, Ride, RideSchema } from './schemas/ride.schema';
 import { Booking, BookingSchema } from '../bookings/schemas/booking.schema';
 import { Customer, CustomerSchema } from '../crm/schemas/customer.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
@@ -101,7 +101,7 @@ import { BookingStateModule } from '../bookings/booking-state.module';
       { name: ComplianceAuditPack.name, schema: ComplianceAuditPackSchema },
       { name: Upload.name, schema: UploadSchema },
       { name: Expense.name, schema: ExpenseSchema },
-      { name: Ride.name, schema: RideSchema },
+      { name: FLEET_RIDE_MODEL, schema: RideSchema },
       { name: Booking.name, schema: BookingSchema },
       { name: Customer.name, schema: CustomerSchema },
       { name: User.name, schema: UserSchema },

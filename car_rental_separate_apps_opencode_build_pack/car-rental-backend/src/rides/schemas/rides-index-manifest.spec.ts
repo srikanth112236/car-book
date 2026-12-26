@@ -28,6 +28,8 @@ const EXPECTED_COLLECTIONS = [
   'ride_penalties',
   'customer_passes',
   'customer_pass_usages',
+  'customer_pass_trials',
+  'customer_pass_autopays',
   'settlement_transfers',
   'settlement_provider_report_entries',
   'settlement_bank_credits',
@@ -36,6 +38,25 @@ const EXPECTED_COLLECTIONS = [
   'ride_safety_events',
   'ride_customer_preferences',
   'rider_linked_accounts',
+  'rider_payout_requests',
+  'rider_payout_schedules',
+  'ride_company_revenue_entries',
+  'notification_deliveries',
+  'rider_advances',
+  'ride_support_tickets',
+  'loyalty_profiles',
+  'engagement_push_logs',
+  'engagement_mute_rules',
+  'engagement_template_configs',
+  'in_app_notifications',
+  'ride_recurring_schedules',
+  'sms_fallback_logs',
+  'referral_codes',
+  'referral_events',
+  'rider_shift_plans',
+  'ride_split_plans',
+  'ride_split_invites',
+  'combined_bookings',
   'ride_idempotency_keys',
 ];
 
@@ -122,6 +143,62 @@ describe('local rides data/index migration manifest (Phase 0.4)', () => {
       partialFilterExpression: { isActive: true },
     });
     expect(passes.notes).toContain('isActive=true');
+  });
+
+  it('locks engagement push log dedupe/daily indexes and mute/template/inbox constraints (Phase 1)', () => {
+    const pushLogs = byName('engagement_push_logs');
+    expect(pushLogs.indexes.find((i) => i.name === 'ux_engagement_push_logs_dedupe_key')).toMatchObject({
+      unique: true,
+      key: { dedupeKey: 1 },
+    });
+    expect(pushLogs.indexes.find((i) => i.name === 'ix_engagement_push_logs_subject_date')).toMatchObject({
+      key: { subjectType: 1, subjectId: 1, istDate: 1 },
+    });
+
+    const mutes = byName('engagement_mute_rules');
+    expect(mutes.indexes.find((i) => i.name === 'ux_engagement_mute_rules_subject_template')).toMatchObject({
+      unique: true,
+      key: { companyId: 1, subjectType: 1, subjectId: 1, templateId: 1 },
+    });
+
+    const configs = byName('engagement_template_configs');
+    expect(configs.indexes.find((i) => i.name === 'ux_engagement_template_configs_company_template')).toMatchObject({
+      unique: true,
+      key: { companyId: 1, templateId: 1 },
+    });
+
+    const inbox = byName('in_app_notifications');
+    expect(inbox.indexes.find((i) => i.name === 'ux_in_app_notifications_notification_id')).toMatchObject({
+      unique: true,
+      key: { notificationId: 1 },
+    });
+    expect(inbox.indexes.find((i) => i.name === 'ix_in_app_notifications_company_subject_created')).toMatchObject({
+      key: { companyId: 1, subjectType: 1, subjectId: 1, createdAt: -1 },
+    });
+    expect(inbox.indexes.find((i) => i.name === 'ix_in_app_notifications_company_subject_read')).toMatchObject({
+      key: { companyId: 1, subjectType: 1, subjectId: 1, read: 1 },
+    });
+
+    const recurring = byName('ride_recurring_schedules');
+    expect(recurring.indexes.find((i) => i.name === 'ux_ride_recurring_schedules_schedule_id')).toMatchObject({
+      unique: true,
+      key: { scheduleId: 1 },
+    });
+    expect(recurring.indexes.find((i) => i.name === 'ix_ride_recurring_schedules_active_next')).toMatchObject({
+      key: { active: 1, nextOccurrenceAt: 1 },
+    });
+
+    const smsLogs = byName('sms_fallback_logs');
+    expect(smsLogs.indexes.find((i) => i.name === 'ux_sms_fallback_logs_dedupe_key')).toMatchObject({
+      unique: true,
+      key: { dedupeKey: 1 },
+    });
+    expect(smsLogs.indexes.find((i) => i.name === 'ix_sms_fallback_logs_subject_date')).toMatchObject({
+      key: { subjectType: 1, subjectId: 1, istDate: 1 },
+    });
+    expect(smsLogs.indexes.find((i) => i.name === 'ix_sms_fallback_logs_company_month')).toMatchObject({
+      key: { companyId: 1, istMonthKey: 1 },
+    });
   });
 
   it('locks one-time quote tokens and TTL retention for quotes + idempotency records', () => {

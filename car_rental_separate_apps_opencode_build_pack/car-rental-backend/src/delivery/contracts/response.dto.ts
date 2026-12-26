@@ -46,6 +46,27 @@ export class RiderAuthSessionDto {
   @ApiProperty({ example: 'pending_kyc' }) @IsString() onboardingStatus: string;
 }
 
+export class RiderOnboardingSummaryDto {
+  @ApiProperty() @IsBoolean() profileComplete: boolean;
+  @ApiProperty() @IsBoolean() vehicleComplete: boolean;
+  @ApiProperty() @IsBoolean() documentsComplete: boolean;
+  @ApiProperty() @IsBoolean() kycComplete: boolean;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) completedSteps: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) totalSteps: number;
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional() @IsArray() @IsString({ each: true }) blockers?: string[];
+}
+
+export class RiderZoneOptionDto {
+  @ApiProperty() @IsString() zoneId: string;
+  @ApiProperty() @IsString() name: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() city?: string;
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional() @IsArray() @IsString({ each: true }) pincodes?: string[];
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional() @IsArray() @IsString({ each: true }) vehicleClasses?: string[];
+}
+
 export class RiderMeDto {
   @ApiProperty() @IsString() riderId: string;
   @ApiPropertyOptional() @IsOptional() @IsString() fullName?: string;
@@ -57,7 +78,11 @@ export class RiderMeDto {
   @ApiPropertyOptional() @IsOptional() @IsBoolean() canGoOnline?: boolean;
   @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @IsString({ each: true }) blockingReasons?: string[];
   @ApiPropertyOptional() @IsOptional() @IsString() city?: string;
+  @ApiPropertyOptional({ enum: ['en', 'hi', 'te', 'kn', 'ta'] })
+  @IsOptional() @IsString() @IsIn(['en', 'hi', 'te', 'kn', 'ta']) preferredLanguage?: string;
   @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @IsString({ each: true }) zoneIds?: string[];
+  @ApiPropertyOptional({ type: [RiderZoneOptionDto] })
+  @IsOptional() @IsArray() @IsObject({ each: true }) availableZones?: RiderZoneOptionDto[];
   @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @IsString({ each: true }) vehicleClasses?: string[];
   @ApiPropertyOptional() @IsOptional() @IsString() emergencyContactName?: string;
   @ApiPropertyOptional({ example: '90******10' }) @IsOptional() @IsString() emergencyContactPhoneMasked?: string;
@@ -72,12 +97,16 @@ export class RiderMeDto {
   @ApiPropertyOptional({ enum: ['bank', 'upi'] }) @IsOptional() @IsString() payoutMethod?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() payoutDestinationMasked?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() payoutDestinationOnboarded?: boolean;
+  @ApiPropertyOptional({ type: RiderOnboardingSummaryDto })
+  @IsOptional() @IsObject() onboarding?: RiderOnboardingSummaryDto;
 }
 
 export class RiderDocumentDto {
   @ApiProperty() @IsString() documentId: string;
   @ApiProperty({ enum: [...RIDER_DOCUMENT_TYPES] }) @IsIn([...RIDER_DOCUMENT_TYPES]) type: RiderDocumentType;
   @ApiProperty({ example: 'pending' }) @IsString() status: string;
+  @ApiProperty({ description: 'Whether this document type is required for onboarding eligibility.' })
+  @IsBoolean() required: boolean;
   @ApiPropertyOptional() @IsOptional() @IsDateString() expiresAt?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() numberMasked?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() rejectionReason?: string;
@@ -87,6 +116,8 @@ export class RiderDocumentDto {
   @ApiPropertyOptional() @IsOptional() @IsDateString() verifiedAt?: string;
   @ApiPropertyOptional() @IsOptional() @IsDateString() uploadedAt?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() manualReview?: boolean;
+  @ApiPropertyOptional({ description: 'KYC adapter that produced the result (e.g. manual-entry-kyc, dev-kyc, live provider).' })
+  @IsOptional() @IsString() verificationProvider?: string;
 }
 
 export class RiderVehicleDto {
@@ -213,6 +244,23 @@ export class RiderJobDetailDto {
   pickupPhotos?: string[];
   @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @IsString({ each: true })
   dropPhotos?: string[];
+  @ApiPropertyOptional({ type: Object, description: 'P2.2 combined Ride + Parcel summary (sequential stops/policy)' })
+  @IsOptional() @IsObject() combined?: Record<string, any>;
+}
+
+export class RiderJobHistoryItemDto {
+  @ApiProperty() @IsString() jobId: string;
+  @ApiProperty() @IsString() status: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() packageSize?: string;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() payoutPaise?: number;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() completedAt?: string;
+}
+
+export class RiderDocumentFileUploadDto {
+  @ApiProperty() @IsString() fileReference: string;
+  @ApiProperty() @IsString() fileName: string;
+  @ApiProperty() @IsString() mimeType: string;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) sizeBytes: number;
 }
 
 export class RiderChatThreadDto {
@@ -224,6 +272,12 @@ export class RiderCallSessionResultDto {
   @ApiProperty() @IsString() callSessionId: string;
   @ApiProperty() @IsString() maskedNumber: string;
   @ApiProperty() @IsDateString() expiresAt: string;
+  @ApiPropertyOptional({ enum: ['pickup', 'drop', 'support'] })
+  @IsOptional()
+  @IsIn(['pickup', 'drop', 'support'])
+  purpose?: 'pickup' | 'drop' | 'support';
+  @ApiPropertyOptional() @IsOptional() @IsString() provider?: string;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() devMode?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -351,6 +405,41 @@ export class RiderLedgerEntryDto {
   @ApiPropertyOptional() @IsOptional() @IsString() description?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() createdBy?: string;
   @ApiPropertyOptional({ type: Object }) @IsOptional() @IsObject() snapshot?: Record<string, any>;
+}
+
+export class RiderMilestoneDto {
+  @ApiProperty() @IsString() id: string;
+  @ApiProperty({ enum: ['lifetime', 'weekly', 'quality'] }) @IsString() category: string;
+  @ApiProperty() @IsString() title: string;
+  @ApiProperty() @IsString() description: string;
+  @ApiProperty({ enum: ['completed_jobs', 'weekly_jobs', 'rating'] }) @IsString() metric: string;
+  @ApiProperty() @IsString() unit: string;
+  @ApiProperty() @Type(() => Number) @IsNumber() current: number;
+  @ApiProperty() @Type(() => Number) @IsNumber() target: number;
+  @ApiProperty({ description: 'Completion percentage 0-100 (clamped).' }) @Type(() => Number) @IsNumber() progressPct: number;
+  @ApiProperty() @IsBoolean() achieved: boolean;
+  @ApiProperty() @IsString() badge: string;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() currentRating?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() ratingCount?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() ratingsRequired?: number;
+}
+
+export class RiderMilestonesSummaryDto {
+  @ApiProperty() @Type(() => Number) @IsNumber() total: number;
+  @ApiProperty() @Type(() => Number) @IsNumber() achieved: number;
+  @ApiProperty() @Type(() => Number) @IsNumber() completedJobs: number;
+  @ApiProperty() @Type(() => Number) @IsNumber() weeklyJobs: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() rating?: number;
+  @ApiProperty() @Type(() => Number) @IsNumber() ratingCount: number;
+  @ApiPropertyOptional() @IsOptional() @IsString() nextMilestoneId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() nextMilestoneTitle?: string;
+}
+
+export class RiderMilestonesDto {
+  @ApiProperty() @IsDateString() generatedAt: string;
+  @ApiProperty({ example: 'Asia/Kolkata' }) @IsString() timezone: string;
+  @ApiProperty({ type: RiderMilestonesSummaryDto }) summary: RiderMilestonesSummaryDto;
+  @ApiProperty({ type: [RiderMilestoneDto] }) milestones: RiderMilestoneDto[];
 }
 
 export class RiderPayoutDto {
@@ -960,6 +1049,7 @@ export class DeliveryObservabilityDto {
   @ApiProperty({ type: Object }) @IsObject() http: Record<string, unknown>;
   @ApiProperty({ type: Object }) @IsObject() realtime: Record<string, unknown>;
   @ApiProperty({ type: Object }) @IsObject() outbox: Record<string, unknown>;
+  @ApiPropertyOptional({ type: Object }) @IsOptional() @IsObject() rewards?: Record<string, unknown>;
   @ApiProperty({ type: Object }) @IsObject() notifications: Record<string, unknown>;
   @ApiProperty({ type: [DeliveryTraceSpanDto] }) @IsArray() traces: DeliveryTraceSpanDto[];
   @ApiProperty({ type: Object }) @IsObject() thresholds: Record<string, unknown>;

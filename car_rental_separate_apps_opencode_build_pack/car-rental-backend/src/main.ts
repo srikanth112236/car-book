@@ -9,6 +9,7 @@ import { json, urlencoded } from 'express';
 import { AppModule } from './app.module';
 import { accessTokenFromCookie } from './auth/auth-cookies';
 import { allowedCorsOrigins, isCorsOriginAllowed } from './common/security/cors-origin';
+import { RedisIoAdapter } from './common/realtime/redis-io.adapter';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false, bufferLogs: false });
@@ -48,6 +49,8 @@ async function bootstrap() {
       // Sent by the SPA api-client for every request (double-submit CSRF).
       // Missing here makes Chrome reject the preflight with a CORS error.
       'x-csrf-token',
+      // Required on delivery booking/action/rider mutations (Chunk 2.7/6.8).
+      'idempotency-key',
     ],
     exposedHeaders: ['x-correlation-id', 'Content-Disposition'],
     optionsSuccessStatus: 204,
@@ -107,6 +110,8 @@ async function bootstrap() {
       { path: 'webhook', method: RequestMethod.ALL },
       { path: 'webhook/delivery/payment', method: RequestMethod.POST },
       { path: 'webhook/delivery/kyc', method: RequestMethod.POST },
+      { path: 'webhook/rides/payment', method: RequestMethod.POST },
+      { path: 'webhook/rides/settlement', method: RequestMethod.POST },
     ],
   });
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
@@ -137,6 +142,10 @@ async function bootstrap() {
     const doc = SwaggerModule.createDocument(app, swagger);
     SwaggerModule.setup('api/docs', app, doc);
   }
+
+  const redisIoAdapter = new RedisIoAdapter(app);
+  await redisIoAdapter.connectToRedis(config.get<string>('app.redisUrl') ?? process.env.REDIS_URL);
+  app.useWebSocketAdapter(redisIoAdapter);
 
   const port = config.get<number>('app.port') ?? 4000;
   await app.listen(port);

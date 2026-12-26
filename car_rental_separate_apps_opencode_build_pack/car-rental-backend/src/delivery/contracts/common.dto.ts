@@ -170,6 +170,9 @@ export class DeliveryParcelDto {
   @ApiProperty({ example: 2.5, minimum: 0.01, maximum: 2000 })
   @Type(() => Number) @IsNumber() @Min(0.01) @Max(2000) weightKg: number;
 
+  @ApiPropertyOptional({ example: 1, minimum: 1, maximum: 50, default: 1 })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) quantity?: number;
+
   @ApiProperty({ type: ParcelDimensionsDto })
   @ValidateNested()
   @Type(() => ParcelDimensionsDto)

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { RideIdempotencyModule } from '../idempotency/ride-idempotency.module';
 import { RideFinanceModule } from '../finance/ride-finance.module';
+import { PushModule } from '../../push/push.module';
 import { RiderComplianceState, RiderComplianceStateSchema } from '../compliance/schemas/rider-compliance-state.schema';
 import { RidePenalty, RidePenaltySchema } from './schemas/ride-penalty.schema';
 import { RidePenaltyService } from './ride-penalty.service';
@@ -17,6 +18,7 @@ import { RidePenaltyAdminController } from './ride-penalty.admin.controller';
   imports: [
     RideIdempotencyModule,
     RideFinanceModule,
+    PushModule,
     MongooseModule.forFeature([
       { name: RidePenalty.name, schema: RidePenaltySchema },
       { name: RiderComplianceState.name, schema: RiderComplianceStateSchema },

@@ -5,7 +5,7 @@ describe('ride pass product rules (Phase 6.1)', () => {
     const defaults = resolveRidePassPlanConfig({});
     expect(defaults).toMatchObject({
       planId: 'wheelhouse_pass_monthly',
-      planName: 'WheelHouse Pass',
+      planName: 'Kwiqdo Pass',
       pricePaise: 9900,
       currency: 'INR',
       billingPeriodMonths: 1,

@@ -10,8 +10,11 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { randomBytes } from 'node:crypto';
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
 import { AuditLogService } from '../../common/audit/audit-log.service';
 import { encryptValue } from '../../common/security/field-encryption';
+import { CaptainKycService } from '../../captain-kyc/captain-kyc.service';
 import { parseRiderPayoutDestination } from '../finance/rider-payout-destination.rules';
 import {
   DELIVERY_PHONE_PATTERN,
@@ -23,6 +26,7 @@ import type {
   RiderDocumentUploadDto,
   RiderProfileUpdateDto,
   RiderVehicleCreateDto,
+  RiderVehicleUpdateDto,
 } from '../contracts/rider.dto';
 import type {
   RiderDocumentDto,
@@ -34,11 +38,13 @@ import {
   resolveKycRecheckIntervalDays,
 } from '../kyc/kyc.rules';
 import { DeliveryProvidersService } from '../providers/delivery-providers.service';
+import { ServiceZone, type ServiceZoneDocument } from '../admin/schemas/service-zone.schema';
 import type { DeliveryRiderPrincipal } from './rider-bearer.guard';
 import {
   documentExpiryState,
   effectiveDocumentStatus,
   evaluateRiderOnboardingReadiness,
+  isRequiredRiderDocument,
   maskDocumentNumber,
   maskRiderPhone,
   resolveDocumentExpiryWarnDays,
@@ -50,6 +56,10 @@ import {
   RiderDocumentRecordDocument,
 } from './schemas/rider-document.schema';
 import { RiderVehicle, RiderVehicleDocument } from './schemas/rider-vehicle.schema';
+import {
+  normalizeVehicleRegistration,
+  validateRiderDocumentNumber,
+} from './rider-document-format.rules';
 import { RIDE_CLASS_MIN_SEATS } from '../../rides/dispatch/ride-eligibility';
 import type { RideVehicleClass } from '../../rides/contracts/ride-domain';
 
@@ -91,6 +101,9 @@ export class RiderProfileService {
     private readonly vehicles: Model<RiderVehicleDocument>,
     private readonly providers: DeliveryProvidersService,
     @Optional() private readonly audit?: AuditLogService,
+    @Optional() @InjectModel(ServiceZone.name)
+    private readonly zones?: Model<ServiceZoneDocument>,
+    @Optional() private readonly captainKyc?: CaptainKycService,
   ) {}
 
   private now(options: RiderProfileOptions): Date {
@@ -155,6 +168,8 @@ export class RiderProfileService {
       documentId: String(row?.documentId ?? ''),
       type: String(row?.type ?? 'other') as RiderDocumentDto['type'],
       status,
+      required: isRequiredRiderDocument(row?.type),
+      ...(row?.vehicleId ? { vehicleId: String(row.vehicleId) } : {}),
       ...(expiresAt ? { expiresAt } : {}),
       ...(row?.numberMasked ? { numberMasked: String(row.numberMasked) } : {}),
       ...(row?.rejectionReason ? { rejectionReason: String(row.rejectionReason) } : {}),
@@ -163,6 +178,9 @@ export class RiderProfileService {
       ...(verifiedAt ? { verifiedAt } : {}),
       ...(uploadedAt ? { uploadedAt } : {}),
       ...(row?.manualReview === true ? { manualReview: true } : {}),
+      ...(row?.verificationProvider
+        ? { verificationProvider: String(row.verificationProvider) }
+        : {}),
     };
   }
 
@@ -208,7 +226,7 @@ export class RiderProfileService {
     const now = this.now(options);
     const env = this.env(options);
     const rider = riderInput ?? (await this.loadRider(actor));
-    const [availability, documentRows, vehicleRows] = await Promise.all([
+    const [availability, documentRows, vehicleRows, zoneRows] = await Promise.all([
       this.availabilities
         .findOne({ companyId, riderId })
         .lean()
@@ -221,7 +239,41 @@ export class RiderProfileService {
         .find({ companyId, riderId })
         .lean()
         .catch(() => []),
+      this.zones
+        ? Promise.all([
+            this.zones.find({ companyId, active: true }).lean().catch(() => []),
+            this.zones.db
+              ?.collection('ridezones')
+              .find({ companyId, active: true })
+              .toArray()
+              .catch(() => []) ?? Promise.resolve([]),
+          ]).then(([dlvZones, rideZones]) => {
+            const seen = new Set<string>();
+            const merged: any[] = [];
+            for (const z of [...(Array.isArray(rideZones) ? rideZones : []), ...(Array.isArray(dlvZones) ? dlvZones : [])]) {
+              const id = String(z?.zoneId ?? '').trim();
+              if (!id || seen.has(id)) continue;
+              seen.add(id);
+              merged.push(z);
+            }
+            return merged;
+          })
+        : Promise.resolve([]),
     ]);
+    const availableZones = (Array.isArray(zoneRows) ? zoneRows : [])
+      .map((zone: any) => ({
+        zoneId: String(zone?.zoneId ?? '').trim(),
+        name: String(zone?.name ?? zone?.zoneId ?? '').trim(),
+        ...(zone?.city ? { city: String(zone.city) } : {}),
+        ...(Array.isArray(zone?.pincodes) && zone.pincodes.length
+          ? { pincodes: zone.pincodes.map(String) }
+          : {}),
+        ...(Array.isArray(zone?.vehicleClasses) && zone.vehicleClasses.length
+          ? { vehicleClasses: zone.vehicleClasses.map(String) }
+          : {}),
+      }))
+      .filter((zone) => zone.zoneId)
+      .sort((a, b) => a.name.localeCompare(b.name));
     const readiness = evaluateRiderOnboardingReadiness({
       rider,
       vehicles: Array.isArray(vehicleRows) ? vehicleRows : [],
@@ -237,11 +289,40 @@ export class RiderProfileService {
     const emergencyPhone = String(emergency.phone ?? '').trim();
     const kycVerifiedAt = iso(rider.kycVerifiedAt);
     const documentsExpireAt = readiness.documentsExpireAt ?? iso(rider.documentsExpireAt);
+    const blockingCodes = new Set<string>(
+      Array.isArray(readiness.blockingReasons) ? readiness.blockingReasons.map(String) : [],
+    );
+    const documentRowsSafe = Array.isArray(documentRows) ? documentRows : [];
+    const vehicleRowsSafe = Array.isArray(vehicleRows) ? vehicleRows : [];
+    const profileComplete =
+      !blockingCodes.has('PROFILE_INCOMPLETE') && !blockingCodes.has('ZONE_NOT_SELECTED');
+    const vehicleComplete =
+      vehicleRowsSafe.length > 0 &&
+      !blockingCodes.has('RIDER_VEHICLE_CLASS_NOT_ENABLED') &&
+      ![...blockingCodes].some((code) => code.startsWith('VEHICLE_'));
+    const documentsComplete =
+      documentRowsSafe.length > 0 &&
+      !blockingCodes.has('DOCUMENT_MISSING') &&
+      !blockingCodes.has('DOCUMENT_EXPIRED');
+    const effectiveKycStatus = String(readiness.effectiveKycStatus ?? rider.kycStatus ?? 'pending');
+    const kycComplete = ['approved', 'verified'].includes(effectiveKycStatus.toLowerCase());
+    const onboardingSteps = [profileComplete, vehicleComplete, documentsComplete, kycComplete];
+    const onboarding = {
+      profileComplete,
+      vehicleComplete,
+      documentsComplete,
+      kycComplete,
+      completedSteps: onboardingSteps.filter(Boolean).length,
+      totalSteps: onboardingSteps.length,
+      ...(readiness.blockingReasons.length
+        ? { blockers: readiness.blockingReasons.map(String) }
+        : {}),
+    };
     const out: RiderMeDto = {
       riderId: String(rider.riderId),
       phoneMasked: maskRiderPhone(rider.phone),
       onboardingStatus: String(rider.onboardingStatus || rider.status || 'pending_kyc'),
-      kycStatus: String(readiness.effectiveKycStatus ?? rider.kycStatus ?? 'pending'),
+      kycStatus: effectiveKycStatus,
       availabilityStatus: String(availability?.status || 'OFFLINE'),
       canGoOnline: readiness.canGoOnline,
       blockingReasons: readiness.blockingReasons,
@@ -260,6 +341,8 @@ export class RiderProfileService {
       ...(rider.fullName ? { fullName: String(rider.fullName) } : {}),
       ...(rider.email ? { email: String(rider.email) } : {}),
       ...(rider.city ? { city: String(rider.city) } : {}),
+      ...(rider.preferredLanguage ? { preferredLanguage: String(rider.preferredLanguage) } : {}),
+      ...(availableZones.length ? { availableZones } : {}),
       ...(emergencyName ? { emergencyContactName: emergencyName } : {}),
       ...(emergencyPhone
         ? { emergencyContactPhoneMasked: maskRiderPhone(emergencyPhone) }
@@ -279,6 +362,7 @@ export class RiderProfileService {
                 : false,
           }
         : { payoutDestinationOnboarded: false }),
+      onboarding,
     };
     return out;
   }
@@ -341,6 +425,16 @@ export class RiderProfileService {
       }
       setFields.city = city;
     }
+    if (dto.preferredLanguage !== undefined) {
+      const language = String(dto.preferredLanguage ?? '').trim().toLowerCase();
+      if (!['en', 'hi', 'te', 'kn', 'ta'].includes(language)) {
+        throw new BadRequestException({
+          code: 'PREFERRED_LANGUAGE_UNSUPPORTED',
+          message: 'preferredLanguage must be one of en, hi, te, kn, ta',
+        });
+      }
+      setFields.preferredLanguage = language;
+    }
     if (dto.zoneIds !== undefined) {
       if (!Array.isArray(dto.zoneIds)) throw new BadRequestException('zoneIds must be an array');
       const zoneIds = [
@@ -380,11 +474,17 @@ export class RiderProfileService {
       throw new BadRequestException('At least one updatable profile field is required');
     }
     await this.riders.updateOne({ companyId, riderId }, { $set: setFields });
+    if ((dto as any).payoutDestination !== undefined && this.captainKyc) {
+      await this.captainKyc
+        .invalidateBankVerification(companyId, riderId)
+        .catch(() => undefined);
+    }
     const updated = { ...rider, ...setFields };
     await this.writeAudit('delivery.rider.profile_updated', companyId, riderId, riderId, {
       fields: Object.keys(setFields),
       ...(setFields.fullName ? { fullName: setFields.fullName } : {}),
       ...(setFields.city ? { city: setFields.city } : {}),
+      ...(setFields.preferredLanguage ? { preferredLanguage: setFields.preferredLanguage } : {}),
       ...(setFields.zoneIds ? { zoneIds: setFields.zoneIds } : {}),
       ...(emergencyMasked ? { emergencyContactPhoneMasked: emergencyMasked } : {}),
       ...(setFields.payoutMethod ? { payoutMethod: setFields.payoutMethod } : {}),
@@ -431,6 +531,19 @@ export class RiderProfileService {
       if (String(rider.kycStatus) !== 'approved') {
         setFields.kycStatus = 'approved';
         setFields.kycVerifiedAt = rider.kycVerifiedAt ?? now;
+      }
+      // Manual-entry non-production bypass: once the rider has entered all
+      // required KYC documents with valid formats, activate the account so
+      // onboarding is not blocked waiting for an admin/API review that is not
+      // yet connected. Live/manual-review providers keep the admin gate.
+      if (
+        this.providers?.kyc?.name === 'manual-entry-kyc' &&
+        String(rider.status) === 'pending_kyc' &&
+        rider.suspended !== true &&
+        rider.supportBlocked !== true
+      ) {
+        setFields.status = 'active';
+        setFields.onboardingStatus = 'active';
       }
     } else if (String(rider.kycStatus) === 'approved') {
       setFields.kycStatus = 'expired';
@@ -480,17 +593,29 @@ export class RiderProfileService {
     if (!dto || typeof dto !== 'object') throw new BadRequestException('Document body is required');
     const type = String(dto.type ?? '').trim();
     if (!DELIVERY_DOCUMENT_TYPE_SET.has(type)) {
-      throw new BadRequestException(`Unsupported document type '${type}'`);
+      throw new BadRequestException({
+        code: 'DOCUMENT_TYPE_UNSUPPORTED',
+        message: `Unsupported document type '${type}'`,
+      });
     }
     const fileReference = String(dto.fileReference ?? '').trim();
     if (!fileReference || fileReference.length > 4096 || /[\r\n]/.test(fileReference)) {
-      throw new BadRequestException('fileReference must be a valid reference (1-4096 chars)');
+      throw new BadRequestException({
+        code: 'DOCUMENT_FILE_REFERENCE_INVALID',
+        message: 'fileReference must be a valid reference (1-4096 chars)',
+      });
     }
     const rawNumber = dto.number !== undefined && dto.number !== null
       ? String(dto.number).trim()
       : '';
     if (rawNumber.length > 60) throw new BadRequestException('number must be at most 60 characters');
-    const numberMasked = rawNumber ? maskDocumentNumber(rawNumber) : undefined;
+    const formatCheck = validateRiderDocumentNumber(type, rawNumber);
+    if (!formatCheck.ok) {
+      const failure = formatCheck as { code: string; message: string };
+      throw new BadRequestException({ code: failure.code, message: failure.message });
+    }
+    const normalizedNumber = formatCheck.normalized;
+    const numberMasked = normalizedNumber ? maskDocumentNumber(normalizedNumber) : undefined;
 
     const now = this.now(options);
     const env = this.env(options);
@@ -498,7 +623,10 @@ export class RiderProfileService {
     if (dto.expiresAt !== undefined) {
       const parsed = new Date(String(dto.expiresAt));
       if (!Number.isFinite(parsed.getTime())) {
-        throw new BadRequestException('expiresAt must be a valid ISO date');
+        throw new BadRequestException({
+          code: 'DOCUMENT_EXPIRY_INVALID',
+          message: 'expiresAt must be a valid ISO date',
+        });
       }
       if (parsed.getTime() <= now.getTime()) {
         throw new UnprocessableEntityException({
@@ -528,7 +656,7 @@ export class RiderProfileService {
     const verification = await this.providers.kyc.verifyDocument({
       riderId,
       documentType: type,
-      documentNumber: rawNumber || fileReference,
+      documentNumber: normalizedNumber || fileReference,
       documentRef: fileReference,
     });
     const providerStatus = String(verification?.status || 'manual_review');
@@ -604,11 +732,15 @@ export class RiderProfileService {
   }
 
   private normalizeRegistration(raw: unknown): string {
-    const normalized = String(raw ?? '').trim().toUpperCase().replace(/\s+/g, '');
-    if (normalized.length < 4 || normalized.length > 20 || !/^[A-Z0-9-]+$/.test(normalized)) {
-      throw new BadRequestException('registrationNumber must be 4-20 alphanumeric characters');
+    const result = normalizeVehicleRegistration(raw);
+    if (!result.ok) {
+      const failure = result as { code: string; message: string };
+      throw new BadRequestException({
+        code: failure.code,
+        message: failure.message,
+      });
     }
-    return normalized;
+    return result.normalized;
   }
 
   async createVehicle(
@@ -669,7 +801,7 @@ export class RiderProfileService {
       if (!Number.isFinite(capacityKg) || capacityKg < 1 || capacityKg > 3000) {
         throw new BadRequestException('capacityKg must be between 1 and 3000');
       }
-      capacityCbm = this.parseCapacityCbm(dto.capacityCbm, false);
+      capacityCbm = this.parseCapacityCbm(dto.capacityCbm, true) as number;
     }
     const make = dto.make !== undefined && dto.make !== null ? String(dto.make).trim() : undefined;
     const model = dto.model !== undefined && dto.model !== null ? String(dto.model).trim() : undefined;
@@ -764,7 +896,10 @@ export class RiderProfileService {
       ...(seats !== undefined ? { seats, isAC } : {}),
       documentIds,
     });
-    return this.vehicleDto(record);
+    return this.vehicleDto({
+      ...record,
+      ...(isRideClass ? { documentsVerified: false } : {}),
+    });
   }
 
   private parseCapacityCbm(raw: unknown, required: boolean): number | undefined {
@@ -781,6 +916,128 @@ export class RiderProfileService {
     return capacityCbm;
   }
 
+  async updateVehicle(
+    actor: DeliveryRiderPrincipal,
+    vehicleId: string,
+    dto: RiderVehicleUpdateDto,
+    options: RiderProfileOptions = {},
+  ): Promise<RiderVehicleDto> {
+    const { companyId, riderId } = this.scope(actor);
+    const rider = await this.loadRider(actor);
+    if (String(rider.status) === 'blocked') {
+      throw new ForbiddenException({
+        code: 'RIDER_BLOCKED',
+        message: 'Rider account is blocked; contact support',
+      });
+    }
+    const cleanVehicleId = String(vehicleId ?? '').trim();
+    if (!cleanVehicleId) throw new BadRequestException('vehicleId is required');
+    if (!dto || typeof dto !== 'object') throw new BadRequestException('Vehicle update body is required');
+    const existing: any = await this.vehicles
+      .findOne({ companyId, riderId, vehicleId: cleanVehicleId })
+      .lean();
+    if (!existing) {
+      throw new NotFoundException({
+        code: 'VEHICLE_NOT_FOUND',
+        message: 'Vehicle not found for this rider',
+      });
+    }
+    const existingIsRideClass = isRideVehicleClass(existing.vehicleClass);
+    const set: Record<string, any> = {};
+    if (dto.capacityKg !== undefined) {
+      const capacityKg = Number(dto.capacityKg);
+      if (!Number.isFinite(capacityKg) || capacityKg < 1 || capacityKg > 3000) {
+        throw new BadRequestException('capacityKg must be between 1 and 3000');
+      }
+      set.capacityKg = capacityKg;
+    }
+    if (dto.capacityCbm !== undefined) {
+      set.capacityCbm = this.parseCapacityCbm(dto.capacityCbm, true);
+    }
+    if (dto.seats !== undefined) {
+      if (!existingIsRideClass) {
+        throw new BadRequestException(
+          'seats and isAC are only supported for passenger ride vehicle classes',
+        );
+      }
+      const seats = Number(dto.seats);
+      if (!Number.isInteger(seats) || seats < 1 || seats > 20) {
+        throw new BadRequestException('seats must be an integer between 1 and 20');
+      }
+      const minSeats =
+        RIDE_CLASS_MIN_SEATS[String(existing.vehicleClass).trim().toUpperCase() as RideVehicleClass];
+      if (seats < minSeats) {
+        throw new BadRequestException(
+          `seats must be at least ${minSeats} for vehicleClass ${existing.vehicleClass}`,
+        );
+      }
+      set.seats = seats;
+    }
+    if (dto.isAC !== undefined) {
+      if (!existingIsRideClass) {
+        throw new BadRequestException(
+          'seats and isAC are only supported for passenger ride vehicle classes',
+        );
+      }
+      if (typeof dto.isAC !== 'boolean') {
+        throw new BadRequestException('isAC must be a boolean');
+      }
+      set.isAC = dto.isAC;
+    }
+    if (dto.make !== undefined) {
+      const make = String(dto.make ?? '').trim();
+      if (make.length > 80) throw new BadRequestException('make must be at most 80 characters');
+      set.make = make;
+    }
+    if (dto.model !== undefined) {
+      const model = String(dto.model ?? '').trim();
+      if (model.length > 80) throw new BadRequestException('model must be at most 80 characters');
+      set.model = model;
+    }
+    if (dto.active !== undefined) {
+      set.active = Boolean(dto.active);
+    }
+    if (Object.keys(set).length === 0) {
+      throw new BadRequestException(
+        'At least one of capacityKg, capacityCbm, seats, isAC, make, model or active is required',
+      );
+    }
+    if (set.active === true) {
+      set.status = 'active';
+      await this.vehicles.updateMany(
+        { companyId, riderId, vehicleId: { $ne: cleanVehicleId } },
+        { $set: { active: false } },
+      );
+      await this.riders.updateOne(
+        { companyId, riderId },
+        {
+          $set: { activeVehicleId: cleanVehicleId },
+          ...(existing.vehicleClass
+            ? { $addToSet: { vehicleClasses: String(existing.vehicleClass) } }
+            : {}),
+        },
+      );
+    }
+    const result: any = await this.vehicles.updateOne(
+      { companyId, riderId, vehicleId: cleanVehicleId },
+      { $set: set },
+    );
+    const matched = Number(result?.matchedCount ?? result?.modifiedCount ?? 0);
+    if (!matched) {
+      throw new NotFoundException({
+        code: 'VEHICLE_NOT_FOUND',
+        message: 'Vehicle not found for this rider',
+      });
+    }
+    const now = this.now(options);
+    const env = this.env(options);
+    await this.refreshReadinessSnapshot(companyId, riderId, now, env);
+    await this.writeAudit('delivery.rider.vehicle_updated', companyId, riderId, cleanVehicleId, {
+      ...set,
+    });
+    return this.vehicleDto({ ...existing, ...set });
+  }
+
   async listVehicles(
     actor: DeliveryRiderPrincipal,
     options: RiderProfileOptions = {},
@@ -792,5 +1049,142 @@ export class RiderProfileService {
     return [...rows]
       .sort((a, b) => String(a?.vehicleId ?? '').localeCompare(String(b?.vehicleId ?? '')))
       .map((row) => this.vehicleDto(row));
+  }
+
+  async saveUploadedDocumentFile(
+    actor: DeliveryRiderPrincipal,
+    file: { originalname?: string; mimetype?: string; size?: number; buffer?: Buffer },
+  ): Promise<{ fileReference: string; fileName: string; mimeType: string; sizeBytes: number }> {
+    const { companyId, riderId } = this.scope(actor);
+    await this.loadRider(actor);
+    if (!file?.buffer || !file.buffer.length) {
+      throw new BadRequestException({
+        code: 'DOCUMENT_FILE_EMPTY',
+        message: 'Document file is empty',
+      });
+    }
+    const maxUploadBytes = 10 * 1024 * 1024;
+    if (Number(file.size || file.buffer.length) > maxUploadBytes) {
+      throw new BadRequestException({
+        code: 'DOCUMENT_FILE_TOO_LARGE',
+        message: 'Document file must be 10 MB or smaller',
+      });
+    }
+    const mimeType = String(file.mimetype || 'image/jpeg').toLowerCase();
+    const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf'];
+    if (!allowed.includes(mimeType)) {
+      throw new BadRequestException({
+        code: 'DOCUMENT_FILE_TYPE_UNSUPPORTED',
+        message: 'Only JPG, PNG, WEBP, or PDF files are allowed',
+      });
+    }
+    const ext =
+      mimeType === 'application/pdf'
+        ? '.pdf'
+        : mimeType === 'image/png'
+          ? '.png'
+          : mimeType === 'image/webp'
+            ? '.webp'
+            : '.jpg';
+    const fileName = `doc_${Date.now()}_${randomBytes(4).toString('hex')}${ext}`;
+    const dir = path.join(process.cwd(), 'uploads', 'rider-docs', companyId, riderId);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, fileName), file.buffer!);
+    return {
+      fileReference: `rider-doc://${companyId}/${riderId}/${fileName}`,
+      fileName,
+      mimeType,
+      sizeBytes: Number(file.size || file.buffer?.length || 0),
+    };
+  }
+
+  async devApproveKyc(
+    actor: DeliveryRiderPrincipal,
+    options: RiderProfileOptions = {},
+  ): Promise<RiderMeDto> {
+    const env = this.env(options);
+    if (String(env.NODE_ENV || '').trim().toLowerCase() === 'production') {
+      throw new NotFoundException('Not found');
+    }
+    const { companyId, riderId } = this.scope(actor);
+    const now = this.now(options);
+    const futureExpiry = new Date(now.getTime() + 730 * 24 * 3600 * 1000);
+    await this.documents.updateMany(
+      { companyId, riderId },
+      { $set: { status: 'approved', verifiedAt: now, expiresAt: futureExpiry } },
+    );
+    const existingDocs: any[] = (await this.documents.find({ companyId, riderId }).lean()) ?? [];
+    const existingTypes = new Set(existingDocs.map((d) => String(d.type)));
+    for (const reqType of ['aadhaar', 'pan', 'driving_licence', 'rc', 'insurance', 'puc', 'permit', 'selfie']) {
+      if (!existingTypes.has(reqType)) {
+        await this.documents.create({
+          documentId: `doc_${randomBytes(8).toString('hex')}`,
+          companyId,
+          riderId,
+          type: reqType,
+          numberMasked: 'DEV-AUTO',
+          fileReference: `dev-kyc://${companyId}/${riderId}/${reqType}.jpg`,
+          status: 'approved',
+          verifiedAt: now,
+          ...(reqType !== 'selfie' ? { expiresAt: futureExpiry } : {}),
+        });
+      }
+    }
+    let activeVehicle: any = await this.vehicles
+      .findOne({ companyId, riderId })
+      .sort({ active: -1, createdAt: -1 })
+      .lean();
+    if (!activeVehicle) {
+      const createdVehicle = await this.vehicles.create({
+        vehicleId: `veh_${randomBytes(8).toString('hex')}`,
+        companyId,
+        riderId,
+        vehicleClass: 'CAB_MINI',
+        registrationNumber: `TS09DV${randomBytes(2).toString('hex').toUpperCase()}`,
+        seats: 4,
+        isAC: true,
+        make: 'Maruti',
+        model: 'Swift',
+        active: true,
+      } as any);
+      activeVehicle = plain(createdVehicle);
+    } else if (!activeVehicle.active) {
+      await this.vehicles.updateOne(
+        { companyId, riderId, vehicleId: activeVehicle.vehicleId },
+        { $set: { active: true } },
+      );
+    }
+    const existingRider: any = await this.riders.findOne({ companyId, riderId }).lean();
+    const emergencyOk =
+      existingRider?.emergencyContact?.name &&
+      /^[6-9][0-9]{9}$/.test(String(existingRider?.emergencyContact?.phone || ''));
+    await this.riders.updateOne(
+      { companyId, riderId },
+      {
+        $set: {
+          ...(existingRider?.fullName ? {} : { fullName: 'Dev Pilot' }),
+          ...(existingRider?.city ? {} : { city: 'Hyderabad' }),
+          ...(emergencyOk
+            ? {}
+            : { emergencyContact: { name: 'Dev Emergency', phone: '9876543210' } }),
+          ...(Array.isArray(existingRider?.zoneIds) && existingRider.zoneIds.length > 0
+            ? {}
+            : { zoneIds: ['zone_hyd_core'] }),
+          kycStatus: 'approved',
+          onboardingStatus: 'active',
+          status: 'active',
+          documentsVerified: true,
+          documentsExpireAt: futureExpiry,
+          kycVerifiedAt: now,
+          shiftSelfieVerifiedAt: now,
+          shiftSelfieExpiresAt: new Date(now.getTime() + 30 * 24 * 3600 * 1000),
+          shiftSelfieLastStatus: 'verified',
+          ...(activeVehicle?.vehicleId ? { activeVehicleId: String(activeVehicle.vehicleId) } : {}),
+          ...(activeVehicle?.vehicleClass ? { vehicleClasses: [String(activeVehicle.vehicleClass)] } : {}),
+        },
+      },
+    );
+    await this.refreshReadinessSnapshot(companyId, riderId, now, env);
+    return this.getMe(actor, options);
   }
 }

@@ -17,9 +17,9 @@ import { CurrentUser, type AuthUser } from '../../common/decorators/current-user
 import { Public, RequirePermissions } from '../../common/decorators/auth.decorators';
 import { DeliveryContractHeadersInterceptor } from '../admin/delivery-contract-headers.interceptor';
 import { AdminListQueryDto, CodRemittanceCreateDto } from '../contracts/admin.dto';
-import type { CodUpiConfirmDto } from '../contracts/delivery.dto';
+import { CodUpiConfirmDto } from '../contracts/delivery.dto';
 import { DELIVERY_IDEMPOTENCY_KEY_PATTERN } from '../contracts/contract-headers';
-import type { CodCollectDto } from '../contracts/rider.dto';
+import { CodCollectDto } from '../contracts/rider.dto';
 import { DeliveryIdempotencyInterceptor } from '../idempotency/delivery-idempotency.interceptor';
 import {
   CurrentDeliveryRider,

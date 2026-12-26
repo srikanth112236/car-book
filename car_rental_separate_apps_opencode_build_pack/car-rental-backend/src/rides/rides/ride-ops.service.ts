@@ -879,6 +879,7 @@ export class RideOpsService {
               vehicleNumber: String(vehicleRow.registrationNumber),
               ...(vehicleRow.model ? { vehicleModel: String(vehicleRow.model) } : {}),
               ...(Number.isFinite(Number(targetRider.rating)) ? { rating: Number(targetRider.rating) } : {}),
+              identityVerified: targetRider?.identityVerified === true,
             }
           : undefined;
       const assignmentSnapshot: Record<string, any> = {

@@ -14,7 +14,11 @@ import { withTransaction } from '../../common/utils/transaction.util';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { AdminListQueryDto, DeliveryCandidatesQueryDto, ReassignJobDto, RedispatchJobDto } from '../contracts/admin.dto';
+import { DELIVERY_VEHICLE_CLASSES, type DeliveryVehicleClass } from '../contracts/common.dto';
 import { DeliveryJobStateMachineService } from '../jobs/delivery-job-state.service';
+import { maskRiderPhone } from '../riders/rider-profile.rules';
+import { DeliveryRealtimeGateway } from '../realtime/delivery-realtime.gateway';
+import { buildTrackingRealtimePatch } from '../tracking/delivery-tracking.service';
 import { DeliveryJob, DeliveryJobDocument } from '../jobs/schemas/delivery-job.schema';
 import { Rider, RiderDocument } from '../riders/schemas/rider.schema';
 import { RiderAvailability, RiderAvailabilityDocument } from '../riders/schemas/rider-availability.schema';
@@ -126,6 +130,7 @@ export class DeliveryDispatchOpsService {
     @Optional()
     @InjectModel(ServiceZone.name)
     private readonly zones?: Model<ServiceZoneDocument>,
+    @Optional() private readonly realtime?: DeliveryRealtimeGateway,
   ) {}
 
   private companyId(user: AuthUser): string {
@@ -191,6 +196,38 @@ export class DeliveryDispatchOpsService {
     const db = (this.jobsModel as any)?.db;
     if (!db || typeof db.admin !== 'function') return fn(undefined);
     return withTransaction(db as any, fn);
+  }
+
+  private async buildTrackingRiderSnapshot(
+    companyId: string,
+    riderId: string,
+    jobVehicleClass: unknown,
+    session?: ClientSession,
+  ): Promise<Record<string, any> | undefined> {
+    try {
+      const rider = plain(await this.findLean(this.riders, { companyId, riderId }, session));
+      if (!rider) return undefined;
+      const classes = Array.isArray(rider.vehicleClasses)
+        ? rider.vehicleClasses.map((value: any) => String(value))
+        : [];
+      const rawClass = String(jobVehicleClass ?? '').trim();
+      const vehicleClass = (DELIVERY_VEHICLE_CLASSES as readonly string[]).includes(rawClass)
+        ? rawClass
+        : classes.find((entry: string) =>
+            (DELIVERY_VEHICLE_CLASSES as readonly string[]).includes(entry),
+          );
+      if (!vehicleClass) return undefined;
+      const rating = Number(rider.rating);
+      const phoneMasked = rider.phone ? maskRiderPhone(rider.phone) : undefined;
+      return {
+        name: String(rider.fullName ?? rider.name ?? '').trim() || riderId,
+        vehicleClass: vehicleClass as DeliveryVehicleClass,
+        ...(Number.isFinite(rating) ? { rating } : {}),
+        ...(phoneMasked ? { phoneMasked } : {}),
+      };
+    } catch {
+      return undefined;
+    }
   }
 
   private jobFilterForRef(companyId: string, ref: string): Record<string, any> {
@@ -801,6 +838,26 @@ export class DeliveryDispatchOpsService {
         version: Number(outcome.updatedJob.version ?? 0),
       });
 
+      if (this.realtime) {
+        try {
+          const tracking = buildTrackingRealtimePatch(
+            { ...outcome.updatedJob, status: 'rider_assigned' },
+            now,
+          );
+          await this.realtime.publishToJob(jobId, 'tracking:updated', {
+            jobId,
+            prevState: String(job.status),
+            status: 'rider_assigned',
+            assignmentId: outcome.newAssignment.assignmentId,
+            ts: now.toISOString(),
+            tracking,
+            ...(tracking.rider ? { rider: tracking.rider } : {}),
+          });
+        } catch (error: any) {
+          /* realtime publish is additive; customer refresh remains available */
+        }
+      }
+
       await this.writeAudit({
         companyId,
         actorId: this.actorId(user),
@@ -1179,6 +1236,12 @@ export class DeliveryDispatchOpsService {
       }
     }
 
+    const trackingRiderSnapshot = await this.buildTrackingRiderSnapshot(
+      companyId,
+      targetRiderId,
+      currentJob.vehicleClass,
+      session,
+    );
     const assignmentSnapshot = {
       assignmentId,
       riderId: targetRiderId,
@@ -1188,6 +1251,7 @@ export class DeliveryDispatchOpsService {
       leaseExpiresAt,
       assignedAt: now,
       assignedBy: `admin:${this.actorId(user) ?? 'support'}`,
+      ...(trackingRiderSnapshot ? { rider: trackingRiderSnapshot } : {}),
       ...(fromRiderId
         ? {
             reassignedFrom: {

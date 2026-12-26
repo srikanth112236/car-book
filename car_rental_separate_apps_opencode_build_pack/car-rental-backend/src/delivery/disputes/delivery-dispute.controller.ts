@@ -18,7 +18,7 @@ import { Public, RequirePermissions } from '../../common/decorators/auth.decorat
 import { CurrentUser, type AuthUser } from '../../common/decorators/current-user.decorator';
 import { DeliveryContractHeadersInterceptor } from '../admin/delivery-contract-headers.interceptor';
 import { AdminListQueryDto, ResolveDisputeDto } from '../contracts/admin.dto';
-import type { DeliveryDisputeDto, DisputeEvidenceUploadDto } from '../contracts/delivery.dto';
+import { DeliveryDisputeDto, DisputeEvidenceUploadDto } from '../contracts/delivery.dto';
 import { DELIVERY_IDEMPOTENCY_KEY_PATTERN } from '../contracts/contract-headers';
 import { DeliveryIdempotencyInterceptor } from '../idempotency/delivery-idempotency.interceptor';
 import {

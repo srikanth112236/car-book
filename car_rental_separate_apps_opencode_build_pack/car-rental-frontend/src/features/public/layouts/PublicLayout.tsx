@@ -11,89 +11,89 @@ import '../public.css';
 
 const META: Record<string, { title: string; description: string }> = {
   '/marketplace': {
-    title: 'Marketplace - Rent cars, bikes, buses & equipment | WheelHouse',
+    title: 'Marketplace - Rent cars, bikes, buses & equipment | Kwiqdo',
     description:
       'Browse verified rental companies, partner fleets and owner-operators. Compare rates, check live availability and book instantly or request confirmation.',
   },
   '/delivery': {
-    title: 'Local delivery within 40 km | WheelHouse',
+    title: 'Local delivery within 40 km | Kwiqdo',
     description:
       'Send documents and parcels across town: check serviceability, see an itemised quote with GST and cancellation rules, and book with a tracking link.',
   },
   '/': {
-    title: 'WheelHouse Mobility — Premium car rentals, chauffeurs & subscriptions',
+    title: 'Kwiqdo Mobility — Premium car rentals, chauffeurs & subscriptions',
     description:
       'Premium self-drive rentals, verified chauffeurs, corporate mobility and all-inclusive car subscriptions. Transparent pricing, doorstep handover and 24/7 support.',
   },
   '/services': {
-    title: 'Services — Self-drive, chauffeur, corporate & subscriptions | WheelHouse',
+    title: 'Services — Self-drive, chauffeur, corporate & subscriptions | Kwiqdo',
     description:
       'Six ways to move: self-drive rentals, chauffeur-driven executive travel, corporate mobility, car subscriptions, airport transfers and wedding fleets.',
   },
   '/fleet': {
-    title: 'Fleet — Luxury sedans, SUVs and electric cars | WheelHouse',
+    title: 'Fleet — Luxury sedans, SUVs and electric cars | Kwiqdo',
     description:
-      'Explore the WheelHouse fleet of luxury sedans, SUVs, electric cars and tempo travellers. Detailed specs and day rates for every journey.',
+      'Explore the Kwiqdo fleet of luxury sedans, SUVs, electric cars and tempo travellers. Detailed specs and day rates for every journey.',
   },
   '/pricing': {
-    title: 'Pricing — Day rates and monthly subscriptions | WheelHouse',
+    title: 'Pricing — Day rates and monthly subscriptions | Kwiqdo',
     description:
       'Clear day rates and all-inclusive monthly subscription plans. No hidden charges, refundable deposits and corporate invoicing available.',
   },
   '/about': {
-    title: 'About WheelHouse Mobility',
+    title: 'About Kwiqdo Mobility',
     description:
       'Our story, our standards and the people behind a fleet built on punctuality, transparency and genuinely maintained cars.',
   },
   '/contact': {
-    title: 'Contact & booking enquiry | WheelHouse Mobility',
+    title: 'Contact & booking enquiry | Kwiqdo Mobility',
     description:
       'Tell us about your journey and get a fixed quote within 15 minutes. Call, email or send an enquiry — our booking desk is open 24/7.',
   },
   '/faq': {
-    title: 'Frequently asked questions | WheelHouse Mobility',
+    title: 'Frequently asked questions | Kwiqdo Mobility',
     description:
       'Documents, deposits, fuel policy, outstation permits, subscription inclusions and cancellation rules — answered.',
   },
   '/saas': {
-    title: 'Fleet management platform | WheelHouse Mobility',
+    title: 'Fleet management platform | Kwiqdo Mobility',
     description:
       'The operating system behind the fleet: vehicles, bookings, CRM, finance, subscriptions and reports in one server-enforced console.',
   },
   '/caas': {
-    title: 'Car-as-a-Service subscriptions | WheelHouse Mobility',
+    title: 'Car-as-a-Service subscriptions | Kwiqdo Mobility',
     description:
       'One monthly plan with insurance, servicing, maintenance and roadside support included. Swap the car when life changes. Request a CaaS plan.',
   },
   '/blog': {
-    title: 'The WheelHouse Journal — Guides, fleet notes & operating advice',
+    title: 'The Kwiqdo Journal — Guides, fleet notes & operating advice',
     description:
       'Practical guides for renters and operators: choosing the right car, road-trip planning, fleet management and the details behind a reliable rental.',
   },
   '/privacy-policy': {
-    title: 'Privacy Policy | WheelHouse Mobility',
+    title: 'Privacy Policy | Kwiqdo Mobility',
     description:
-      'How WheelHouse Mobility collects, uses, stores and protects personal information across the website, bookings and customer support.',
+      'How Kwiqdo Mobility collects, uses, stores and protects personal information across the website, bookings and customer support.',
   },
   '/terms-and-conditions': {
-    title: 'Terms & Conditions | WheelHouse Mobility',
+    title: 'Terms & Conditions | Kwiqdo Mobility',
     description:
-      'The terms that apply when you use the WheelHouse website, request a quote or rent a vehicle.',
+      'The terms that apply when you use the Kwiqdo website, request a quote or rent a vehicle.',
   },
   '/refund-cancellation-policy': {
-    title: 'Refund & Cancellation Policy | WheelHouse Mobility',
+    title: 'Refund & Cancellation Policy | Kwiqdo Mobility',
     description:
       'How cancellations, rescheduling, no-shows and refunds work for rentals, chauffeur bookings and subscriptions.',
   },
   '/data-protection-policy': {
-    title: 'Data Protection Policy | WheelHouse Mobility',
+    title: 'Data Protection Policy | Kwiqdo Mobility',
     description:
       'Our data protection principles, identity document handling, security controls and the rights available to you.',
   },
   '/cookie-policy': {
-    title: 'Cookie Policy | WheelHouse Mobility',
+    title: 'Cookie Policy | Kwiqdo Mobility',
     description:
-      'What cookies and similar technologies WheelHouse uses, why we use them and how to manage your preferences.',
+      'What cookies and similar technologies Kwiqdo uses, why we use them and how to manage your preferences.',
   },
 };
 
@@ -129,24 +129,24 @@ export function PublicLayout() {
       META[location.pathname] ??
       (location.pathname.startsWith('/blog/')
         ? {
-            title: 'The WheelHouse Journal | WheelHouse Mobility',
-            description: 'Practical guides, operating notes and honest advice from the WheelHouse fleet team.',
+            title: 'The Kwiqdo Journal | Kwiqdo Mobility',
+            description: 'Practical guides, operating notes and honest advice from the Kwiqdo fleet team.',
           }
         : location.pathname.startsWith('/delivery')
           ? {
-              title: 'Delivery tracking | WheelHouse Delivery',
+              title: 'Delivery tracking | Kwiqdo Delivery',
               description:
-                'Job-scoped tracking links and booking status lookup for WheelHouse local delivery parcels.',
+                'Job-scoped tracking links and booking status lookup for Kwiqdo local delivery parcels.',
             }
         : location.pathname.startsWith('/rides/track/')
           ? {
-              title: 'Shared ride tracking | WheelHouse Local Rides',
+              title: 'Shared ride tracking | Kwiqdo Local Rides',
               description:
-                'Follow a shared WheelHouse local ride with status, ETA and driver details from the server. No app needed; fare and OTP stay private.',
+                'Follow a shared Kwiqdo local ride with status, ETA and driver details from the server. No app needed; fare and OTP stay private.',
             }
         : location.pathname.startsWith('/fleet/')
           ? {
-              title: 'Fleet details | WheelHouse Mobility',
+              title: 'Fleet details | Kwiqdo Mobility',
               description: 'Vehicle specifications, self-drive and chauffeur options, and a fixed quote request.',
             }
           : META['/']);

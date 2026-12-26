@@ -20,6 +20,7 @@ import {
 import { CreateCaasPlanDto, UpdateCaasPlanDto } from './dto/caas-plan.dto';
 import { CatalogueProjectionService } from '../catalogue/catalogue-projection.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
+import { buildPublicAppInfo } from './app-info.data';
 
 function escapeRegex(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -380,6 +381,10 @@ export class ContentService {
     });
     if (!result.deletedCount) throw new NotFoundException('Subscriber not found');
     return { deleted: true };
+  }
+
+  async getPublicAppInfo(companyId: string) {
+    return buildPublicAppInfo(companyId);
   }
 
   async recordConsent(

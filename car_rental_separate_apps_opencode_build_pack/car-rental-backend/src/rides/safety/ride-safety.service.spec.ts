@@ -27,13 +27,15 @@ function buildHarness() {
   const rides = createInMemoryModel({ name: 'rides', unique: [{ fields: ['rideId'] }] });
   const availabilities = createInMemoryModel({ name: 'rideravailability' });
   const audit = { write: jest.fn(async () => undefined) };
+  const webPush = { sendToCompany: jest.fn(async () => ({ enabled: true, sent: 1, pruned: 0, failed: 0 })) };
   const service = new RideSafetyService(
     events.model,
     rides.model,
     availabilities.model,
     audit as any,
+    webPush as any,
   );
-  return { service, events, rides, availabilities, audit };
+  return { service, events, rides, availabilities, audit, webPush };
 }
 
 async function seedRide(h: ReturnType<typeof buildHarness>, overrides: Record<string, any> = {}) {
@@ -154,6 +156,13 @@ describe('RideSafetyService SOS + ops queue (Phase 6.5)', () => {
           locationAvailable: true,
           locationSource: 'reported',
         }),
+      }),
+    );
+    expect(h.webPush.sendToCompany).toHaveBeenCalledWith(
+      'comp_a',
+      expect.objectContaining({
+        deepLink: '/admin/rides/sos',
+        event: 'rides.safety.sos_raised',
       }),
     );
   });

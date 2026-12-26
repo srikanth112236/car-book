@@ -22,6 +22,15 @@ import { RiderAvailability } from '../../delivery/riders/schemas/rider-availabil
 import { RiderVehicle } from '../../delivery/riders/schemas/rider-vehicle.schema';
 import { planRideTransition } from '../rides/ride-state';
 import {
+  buildMandatoryPlatformPatch,
+  computeUnpaidCashCommissionPaise,
+  countCompletedSinceLastPlatform,
+  countRecentMandatoryCancels,
+  isNextRideMandatoryPlatform,
+  isRideMandatoryPlatform,
+  isSuspiciousRepeatMandatoryMicroTrip,
+} from '../finance/mandatory-platform-pay.rules';
+import {
   createDoc,
   deleteOneModel,
   findManyLean,
@@ -45,7 +54,9 @@ import { RideOffer, type RideOfferDocument } from './schemas/ride-offer.schema';
 import { RideAssignment, type RideAssignmentDocument } from './schemas/ride-assignment.schema';
 import { RideRiderLockService } from './ride-lock.service';
 import { RidesPresenceService } from '../presence/rides-presence.service';
+import { CombinedAssignmentService } from '../combined/combined-assignment.service';
 import { RidesMetricsService } from '../observability/rides-metrics.service';
+import { RidePushDispatcherService } from '../notifications/ride-push-dispatcher.service';
 
 /**
  * Local Rides atomic offer acceptance (Phase 2.3).
@@ -109,6 +120,8 @@ export interface AcceptedRideOfferResult {
     ttlSeconds: number;
   };
   siblingsCancelled: number;
+  /** Open sibling offers cancelled by this acceptance (Phase 2 inbox notices). */
+  siblingOffers?: any[];
 }
 
 export interface AssertRideAssignmentLeaseInput {
@@ -150,6 +163,8 @@ export class RideAcceptService {
     @Optional() private readonly distance?: DeliveryDistanceService,
     @Optional() private readonly presence?: RidesPresenceService,
     @Optional() private readonly metrics?: RidesMetricsService,
+    @Optional() private readonly combinedHooks?: CombinedAssignmentService,
+    @Optional() private readonly notifications?: RidePushDispatcherService,
   ) {}
 
   private async writeAudit(entry: any): Promise<void> {
@@ -342,6 +357,70 @@ export class RideAcceptService {
       }
 
       const result = outcome!;
+      if (!result.replayed && this.notifications) {
+        const acceptedRideId = String(
+          result.ride?.rideId ?? result.offer?.rideId ?? offer.rideId ?? '',
+        ).trim();
+        const seq = Number(result.ride?.eventSequence ?? 0) || 1;
+        try {
+          await this.notifications.dispatchRideStateChange({
+            companyId,
+            rideId: acceptedRideId,
+            seq,
+            toStatus: 'driver_assigned',
+            audience: 'customer',
+            now,
+            env,
+          });
+        } catch {
+          /* push notifications are best-effort; acceptance remains authoritative */
+        }
+        const acceptedRide = result.ride as any;
+        if (
+          acceptedRide &&
+          (acceptedRide.scheduledAt || acceptedRide.scheduling?.promotedAt)
+        ) {
+          try {
+            await this.notifications.dispatchRideScheduledAssigned({
+              companyId,
+              rideId: acceptedRideId,
+              seq,
+              now,
+              env,
+            });
+          } catch {
+            /* scheduled-assigned captain notice is best-effort */
+          }
+        }
+        for (const sibling of result.siblingOffers ?? []) {
+          if (!sibling?.riderId) continue;
+          try {
+            await this.notifications.dispatchOfferCancelled({
+              companyId,
+              rideId: acceptedRideId,
+              offerId: String(sibling.offerId ?? ''),
+              riderId: String(sibling.riderId),
+              now,
+              env,
+            });
+          } catch {
+            /* sibling offer inbox notice is best-effort */
+          }
+        }
+      }
+      if (this.combinedHooks) {
+        // P2.2: bind the linked parcel job to the same captain (idempotent;
+        // replay of the same accepted offer retries binding if needed).
+        await this.combinedHooks.onRideAccepted({
+          companyId,
+          rideId: String(result.ride?.rideId ?? result.offer?.rideId ?? ''),
+          riderId,
+          rideAssignmentId: String(result.assignment?.assignmentId ?? ''),
+          vehicleId: String(result.assignment?.vehicleId ?? offer.vehicleId ?? ''),
+          now,
+          env,
+        });
+      }
       if (!result.replayed) {
         try {
           this.metrics?.inc('rides_dispatch_offers_total', { event: 'accepted' });
@@ -840,14 +919,48 @@ export class RideAcceptService {
       ...(riderSnapshot ? { rider: riderSnapshot } : {}),
     };
 
+    const completedSinceLastPlatform = await countCompletedSinceLastPlatform(
+      this.rides,
+      companyId,
+      riderId,
+    );
+    const unpaidCashCommissionPaise = await computeUnpaidCashCommissionPaise(
+      this.rides,
+      companyId,
+      riderId,
+    );
+    const enforceMandatoryPlatform =
+      isRideMandatoryPlatform(ride) ||
+      isNextRideMandatoryPlatform(completedSinceLastPlatform, process.env, unpaidCashCommissionPaise);
+    const mandatoryPatch = enforceMandatoryPlatform ? buildMandatoryPlatformPatch(ride) : {};
+    const recentMandatoryCancels = enforceMandatoryPlatform
+      ? await countRecentMandatoryCancels(this.rides, companyId, riderId, 60, now)
+      : 0;
+    const repeatMicroFlag = enforceMandatoryPlatform
+      ? await isSuspiciousRepeatMandatoryMicroTrip(this.rides, ride, companyId, riderId, now)
+      : false;
+    const existingFlags: string[] = Array.isArray(ride?.fraudFlags) ? [...ride.fraudFlags] : [];
+    if (repeatMicroFlag && !existingFlags.includes('REPEAT_MANDATORY_MICRO_TRIP')) {
+      existingFlags.push('REPEAT_MANDATORY_MICRO_TRIP');
+    }
+    if (recentMandatoryCancels >= 2 && !existingFlags.includes('REPEATED_MANDATORY_CANCEL')) {
+      existingFlags.push('REPEATED_MANDATORY_CANCEL');
+    }
+    const fraudPatch =
+      existingFlags.length > (Array.isArray(ride?.fraudFlags) ? ride.fraudFlags.length : 0)
+        ? { fraudFlags: existingFlags, fraudSuspected: true }
+        : {};
+
     const planned = planRideTransition({
       ride,
       to: 'driver_assigned',
       actor: { type: 'rider', id: riderId },
       reason: 'offer_accepted',
       reasonCode: 'OFFER_ACCEPTED',
-      note: 'Driver accepted ride offer',
-      patch: { assignment: assignmentSnapshot },
+      note: enforceMandatoryPlatform
+        ? 'Driver accepted ride offer (mandatory platform payment)'
+        : 'Driver accepted ride offer',
+      patch: { assignment: assignmentSnapshot, ...mandatoryPatch, ...fraudPatch },
       now,
     });
     const currentVersion = Number.isFinite(Number(ride.version)) ? Number(ride.version) : 0;
@@ -905,6 +1018,19 @@ export class RideAcceptService {
 
     // Cancel sibling open offers for this ride.
     let siblingsCancelled = 0;
+    let siblingOffers: any[] = [];
+    if (typeof (this.offers as any).find === 'function') {
+      try {
+        siblingOffers = await findManyLean(this.offers, {
+          companyId,
+          rideId,
+          status: 'sent',
+          offerId: { $ne: offerId },
+        });
+      } catch {
+        siblingOffers = [];
+      }
+    }
     if (typeof (this.offers as any).updateMany === 'function') {
       const siblingResult = await ((this.offers as any).updateMany(
         { companyId, rideId, status: 'sent', offerId: { $ne: offerId } },
@@ -957,6 +1083,7 @@ export class RideAcceptService {
         ttlSeconds: leaseTtlSeconds,
       },
       siblingsCancelled,
+      ...(siblingOffers.length ? { siblingOffers } : {}),
       ...({ audit: planned.audit } as any),
     };
   }
@@ -977,6 +1104,7 @@ export class RideAcceptService {
       vehicleNumber,
       ...(vehicleRow?.model ? { vehicleModel: String(vehicleRow.model) } : {}),
       ...(Number.isFinite(Number(riderRow?.rating)) ? { rating: Number(riderRow.rating) } : {}),
+      identityVerified: riderRow?.identityVerified === true,
     };
   }
 

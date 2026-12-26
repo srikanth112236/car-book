@@ -353,7 +353,10 @@ function baseRider() {
   return {
     riderId: 'rider_1',
     companyId: 'comp_a',
+    fullName: 'Ravi Kumar',
     phone: '9876543210',
+    rating: 4.8,
+    activeVehicleId: 'veh_1',
     status: 'active',
     jobsUsedInPeriod: 0,
     jobQuotaFairUse: 50,
@@ -540,6 +543,19 @@ function makeHarness(
     locks,
     audit as any,
     outbox as any,
+    undefined,
+    undefined,
+    riders as any,
+    new FakeModel([
+      {
+        vehicleId: 'veh_1',
+        companyId: 'comp_a',
+        riderId: 'rider_1',
+        vehicleClass: '2W',
+        registrationNumber: 'KA01AB1234',
+        status: 'active',
+      },
+    ]) as any,
   );
   const wave = {
     declineOffer: jest.fn(async (input: any) => ({
@@ -923,6 +939,22 @@ describe('RiderJobFlowService complete job flow via arrival, OTP and proof captu
         nextState: 'en_route_pickup',
       }),
     );
+    // Assignment step is published first (with safe tracking patch) so customer
+    // timelines/rider cards update live in order without a reload.
+    const stateCalls = (h.realtime.publishToJob.mock.calls as any[]).filter(
+      (call: any[]) => call[1] === 'job:state_changed',
+    );
+    expect(stateCalls.map((call: any[]) => call[2].nextState)).toEqual([
+      'rider_assigned',
+      'en_route_pickup',
+    ]);
+    const assignedPayload = stateCalls[0][2];
+    expect(assignedPayload.tracking).toMatchObject({
+      status: 'rider_assigned',
+      rider: expect.objectContaining({ vehicleClass: '2W' }),
+    });
+    expect(assignedPayload.rider).toMatchObject({ vehicleClass: '2W' });
+    expect(JSON.stringify(assignedPayload)).not.toContain('9876543210');
 
     const active = await h.flow.getActiveJob(RUN);
     expect(active).toMatchObject({
@@ -1499,5 +1531,71 @@ describe('rider job flow fraud/device hooks (Chunk 7.4)', () => {
         env: ENV,
       }),
     );
+  });
+});
+
+describe('rider job history listing', () => {
+  it('lists only the authenticated rider jobs with payout, package size and completion time', async () => {
+    const h = makeHarness({
+      jobs: [
+        {
+          jobId: 'job_done',
+          companyId: 'comp_a',
+          status: 'delivered',
+          parcel: { category: 'small_parcel' },
+          pricingSnapshot: { payoutPreview: 9640 },
+          assignment: { riderId: 'rider_1' },
+          timeline: [
+            { status: 'picked_up', at: offsetSec(NOW, -600) },
+            { status: 'delivered', at: NOW },
+          ],
+          updatedAt: NOW,
+        },
+        {
+          jobId: 'job_other',
+          companyId: 'comp_a',
+          status: 'delivered',
+          assignment: { riderId: 'rider_2' },
+          updatedAt: NOW,
+        },
+        {
+          jobId: 'job_failed_no_snapshot',
+          companyId: 'comp_a',
+          status: 'cancelled_by_rider',
+          assignment: {},
+          timeline: [{ status: 'cancelled_by_rider', at: offsetSec(NOW, -60) }],
+          updatedAt: offsetSec(NOW, -60),
+        },
+      ],
+      assignments: [
+        {
+          assignmentId: 'asg_failed',
+          companyId: 'comp_a',
+          jobId: 'job_failed_no_snapshot',
+          riderId: 'rider_1',
+          status: 'cancelled',
+          updatedAt: offsetSec(NOW, -60),
+        },
+      ],
+    });
+    const list = await h.flow.listJobHistory(RUN, { page: 1, limit: 20 });
+    expect(list).toHaveLength(2);
+    expect(list).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          jobId: 'job_done',
+          status: 'delivered',
+          packageSize: 'small_parcel',
+          payoutPaise: 9640,
+          completedAt: NOW.toISOString(),
+        }),
+        expect.objectContaining({
+          jobId: 'job_failed_no_snapshot',
+          status: 'cancelled_by_rider',
+          completedAt: offsetSec(NOW, -60).toISOString(),
+        }),
+      ]),
+    );
+    expect(list.some((row) => row.jobId === 'job_other')).toBe(false);
   });
 });

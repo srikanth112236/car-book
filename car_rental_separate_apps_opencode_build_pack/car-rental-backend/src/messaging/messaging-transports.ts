@@ -101,10 +101,10 @@ function emailContent(msg: TransportMessage) {
   }
   const generatedHtml =
     `<h2>${escapeHtml(msg.title)}</h2><p>${escapeHtml(text)}</p>` +
-    (link ? `<p><a href="${escapeHtml(link)}">Open in WheelHouse</a></p>` : '');
+    (link ? `<p><a href="${escapeHtml(link)}">Open in Kwiqdo</a></p>` : '');
   return {
     html: msg.html ? String(msg.html) : generatedHtml,
-    text: link ? `${text}\n\nOpen in WheelHouse: ${link}` : text,
+    text: link ? `${text}\n\nOpen in Kwiqdo: ${link}` : text,
   };
 }
 

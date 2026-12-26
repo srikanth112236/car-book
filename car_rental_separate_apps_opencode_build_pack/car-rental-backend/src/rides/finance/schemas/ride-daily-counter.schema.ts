@@ -6,7 +6,8 @@ export type RideDailyCounterDocument = HydratedDocument<RideDailyCounter>;
 /**
  * Per-driver per-IST-day atomic counter (Phase 3.1, collection
  * `ride_daily_counters`). `completedRides` is the slab position assigned to
- * the completing ride (rides 1-10 -> 15%, 11-20 -> 12%, 21+ -> 10%).
+ * the completing ride (Rewards v3: rides 1-10 -> 15%, 11-15 -> 12%,
+ * 16+ -> 10%).
  * Online/cash counters and the recent payment-mode window support the 40%
  * rolling online rule in later Phase 3 chunks.
  *

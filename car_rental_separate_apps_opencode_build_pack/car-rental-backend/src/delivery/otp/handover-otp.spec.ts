@@ -709,6 +709,64 @@ describe('handover OTP resend cooldown, rate limits and per-channel delivery (Ch
     }
   });
 
+  it('checks OTP without consuming for public customer proof verification and keeps attempts/lockout intact', async () => {
+    const h = makeHarness(baseJob());
+    const job = h.jobs.rows[0];
+    const originalHash = job.pickupOtpHash;
+    const result = await h.service.verifyWithoutConsume({
+      companyId: 'comp_a',
+      jobId: 'job_1',
+      stage: 'pickup',
+      otp: '135791',
+      now: NOW,
+      env: ENV,
+    });
+    expect(result).toEqual({ verified: true, consumed: false, verifiedAt: NOW });
+    expect(job.pickupOtpHash).toBe(originalHash);
+    expect(job.pickupOtpConsumedAt).toBeUndefined();
+    expect(h.audits.some((entry) => entry.action === 'delivery.proof.otp_preverified')).toBe(true);
+
+    const wrong = await captureError(() =>
+      h.service.verifyWithoutConsume({
+        companyId: 'comp_a',
+        jobId: 'job_1',
+        stage: 'pickup',
+        otp: '000000',
+        now: NOW,
+        env: { ...ENV, DELIVERY_JOB_OTP_MAX_ATTEMPTS: '2' },
+      }),
+    );
+    expect(wrong).toBeInstanceOf(UnauthorizedException);
+    expect(job.pickupOtpAttempts).toBe(1);
+    expect(job.pickupOtpHash).toBe(originalHash);
+    expect(job.pickupOtpConsumedAt).toBeUndefined();
+
+    // Authoritative rider consume still works once with the same OTP.
+    const consumed = await h.service.verifyAndConsume({
+      companyId: 'comp_a',
+      jobId: 'job_1',
+      stage: 'pickup',
+      otp: '135791',
+      now: NOW,
+      env: ENV,
+    });
+    expect(consumed).toMatchObject({ verified: true, consumed: true });
+    expect(job.pickupOtpConsumedAt).toEqual(NOW);
+
+    const replay = await captureError(() =>
+      h.service.verifyWithoutConsume({
+        companyId: 'comp_a',
+        jobId: 'job_1',
+        stage: 'pickup',
+        otp: '135791',
+        now: NOW,
+        env: ENV,
+      }),
+    );
+    expect(replay).toBeInstanceOf(ConflictException);
+    expect(replay.getResponse()).toMatchObject({ code: 'PICKUP_OTP_ALREADY_USED' });
+  });
+
   it('never logs raw handover OTPs during delivery, verification or resend', async () => {
     const spies = [
       jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined),

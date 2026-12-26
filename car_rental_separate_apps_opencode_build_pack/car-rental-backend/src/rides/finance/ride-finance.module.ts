@@ -11,6 +11,9 @@ import { RidePaymentIntent, RidePaymentIntentSchema } from './schemas/ride-payme
 import { MobilityLedgerEntry, MobilityLedgerEntrySchema } from './schemas/mobility-ledger-entry.schema';
 import { RiderComplianceState, RiderComplianceStateSchema } from '../compliance/schemas/rider-compliance-state.schema';
 import { RideComplianceModule } from '../compliance/ride-compliance.module';
+import { RewardsCoreModule } from '../../delivery/rewards/rewards-core.module';
+import { RideEngagementModule } from '../engagement/ride-engagement.module';
+import { CaptainKycModule } from '../../captain-kyc/captain-kyc.module';
 import { RideFinancialService } from './ride-financial.service';
 import { MobilityLedgerService } from './mobility-ledger.service';
 import { RidePaymentService } from './ride-payment.service';
@@ -45,11 +48,28 @@ import {
 import { RideManualPayoutService } from './ride-manual-payout.service';
 import { RideLaunchGatingService } from './ride-launch-gating.service';
 import { RideZone, RideZoneSchema } from '../zones/schemas/ride-zone.schema';
+import { RidePayoutRequest, RidePayoutRequestSchema } from './schemas/rider-payout-request.schema';
+import { RidePayoutSchedule, RidePayoutScheduleSchema } from './schemas/rider-payout-schedule.schema';
+import { RidePayoutRequestService } from './ride-payout-request.service';
+import { RideStatementService } from './ride-statement.service';
+import {
+  RideCompanyRevenueEntry,
+  RideCompanyRevenueEntrySchema,
+} from './schemas/ride-company-revenue-entry.schema';
+import { RideCompanyRevenueService } from './ride-company-revenue.service';
+import { RideCompanyRevenueAdminController } from './ride-company-revenue.admin.controller';
+import { RideNotificationsModule } from '../notifications/ride-notifications.module';
+import { PushModule } from '../../push/push.module';
 
 @Module({
   imports: [
     RideIdempotencyModule,
     RideComplianceModule,
+    RewardsCoreModule,
+    RideEngagementModule,
+    RideNotificationsModule,
+    PushModule,
+    CaptainKycModule,
     MongooseModule.forFeature([
       { name: RideFinancial.name, schema: RideFinancialSchema },
       { name: RidePaymentIntent.name, schema: RidePaymentIntentSchema },
@@ -66,12 +86,16 @@ import { RideZone, RideZoneSchema } from '../zones/schemas/ride-zone.schema';
       { name: RideSettlementBankCredit.name, schema: RideSettlementBankCreditSchema },
       { name: RideManualPayoutBatch.name, schema: RideManualPayoutBatchSchema },
       { name: RideZone.name, schema: RideZoneSchema },
+      { name: RidePayoutRequest.name, schema: RidePayoutRequestSchema },
+      { name: RidePayoutSchedule.name, schema: RidePayoutScheduleSchema },
+      { name: RideCompanyRevenueEntry.name, schema: RideCompanyRevenueEntrySchema },
     ]),
   ],
   controllers: [
     RideLedgerAdminController,
     RideLinkedAccountAdminController,
     RideSettlementAdminController,
+    RideCompanyRevenueAdminController,
   ],
   providers: [
     RidesPaymentProviderService,
@@ -90,6 +114,9 @@ import { RideZone, RideZoneSchema } from '../zones/schemas/ride-zone.schema';
     RideFinanceSummaryService,
     RideLedgerReconciliationService,
     RidePaymentReconciliationService,
+    RidePayoutRequestService,
+    RideStatementService,
+    RideCompanyRevenueService,
   ],
   exports: [
     RidesPaymentProviderService,
@@ -108,7 +135,11 @@ import { RideZone, RideZoneSchema } from '../zones/schemas/ride-zone.schema';
     RideFinanceSummaryService,
     RideLedgerReconciliationService,
     RidePaymentReconciliationService,
+    RidePayoutRequestService,
+    RideStatementService,
+    RideCompanyRevenueService,
     MongooseModule,
+    RewardsCoreModule,
   ],
 })
 export class RideFinanceModule {}

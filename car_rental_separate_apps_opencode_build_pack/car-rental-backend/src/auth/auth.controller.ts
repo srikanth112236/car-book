@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, Post, Query, Req, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
@@ -173,6 +173,13 @@ export class AuthController {
   @HttpCode(200)
   reset(@Body() dto: ResetPasswordDto) {
     return this.auth.reset(dto.token, dto.newPassword);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @Get('dev/reset-token')
+  devResetToken(@Query('email') email?: string) {
+    return this.auth.getDevResetToken(email);
   }
 
   @ApiBearerAuth()

@@ -19,6 +19,10 @@ import {
   resolveRideZoneLaunchConfigFromRide,
   type RideLaunchBlockerCode,
 } from './ride-launch-gating.rules';
+import {
+  isRideNsfFailureReason,
+  planRideNsfRecovery,
+} from './ride-nsf-settlement.rules';
 
 /**
  * Pure Local Rides payment UX guardrails (Phase 4.5).
@@ -30,7 +34,7 @@ import {
  *   and provider/flag failures fail closed (marked unavailable with a reason).
  * - Failure guidance (retry / change mode) comes only from the persisted
  *   verified-webhook failure snapshot.
- * - Customer ride receipt + WheelHouse Pass receipt builders are pure and
+ * - Customer ride receipt + Kwiqdo Pass receipt builders are pure and
  *   deterministic; pass receipts are shared with the Phase 6.1 pass engine.
  */
 
@@ -42,7 +46,7 @@ export const RIDE_PAYMENT_FAILURE_GUIDANCE_COPY =
 export const RIDE_REFUND_PROVIDER_FAILED_DISCLOSURE =
   'Provider refund request failed; the cancellation is recorded and the refund remains pending for retry or ops follow-up. No live refund is claimed.';
 export const RIDE_PASS_RECEIPT_DISCLOSURE =
-  'WheelHouse Pass receipt generated from the recorded pass payment; no tip or hidden fee is included.';
+  'Kwiqdo Pass receipt generated from the recorded pass payment; no tip or hidden fee is included.';
 
 export const RIDE_CLIENT_TIP_OR_FEE_FIELDS = [
   'tip',
@@ -222,6 +226,11 @@ export interface RidePaymentFailureGuidanceView {
   recommendedActions: Array<'retry' | 'change_mode'>;
   lastFailureReason?: string;
   lastFailedAt?: string;
+  /** Present when the verified failure reason indicates insufficient funds (NSF). */
+  nsfDetected?: boolean;
+  holdPilotSettlement?: boolean;
+  settlementHoldReason?: string;
+  customerMessage?: string;
   message: string;
 }
 
@@ -261,6 +270,31 @@ export function buildRidePaymentFailureGuidance(input: {
   const recommendedActions: Array<'retry' | 'change_mode'> = [];
   if (retryAllowed) recommendedActions.push('retry');
   if (changeModeAllowed) recommendedActions.push('change_mode');
+  const storedNsfRecovery =
+    payment.nsfRecovery && typeof payment.nsfRecovery === 'object'
+      ? payment.nsfRecovery
+      : null;
+  const nsfDetected =
+    storedNsfRecovery?.nsfDetected === true || isRideNsfFailureReason(lastFailure?.reason);
+  const nsfRecovery =
+    nsfDetected && !storedNsfRecovery
+      ? planRideNsfRecovery({
+          rideId: String(ride.rideId ?? ''),
+          vehicleClass: ride.vehicleClass,
+          currentMode: mode || 'online',
+          ...(Array.isArray(ride.allowedPaymentModes)
+            ? { allowedPaymentModes: ride.allowedPaymentModes }
+            : {}),
+          failureReason: lastFailure?.reason,
+          amountDuePaise: Math.max(0, Math.trunc(Number(ride.amountDuePaise ?? payment.amountDuePaise ?? 0) || 0)),
+        })
+      : storedNsfRecovery;
+  const nsfMessage =
+    nsfDetected && nsfRecovery?.customerMessage
+      ? String(nsfRecovery.customerMessage)
+      : nsfDetected
+        ? 'Your online payment did not go through due to insufficient funds. Your ride is complete and your fare is locked. Retry online or settle with Cash / UPI QR.'
+        : undefined;
   return {
     failed: true,
     failedAttempts: Math.max(failedAttempts, 1),
@@ -269,7 +303,17 @@ export function buildRidePaymentFailureGuidance(input: {
     recommendedActions,
     ...(lastFailure?.reason ? { lastFailureReason: String(lastFailure.reason).slice(0, 300) } : {}),
     ...(lastFailure?.failedAt ? { lastFailedAt: String(lastFailure.failedAt) } : {}),
-    message: RIDE_PAYMENT_FAILURE_GUIDANCE_COPY,
+    ...(nsfDetected
+      ? {
+          nsfDetected: true,
+          holdPilotSettlement: nsfRecovery ? nsfRecovery.holdPilotSettlement === true : true,
+          ...(nsfRecovery?.settlementHoldReason
+            ? { settlementHoldReason: String(nsfRecovery.settlementHoldReason) }
+            : {}),
+          customerMessage: nsfMessage as string,
+        }
+      : {}),
+    message: nsfMessage ?? RIDE_PAYMENT_FAILURE_GUIDANCE_COPY,
   };
 }
 
@@ -294,6 +338,17 @@ export interface RideReceiptView {
   amountPaidPaise: number;
   amountDuePaise: number;
   lockedFarePaise?: number;
+  fareBeforeDiscountPaise?: number;
+  totalPayablePaise?: number;
+  taxPaise?: number;
+  platformFeePaise?: number;
+  cashbackAppliedPaise?: number;
+  discountAppliedPaise?: number;
+  discountRuleLabel?: string;
+  discountMonthlyCapPaise?: number;
+  discountMonthlyUsedPaise?: number;
+  discountMonthlyRemainingPaise?: number;
+  savingsLines?: Record<string, any>[];
   paidAt?: string;
   paymentReference?: string;
   paymentId?: string;
@@ -306,6 +361,8 @@ export interface RideReceiptView {
   personalQrWarning: string;
   guardrails: RidePaymentGuardrailsView;
   fareBreakdown?: Record<string, any>;
+  bookingPaymentMode?: string;
+  split?: Record<string, any>;
   refund?: RideReceiptRefundView;
 }
 
@@ -374,13 +431,33 @@ export function buildRideReceipt(input: {
   const provider = payment?.provider ?? financial?.provider;
   const disclosure = payment?.disclosure;
   const guardrails = buildRidePaymentGuardrails({ ride, lockedFarePaise });
+  const cashbackAppliedPaise = Math.max(
+    0,
+    Math.trunc(Number(ride?.cashbackAppliedPaise) || 0),
+  );
+  const discountAppliedPaise = Math.max(
+    0,
+    Math.trunc(Number(ride?.discountAppliedPaise) || 0),
+  );
+  const totalPayablePaise = Math.max(
+    0,
+    totalChargePaise - cashbackAppliedPaise - discountAppliedPaise,
+  );
+  const savingsLines = Array.isArray(ride?.savingsLines)
+    ? ride.savingsLines.map((line: any) => ({ ...line }))
+    : [];
   const fareSnapshot =
     ride?.fareSnapshot && typeof ride.fareSnapshot === 'object'
       ? ride.fareSnapshot
       : ride?.fare && typeof ride.fare === 'object'
         ? ride.fare
         : null;
-  const fareBreakdown = fareSnapshot ? { ...fareSnapshot } : undefined;
+  const fareBreakdown =
+    ride?.fareBreakdown && typeof ride.fareBreakdown === 'object'
+      ? { ...ride.fareBreakdown }
+      : fareSnapshot
+        ? { ...fareSnapshot }
+        : undefined;
   const storedRefund =
     ride?.refund && typeof ride.refund === 'object'
       ? ride.refund
@@ -402,6 +479,111 @@ export function buildRideReceipt(input: {
       };
     }
   }
+  // Booking payment split transparency (additive; absent on legacy rides).
+  const receiptBookingMode = String(
+    financial?.bookingPaymentMode ??
+      ride?.bookingPaymentMode ??
+      fareBreakdown?.split?.bookingPaymentMode ??
+      ride?.splitSnapshot?.bookingPaymentMode ??
+      '',
+  )
+    .trim()
+    .toLowerCase();
+  const storedSplit = fareBreakdown?.split ?? ride?.splitSnapshot ?? null;
+  const hasReceiptSplit =
+    receiptBookingMode === 'split_70_30' || receiptBookingMode === 'online_100';
+  const receiptSplit = hasReceiptSplit
+    ? (() => {
+        const totalFare = totalChargePaise;
+        const commissionPaise =
+          financial?.commissionPaise !== undefined && financial?.commissionPaise !== null
+            ? Math.max(0, Math.trunc(Number(financial.commissionPaise) || 0))
+            : storedSplit?.commissionPaise !== undefined
+              ? Math.max(0, Math.trunc(Number(storedSplit.commissionPaise) || 0))
+              : 0;
+        const platformFeePaise = Math.max(
+          0,
+          Math.trunc(
+            Number(
+              financial?.platformFeeChargePaise ??
+                fareSnapshot?.platformFeeChargePaise ??
+                storedSplit?.platformFeePaise ??
+                0,
+            ) || 0,
+          ),
+        );
+        const taxPaise = Math.max(
+          0,
+          Math.trunc(
+            Number(financial?.taxPaise ?? fareSnapshot?.taxPaise ?? storedSplit?.taxPaise ?? 0) ||
+              0,
+          ),
+        );
+        const companyCollectPaise =
+          financial?.companyCollectPaise !== undefined && financial?.companyCollectPaise !== null
+            ? Math.max(0, Math.trunc(Number(financial.companyCollectPaise) || 0))
+            : storedSplit?.companyCollectPaise !== undefined
+              ? Math.max(0, Math.trunc(Number(storedSplit.companyCollectPaise) || 0))
+              : receiptBookingMode === 'split_70_30'
+                ? Math.min(
+                    totalFare,
+                    Math.max(
+                      Math.round((totalFare * 3000) / 10000),
+                      commissionPaise + platformFeePaise,
+                    ),
+                  )
+                : totalFare;
+        const pilotDirectPaise =
+          financial?.pilotDirectPaise !== undefined && financial?.pilotDirectPaise !== null
+            ? Math.max(0, Math.trunc(Number(financial.pilotDirectPaise) || 0))
+            : storedSplit?.pilotDirectPaise !== undefined
+              ? Math.max(0, Math.trunc(Number(storedSplit.pilotDirectPaise) || 0))
+              : Math.max(0, totalFare - companyCollectPaise);
+        const pilotWalletCreditPaise =
+          financial?.pilotWalletCreditPaise !== undefined &&
+          financial?.pilotWalletCreditPaise !== null
+            ? Math.max(0, Math.trunc(Number(financial.pilotWalletCreditPaise) || 0))
+            : storedSplit?.pilotWalletCreditPaise !== undefined
+              ? Math.max(0, Math.trunc(Number(storedSplit.pilotWalletCreditPaise) || 0))
+              : receiptBookingMode === 'online_100'
+                ? Math.max(
+                    0,
+                    totalFare - commissionPaise - platformFeePaise - taxPaise,
+                  )
+                : Math.max(
+                    0,
+                    companyCollectPaise - commissionPaise - platformFeePaise - taxPaise,
+                  );
+        const companyRetainedPaise = Math.max(
+          0,
+          Math.trunc(
+            Number(
+              financial?.companyRetainedPaise ??
+                Math.max(0, companyCollectPaise - pilotWalletCreditPaise),
+            ) || 0,
+          ),
+        );
+        return {
+          currency: 'INR',
+          bookingPaymentMode: receiptBookingMode,
+          totalFarePaise: totalFare,
+          commissionPaise,
+          platformFeePaise,
+          taxPaise,
+          companyCollectPaise,
+          pilotDirectPaise,
+          pilotWalletCreditPaise,
+          companyRetainedPaise,
+          companyShareBps: 3000,
+          companyShareStatus: String(
+            financial?.companyShareStatus ??
+              (paymentStatus === 'paid'
+                ? 'confirmed'
+                : storedSplit?.companyShareStatus ?? 'pending'),
+          ),
+        };
+      })()
+    : null;
   return {
     receiptId: deterministicRideReceiptId({
       companyId,
@@ -420,6 +602,42 @@ export function buildRideReceipt(input: {
     amountPaidPaise,
     amountDuePaise,
     ...(lockedFarePaise !== undefined ? { lockedFarePaise } : {}),
+    fareBeforeDiscountPaise: totalChargePaise,
+    totalPayablePaise,
+    ...(nonNegInt(fareSnapshot?.taxPaise ?? financial?.taxPaise) !== undefined
+      ? { taxPaise: nonNegInt(fareSnapshot?.taxPaise ?? financial?.taxPaise) as number }
+      : {}),
+    ...(nonNegInt(
+      fareSnapshot?.platformFeeChargePaise ??
+        fareSnapshot?.platformFeePaise ??
+        financial?.platformFeeChargePaise,
+    ) !== undefined
+      ? {
+          platformFeePaise: nonNegInt(
+            fareSnapshot?.platformFeeChargePaise ??
+              fareSnapshot?.platformFeePaise ??
+              financial?.platformFeeChargePaise,
+          ) as number,
+        }
+      : {}),
+    ...(cashbackAppliedPaise > 0 ? { cashbackAppliedPaise } : {}),
+    ...(discountAppliedPaise > 0 ? { discountAppliedPaise } : {}),
+    ...(ride?.discountRuleLabel ? { discountRuleLabel: String(ride.discountRuleLabel) } : {}),
+    ...(ride?.discountMonthlyCapPaise !== undefined
+      ? { discountMonthlyCapPaise: Math.max(0, Math.trunc(Number(ride.discountMonthlyCapPaise) || 0)) }
+      : {}),
+    ...(ride?.discountMonthlyUsedPaise !== undefined
+      ? { discountMonthlyUsedPaise: Math.max(0, Math.trunc(Number(ride.discountMonthlyUsedPaise) || 0)) }
+      : {}),
+    ...(ride?.discountMonthlyRemainingPaise !== undefined
+      ? {
+          discountMonthlyRemainingPaise: Math.max(
+            0,
+            Math.trunc(Number(ride.discountMonthlyRemainingPaise) || 0),
+          ),
+        }
+      : {}),
+    ...(savingsLines.length ? { savingsLines } : {}),
     ...(paidAt ? { paidAt } : {}),
     ...(paymentReference ? { paymentReference: String(paymentReference) } : {}),
     ...(paymentId ? { paymentId: String(paymentId) } : {}),
@@ -432,6 +650,8 @@ export function buildRideReceipt(input: {
     personalQrWarning: RIDE_PERSONAL_QR_WARNING,
     guardrails,
     ...(fareBreakdown ? { fareBreakdown } : {}),
+    ...(hasReceiptSplit ? { bookingPaymentMode: receiptBookingMode } : {}),
+    ...(receiptSplit ? { split: receiptSplit } : {}),
     ...(refund ? { refund } : {}),
   };
 }
@@ -455,7 +675,7 @@ export interface RidePassReceiptView {
 }
 
 /**
- * Deterministic WheelHouse Pass receipt builder (Phase 4.5). The Phase 6.1
+ * Deterministic Kwiqdo Pass receipt builder (Phase 4.5). The Phase 6.1
  * pass purchase/renew engine must pass only verified payment facts; this
  * builder never marks a payment paid on its own.
  */

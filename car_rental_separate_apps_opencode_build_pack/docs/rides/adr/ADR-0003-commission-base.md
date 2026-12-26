@@ -27,8 +27,8 @@ Excluded from the base: customer platform fee, GST/taxes, tolls/parking pass-thr
 | Slab | Rides in IST day | Rate |
 |---|---|---|
 | 1 | 1-10 | 15% (1500 bps) |
-| 2 | 11-20 | 12% (1200 bps) |
-| 3 | 21+ | 10% (1000 bps) |
+| 2 | 11-15 | 12% (1200 bps) |
+| 3 | 16+ | 10% (1000 bps) |
 
 - Position for each completed ride is assigned atomically once per `(riderId, istDayKey)` where `istDayKey` uses fixed UTC+05:30.
 - Rate is locked at completion and never retroactively recalculated.

@@ -7,6 +7,7 @@ import { registerRoleCachePublisher, roleCache } from '../common/security/role-c
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
   private client: Redis | null = null;
+  private subClient: Redis | null = null;
   private readonly logger = new Logger(RedisService.name);
   private url = 'redis://localhost:6379';
   private cacheInvalidationBound = false;
@@ -64,9 +65,25 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   private async enableCacheInvalidation() {
     if (!this.client || this.cacheInvalidationBound) return;
     this.cacheInvalidationBound = true;
-    await this.client
-      .subscribe('tenant-cache-invalidate', 'role-cache-invalidate')
-      .catch(() => null);
+    try {
+      const sub = this.client.duplicate();
+      sub.on('error', (e) => {
+        if (this.ready) this.logger.warn(`Redis sub error: ${e.message}`);
+      });
+      sub.on('message', (channel, message) => {
+        if (channel === 'tenant-cache-invalidate') {
+          applyTenantCacheInvalidation(message === '*' ? undefined : String(message));
+        }
+        if (channel === 'role-cache-invalidate') roleCache.clear();
+      });
+      await sub.connect().catch(() => null);
+      await sub
+        .subscribe('tenant-cache-invalidate', 'role-cache-invalidate')
+        .catch(() => null);
+      this.subClient = sub;
+    } catch {
+      this.logger.warn('Redis subscriber unavailable; cache invalidation running locally');
+    }
     registerTenantCachePublisher((companyId) => {
       void this.client?.publish('tenant-cache-invalidate', companyId ? String(companyId) : '*').catch(() => null);
     });
@@ -76,6 +93,11 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
+    try {
+      await this.subClient?.quit();
+    } catch {
+      /* ignore */
+    }
     try {
       await this.client?.quit();
     } catch {

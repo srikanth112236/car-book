@@ -147,6 +147,7 @@ test.describe('rider PWA auth + mobile screens (Chunk 5.10)', () => {
       'rider-nav-home',
       'rider-nav-jobs',
       'rider-nav-earnings',
+      'rider-nav-milestones',
       'rider-nav-plan',
       'rider-nav-shift',
       'rider-nav-documents',
@@ -158,6 +159,87 @@ test.describe('rider PWA auth + mobile screens (Chunk 5.10)', () => {
     // Mobile viewport has no horizontal page overflow.
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(2);
+  });
+
+  test('legacy vehicle without CBM is flagged and fixed through the idempotent PATCH route', async ({ page }) => {
+    const calls: Array<{ path: string; method: string; body?: any; key?: string }> = [];
+    let vehicles: any[] = [
+      {
+        vehicleId: 'veh_legacy',
+        vehicleClass: '2W',
+        registrationNumber: 'KA09LEG001',
+        capacityKg: 25,
+        status: 'active',
+      },
+    ];
+    await page.route('**/api/v1/**', async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const path = url.pathname;
+      const method = request.method();
+      const body = (() => {
+        try {
+          return request.postDataJSON() ?? {};
+        } catch {
+          return {};
+        }
+      })();
+      calls.push({ path, method, body, key: request.headers()['idempotency-key'] });
+      if (method === 'GET' && path.endsWith('/rider/me')) {
+        return route.fulfill(
+          json(
+            200,
+            baseMe({
+              canGoOnline: false,
+              blockingReasons: ['VEHICLE_CAPACITY_VOLUME_MISSING'],
+              activeVehicleId: 'veh_legacy',
+            }),
+          ),
+        );
+      }
+      if (method === 'GET' && path.endsWith('/rider/documents')) return route.fulfill(json(200, []));
+      if (method === 'GET' && path.endsWith('/rider/vehicles')) return route.fulfill(json(200, vehicles));
+      if (method === 'PATCH' && path.endsWith('/rider/vehicles/veh_legacy')) {
+        const updated = { ...vehicles[0], capacityCbm: body.capacityCbm };
+        vehicles = [updated];
+        return route.fulfill(json(200, updated));
+      }
+      if (method === 'GET' && path.endsWith('/rider/earnings/summary')) {
+        return route.fulfill(json(200, baseSummary()));
+      }
+      if (method === 'GET' && path.endsWith('/rider/notifications')) return route.fulfill(json(200, []));
+      if (method === 'GET' && path.endsWith('/rider/offers')) return route.fulfill(json(200, []));
+      if (method === 'GET' && path.endsWith('/rider/jobs/active')) {
+        return route.fulfill(json(404, { code: 'NO_ACTIVE_JOB', message: 'No active delivery job' }));
+      }
+      return route.fulfill(json(200, {}));
+    });
+
+    await page.addInitScript(() => {
+      window.localStorage.setItem('wh-rider-access-token', 'rider-legacy-token');
+    });
+    await page.goto('/rider/documents', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('rider-vehicle-volume-missing')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('rider-vehicle-item')).toContainText('volume not set');
+    await expect(page.getByTestId('rider-vehicle-item')).toContainText('25 kg');
+
+    await page.getByTestId('rider-vehicle-cbm-input-veh_legacy').fill('0');
+    await page.getByTestId('rider-vehicle-cbm-save-veh_legacy').click();
+    await expect(page.getByTestId('rider-documents-error')).toContainText(/greater than 0/i);
+    expect(calls.some((call) => call.method === 'PATCH')).toBe(false);
+
+    await page.getByTestId('rider-vehicle-cbm-input-veh_legacy').fill('0.35');
+    await page.getByTestId('rider-vehicle-cbm-save-veh_legacy').click();
+    await expect(page.getByTestId('rider-documents-notice')).toContainText(
+      'Volume capacity saved for KA09LEG001.',
+    );
+    await expect(page.getByTestId('rider-vehicle-item')).toContainText('0.35 cbm');
+    await expect(page.getByTestId('rider-vehicle-volume-missing')).toHaveCount(0);
+    const patchCall = calls.find(
+      (call) => call.method === 'PATCH' && call.path.endsWith('/rider/vehicles/veh_legacy'),
+    );
+    expect(patchCall?.body).toEqual({ capacityCbm: 0.35 });
+    expect(patchCall?.key).toMatch(/^rider-vehicle-cbm-/);
   });
 
   test('mobile screens cover earnings/appeal, plan store, shift/selfie/SOS, documents, inbox and support', async ({
@@ -196,6 +278,7 @@ test.describe('rider PWA auth + mobile screens (Chunk 5.10)', () => {
         vehicleClass: '2W',
         registrationNumber: 'KA01AB1234',
         capacityKg: 25,
+        capacityCbm: 0.2,
         status: 'active',
       },
     ];
@@ -385,10 +468,19 @@ test.describe('rider PWA auth + mobile screens (Chunk 5.10)', () => {
           vehicleClass: body.vehicleClass,
           registrationNumber: body.registrationNumber,
           capacityKg: body.capacityKg,
+          capacityCbm: body.capacityCbm,
           status: 'active',
         };
         vehicles = [...vehicles, vehicle];
         return route.fulfill(json(201, vehicle));
+      }
+      if (method === 'PATCH' && /\/rider\/vehicles\/[^/]+$/.test(path)) {
+        const vehicleId = path.split('/').pop();
+        const index = vehicles.findIndex((item) => item.vehicleId === vehicleId);
+        if (index < 0) return route.fulfill(json(404, { code: 'VEHICLE_NOT_FOUND', message: 'Vehicle not found' }));
+        const updated = { ...vehicles[index], ...body };
+        vehicles = vehicles.map((item, itemIndex) => (itemIndex === index ? updated : item));
+        return route.fulfill(json(200, updated));
       }
       if (method === 'GET' && path.endsWith('/rider/notifications')) return route.fulfill(json(200, notifications));
       if (method === 'POST' && path.endsWith('/rider/notifications/read-all')) {
@@ -540,14 +632,17 @@ test.describe('rider PWA auth + mobile screens (Chunk 5.10)', () => {
     await page.getByTestId('rider-vehicle-class-2W').click();
     await page.getByTestId('rider-vehicle-registration').fill('KA01XY9999');
     await page.getByTestId('rider-vehicle-capacity').fill('25');
+    await page.getByTestId('rider-vehicle-capacity-cbm').fill('0.3');
     await page.getByTestId('rider-vehicle-submit').click();
     await expect(page.getByTestId('rider-documents-notice')).toContainText('KA01XY9999 registered');
     await expect(page.getByTestId('rider-vehicle-item')).toHaveCount(2);
+    await expect(page.getByTestId('rider-vehicle-item').filter({ hasText: 'KA01XY9999' })).toContainText('0.3 cbm');
     const docCall = calls.find((call) => call.path.endsWith('/rider/documents') && call.method === 'POST')!;
     expect(docCall.key).toMatch(/^rider-doc-upload-/);
     expect(docCall.body).toMatchObject({ type: 'rc', fileReference: 'upload:rider/rc_new.jpg' });
     const vehicleCall = calls.find((call) => call.path.endsWith('/rider/vehicles') && call.method === 'POST')!;
     expect(vehicleCall.key).toMatch(/^rider-vehicle-create-/);
+    expect(vehicleCall.body).toMatchObject({ capacityKg: 25, capacityCbm: 0.3 });
 
     // ---- Inbox: mark one / mark all read -----------------------------------
     await page.getByTestId('rider-nav-inbox').click();
@@ -591,7 +686,7 @@ test.describe('rider PWA auth + mobile screens (Chunk 5.10)', () => {
 test.describe('rider PWA manifest + offline shell (Chunk 5.10)', () => {
   test('serves the rider manifest and renders the cached app shell offline', async ({ page, context }) => {
     const manifest = await (await page.request.get('/manifest-rider.webmanifest')).json();
-    expect(manifest.name).toBe('WheelHouse Rider');
+    expect(manifest.name).toBe('Kwiqdo Rider');
     expect(manifest.start_url).toBe('/rider');
     expect(manifest.scope).toBe('/rider');
     expect(manifest.display).toBe('standalone');

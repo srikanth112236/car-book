@@ -6,7 +6,7 @@ import { cn } from '@/lib/cn';
 import { Icon } from '@/shared/components/ui/Icon';
 import { LocaleCurrencyControls } from '@/shared/components/i18n/LocaleCurrencyControls';
 
-const appName = import.meta.env.VITE_APP_NAME ?? 'WheelHouse';
+const appName = import.meta.env.VITE_APP_NAME ?? 'Kwiqdo';
 
 interface NavGroup {
   group: string;
@@ -122,6 +122,7 @@ export function CustomerLayout() {
     {
       group: 'Loyalty & Deals',
       items: [
+        { to: '/customer/savings', label: 'Savings & Discounts', icon: 'marketing' },
         { to: '/customer/rewards', label: 'Rewards', icon: 'marketing', badge: rewardPoints > 0 ? `${rewardPoints} pts` : undefined },
         { to: '/customer/referrals', label: 'Refer & Earn', icon: 'marketing' },
         { to: '/customer/offers', label: 'Offers', icon: 'finance' },
@@ -329,6 +330,7 @@ export function CustomerLayout() {
               <Link to="/customer/rides" className="hover:text-teal-700">Local Rides</Link>
               <Link to="/customer/quote" className="hover:text-teal-700">Get Quote</Link>
               <Link to="/customer/rewards" className="hover:text-teal-700">Rewards</Link>
+              <Link to="/customer/savings" className="hover:text-teal-700">Savings</Link>
               <Link to="/customer/profile" className="hover:text-teal-700">Profile</Link>
             </div>
           </div>

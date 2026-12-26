@@ -76,7 +76,7 @@ describe('ride financial rules (Phase 3.1)', () => {
       rateBps: 1500,
       ratePercent: 15,
       rateLocked: true,
-      commissionSlab: { number: 1, slab: 1, fromRide: 1, toRide: 10, rateBps: 1500 },
+      commissionSlab: { number: 1, slab: 1, fromRide: 1, toRide: 4, rateBps: 1500 },
       baseFarePaise: 2000,
       distanceFarePaise: 3600,
       timeFarePaise: 1000,
@@ -118,13 +118,20 @@ describe('ride financial rules (Phase 3.1)', () => {
     });
   });
 
-  it('locks marginal slab rates at ride numbers 10/11/20/21+', () => {
-    const slabFor = (rideNumberToday: number) =>
-      buildRideFinancialSnapshot({ ride: ride(), rideNumberToday, completedAt: NOW });
-    expect(slabFor(10)).toMatchObject({ slabNumber: 1, rateBps: 1500, commissionPaise: 1065, riderFareNetPaise: 6035 });
-    expect(slabFor(11)).toMatchObject({ slabNumber: 2, rateBps: 1200, commissionPaise: 852, riderFareNetPaise: 6248 });
-    expect(slabFor(20)).toMatchObject({ slabNumber: 2, rateBps: 1200, commissionPaise: 852 });
-    expect(slabFor(21)).toMatchObject({ slabNumber: 3, rateBps: 1000, commissionPaise: 710, riderFareNetPaise: 6390 });
+  it('locks tuned vehicle-specific marginal slab rates (Cab 1-4/5-8/9+)', () => {
+    const slabFor = (rideNumberToday: number, overrides: Record<string, any> = {}) =>
+      buildRideFinancialSnapshot({ ride: ride(overrides), rideNumberToday, completedAt: NOW });
+    expect(slabFor(4)).toMatchObject({ slabNumber: 1, rateBps: 1500, commissionPaise: 1065, riderFareNetPaise: 6035 });
+    expect(slabFor(5)).toMatchObject({ slabNumber: 2, rateBps: 1200, commissionPaise: 852, riderFareNetPaise: 6248 });
+    expect(slabFor(8)).toMatchObject({ slabNumber: 2, rateBps: 1200, commissionPaise: 852 });
+    expect(slabFor(9)).toMatchObject({ slabNumber: 3, rateBps: 1000, commissionPaise: 710, riderFareNetPaise: 6390 });
+    // Bike 1-10 / 11-16 / 17+ and Auto 1-7 / 8-11 / 12+ (15% -> 12% -> 10%)
+    expect(slabFor(10, { vehicleClass: 'SCOOTY' })).toMatchObject({ slabNumber: 1, rateBps: 1500 });
+    expect(slabFor(11, { vehicleClass: 'SCOOTY' })).toMatchObject({ slabNumber: 2, rateBps: 1200 });
+    expect(slabFor(17, { vehicleClass: 'BIKE' })).toMatchObject({ slabNumber: 3, rateBps: 1000 });
+    expect(slabFor(7, { vehicleClass: 'AUTO' })).toMatchObject({ slabNumber: 1, rateBps: 1500 });
+    expect(slabFor(8, { vehicleClass: 'AUTO' })).toMatchObject({ slabNumber: 2, rateBps: 1200 });
+    expect(slabFor(12, { vehicleClass: 'AUTO' })).toMatchObject({ slabNumber: 3, rateBps: 1000 });
     expect(() => slabFor(0)).toThrow();
     expect(() => slabFor(1.5)).toThrow();
   });

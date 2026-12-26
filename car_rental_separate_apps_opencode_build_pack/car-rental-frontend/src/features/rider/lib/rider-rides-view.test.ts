@@ -27,6 +27,13 @@ import {
   shouldPlayRiderPaymentChime,
   validateRideCancelReason,
   validateRideOtp,
+  buildRiderStatementBreakdownRows,
+  riderPayoutBlockerLabel,
+  riderPayoutStatusLabel,
+  riderReferralProgressLabel,
+  riderReferralStatusLabel,
+  riderShiftSuggestionLabel,
+  riderStatementRangeForPreset,
   type RideOfferView,
   type RidePaymentStatusView,
   type RideView,
@@ -88,7 +95,7 @@ function summary(overrides: Partial<RiderFinanceSummaryView> = {}): RiderFinance
     },
     commissionSlabs: [
       { slab: 1, fromRide: 1, toRide: 10, rateBps: 1500, ratePercent: 15, label: 'slab_1_1-10', current: false },
-      { slab: 2, fromRide: 11, toRide: 20, rateBps: 1200, ratePercent: 12, label: 'slab_2_11-20', current: true },
+      { slab: 2, fromRide: 11, toRide: 15, rateBps: 1200, ratePercent: 12, label: 'slab_2_11-15', current: true },
       { slab: 3, fromRide: 21, toRide: null, rateBps: 1000, ratePercent: 10, label: 'slab_3_21-plus', current: false },
     ],
     onlinePolicy: {
@@ -418,7 +425,7 @@ describe('rider ride mode Phase 7.2 helpers', () => {
       rateBps: 1200,
       ratePercent: 12,
       nextSlabRidesRemaining: 10,
-      slabRangeLabel: 'Rides 11-20 @ 12%',
+      slabRangeLabel: 'Rides 11-15 @ 12%',
       nextSlabLabel: 'Next: rides 21-plus @ 10%',
     });
     expect(slabs.currentSlab?.slab).toBe(2);
@@ -523,5 +530,74 @@ describe('rider ride mode Phase 7.2 helpers', () => {
     ).toBe(true);
     expect(shouldPlayRiderPaymentChime(pending, paymentStatus({ status: 'pending' }), false)).toBe(false);
     expect(shouldPlayRiderPaymentChime(null, null, false)).toBe(false);
+  });
+});
+
+describe('rider instant payout + statement helpers (P1.1)', () => {
+  it('labels blockers and payout statuses in plain language', () => {
+    expect(riderPayoutStatusLabel('paid')).toBe('Paid');
+    expect(riderPayoutStatusLabel('processing')).toBe('Processing');
+    expect(riderPayoutBlockerLabel('LINKED_ACCOUNT_MISSING')).toMatch(/payout account/);
+    expect(riderPayoutBlockerLabel('SOME_NEW_CODE')).toBe('some new code');
+  });
+
+  it('builds signed statement breakdown rows', () => {
+    const rows = buildRiderStatementBreakdownRows({
+      grossFarePaise: 14200,
+      commissionPaise: 1065,
+      bonusesPaise: 500,
+      freeDayCommissionSavedPaise: 852,
+      slabSavingsVs15Paise: 1065,
+      penaltiesPaise: 200,
+      adjustmentsPaise: -50,
+      payoutFeesPaise: 500,
+      payoutsPaise: 3000,
+    });
+    expect(Object.fromEntries(rows.map((r) => [r.key, r.amountPaise]))).toEqual({
+      gross: 14200,
+      commission: -1065,
+      bonuses: 500,
+      freeDay: 852,
+      slab: 1065,
+      penalties: -200,
+      adjustments: -50,
+      fees: -500,
+      payouts: -3000,
+    });
+  });
+
+  it('computes IST week/month statement ranges', () => {
+    const now = new Date('2026-12-23T07:00:00.000Z');
+    expect(riderStatementRangeForPreset('week', now)).toEqual({
+      from: '2026-12-20T18:30:00.000Z',
+      to: '2026-12-23T18:30:00.000Z',
+    });
+    expect(riderStatementRangeForPreset('month', now).from).toBe('2026-11-30T18:30:00.000Z');
+    expect(riderStatementRangeForPreset('statement', now)).toEqual(
+      riderStatementRangeForPreset('month', now),
+    );
+  });
+});
+
+describe('rider referral helpers (P1.2)', () => {
+  it('labels statuses and progress', () => {
+    expect(riderReferralStatusLabel('pending')).toBe('In progress');
+    expect(riderReferralStatusLabel('rewarded')).toBe('Reward credited');
+    const base = {
+      eventId: 'e1', code: 'ABCD2345', referrerType: 'captain', refereeType: 'captain', relation: 'referrer',
+      qualificationRule: 'captain_10_trips_in_30_days', referrerRewardPaise: 20000, refereeRewardPaise: 10000,
+      createdAt: '2026-12-01T00:00:00.000Z',
+    };
+    expect(riderReferralProgressLabel({ ...base, status: 'pending', qualificationProgress: 4, qualificationRequired: 10 })).toBe('4 of 10 trips');
+    expect(riderReferralProgressLabel({ ...base, status: 'pending', refereeType: 'customer', qualificationProgress: 0, qualificationRequired: 1 })).toBe('Waiting for first paid ride');
+    expect(riderReferralProgressLabel({ ...base, status: 'rejected', rejectionReason: 'QUALIFICATION_WINDOW_EXPIRED', qualificationProgress: 2, qualificationRequired: 10 })).toBe('Qualification window expired');
+  });
+});
+
+describe('rider shift suggestion label (P1.3)', () => {
+  it('formats weekday window labels', () => {
+    expect(
+      riderShiftSuggestionLabel({ dayOfWeek: 3, hourIst: 6, windowLabel: '06:00-09:00', demandCount: 6, completedCount: 4, avgNetEarningsPaise: 60000, expectedEarningsPaise: 360000, score: 360000 }),
+    ).toBe('Wednesday ' + String.fromCharCode(183) + ' 06:00-09:00 IST');
   });
 });

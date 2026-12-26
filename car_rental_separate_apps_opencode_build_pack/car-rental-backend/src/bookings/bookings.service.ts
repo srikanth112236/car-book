@@ -216,7 +216,7 @@ export class BookingsService implements OnModuleInit {
    * The client may send a coupon code; it may never send the amount.
    */
   /**
-   * WheelHouse Pass rental coupon hook (Phase 6.2): reserved coupon code for
+   * Kwiqdo Pass rental coupon hook (Phase 6.2): reserved coupon code for
    * pass holders, Rs 100 off one eligible rental > Rs 1,500 per IST month.
    * Server-authoritative; quoted read-only here, consumed once per booking.
    */
@@ -228,7 +228,7 @@ export class BookingsService implements OnModuleInit {
     const customerId = String(ctx?.customerId || '').trim();
     if (!this.passEntitlements || !customerId) {
       throw new BadRequestException(
-        'WheelHouse Pass rental coupon requires a signed-in customer with an active pass',
+        'Kwiqdo Pass rental coupon requires a signed-in customer with an active pass',
       );
     }
     const amount = Number(subtotal);
@@ -244,12 +244,12 @@ export class BookingsService implements OnModuleInit {
     });
     if (!result.evaluation.allowed) {
       throw new BadRequestException(
-        `WheelHouse Pass rental coupon is not eligible (${result.evaluation.reasonCode || 'PASS_COUPON_NOT_ELIGIBLE'})`,
+        `Kwiqdo Pass rental coupon is not eligible (${result.evaluation.reasonCode || 'PASS_COUPON_NOT_ELIGIBLE'})`,
       );
     }
     const discount = round2(result.evaluation.discountPaise / 100);
     if (discount <= 0) {
-      throw new BadRequestException('WheelHouse Pass rental coupon has no discount configured');
+      throw new BadRequestException('Kwiqdo Pass rental coupon has no discount configured');
     }
     return {
       discount,
@@ -796,7 +796,7 @@ export class BookingsService implements OnModuleInit {
       publicToken: this.quotePublicToken(quote),
       publicUrl: this.quotePublicUrl(quote),
       company: company || {
-        companyName: 'WheelHouse Ops Car Rentals',
+        companyName: 'Kwiqdo Ops Car Rentals',
         contactEmail: 'support@wheelhouse.com',
         contactPhone: '+91 98480 22334',
         currency: 'INR',
@@ -1682,7 +1682,7 @@ export class BookingsService implements OnModuleInit {
       if (bookingUsageTerms) pricingSnapshot.usageTerms = bookingUsageTerms;
     }
 
-    // Phase 6.2: WheelHouse Pass rental coupon pre-validation. The coupon
+    // Phase 6.2: Kwiqdo Pass rental coupon pre-validation. The coupon
     // snapshot must originate from the pass entitlement hook (never a client
     // echo); quota consumption happens once inside the booking transaction.
     let passRentalCouponContext:
@@ -1693,14 +1693,14 @@ export class BookingsService implements OnModuleInit {
       String(discountSnapshot.code || '').trim().toUpperCase() === RIDE_PASS_RENTAL_COUPON_CODE
     ) {
       if (String(discountSnapshot.source || '') !== 'wheelhouse_pass') {
-        throw new BadRequestException('WheelHouse Pass rental coupon snapshot is invalid');
+        throw new BadRequestException('Kwiqdo Pass rental coupon snapshot is invalid');
       }
       const appliedCustomerId = String(dto.customerId ?? (quote as any)?.customerId ?? '').trim();
       if (!appliedCustomerId) {
-        throw new BadRequestException('WheelHouse Pass rental coupon requires a customer');
+        throw new BadRequestException('Kwiqdo Pass rental coupon requires a customer');
       }
       if (!this.passEntitlements) {
-        throw new BadRequestException('WheelHouse Pass rental coupon is not available');
+        throw new BadRequestException('Kwiqdo Pass rental coupon is not available');
       }
       const subtotalPaise = Math.round(
         Number(discountSnapshot.subtotal ?? pricingSnapshot.subtotal ?? 0) * 100,
@@ -1716,7 +1716,7 @@ export class BookingsService implements OnModuleInit {
       });
       if (!eligibility.evaluation.allowed) {
         throw new BadRequestException(
-          `WheelHouse Pass rental coupon is not eligible (${eligibility.evaluation.reasonCode || 'PASS_COUPON_NOT_ELIGIBLE'})`,
+          `Kwiqdo Pass rental coupon is not eligible (${eligibility.evaluation.reasonCode || 'PASS_COUPON_NOT_ELIGIBLE'})`,
         );
       }
       passRentalCouponContext = {
@@ -2060,7 +2060,7 @@ export class BookingsService implements OnModuleInit {
         });
         if (!consumed.allowed) {
           throw new BadRequestException(
-            `WheelHouse Pass rental coupon is not eligible (${consumed.reasonCode || 'PASS_COUPON_NOT_ELIGIBLE'})`,
+            `Kwiqdo Pass rental coupon is not eligible (${consumed.reasonCode || 'PASS_COUPON_NOT_ELIGIBLE'})`,
           );
         }
       }

@@ -15,6 +15,7 @@ import { RIDES_FEATURE_FLAGS } from '../contracts/ride-domain';
 import {
   RideCallSessionRequestDto,
   RideChatMessageRequestDto,
+  RideRateRequestDto,
   RideSosRequestDto,
 } from '../contracts/ride.dto';
 import { RideSmoothDriverSignalRequestDto } from '../contracts/rider-ride.dto';
@@ -87,6 +88,17 @@ export class RideSafetyRiderController {
     @Body() dto: RideSosRequestDto,
   ) {
     return this.safety.raiseRiderSos(rider, id, dto);
+  }
+
+  @Post(':id/rate-customer')
+  @HttpCode(201)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  rateCustomer(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Param('id') id: string,
+    @Body() dto: RideRateRequestDto,
+  ) {
+    return this.feedback.rateCustomer(rider, id, dto);
   }
 
   @Post(':id/smooth-driver-signals')

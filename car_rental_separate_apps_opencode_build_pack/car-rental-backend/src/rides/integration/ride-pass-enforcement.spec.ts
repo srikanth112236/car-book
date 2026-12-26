@@ -286,7 +286,7 @@ function seedCancelableRide(
   });
 }
 
-describe('WheelHouse Pass entitlement enforcement (Phase 6.2)', () => {
+describe('Kwiqdo Pass entitlement enforcement (Phase 6.2)', () => {
   it('waives the platform fee for the 40th ride and charges it from the 41st ride', async () => {
     const h = setup();
     await h.rateCards.model.create(CARD);

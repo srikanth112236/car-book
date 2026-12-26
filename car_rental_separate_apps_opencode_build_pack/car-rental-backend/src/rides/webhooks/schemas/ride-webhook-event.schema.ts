@@ -34,6 +34,12 @@ export class RideWebhookEvent {
   @Prop() passId?: string;
   @Prop() customerId?: string;
   @Prop() planId?: string;
+  /** P1.5 autopay mandate/subscription correlation (unindexed additive). */
+  @Prop() autopayId?: string;
+  @Prop() providerSubscriptionId?: string;
+  /** P2.1 split-fare correlation (unindexed additive). */
+  @Prop() splitId?: string;
+  @Prop() splitInviteId?: string;
   @Prop() providerOrderId?: string;
   @Prop() paymentId?: string;
   @Prop() providerPaymentId?: string;

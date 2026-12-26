@@ -3,6 +3,8 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { RiderAvailability, RiderAvailabilitySchema } from '../../delivery/riders/schemas/rider-availability.schema';
 import { Rider, RiderSchema } from '../../delivery/riders/schemas/rider.schema';
 import { RideIdempotencyModule } from '../idempotency/ride-idempotency.module';
+import { RewardsCoreModule } from '../../delivery/rewards/rewards-core.module';
+import { PushModule } from '../../push/push.module';
 import { Ride, RideSchema } from '../rides/schemas/ride.schema';
 import { RideCommunicationService } from './ride-communication.service';
 import { RideFeedbackService } from './ride-feedback.service';
@@ -25,6 +27,8 @@ import { RideSafetyEvent, RideSafetyEventSchema } from './schemas/ride-safety-ev
 @Module({
   imports: [
     RideIdempotencyModule,
+    RewardsCoreModule,
+    PushModule,
     MongooseModule.forFeature([
       { name: Ride.name, schema: RideSchema },
       { name: RideSafetyEvent.name, schema: RideSafetyEventSchema },

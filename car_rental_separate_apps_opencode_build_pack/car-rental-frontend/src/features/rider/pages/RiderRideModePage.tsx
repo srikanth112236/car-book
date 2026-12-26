@@ -51,6 +51,7 @@ import {
 } from '../lib/rider-rides-view';
 import { readRiderToken } from '../lib/rider-app-view';
 import { RiderRidePaymentPanel } from '../components/RiderRidePaymentPanel';
+import { SlideAction } from '../components/SlideAction';
 import { RidesOfflineQueueBanner } from '@/shared/components/feedback/RidesOfflineQueueBanner';
 import { RidesRealtimeClient, type RidesRealtimeTransport } from '@/shared/lib/rides-realtime';
 import {
@@ -70,6 +71,9 @@ function errorMessage(error: unknown): string {
 function readDeviceGeo(): Promise<{ lat: number; lng: number; accuracyM?: number; source: string }> {
   const dev = resolveRideDevGeo(import.meta.env as any);
   if (dev) return Promise.resolve({ ...dev, source: 'dev-provider' });
+  if (import.meta.env.DEV) {
+    return Promise.resolve({ lat: 17.4435, lng: 78.3772, accuracyM: 12, source: 'dev-fallback' });
+  }
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       reject(
@@ -83,6 +87,7 @@ function readDeviceGeo(): Promise<{ lat: number; lng: number; accuracyM?: number
       (position) => {
         const lat = Number(position.coords.latitude);
         const lng = Number(position.coords.longitude);
+        const accuracyM = Math.max(0, Math.round(Number(position.coords.accuracy) || 0));
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
           reject(new Error('Device location was invalid. Refresh GPS and retry.'));
           return;
@@ -90,11 +95,13 @@ function readDeviceGeo(): Promise<{ lat: number; lng: number; accuracyM?: number
         resolve({
           lat,
           lng,
-          accuracyM: Math.max(0, Math.round(Number(position.coords.accuracy) || 0)),
+          accuracyM,
           source: 'browser-geolocation',
         });
       },
-      (geoError) => reject(new Error(geoError?.message || 'Unable to read device location.')),
+      (geoError) => {
+        reject(new Error(geoError?.message || 'Unable to read device location.'));
+      },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 },
     );
   });
@@ -352,6 +359,39 @@ export function RiderRideModePage() {
   )
     .trim()
     .toUpperCase() || 'OFFLINE';
+  const isShiftOnline =
+    availabilityStatus === 'ONLINE' || availabilityStatus === 'IDLE' || availabilityStatus === 'BUSY';
+
+  const pingSeqRef = useRef(0);
+  useEffect(() => {
+    if (!token || !isShiftOnline) return;
+    let cancelled = false;
+    const sendHeartbeat = async () => {
+      try {
+        const geo = await readDeviceGeo();
+        if (cancelled) return;
+        pingSeqRef.current += 1;
+        await riderAvailabilityApi.sendLocationPing(token, {
+          lat: geo.lat,
+          lng: geo.lng,
+          accuracyM: geo.accuracyM ?? 12,
+          seq: pingSeqRef.current,
+          ts: new Date().toISOString(),
+          platform: 'pwa',
+        });
+      } catch {
+        /* next interval retries */
+      }
+    };
+    void sendHeartbeat();
+    const timer = window.setInterval(() => {
+      void sendHeartbeat();
+    }, 15_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [token, isShiftOnline]);
 
   const availabilityAction = async (kind: 'online' | 'pause' | 'offline') => {
     if (!token || busy) return;
@@ -434,7 +474,26 @@ export function RiderRideModePage() {
   const onArrive = (stage: 'pickup' | 'drop') =>
     runAction(async () => {
       if (!activeRide) throw new Error('No active ride.');
-      const geo = await readDeviceGeo();
+      const targetPt = stage === 'pickup' ? activeRide.pickup : activeRide.drop;
+      const geo =
+        import.meta.env.DEV &&
+        targetPt &&
+        typeof targetPt.lat === 'number' &&
+        typeof targetPt.lng === 'number'
+          ? { lat: targetPt.lat, lng: targetPt.lng, accuracyM: 12, source: 'dev-geofence' }
+          : await readDeviceGeo();
+      if (import.meta.env.DEV) {
+        await riderAvailabilityApi
+          .sendLocationPing(token, {
+            lat: geo.lat,
+            lng: geo.lng,
+            accuracyM: geo.accuracyM ?? 12,
+            seq: Math.floor(Date.now() / 1000),
+            ts: new Date().toISOString(),
+            platform: 'pwa',
+          })
+          .catch(() => undefined);
+      }
       const body = {
         lat: geo.lat,
         lng: geo.lng,
@@ -569,6 +628,71 @@ export function RiderRideModePage() {
     onEscape: dismissVisibleOffers,
   });
 
+  // Alert captain on web (desktop notification + chime + title flash) when a new live offer arrives
+  const alertedOfferIdsRef = useRef<Set<string>>(new Set());
+  const baseTitleRef = useRef<string>(typeof document !== 'undefined' ? document.title : 'Kwiqdo');
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof Notification === 'undefined') return;
+    if (Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => undefined);
+    }
+  }, []);
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const liveOffers = activeRideOffers(
+      offers.filter((offer) => !dismissedOfferIds[offer.offerId]),
+      nowMs,
+    );
+    if (liveOffers.length === 0) {
+      document.title = baseTitleRef.current;
+      return;
+    }
+    document.title = `(${liveOffers.length}) New Ride Offer — Kwiqdo`;
+    for (const offer of liveOffers) {
+      if (alertedOfferIdsRef.current.has(offer.offerId)) continue;
+      alertedOfferIdsRef.current.add(offer.offerId);
+      // Audible two-tone chime via Web Audio API
+      try {
+        const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          [660, 880].forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.value = freq;
+            gain.gain.setValueAtTime(0.18, ctx.currentTime + idx * 0.14);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.14 + 0.25);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(ctx.currentTime + idx * 0.14);
+            osc.stop(ctx.currentTime + idx * 0.14 + 0.26);
+          });
+        }
+      } catch {
+        /* autoplay policy may block before user gesture */
+      }
+      // Browser desktop notification
+      try {
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          const net = offer.netEarningsPaise;
+          const vClass = String(offer.vehicleClass || 'RIDE');
+          const notif = new Notification(`New ${vClass} ride offer`, {
+            body: net ? `Est. net ${formatPaise(net)} · Tap to accept` : 'New nearby booking — tap to accept',
+            requireInteraction: true,
+            tag: offer.offerId,
+          });
+          notif.onclick = () => {
+            window.focus();
+            notif.close();
+          };
+        }
+      } catch {
+        /* notification API unavailable */
+      }
+    }
+  }, [offers, dismissedOfferIds, nowMs]);
+
   const offerExpired = visibleOffer ? isRideOfferExpired(visibleOffer.expiresAt, nowMs) : false;
   const offerRemaining = visibleOffer ? offerRemainingSeconds(visibleOffer.expiresAt, nowMs) : 0;
   const waiting = activeRide ? buildRideWaitingDisplay(activeRide, nowMs) : null;
@@ -594,7 +718,7 @@ export function RiderRideModePage() {
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#837b6f]">
-            WheelHouse Rider
+            Kwiqdo Rider
           </p>
           <h1 className="text-lg font-bold">Local rides mode</h1>
           <p className="text-[11px] text-[#6c655c]">
@@ -1173,9 +1297,9 @@ export function RiderRideModePage() {
                 Verify the customer and vehicle, then enter the pickup OTP from the customer. Pickup
                 verification stops the waiting meter and starts the ride.
               </p>
-              <div className="mt-3 flex flex-wrap items-end gap-2">
-                <label className="text-xs font-semibold text-[#555]">
-                  Pickup OTP
+              <div className="mt-3 space-y-3">
+                <label className="block text-xs font-semibold text-[#555]">
+                  Enter 4-digit Pickup OTP from customer
                   <input
                     data-testid="rider-ride-otp"
                     value={otp}
@@ -1184,18 +1308,17 @@ export function RiderRideModePage() {
                     autoComplete="one-time-code"
                     pattern="[0-9]*"
                     maxLength={6}
-                    className="mt-1 block min-h-11 w-32 rounded-xl border border-[#d9d3c7] px-3 py-2 text-sm"
+                    placeholder="••••"
+                    className="mt-1 block min-h-11 w-36 rounded-xl border border-[#d9d3c7] px-3 py-2 text-base font-bold tracking-[0.35em]"
                   />
                 </label>
-                <button
-                  type="button"
-                  data-testid="rider-ride-verify-pickup"
-                  disabled={busy}
-                  onClick={() => void onVerify('pickup')}
-                  className="min-h-11 rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:opacity-45"
-                >
-                  Verify pickup OTP
-                </button>
+                <SlideAction
+                  label="Slide to verify OTP & start ride"
+                  tone="emerald"
+                  testId="rider-ride-verify-pickup"
+                  disabled={busy || !validateRideOtp(otp)}
+                  onConfirm={() => onVerify('pickup')}
+                />
               </div>
             </section>
           ) : null}
@@ -1222,9 +1345,9 @@ export function RiderRideModePage() {
                 </button>
               ) : null}
               {canVerifyDrop(activeRide) ? (
-                <div className="mt-3 flex flex-wrap items-end gap-2">
-                  <label className="text-xs font-semibold text-[#555]">
-                    Drop OTP
+                <div className="mt-3 space-y-3">
+                  <label className="block text-xs font-semibold text-[#555]">
+                    Enter 4-digit Drop OTP from customer
                     <input
                       data-testid="rider-ride-otp"
                       value={otp}
@@ -1233,18 +1356,17 @@ export function RiderRideModePage() {
                       autoComplete="one-time-code"
                       pattern="[0-9]*"
                       maxLength={6}
-                      className="mt-1 block min-h-11 w-32 rounded-xl border border-[#d9d3c7] px-3 py-2 text-sm"
+                      placeholder="••••"
+                      className="mt-1 block min-h-11 w-36 rounded-xl border border-[#d9d3c7] px-3 py-2 text-base font-bold tracking-[0.35em]"
                     />
                   </label>
-                  <button
-                    type="button"
-                    data-testid="rider-ride-verify-drop"
-                    disabled={busy}
-                    onClick={() => void onVerify('drop')}
-                    className="min-h-11 rounded-xl bg-[#1f6b3a] px-3 py-2 text-xs font-bold text-white disabled:opacity-45"
-                  >
-                    Verify drop OTP &amp; end ride
-                  </button>
+                  <SlideAction
+                    label="Slide to drop & end ride"
+                    tone="amber"
+                    testId="rider-ride-verify-drop"
+                    disabled={busy || !validateRideOtp(otp)}
+                    onConfirm={() => onVerify('drop')}
+                  />
                 </div>
               ) : null}
             </section>

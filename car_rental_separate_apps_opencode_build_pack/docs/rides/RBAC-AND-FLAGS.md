@@ -1,7 +1,7 @@
 # Local Rides RBAC, Auth Reuse & Feature Flags (Phase 0.5)
 
 Date: 20 Dec 2026
-Status: **Phase 0.5 complete** - rides feature flag resolver/guard, rider bearer guard reuse alias, 6 `rides.*` admin permissions registered in the global catalogue + role seeds, tests green. No rides controllers exist yet; Phase 1 controllers must apply these guards/permissions.
+Status: **Phase 0.5 complete** - rides feature flag resolver/guard, rider bearer guard reuse alias, 6 `rides.*` admin permissions registered in the global catalogue + role seeds, tests green. No rides controllers exist yet; Phase 1 controllers must apply these guards/permissions. Phase 7/8 add the admin engagement console under existing `notifications.manage` (no new `rides.*` permission) and document engagement send flags (`ENGAGEMENT_PUSHES_ENABLED`, `ENGAGEMENT_SMS_FALLBACK_ENABLED`, default OFF; see `ENGAGEMENT-ROLLOUT-AND-QA.md`).
 
 Sources of truth:
 
@@ -24,6 +24,8 @@ Sources of truth:
 | `RIDES_SPLIT_SETTLEMENT_ENABLED` | `splitSettlement` | Route split-settlement release (required by `route_split*` / cash gates) |
 | `RIDES_PASS_ENABLED` | `pass` | Rs 99 WheelHouse Pass purchase/renewal |
 | `RIDES_INSTANT_PAYOUT_ENABLED` | `instantPayout` | Optional same-day/instant payout options |
+| `ENGAGEMENT_PUSHES_ENABLED` | n/a — engagement push config (`resolveEngagementPushConfig`) | Engagement scheduler + channel router (daily cap 2/user/IST day, quiet hours 22:00–07:00 IST, unified inbox, 2-skip/7-day auto-mute) (default OFF) |
+| `ENGAGEMENT_SMS_FALLBACK_ENABLED` | n/a — SMS fallback policy | Critical-only SMS fallback after FCM failure; engagement/promo/discount/milestone hard-blocked; daily cap + monthly budget (default OFF) |
 
 Parsing rules (`parseRideFlag` / `resolveRideFeatureFlags`):
 
@@ -80,6 +82,7 @@ Permissions registered in `ALL_PERMISSIONS` (exactly once each) and mapped to ro
 | `rides.compliance.manage` | `/admin/rides/riders/{riderId}/compliance` get/update, `/ledger-adjustments` |
 | `rides.settlements.manage` | `/admin/rides/settlements`, `/exceptions`, `/reconcile`, `/admin/rides/pass/config` (Phase 7.3 read-only env-managed pass config) |
 | `rides.disputes.manage` | `/admin/rides/disputes` list/resolve |
+| `notifications.manage` (existing) | `/admin/engagement/templates` get/patch, `/admin/engagement/metrics` get (Phase 2/7; admin PWA route `/admin/rides/engagement`), `/admin/engagement/notifications/{health,deliveries,rollout}` get (Phase 6 observability/admin ops; tenant-scoped, platform superadmin may filter `companyId`) |
 
 Default system role grants (role seeds updated; run role sync on existing tenants to apply):
 

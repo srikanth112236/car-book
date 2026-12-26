@@ -342,7 +342,7 @@ export function buildRidesOpenApiDocument(): RidesOpenApiDocument {
   return {
     openapi: '3.0.3',
     info: {
-      title: 'WheelHouse Local Rides API (Phase 0 contract)',
+      title: 'Kwiqdo Local Rides API (Phase 0 contract)',
       version: `${RIDES_API_VERSION}.0`,
       description: [
         `Contract version ${RIDES_CONTRACT_VERSION}. Local on-demand passenger rides only (bike, auto, cab hatchback/sedan/SUV).`,
@@ -362,7 +362,7 @@ export function buildRidesOpenApiDocument(): RidesOpenApiDocument {
     tags: [
       { name: 'rides-public', description: 'Public serviceability, quote and signed-token tracking' },
       { name: 'rides-customer', description: 'Customer portal rides (customerBearer only)' },
-      { name: 'rides-pass', description: 'Customer WheelHouse Pass (customerBearer only)' },
+      { name: 'rides-pass', description: 'Customer Kwiqdo Pass (customerBearer only)' },
       { name: 'rides-rider', description: 'Rider workspace ride mode (riderBearer only)' },
       { name: 'rides-admin', description: 'Admin/ops console (staff bearer + rides.* permissions)' },
       { name: 'rides-webhook', description: 'Signed gateway webhooks (raw body)' },

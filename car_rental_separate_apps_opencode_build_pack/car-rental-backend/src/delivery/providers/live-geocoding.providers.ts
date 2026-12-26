@@ -252,7 +252,7 @@ export class OsmNominatimGeocodingProvider extends LiveGeocodingProviderBase {
       method: 'GET',
       headers: {
         accept: 'application/json',
-        'user-agent': 'WheelHouse-Delivery/1.0 (geocoding)',
+        'user-agent': 'Kwiqdo-Delivery/1.0 (geocoding)',
       },
     });
     if (!Array.isArray(data)) throw geocodingUnavailable('INVALID_PROVIDER_RESPONSE');

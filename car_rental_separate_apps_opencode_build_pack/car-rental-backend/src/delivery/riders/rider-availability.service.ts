@@ -251,6 +251,43 @@ export class RiderAvailabilityService {
     return { hasActiveJob: false };
   }
 
+  private async resolveAutoZoneForGps(
+    companyId: string,
+    lat: number,
+    lng: number,
+  ): Promise<{ zoneId: string; name: string } | null> {
+    try {
+      const col = this.riders.db?.collection('ridezones');
+      if (!col) return null;
+      const rows: any[] = await col.find({ companyId, active: true }).toArray();
+      const hits = rows
+        .filter((z) => {
+          const b = z?.bbox;
+          if (!b) return false;
+          return (
+            lat >= Number(b.minLat) &&
+            lat <= Number(b.maxLat) &&
+            lng >= Number(b.minLng) &&
+            lng <= Number(b.maxLng)
+          );
+        })
+        .sort((a, b) => {
+          // Prefer real zones over staging fallback, then smallest bbox area.
+          const aFb = a?.zoneId === 'zone_india_staging' ? 1 : 0;
+          const bFb = b?.zoneId === 'zone_india_staging' ? 1 : 0;
+          if (aFb !== bFb) return aFb - bFb;
+          const areaA = Math.abs(Number(a.bbox.maxLat) - Number(a.bbox.minLat)) * Math.abs(Number(a.bbox.maxLng) - Number(a.bbox.minLng));
+          const areaB = Math.abs(Number(b.bbox.maxLat) - Number(b.bbox.minLat)) * Math.abs(Number(b.bbox.maxLng) - Number(b.bbox.minLng));
+          return areaA - areaB;
+        });
+      const best = hits[0];
+      if (!best?.zoneId) return null;
+      return { zoneId: String(best.zoneId), name: String(best.name || best.zoneId) };
+    } catch {
+      return null;
+    }
+  }
+
   private async checkOnlineChecklist(
     companyId: string,
     riderId: string,
@@ -299,6 +336,29 @@ export class RiderAvailabilityService {
 
     let readiness: RiderOnboardingReadinessResult | undefined;
     if (action === 'online') {
+      // Auto-resolve Captain's live operating zone from GPS before running the checklist
+      // so Captains driving into another admin-configured zone never get blocked by stale zoneIds.
+      if (seed && Number.isFinite(seed.lat) && Number.isFinite(seed.lng)) {
+        const autoZone = await this.resolveAutoZoneForGps(companyId, seed.lat, seed.lng);
+        if (autoZone) {
+          const existingZones = Array.isArray(rider.zoneIds) ? rider.zoneIds.map(String) : [];
+          if (!existingZones.includes(autoZone.zoneId) || rider.currentZoneId !== autoZone.zoneId) {
+            await this.riders
+              .updateOne(
+                { companyId, riderId },
+                {
+                  $set: { currentZoneId: autoZone.zoneId },
+                  $addToSet: { zoneIds: autoZone.zoneId },
+                },
+              )
+              .catch(() => undefined);
+            rider.currentZoneId = autoZone.zoneId;
+            if (!existingZones.includes(autoZone.zoneId)) {
+              rider.zoneIds = [...existingZones, autoZone.zoneId];
+            }
+          }
+        }
+      }
       readiness = await this.checkOnlineChecklist(companyId, riderId, rider, now, env);
     }
 
@@ -531,5 +591,79 @@ export class RiderAvailabilityService {
     options: RiderAvailabilityOptions = {},
   ): Promise<RiderAvailabilityStateDto> {
     return this.applyAction('pause', actor, dto, options);
+  }
+
+  async updateRadarPreferences(
+    actor: DeliveryRiderPrincipal,
+    body: {
+      preferredPickupRadiusKm?: number;
+      minTripKm?: number | null;
+      maxTripKm?: number | null;
+    },
+  ): Promise<{
+    preferredPickupRadiusKm?: number;
+    minTripKm: number | null;
+    maxTripKm: number | null;
+  }> {
+    const { companyId, riderId } = this.scope(actor);
+    const setFields: Record<string, any> = {};
+    const unsetFields: Record<string, any> = {};
+
+    if (body?.preferredPickupRadiusKm !== undefined) {
+      const r = Number(body.preferredPickupRadiusKm);
+      if (!Number.isFinite(r) || r < 1 || r > 25) {
+        throw new BadRequestException('preferredPickupRadiusKm must be between 1 and 25');
+      }
+      setFields.preferredPickupRadiusKm = Number(r.toFixed(1));
+    }
+
+    if (body?.minTripKm === null) {
+      unsetFields.minTripKm = 1;
+    } else if (body?.minTripKm !== undefined) {
+      const v = Number(body.minTripKm);
+      if (!Number.isFinite(v) || v < 0 || v > 200) {
+        throw new BadRequestException('minTripKm must be between 0 and 200');
+      }
+      setFields.minTripKm = Number(v.toFixed(1));
+    }
+
+    if (body?.maxTripKm === null) {
+      unsetFields.maxTripKm = 1;
+    } else if (body?.maxTripKm !== undefined) {
+      const v = Number(body.maxTripKm);
+      if (!Number.isFinite(v) || v < 0 || v > 500) {
+        throw new BadRequestException('maxTripKm must be between 0 and 500');
+      }
+      setFields.maxTripKm = Number(v.toFixed(1));
+    }
+
+    if (
+      setFields.minTripKm !== undefined &&
+      setFields.maxTripKm !== undefined &&
+      setFields.maxTripKm < setFields.minTripKm
+    ) {
+      throw new BadRequestException('maxTripKm must be greater than or equal to minTripKm');
+    }
+
+    await this.availabilities.updateOne(
+      { companyId, riderId },
+      {
+        $setOnInsert: { companyId, riderId, status: 'OFFLINE', acceptingJobs: false },
+        ...(Object.keys(setFields).length ? { $set: setFields } : {}),
+        ...(Object.keys(unsetFields).length ? { $unset: unsetFields } : {}),
+      },
+      { upsert: true },
+    );
+
+    const updated: any = plain(
+      await this.availabilities.findOne({ companyId, riderId }).lean(),
+    );
+    return {
+      ...(updated?.preferredPickupRadiusKm !== undefined
+        ? { preferredPickupRadiusKm: Number(updated.preferredPickupRadiusKm) }
+        : {}),
+      minTripKm: updated?.minTripKm ?? null,
+      maxTripKm: updated?.maxTripKm ?? null,
+    };
   }
 }

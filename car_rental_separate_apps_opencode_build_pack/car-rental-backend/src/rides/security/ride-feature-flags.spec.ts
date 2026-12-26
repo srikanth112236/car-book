@@ -1,4 +1,4 @@
-import { ExecutionContext, ServiceUnavailableException } from '@nestjs/common';
+﻿import { ExecutionContext, ServiceUnavailableException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { RIDE_ERROR_CODES, RIDES_FEATURE_FLAGS } from '../contracts/ride-domain';
 import {
@@ -64,7 +64,15 @@ describe('local rides feature flags + guard (Phase 0.5)', () => {
       cashMode: false,
       splitSettlement: false,
       pass: false,
+      passAutopay: false,
       instantPayout: false,
+      referrals: false,
+      scheduled: false,
+      splitFare: false,
+      combinedParcel: false,
+      advances: false,
+      supportSla: false,
+      loyaltyStreaks: false,
     });
   });
 
@@ -81,7 +89,15 @@ describe('local rides feature flags + guard (Phase 0.5)', () => {
       cashMode: false,
       splitSettlement: true,
       pass: true,
+      passAutopay: false,
       instantPayout: false,
+      referrals: false,
+      scheduled: false,
+      splitFare: false,
+      combinedParcel: false,
+      advances: false,
+      supportSla: false,
+      loyaltyStreaks: false,
     });
     expect(isRideFeatureEnabled(RIDES_FEATURE_FLAGS.ridesEnabled, { RIDES_ENABLED: 'on' })).toBe(true);
     expect(isRideFeatureEnabled(RIDES_FEATURE_FLAGS.cashMode, { RIDES_ENABLED: 'true' })).toBe(false);

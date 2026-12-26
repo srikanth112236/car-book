@@ -120,7 +120,7 @@ export function AdminShell() {
         )}
         {installPrompt && (
           <div className="fixed bottom-4 right-4 z-[75] flex items-center gap-2 rounded-xl border border-emerald-200 bg-surface p-2 text-xs shadow-xl">
-            <span className="font-semibold text-ink">Install WheelHouse Ops for quick access</span>
+            <span className="font-semibold text-ink">Install Kwiqdo Ops for quick access</span>
             <Button size="sm" data-testid="admin-install-app" onClick={() => void installAdminApp()}>
               Install app
             </Button>

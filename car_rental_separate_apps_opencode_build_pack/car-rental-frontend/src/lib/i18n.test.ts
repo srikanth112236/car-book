@@ -31,7 +31,7 @@ describe('i18n', () => {
     expect(translatePhrase('Total revenue for month', 'hi-IN')).toContain('कुल');
     expect(translatePhrase('Customer name', 'hi-IN')).toBe('ग्राहक का नाम');
     // Unknown proper nouns are left untouched.
-    expect(translatePhrase('WheelHouse Mobility', 'hi-IN')).toBe('WheelHouse Mobility');
+    expect(translatePhrase('Kwiqdo Mobility', 'hi-IN')).toBe('Kwiqdo Mobility');
   });
 
   it('normalises unsupported locales', () => {

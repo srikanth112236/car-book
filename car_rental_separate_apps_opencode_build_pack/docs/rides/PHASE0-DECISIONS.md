@@ -51,7 +51,7 @@ Source of truth in code:
 | D1 | Money unit | Integer paise everywhere in rides domain (`...Paise` fields); no float/rupee decimals stored; convert at API/UI boundary only | LOCKED | Eng |
 | D2 | Rounding | Commission = half-up integer rounding `floor((basePaise * rateBps + 5000) / 10000)`; line items sum from integer paise | LOCKED | Eng / Finance note |
 | D3 | Commission base | Driver fare subtotal: base + distance + time + night + waiting + pickup compensation + extra-stop. Excludes platform fee, GST/taxes, tolls/parking pass-through, pass discounts | LOCKED (needs CA ack) | Finance |
-| D4 | Commission slabs | Marginal per completed ride per driver per IST calendar day: 1-10 = 15% (1500 bps), 11-20 = 12% (1200 bps), 21+ = 10% (1000 bps); locked at completion, never retroactive | LOCKED | Product / Finance |
+| D4 | Commission slabs | Marginal per completed ride per driver per IST calendar day: 1-10 = 15% (1500 bps), 11-15 = 12% (1200 bps), 16+ = 10% (1000 bps); locked at completion, never retroactive | LOCKED | Product / Finance |
 | D5 | Platform fee | Rs 3 (300 paise) additive customer charge; never deducted from driver fare. Pass waives up to 40 rides/IST month (server-enforced at quote/create in Phase 6.2; 40th waived, 41st charged) | LOCKED | Product / Finance |
 | D6 | IST day boundary | Slab counter key is `(riderId, istDayKey YYYY-MM-DD)` using fixed UTC+05:30 | LOCKED | Eng |
 | D7 | Ride state machine | 16 statuses / locked transition table; `closed` is the only terminal; active statuses occupy driver + vehicle | LOCKED | Product / Eng |

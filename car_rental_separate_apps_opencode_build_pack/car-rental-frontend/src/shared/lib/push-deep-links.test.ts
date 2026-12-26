@@ -36,6 +36,24 @@ describe('safe push deep links (Phase 7.4)', () => {
       ok: false,
       reason: 'unsafe',
     });
+    expect(
+      resolveSafePushDeepLink('wheelhouse-captain://rewards/free-day', 'https://app.example'),
+    ).toMatchObject({
+      ok: true,
+      target: { path: '/rider/milestones?tab=wallet' },
+    });
+    expect(
+      resolveSafePushDeepLink('wheelhouse-captain://rewards', 'https://app.example'),
+    ).toMatchObject({
+      ok: true,
+      target: { path: '/rider/milestones' },
+    });
+    expect(
+      resolveSafePushDeepLink('wheelhouse://rewards', 'https://app.example'),
+    ).toMatchObject({
+      ok: true,
+      target: { path: '/portal/rewards' },
+    });
     expect(resolveSafePushDeepLink('/rider/../admin', 'https://app.example')).toEqual({
       ok: false,
       reason: 'unsafe',

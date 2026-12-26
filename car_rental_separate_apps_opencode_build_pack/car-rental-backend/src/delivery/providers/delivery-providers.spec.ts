@@ -20,6 +20,7 @@ import { DeliveryProvidersService } from './delivery-providers.service';
 import { DeliveryProvidersModule } from './delivery-providers.module';
 import {
   DELIVERY_GEOCODING_PROVIDER,
+  DELIVERY_MASKED_CALL_PROVIDER,
   DELIVERY_ROUTING_PROVIDER,
 } from './provider.tokens';
 
@@ -204,10 +205,11 @@ describe('delivery providers (Chunk 0.3)', () => {
     });
 
     it('selects deterministic dev adapters outside production and reports status', () => {
-      const bundle = createDeliveryProviders({ NODE_ENV: 'test' });
+      const bundle = createDeliveryProviders({ NODE_ENV: 'test', DELIVERY_MASKED_CALL_PROVIDER: 'stub' });
       expect(bundle.routing.devMode).toBe(true);
       expect(bundle.otp.devMode).toBe(true);
       expect(bundle.payment.devMode).toBe(true);
+      expect(bundle.maskedCall.devMode).toBe(true);
       expect(bundle.statuses.every((s) => s.mode === 'dev' && s.ready && s.devMode && !s.live)).toBe(true);
     });
 
@@ -455,7 +457,8 @@ describe('delivery providers (Chunk 0.3)', () => {
       expect(service).toBeDefined();
       expect(moduleRef.get(DELIVERY_ROUTING_PROVIDER)).toBe(service.routing);
       expect(moduleRef.get(DELIVERY_GEOCODING_PROVIDER)).toBe(service.geocoding);
-      expect(service.getStatus()).toHaveLength(7);
+      expect(moduleRef.get(DELIVERY_MASKED_CALL_PROVIDER)).toBe(service.maskedCall);
+      expect(service.getStatus()).toHaveLength(8);
     });
 
     it('assertDeliveryEnabled throws DELIVERY_DISABLED unless DELIVERY_ENABLED=true', () => {

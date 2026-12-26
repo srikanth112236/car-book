@@ -4,7 +4,7 @@ import { Model } from 'mongoose';
 import { FollowUp, FollowUpDocument } from '../crm/schemas/followup.schema';
 import { Vehicle, VehicleDocument } from '../fleet/schemas/vehicle.schema';
 import { Driver, DriverDocument } from '../fleet/schemas/driver.schema';
-import { Ride, RideDocument } from '../fleet/schemas/ride.schema';
+import { FLEET_RIDE_MODEL, Ride, RideDocument } from '../fleet/schemas/ride.schema';
 import { EventsService } from '../events/events.service';
 import { RewardsService } from '../rewards/rewards.service';
 import { Booking, BookingDocument } from '../bookings/schemas/booking.schema';
@@ -28,7 +28,7 @@ export class TasksService {
     @InjectModel(FollowUp.name) private followups: Model<FollowUpDocument>,
     @InjectModel(Vehicle.name) private vehicles: Model<VehicleDocument>,
     @InjectModel(Driver.name) private drivers: Model<DriverDocument>,
-    @InjectModel(Ride.name) private rides: Model<RideDocument>,
+    @InjectModel(FLEET_RIDE_MODEL) private rides: Model<RideDocument>,
     @InjectModel(Booking.name) private bookings: Model<BookingDocument>,
     @InjectModel(Invoice.name) private invoices: Model<InvoiceDocument>,
     @InjectModel(CustomerSubscription.name)

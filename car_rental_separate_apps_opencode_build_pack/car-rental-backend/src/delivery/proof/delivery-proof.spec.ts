@@ -438,7 +438,7 @@ describe('proof media rules + manifest (Chunk 6.2)', () => {
     };
     const watermark = buildProofWatermark(watermarkArgs);
     expect(watermark).toEqual(buildProofWatermark(watermarkArgs));
-    expect(watermark.text).toContain('WheelHouse');
+    expect(watermark.text).toContain('Kwiqdo');
     expect(watermark.text).toContain('job=job_1');
     expect(watermark.text).toContain('stage=pickup');
     expect(watermark.text).toContain('captured=2026-12-19T09:59:00.000Z');

@@ -3,6 +3,7 @@ import * as delivery from './delivery.dto';
 import * as rider from './rider.dto';
 import * as admin from './admin.dto';
 import * as response from './response.dto';
+import * as rewards from './rewards.dto';
 
 export type DeliveryDtoClass = new (...args: never[]) => unknown;
 
@@ -23,11 +24,15 @@ export const DELIVERY_DTO_REGISTRY: Record<string, DeliveryDtoClass> = {
   ...pickDtoClasses(rider as Record<string, unknown>),
   ...pickDtoClasses(admin as Record<string, unknown>),
   ...pickDtoClasses(response as Record<string, unknown>),
+  ...pickDtoClasses(rewards as Record<string, unknown>),
 };
 
 /** Array properties whose element DTO cannot be inferred from design:type. */
 export const DELIVERY_ARRAY_ITEM_OVERRIDES: Record<string, string> = {
   'DeliveryServiceabilityResponseDto.eligibleVehicleClasses': 'string',
+  'DeliveryCustomerBookingListDto.items': 'DeliveryCustomerBookingDto',
+  'DeliveryCustomerBookingDto.timeline': 'object',
+  'RiderMilestonesDto.milestones': 'RiderMilestoneDto',
   'DeliveryTrackResponseDto.timeline': 'DeliveryTrackEventDto',
   'DeliveryRoutePolylineDto.points': 'GeoPointDto',
   'DeliveryTrackPollResponseDto.events': 'DeliveryRealtimeEnvelopeDto',
@@ -42,6 +47,9 @@ export const DELIVERY_ARRAY_ITEM_OVERRIDES: Record<string, string> = {
   'ServiceZoneCreateDto.vehicleClasses': 'string',
   'ServiceZoneUpdateDto.vehicleClasses': 'string',
   'ServiceZoneDto.vehicleClasses': 'string',
+  'RiderMeDto.availableZones': 'RiderZoneOptionDto',
+  'RiderZoneOptionDto.pincodes': 'string',
+  'RiderZoneOptionDto.vehicleClasses': 'string',
   'RiderChatThreadDto.messages': 'object',
   'DeliveryJobDetailDto.timeline': 'object',
   'DeliveryJobDetailDto.offers': 'object',
@@ -89,6 +97,19 @@ export const DELIVERY_ARRAY_ITEM_OVERRIDES: Record<string, string> = {
   'DeliveryObservabilityDto.alerts': 'DeliveryAlertDto',
   'DeliveryObservabilityDto.runbooks': 'DeliveryObservabilityRunbookDto',
   'DeliveryObservabilityDto.traces': 'DeliveryTraceSpanDto',
+  'CommissionSlabConfigDto.slabs': 'CommissionSlabTierDto',
+  'CommissionSlabConfigCreateDto.slabs': 'CommissionSlabTierDto',
+  'SuperadminCommissionSlabConfigCreateDto.slabs': 'CommissionSlabTierDto',
+  'RewardSimulationDto.rules': 'RewardSimulationRuleDto',
+  'RewardGrantListDto.items': 'RewardGrantDto',
+  'SuperadminRewardBudgetOverviewDto.companies': 'SuperadminRewardBudgetCompanyDto',
+  'FreeDayWalletDto.availableCredits': 'FreeDayCreditDto',
+  'FreeDayWalletDto.activations': 'FreeDayActivationDto',
+  'FreeDayWalletDto.history': 'FreeDayCreditDto',
+  'RiderCommissionCurrentDto.slabs': 'RiderCommissionSlabTierDto',
+  'RiderRewardsSnapshotDto.rules': 'RiderRewardRuleProgressDto',
+  'RiderRewardsSnapshotDto.nextTargets': 'RiderRewardRuleProgressDto',
+  'RiderRewardsSnapshotDto.recentGrants': 'RewardGrantDto',
 };
 
 export function resolveDtoClass(name: string): DeliveryDtoClass | undefined {

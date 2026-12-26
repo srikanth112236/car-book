@@ -227,7 +227,7 @@ export function rideStatusTone(status: unknown): 'ok' | 'warn' | 'danger' | 'inf
 }
 
 export function canArrivePickup(ride: RideView | null | undefined): boolean {
-  return ride?.status === 'en_route_pickup';
+  return ride?.status === 'driver_assigned' || ride?.status === 'en_route_pickup';
 }
 
 export function canVerifyPickup(ride: RideView | null | undefined): boolean {
@@ -1059,6 +1059,268 @@ export function ledgerEntryTypeLabel(type: unknown): string {
     default:
       return key ? key.replace(/_/g, ' ') : 'Ledger entry';
   }
+}
+
+// ---------------------------------------------------------------------------
+// Instant payout + earnings statement (P1.1)
+// ---------------------------------------------------------------------------
+
+export interface RiderPayoutItemView {
+  payoutId: string;
+  amountPaise?: number;
+  feePaise?: number;
+  netPayoutPaise?: number;
+  status: string;
+  payoutSpeed?: string;
+  freeInstantApplied?: boolean;
+  providerReference?: string;
+  failureReason?: string;
+  requestedAt?: string;
+  settledAt?: string;
+}
+
+export interface RiderPayoutScheduleView {
+  schedule: string;
+  enabled: boolean;
+  weeklyDay?: number;
+  minAmountPaise: number;
+  nextRunAt?: string;
+  lastRunAt?: string;
+  lastPayoutId?: string;
+}
+
+export interface RiderPayoutsView {
+  items?: RiderPayoutItemView[];
+  schedule?: RiderPayoutScheduleView;
+  availablePaise?: number;
+  pendingPaise?: number;
+  payablePaise?: number;
+  minAmountPaise?: number;
+  maxAmountPaise?: number;
+  maxPerDay?: number;
+  payoutsToday?: number;
+  estimatedFeePaise?: number;
+  estNetPayoutPaise?: number;
+  freeInstantApplied?: boolean;
+  instantPayoutEnabled?: boolean;
+  blockers?: string[];
+}
+
+export interface RiderStatementTotalsView {
+  grossFarePaise?: number;
+  commissionPaise?: number;
+  netRideEarningsPaise?: number;
+  bonusesPaise?: number;
+  freeDayCommissionSavedPaise?: number;
+  slabSavingsVs15Paise?: number;
+  penaltiesPaise?: number;
+  adjustmentsPaise?: number;
+  payoutFeesPaise?: number;
+  payoutsPaise?: number;
+  rideCount?: number;
+}
+
+export interface RiderStatementEntryView {
+  entryId: string;
+  type: string;
+  label?: string;
+  amountPaise?: number;
+  balanceAfterPaise?: number;
+  rideId?: string;
+  description?: string;
+  occurredAt?: string;
+}
+
+export interface RiderStatementView {
+  riderId?: string;
+  currency?: string;
+  from?: string;
+  to?: string;
+  openingBalancePaise?: number;
+  closingBalancePaise?: number;
+  ledgerNetChangePaise?: number;
+  totals?: RiderStatementTotalsView;
+  entries?: RiderStatementEntryView[];
+  filename?: string;
+  contentType?: string;
+  rowCount?: number;
+  csv?: string;
+}
+
+export interface RiderReferralEventView {
+  eventId: string;
+  code: string;
+  referrerType: string;
+  refereeType: string;
+  relation: string;
+  status: string;
+  qualificationRule: string;
+  qualificationProgress: number;
+  qualificationRequired: number;
+  referrerRewardPaise: number;
+  refereeRewardPaise: number;
+  qualifiedAt?: string;
+  rewardedAt?: string;
+  rejectionReason?: string;
+  createdAt: string;
+  replayed?: boolean;
+}
+
+export interface RiderReferralShareView {
+  code: string;
+  deepLink: string;
+  message: string;
+}
+
+export interface RiderReferralSummaryView {
+  code: string;
+  deepLink: string;
+  shareMessage: string;
+  share: RiderReferralShareView;
+  invitedCount: number;
+  pendingCount: number;
+  qualifiedCount: number;
+  rewardedCount: number;
+  totalRewardedPaise: number;
+  joiningBonusPaise: number;
+  captainQualifyTrips: number;
+  captainQualifyWindowDays: number;
+  events: RiderReferralEventView[];
+}
+
+export interface RiderShiftSuggestionView {
+  dayOfWeek: number;
+  hourIst: number;
+  windowLabel: string;
+  demandCount: number;
+  completedCount: number;
+  avgNetEarningsPaise: number;
+  expectedEarningsPaise: number;
+  score: number;
+}
+
+export interface RiderShiftSuggestionsView {
+  generatedAt: string;
+  windowDays: number;
+  suggestions: RiderShiftSuggestionView[];
+}
+
+export interface RiderShiftWindowView {
+  dayOfWeek: number;
+  startHour: number;
+  endHour: number;
+  zoneId?: string;
+}
+
+const SHIFT_DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+export function riderShiftSuggestionLabel(suggestion: RiderShiftSuggestionView): string {
+  return `${SHIFT_DAY_NAMES[suggestion.dayOfWeek] ?? `Day ${suggestion.dayOfWeek}`} · ${suggestion.windowLabel} IST`;
+}
+
+export function riderReferralStatusLabel(status: unknown): string {
+  const key = String(status ?? '').trim().toLowerCase();
+  switch (key) {
+    case 'pending':
+      return 'In progress';
+    case 'qualified':
+      return 'Qualified';
+    case 'rewarded':
+      return 'Reward credited';
+    case 'rejected':
+      return 'Not eligible';
+    default:
+      return key ? key.replace(/_/g, ' ') : 'Unknown';
+  }
+}
+
+export function riderReferralProgressLabel(event: RiderReferralEventView): string {
+  if (event.status === 'rewarded') return 'Reward credited';
+  if (event.status === 'rejected') {
+    return event.rejectionReason === 'QUALIFICATION_WINDOW_EXPIRED'
+      ? 'Qualification window expired'
+      : 'Not eligible';
+  }
+  const required = Math.max(1, Number(event.qualificationRequired) || 1);
+  const progress = Math.max(0, Number(event.qualificationProgress) || 0);
+  if (String(event.refereeType).toLowerCase() === 'customer') {
+    return progress >= 1 ? 'First paid ride completed' : 'Waiting for first paid ride';
+  }
+  return `${Math.min(progress, required)} of ${required} trips`;
+}
+
+export type RiderStatementPreset = 'week' | 'month' | 'statement';
+
+const PAYOUT_BLOCKER_LABELS: Record<string, string> = {
+  INSTANT_PAYOUT_FLAG_DISABLED: 'Instant payout is not enabled yet.',
+  LINKED_ACCOUNT_MISSING: 'Add and verify your payout account first.',
+  KYC_NOT_VERIFIED: 'Payout account KYC is not verified yet.',
+  PROVIDER_NOT_LIVE: 'Live payout provider is not active yet.',
+  BELOW_MINIMUM_AMOUNT: 'Balance is below the minimum payout amount.',
+  INSUFFICIENT_AVAILABLE_BALANCE: 'Amount exceeds your available balance.',
+  VELOCITY_LIMIT_PER_DAY: 'Daily instant payout limit reached.',
+  ZERO_AVAILABLE_BALANCE: 'No settled balance available yet.',
+};
+
+export function riderPayoutBlockerLabel(code: unknown): string {
+  const key = String(code ?? '').trim().toUpperCase();
+  return PAYOUT_BLOCKER_LABELS[key] ?? (key ? key.replace(/_/g, ' ').toLowerCase() : 'Payout blocked');
+}
+
+export function riderPayoutStatusLabel(status: unknown): string {
+  const key = String(status ?? '').trim().toLowerCase();
+  switch (key) {
+    case 'requested':
+      return 'Requested';
+    case 'processing':
+      return 'Processing';
+    case 'paid':
+      return 'Paid';
+    case 'failed':
+      return 'Failed';
+    case 'cancelled':
+      return 'Cancelled';
+    default:
+      return key ? key.replace(/_/g, ' ') : 'Unknown';
+  }
+}
+
+export function buildRiderStatementBreakdownRows(totals: RiderStatementTotalsView | undefined | null) {
+  const t = totals ?? {};
+  return [
+    { key: 'gross', label: 'Gross fare', amountPaise: Number(t.grossFarePaise) || 0 },
+    { key: 'commission', label: 'Commission', amountPaise: -(Number(t.commissionPaise) || 0) },
+    { key: 'bonuses', label: 'Bonuses & incentives', amountPaise: Number(t.bonusesPaise) || 0 },
+    { key: 'freeDay', label: 'Free-day commission saved', amountPaise: Number(t.freeDayCommissionSavedPaise) || 0 },
+    { key: 'slab', label: 'Slab savings vs flat 15%', amountPaise: Number(t.slabSavingsVs15Paise) || 0 },
+    { key: 'penalties', label: 'Penalties', amountPaise: -(Number(t.penaltiesPaise) || 0) },
+    { key: 'adjustments', label: 'Adjustments', amountPaise: Number(t.adjustmentsPaise) || 0 },
+    { key: 'fees', label: 'Payout fees', amountPaise: -(Number(t.payoutFeesPaise) || 0) },
+    { key: 'payouts', label: 'Payouts received', amountPaise: -(Number(t.payoutsPaise) || 0) },
+  ];
+}
+
+/** IST [from,to) statement range for a preset (week starts Monday). */
+export function riderStatementRangeForPreset(
+  preset: RiderStatementPreset,
+  now: Date = new Date(),
+): { from: string; to: string } {
+  const offsetMs = 330 * 60_000;
+  const nowMs = Number.isFinite(now.getTime()) ? now.getTime() : Date.now();
+  const shifted = new Date(nowMs + offsetMs);
+  const todayStart =
+    Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate()) - offsetMs;
+  let from = todayStart;
+  if (preset === 'week') {
+    const daysSinceMonday = (shifted.getUTCDay() + 6) % 7;
+    from = todayStart - daysSinceMonday * 86_400_000;
+  } else {
+    from = Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), 1) - offsetMs;
+  }
+  return {
+    from: new Date(from).toISOString(),
+    to: new Date(todayStart + 86_400_000).toISOString(),
+  };
 }
 
 // ---------------------------------------------------------------------------

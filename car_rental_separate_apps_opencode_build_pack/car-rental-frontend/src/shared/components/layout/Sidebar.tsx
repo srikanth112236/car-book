@@ -12,7 +12,7 @@ interface SidebarProps {
 }
 
 function SidebarBody({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
-  const appName = import.meta.env.VITE_APP_NAME ?? 'WheelHouse';
+  const appName = import.meta.env.VITE_APP_NAME ?? 'Kwiqdo';
   const location = useLocation();
   const user = useAuthStore((s) => s.user);
 

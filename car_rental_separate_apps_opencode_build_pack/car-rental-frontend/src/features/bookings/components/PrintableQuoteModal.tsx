@@ -21,7 +21,7 @@ export function PrintableQuoteModal({ open, onClose, quote }: PrintableQuoteModa
   const customer = quote.customer;
   const lead = quote.lead;
   const company = quote.company || {
-    companyName: 'WheelHouse Ops Car Rentals',
+    companyName: 'Kwiqdo Ops Car Rentals',
     address: 'RGIA Airport Hub & Hitec City Operations Desk, Hyderabad, TS',
     contactEmail: 'rentals@wheelhouse.in',
     contactPhone: '+91 98480 22334',
@@ -79,7 +79,7 @@ export function PrintableQuoteModal({ open, onClose, quote }: PrintableQuoteModa
                   WH
                 </div>
                 <h1 className="text-xl font-black tracking-tight text-slate-900">
-                  {company.companyName || 'WheelHouse Ops Fleet'}
+                  {company.companyName || 'Kwiqdo Ops Fleet'}
                 </h1>
               </div>
               <p className="mt-1 text-[11px] text-slate-600 max-w-sm">
@@ -217,7 +217,7 @@ export function PrintableQuoteModal({ open, onClose, quote }: PrintableQuoteModa
             <div className="text-left sm:text-right flex flex-col justify-between">
               <div>
                 <h4 className="font-bold text-slate-800 uppercase tracking-wider mb-1">Authorized Signatory</h4>
-                <p className="text-slate-500">For {company.companyName || 'WheelHouse Ops'}</p>
+                <p className="text-slate-500">For {company.companyName || 'Kwiqdo Ops'}</p>
               </div>
               <div className="mt-6 pt-2 border-t border-dashed border-slate-300 inline-block sm:self-end text-center w-40">
                 <span className="text-[9px] text-slate-400">Authorized Signature & Seal</span>

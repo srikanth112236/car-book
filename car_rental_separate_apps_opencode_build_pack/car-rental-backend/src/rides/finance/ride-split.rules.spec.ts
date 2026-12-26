@@ -587,9 +587,9 @@ describe('ride split instruction rules (Phase 5.2)', () => {
       return instruction;
     });
     expect(cashInstructions).toHaveLength(6);
-    expect(totalCashCommission).toBe(7000);
+    expect(totalCashCommission).toBe(6000);
     expect(totalCashFees).toBe(1800);
-    expect(dues).toBe(8800);
+    expect(dues).toBe(7800);
 
     let totalPlatformShare = 0;
     let totalRiderTransfer = 0;
@@ -630,15 +630,15 @@ describe('ride split instruction rules (Phase 5.2)', () => {
     expect(totalOnlineCustomerPaid).toBe(154500);
     expect(totalOnlineRiderShare).toBe(129000);
 
-    // Locked 21-ride totals: platform 34300 (includes 8800 cash dues offset),
-    // rider transfer 120200, zero dues left, rider total 182000, platform 34300.
-    expect(totalPlatformShare).toBe(34300);
-    expect(totalRiderTransfer).toBe(120200);
+    // Locked v3 21-ride totals: platform 33300 (includes 7800 cash dues offset),
+    // rider transfer 121200, zero dues left, rider total 183000, platform 33300.
+    expect(totalPlatformShare).toBe(33300);
+    expect(totalRiderTransfer).toBe(121200);
     expect(dues).toBe(0);
     expect(totalPlatformShare + totalRiderTransfer).toBe(totalOnlineCustomerPaid);
     expect(totalCashCollected).toBe(61800);
-    expect(totalRiderTransfer + totalCashCollected).toBe(182000);
-    expect(totalOnlineCommission + totalCashCommission).toBe(28000);
+    expect(totalRiderTransfer + totalCashCollected).toBe(183000);
+    expect(totalOnlineCommission + totalCashCommission).toBe(27000);
     expect(totalOnlineFees + totalCashFees).toBe(6300);
     expect(totalPlatformShare).toBe(
       totalOnlineCommission + totalCashCommission + totalOnlineFees + totalCashFees,
@@ -678,9 +678,9 @@ describe('ride split instruction rules (Phase 5.2)', () => {
       totalCashCommission += instruction.commissionPaise;
       totalCashFees += instruction.platformFeeChargePaise;
     }
-    expect(totalCashCommission).toBe(14700);
+    expect(totalCashCommission).toBe(13950);
     expect(totalCashFees).toBe(5400);
-    expect(dues).toBe(20100);
+    expect(dues).toBe(19350);
     expect(totalCashCollected).toBe(140400);
 
     let totalPlatformShare = 0;
@@ -708,16 +708,16 @@ describe('ride split instruction rules (Phase 5.2)', () => {
     expect(totalOnlineCustomerPaid).toBe(93600);
     expect(totalOnlineRiderShare).toBe(76950);
 
-    // Locked 30-ride totals: platform 36750, transfer 56850, online pool
-    // 93600, cash in pocket 140400, rider total 197250, zero dues left.
-    expect(totalPlatformShare).toBe(36750);
-    expect(totalRiderTransfer).toBe(56850);
+    // Locked v3 30-ride totals: platform 36000, transfer 57600, online pool
+    // 93600, cash in pocket 140400, rider total 198000, zero dues left.
+    expect(totalPlatformShare).toBe(36000);
+    expect(totalRiderTransfer).toBe(57600);
     expect(dues).toBe(0);
     expect(totalPlatformShare + totalRiderTransfer).toBe(93600);
-    expect(totalRiderTransfer + totalCashCollected).toBe(197250);
-    expect(totalOnlineCommission + totalCashCommission).toBe(27750);
+    expect(totalRiderTransfer + totalCashCollected).toBe(198000);
+    expect(totalOnlineCommission + totalCashCommission).toBe(27000);
     expect(totalOnlineFees + totalCashFees).toBe(9000);
-    expect(totalPlatformShare).toBe(36750);
+    expect(totalPlatformShare).toBe(36000);
     expect(
       totalOnlineCustomerPaid + totalCashCollected,
     ).toBe(30 * 7500 + 30 * 300);

@@ -11,6 +11,7 @@ import {
   type RiderMeView,
 } from '../lib/rider-app-view';
 import type { RiderAvailabilityStateView } from '../lib/rider-availability-view';
+import { RIDER_PUSH_DISCLOSURE, ensureRiderPushSubscription } from '../lib/rider-push';
 
 function errorMessage(error: unknown): string {
   if (error instanceof RiderApiError) return error.message;
@@ -27,6 +28,10 @@ export function RiderShiftPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [challengeNonce, setChallengeNonce] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [pushEnrollment, setPushEnrollment] = useState<{
+    status: 'idle' | 'enabled' | 'unavailable';
+    message?: string;
+  }>({ status: 'idle' });
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -143,12 +148,33 @@ export function RiderShiftPage() {
   const registerDevice = () =>
     runAction(async () => {
       const deviceId = getOrCreateRiderDeviceId();
+      let pushSubscription: string | undefined;
+      let pushFailure = '';
+      try {
+        const subscription = await ensureRiderPushSubscription();
+        pushSubscription = subscription.subscriptionJson;
+      } catch (err) {
+        pushFailure = err instanceof Error && err.message ? err.message : 'Browser push could not be enabled.';
+      }
       const ack = await riderAppApi.registerDevice(
         token,
-        { deviceId, platform: 'pwa', appVersion: '1.0.0-pwa' },
+        {
+          deviceId,
+          platform: 'pwa',
+          appVersion: '1.0.0-pwa',
+          ...(pushSubscription ? { pushSubscription } : {}),
+        },
         newRiderIdempotencyKey('rider-device'),
       );
-      return ack.message || 'Device registered for notifications.';
+      setPushEnrollment(
+        pushSubscription
+          ? { status: 'enabled' }
+          : { status: 'unavailable', message: pushFailure },
+      );
+      const base = ack.message || 'Device registered for notifications.';
+      return pushSubscription
+        ? `${base} Browser push notifications enabled.`
+        : `${base} Browser push not enabled: ${pushFailure}`;
     });
 
   return (
@@ -281,6 +307,26 @@ export function RiderShiftPage() {
         </h2>
         <p className="mt-1 text-xs text-[#6c655c]">
           Registers this browser/PWA as a rider device so offers and reminders can be pushed when supported.
+        </p>
+        <p data-testid="rider-push-disclosure" className="mt-2 text-[11px] leading-relaxed text-[#6c655c]">
+          {RIDER_PUSH_DISCLOSURE}
+        </p>
+        <p
+          data-testid="rider-push-status"
+          data-push-status={pushEnrollment.status}
+          className={`mt-2 text-[11px] font-semibold ${
+            pushEnrollment.status === 'enabled'
+              ? 'text-[#1f6b3a]'
+              : pushEnrollment.status === 'unavailable'
+                ? 'text-[#8a2f25]'
+                : 'text-[#6c655c]'
+          }`}
+        >
+          {pushEnrollment.status === 'enabled'
+            ? 'Browser push notifications enabled on this device.'
+            : pushEnrollment.status === 'unavailable'
+              ? `Browser push not enabled: ${pushEnrollment.message || 'permission or configuration missing.'}`
+              : 'Browser push not enabled yet. Register this device to subscribe.'}
         </p>
         <button
           type="button"

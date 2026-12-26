@@ -10,11 +10,12 @@ Status: **DONE**
 - **Live status stepper**: canonical 8-stage journey (`Booked` → `Rider assigned` → `En route pickup` → `At pickup` → `Picked up` → `In transit` → `At drop` → `Delivered`) driven by verified status + timeline; exception statuses (cancel/RTO/dispute/failed/no-rider) are shown explicitly and never fake progress.
 - **ETA**: displays server `etaSec` when present (`Under 1 min` / `N min` / `H hr M min`), updates from sequenced `job:state_changed` `etaSec`, shows honest `ETA pending`/`Not available`/`Delivered` otherwise.
 - **Full status timeline**: existing verified timeline retained; stepper marks stages done from timeline evidence even if intermediate events were skipped.
-- **Masked chat/call hooks**: masked rider phone only (`phoneMasked`); call/message buttons are rendered disabled with an honest note that masked call/chat sessions are not enabled on the public tracking link yet (no raw rider number exposed).
+- Rider-side masked chat GET/POST and call-session routes (implemented 20 Dec 2026; see `RIDER-MASKED-CHAT-CALL.md`) are not yet wired to the public tracking page: the tracking link shows only `phoneMasked` and keeps call/chat buttons disabled with an honest note until a customer contact-session/chat route is scoped/built. Acting as the assigned rider, `RiderCommunicationPanel` on the active job now uses the masked endpoints (no raw phone returned in chat/call responses/UI panel).
 - **Proof view**: safe handover proof summary from job proof/arrival data — OTP verified, geofence arrival verified (+ distance), photo count, signature captured, capture time; pending/unrecorded states shown honestly, no raw photo URLs, raw OTP, server geo or provider identifiers.
 - **Receipt view**: delivered/closed jobs expose verified receipt (`jobNumber`, `total`, `currency`, `paymentMode`, `paymentStatus`, `deliveredAt`, `paymentDisclosure`). When a realtime `delivered` transition arrives, the page refreshes `GET /track/{token}` once to load the server-side receipt/proof before rendering.
-- **Cancel/dispute/rate hooks**: visible action hooks on the tracking page; clicking shows an explicit non-mutating status notice (no request sent) until those booking-action APIs are wired in Track 6.
-- **Reconnect fallback**: existing WebSocket → SSE → adaptive polling fallback with resume cursor and sequence gating continues to drive rider movement, status, ETA and terminal refresh.
+- **Cancel/dispute/rate actions**: wired to the real public booking-action APIs (20 Dec 2026) — inline cancel form (reason + optional note), dispute form (reason + description + optional evidence refs), rating form (1–5 + optional tags/comment); each POST carries the tracking token in `?token=` and an `Idempotency-Key`; after success the verified tracking read model refreshes and the page shows cancellation snapshot / dispute summary / rated state with server-verified status changes. Buttons are disabled when the current status is not eligible (cancel before pickup; dispute after pickup/delivery; rate once after delivered/closed).
+- **Reconnect fallback**: existing WebSocket → SSE → adaptive polling fallback with resume cursor and sequence gating continues to drive rider movement, status, ETA and terminal refresh. On a truncated resume the page performs one coalesced verified-snapshot refresh instead of leaving stale UI.
+- **Fully live tracking (20 Dec 2026)**: realtime envelopes carry a compact safe tracking patch (rider snapshot, proof, receipt, rating/cancellation/dispute) so the assigned-rider card, proof and receipt update without reloading; a slower snapshot refresh can never regress state already applied live.
 
 ## Backend changes
 
@@ -40,13 +41,13 @@ Status: **DONE**
   - Added `DeliveryTrackingProofStage`, `DeliveryTrackingReceipt`, and optional fields on `DeliveryTrackingResult`.
 - `src/features/public/pages/DeliveryTrackingPage.tsx`
   - Status card ETA chip (`delivery-tracking-eta`, `data-eta-sec`), event-driven `etaSec`/status updates, terminal read-model refresh once on delivered/closed.
-  - Renders stepper, proof card (`delivery-tracking-proof`, `delivery-proof-pickup|drop`, `data-status`), receipt card (`delivery-tracking-receipt`, `data-payment-status`, `delivery-receipt-total`, `delivery-receipt-payment-status`, `delivery-receipt-delivered-at`), masked contact card (`delivery-masked-contact`, `delivery-masked-phone`, disabled `delivery-masked-call|chat`), action hooks (`delivery-tracking-actions`, `delivery-action-cancel|dispute|rate`, `delivery-tracking-action-note`).
+  - Renders stepper, proof card (`delivery-tracking-proof`, `delivery-proof-pickup|drop`, `data-status`), receipt card (`delivery-tracking-receipt`, `data-payment-status`, `delivery-receipt-total`, `delivery-receipt-payment-status`, `delivery-receipt-delivered-at`), masked contact card (`delivery-masked-contact`, `delivery-masked-phone`, disabled `delivery-masked-call|chat`), wired actions panel (`delivery-tracking-actions`, `delivery-action-cancel|dispute|rate`, forms `delivery-action-form-cancel|dispute|rate`, `delivery-action-confirm`, `delivery-tracking-action-note[data-tone]`, summaries `delivery-cancellation-summary`, `delivery-dispute-summary`, `delivery-tracking-rating`).
   - Existing push status card, map and timeline preserved.
 - `src/features/public/pages/DeliveryBookingPage.tsx`
   - Tracking lookup note now points users to the tracking link for live map, ETA, stepper, proof and receipt.
 - Tests:
   - `src/features/public/lib/delivery-tracking-view.test.ts` (5 tests): stepper progress per status, delivered/closed completion, exception cancel/RTO timeline-only progress, unknown status, ETA formatting.
-  - `e2e/ui-delivery-tracking-stepper.spec.ts`: Playwright mocks WebSocket/SSE failure → polling fallback; initial in-transit state (ETA 10 min, stepper current, pickup proof verified, masked contact only, no receipt); poll delivers rider movement + `arrived_drop` with revised ETA 2 min and marker moves; next poll delivers `delivered`, page refreshes tracking read model and shows receipt ₹139.24 paid/prepaid/disclosure + verified drop proof + completed stepper; action hook click shows honest non-mutating notice.
+  - `e2e/ui-delivery-tracking-stepper.spec.ts`: Playwright mocks WebSocket/SSE failure → polling fallback; initial in-transit state (ETA 10 min, stepper current, pickup proof verified, masked contact only, no receipt); poll delivers rider movement + `arrived_drop` with revised ETA 2 min and marker moves; next poll delivers `delivered`, page refreshes tracking read model and shows receipt ₹139.24 paid/prepaid/disclosure + verified drop proof + completed stepper; rate action is disabled for invalid/missing choice with client error, then sends `POST /rate?token=TOKEN` + Idempotency-Key + rating/tags/comment, shows success note and verified `Rated 5/5` state.
 
 ## Verification
 
@@ -61,7 +62,7 @@ Status: **DONE**
 ## Honest limits / next chunks
 
 - Proof view consumes the existing job proof/arrival snapshot; the full proof-of-delivery upload/signature pipeline (photo uploads, hashes, GPS watermark, signed URLs) arrives in Track 6.2.
-- Cancel/dispute/rate are UI hook surfaces only until the corresponding booking-action endpoints (Track 6.7/customer actions) are implemented; they never claim a mutation occurred.
-- Masked call/chat sessions require the contact-session backend/rider chat endpoints; buttons stay disabled on the public link for now.
+- Cancel/dispute/rate are now wired to real backend endpoints (20 Dec 2026) — see above; payment refund execution is still not performed by cancel (snapshot/disclosure only), and full proof upload remains rider-side/API-level.
+- Public tracking-link masked call/chat buttons stay disabled for now (customer-side contact-session route not in manifest). Rider-side masked chat/call endpoints + active-job UI are implemented (`RIDER-MASKED-CHAT-CALL.md`).
 - ETA is displayed only from server-supplied `etaSec` (read model/event); no client-invented ETA.
 - Customer device push remains deferred (no customer device token store yet); Web Push/staff PWA infrastructure is unchanged.

@@ -288,7 +288,7 @@ async function main() {
     updatedAt: now,
   });
 
-  console.log(`Seeded ${sellers.length} sellers, ${listings.length} live listings across ${classes.join('/')}, ledger and settlement for '${companyId}'.`);
+  console.log(`Seeded ${sellers.length} sellers, ${listings.length} live listings across ${Object.keys(SEED_CLASSES).join('/')}, ledger and settlement for '${companyId}'.`);
   console.log('Demo seller slugs:', sellers.map((s) => s.slug).join(', '));
   console.log(`Vendor login: ${vendorEmail} / ${vendorPassword}`);
 }

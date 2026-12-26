@@ -11,3 +11,11 @@ car-rental-backend/uploads/
 .DS_Store
 .idea/
 .vscode/
+**/secrets/
+**/*firebase-admin*.json
+**/google-services.json
+**/GoogleService-Info.plist
+car-rental-backend/backups/
+**/credentials.json
+**/*.jks
+**/*.keystore

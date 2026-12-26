@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Public } from '../../common/decorators/auth.decorators';
 import { DeliveryContractHeadersInterceptor } from '../admin/delivery-contract-headers.interceptor';
-import type { PageQueryDto } from '../contracts/common.dto';
+import { PageQueryDto } from '../contracts/common.dto';
 import { DeliveryIdempotencyInterceptor } from '../idempotency/delivery-idempotency.interceptor';
 import {
   CurrentDeliveryRider,

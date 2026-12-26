@@ -277,6 +277,7 @@ function validVehicle() {
     vehicleClass: '2W',
     status: 'active',
     capacityKg: 25,
+    capacityCbm: 0.5,
   };
 }
 

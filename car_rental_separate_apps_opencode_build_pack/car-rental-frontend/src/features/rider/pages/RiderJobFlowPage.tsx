@@ -6,6 +6,7 @@ import {
   riderJobFlowApi,
 } from '../api/rider-job-flow.api';
 import { RiderActiveJobPanel } from '../components/RiderActiveJobPanel';
+import { RiderCommunicationPanel } from '../components/RiderCommunicationPanel';
 import { RiderOfferCard } from '../components/RiderOfferCard';
 import type { RiderJobDetailView, RiderOfferView } from '../lib/rider-job-flow-view';
 
@@ -163,7 +164,7 @@ export function RiderJobFlowPage() {
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#837b6f]">
-            WheelHouse Rider
+            Kwiqdo Rider
           </p>
           <h1 className="text-lg font-bold">Offers &amp; active job</h1>
         </div>
@@ -217,42 +218,50 @@ export function RiderJobFlowPage() {
       ) : null}
 
       {token && !loading && activeJob ? (
-        <RiderActiveJobPanel
-          job={activeJob}
-          nowMs={nowMs}
-          busy={busy}
-          notice={null}
-          onRefresh={() => void load(token)}
-          onArrive={onArrive}
-          onPickupVerify={(input) =>
-            void runAction(async () => {
-              const key = newRiderIdempotencyKey('rider-pickup-verify');
-              const ack = await riderJobFlowApi.pickupVerify(token, activeJob.jobId, input, key);
-              return ack.message || 'Pickup verified.';
-            })
-          }
-          onDeliverVerify={(input) =>
-            void runAction(async () => {
-              const key = newRiderIdempotencyKey('rider-deliver-verify');
-              const ack = await riderJobFlowApi.deliverVerify(token, activeJob.jobId, input, key);
-              return ack.message || 'Delivery completed.';
-            })
-          }
-          onFail={(input) =>
-            void runAction(async () => {
-              const key = newRiderIdempotencyKey('rider-job-fail');
-              const ack = await riderJobFlowApi.failJob(token, activeJob.jobId, input as any, key);
-              return ack.message || 'Failure recorded.';
-            })
-          }
-          onRto={(input) =>
-            void runAction(async () => {
-              const key = newRiderIdempotencyKey('rider-job-rto');
-              const ack = await riderJobFlowApi.submitRto(token, activeJob.jobId, input as any, key);
-              return ack.message || 'RTO updated.';
-            })
-          }
-        />
+        <>
+          <RiderActiveJobPanel
+            job={activeJob}
+            nowMs={nowMs}
+            busy={busy}
+            notice={null}
+            onRefresh={() => void load(token)}
+            onArrive={onArrive}
+            onPickupVerify={(input) =>
+              void runAction(async () => {
+                const key = newRiderIdempotencyKey('rider-pickup-verify');
+                const ack = await riderJobFlowApi.pickupVerify(token, activeJob.jobId, input, key);
+                return ack.message || 'Pickup verified.';
+              })
+            }
+            onDeliverVerify={(input) =>
+              void runAction(async () => {
+                const key = newRiderIdempotencyKey('rider-deliver-verify');
+                const ack = await riderJobFlowApi.deliverVerify(token, activeJob.jobId, input, key);
+                return ack.message || 'Delivery completed.';
+              })
+            }
+            onFail={(input) =>
+              void runAction(async () => {
+                const key = newRiderIdempotencyKey('rider-job-fail');
+                const ack = await riderJobFlowApi.failJob(token, activeJob.jobId, input as any, key);
+                return ack.message || 'Failure recorded.';
+              })
+            }
+            onRto={(input) =>
+              void runAction(async () => {
+                const key = newRiderIdempotencyKey('rider-job-rto');
+                const ack = await riderJobFlowApi.submitRto(token, activeJob.jobId, input as any, key);
+                return ack.message || 'RTO updated.';
+              })
+            }
+          />
+          <RiderCommunicationPanel
+            key={activeJob.jobId}
+            token={token}
+            jobId={activeJob.jobId}
+            jobStatus={activeJob.status}
+          />
+        </>
       ) : null}
 
       {token && !loading && !activeJob ? (

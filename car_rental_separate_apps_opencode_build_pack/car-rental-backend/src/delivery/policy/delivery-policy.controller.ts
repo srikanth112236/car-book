@@ -19,7 +19,7 @@ import { CurrentUser, type AuthUser } from '../../common/decorators/current-user
 import { DeliveryContractHeadersInterceptor } from '../admin/delivery-contract-headers.interceptor';
 import { AdminListQueryDto, AdminRtoOverrideDto } from '../contracts/admin.dto';
 import { DELIVERY_IDEMPOTENCY_KEY_PATTERN } from '../contracts/contract-headers';
-import type {
+import {
   RiderRtoOtpResendDto,
   RiderWaitingTimerAttemptsDto,
   RiderWaitingTimerExpireDto,

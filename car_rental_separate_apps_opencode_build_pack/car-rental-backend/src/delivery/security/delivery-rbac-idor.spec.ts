@@ -18,6 +18,10 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { DeliveryAdminController } from '../admin/delivery-admin.controller';
 import { DeliveryRiderAuthController } from '../auth/delivery-rider-auth.controller';
 import { DeliveryBookingController } from '../booking/delivery-booking.controller';
+import { DeliveryCustomerController } from '../booking/delivery-customer.controller';
+import { CustomerPortalGuard } from '../booking/customer-portal.guard';
+import { CustomerAuthController } from '../../auth/customer-auth.controller';
+import { DeliveryPublicActionsController } from '../booking/delivery-public-actions.controller';
 import {
   DeliveryCodAdminController,
   DeliveryCodPublicController,
@@ -35,6 +39,7 @@ import {
   RiderPenaltyAdminController,
 } from '../finance/rider-finance-admin.controller';
 import { RiderFinanceController } from '../finance/rider-finance.controller';
+import { RiderRewardsController } from '../rewards/rider-rewards.controller';
 import { DeliveryFraudAdminController } from '../fraud/delivery-fraud-admin.controller';
 import { DeliveryKycController } from '../kyc/delivery-kyc.controller';
 import { DeliveryObservabilityController } from '../observability/delivery-observability.controller';
@@ -65,6 +70,7 @@ import {
   RiderSubscriptionAdminController,
 } from '../subscriptions/delivery-webhook.controller';
 import { RiderPlanAdminController } from '../subscriptions/rider-plan-admin.controller';
+import { RewardProgramAdminController } from '../rewards/reward-program-admin.controller';
 import { RiderPlanCatalogController } from '../subscriptions/rider-plan-catalog.controller';
 import { RiderSubscriptionController } from '../subscriptions/rider-subscription.controller';
 import { DeliveryTrackingService } from '../tracking/delivery-tracking.service';
@@ -81,8 +87,11 @@ import {
 
 const CONTROLLERS: Array<new (...args: any[]) => any> = [
   DeliveryAdminController,
+  CustomerAuthController,
+  DeliveryCustomerController,
   DeliveryRiderAuthController,
   DeliveryBookingController,
+  DeliveryPublicActionsController,
   RiderCodController,
   DeliveryCodPublicController,
   DeliveryCodAdminController,
@@ -96,6 +105,7 @@ const CONTROLLERS: Array<new (...args: any[]) => any> = [
   RiderPenaltyAdminController,
   RiderPayoutAdminController,
   RiderFinanceController,
+  RiderRewardsController,
   DeliveryGeoController,
   DeliveryDeviceController,
   RiderNotificationController,
@@ -118,6 +128,7 @@ const CONTROLLERS: Array<new (...args: any[]) => any> = [
   RiderPlanAdminController,
   RiderPlanCatalogController,
   RiderSubscriptionController,
+  RewardProgramAdminController,
   DeliveryTrackingController,
 ];
 
@@ -132,25 +143,28 @@ const METHOD_BY_METADATA: Record<number, string> = {
 };
 
 /**
- * Manifest routes explicitly documented as later-scope implementation gaps
- * (public cancellation/proof/rating, rider chat/call session).
- * Any other unimplemented route fails the inventory test; implementing one of
- * these must also remove it here. (Chunk 8.2 implemented /webhook/delivery/kyc.)
+ * Manifest routes explicitly documented as later-scope implementation gaps.
+ * All previously documented gaps are now implemented (public actions, rider
+ * masked chat/call, KYC webhook); any new gap must be listed here and also
+ * reflected in the security/inventory assertions below.
  */
 const KNOWN_EXTRA_PUBLIC_ROUTES = [
   'GET /api/v1/public/marketplace/geo/pincodes/:pincode',
   'GET /api/v1/public/marketplace/geo/pincodes/meta',
   'GET /api/v1/public/marketplace/geo/pincodes/near',
+  // Implemented public customer/rider auth + onboarding helpers (not part of the
+  // delivery manifest's Section 11 core routes; still @Public with no guards).
+  'GET /api/v1/rider/auth/dev/reset-token',
+  'POST /api/v1/portal/auth/otp/check',
+  'POST /api/v1/portal/auth/otp/request',
+  'POST /api/v1/portal/auth/otp/verify',
+  'POST /api/v1/rider/auth/forgot-password',
+  'POST /api/v1/rider/auth/login',
+  'POST /api/v1/rider/auth/register',
+  'POST /api/v1/rider/auth/reset-password',
 ];
 
-const KNOWN_UNIMPLEMENTED_ROUTES = [
-  'GET /api/v1/rider/jobs/:id/chat',
-  'POST /api/v1/rider/jobs/:id/chat',
-  'POST /api/v1/rider/jobs/:id/call-session',
-  'POST /api/v1/public/marketplace/delivery/bookings/:id/cancel',
-  'POST /api/v1/public/marketplace/delivery/bookings/:id/proof/verify',
-  'POST /api/v1/public/marketplace/delivery/bookings/:id/rate',
-];
+const KNOWN_UNIMPLEMENTED_ROUTES: string[] = [];
 
 interface ImplementedRoute {
   method: string;
@@ -278,6 +292,14 @@ describe('delivery RBAC + tenant isolation + IDOR capability matrix (Chunk 7.3)'
         if (!meta.isPublic) violations.push(`${label}: public route missing @Public`);
         if (hasRiderGuard) violations.push(`${label}: public route must not require RiderBearerGuard`);
         if (meta.permissions.length) violations.push(`${label}: public route carries staff permissions`);
+      } else if (manifestRoute.auth === 'customerBearer') {
+        const hasCustomerGuard = meta.guards.some(
+          (guard) => guard === CustomerPortalGuard || guard?.name === 'CustomerPortalGuard',
+        );
+        if (!meta.isPublic) violations.push(`${label}: customer route must keep @Public for staff guard bypass`);
+        if (!hasCustomerGuard) violations.push(`${label}: customer route missing CustomerPortalGuard`);
+        if (hasRiderGuard) violations.push(`${label}: customer route must not use rider guard`);
+        if (meta.permissions.length) violations.push(`${label}: customer route carries staff permissions`);
       } else if (manifestRoute.auth === 'riderBearer') {
         if (!meta.isPublic) violations.push(`${label}: rider route must keep @Public for staff guard bypass`);
         if (!hasRiderGuard) violations.push(`${label}: rider route missing RiderBearerGuard`);
@@ -320,9 +342,10 @@ describe('delivery RBAC + tenant isolation + IDOR capability matrix (Chunk 7.3)'
       expect(policy.crossTenantAccess).toBe(false);
     }
 
-    const scopes: DeliveryRouteScope[] = ['public', 'riderOwn', 'admin', 'seller', 'webhook'];
+    const scopes: DeliveryRouteScope[] = ['public', 'customerOwn', 'riderOwn', 'admin', 'seller', 'webhook'];
     const allowedPrincipal: Record<DeliveryRouteScope, keyof typeof DELIVERY_PRINCIPAL_MATRIX> = {
       public: 'anonymous',
+      customerOwn: 'customerA',
       riderOwn: 'riderA',
       admin: 'tenantAdminA',
       seller: 'vendorA',
@@ -332,10 +355,14 @@ describe('delivery RBAC + tenant isolation + IDOR capability matrix (Chunk 7.3)'
       expect(canAccessDeliveryScope(allowedPrincipal[scope], scope)).toBe(true);
     }
     expect(canAccessDeliveryScope('anonymous', 'admin')).toBe(false);
+    expect(canAccessDeliveryScope('anonymous', 'customerOwn')).toBe(false);
     expect(canAccessDeliveryScope('anonymous', 'riderOwn')).toBe(false);
     expect(canAccessDeliveryScope('anonymous', 'seller')).toBe(false);
     expect(canAccessDeliveryScope('anonymous', 'webhook')).toBe(false);
+    expect(canAccessDeliveryScope('customerA', 'admin')).toBe(false);
+    expect(canAccessDeliveryScope('customerA', 'riderOwn')).toBe(false);
     expect(canAccessDeliveryScope('tenantStaffNoOpsA', 'admin')).toBe(false);
+    expect(canAccessDeliveryScope('tenantAdminA', 'customerOwn')).toBe(false);
     expect(canAccessDeliveryScope('riderA', 'admin')).toBe(false);
     expect(canAccessDeliveryScope('riderA', 'seller')).toBe(false);
     expect(canAccessDeliveryScope('vendorA', 'admin')).toBe(false);
@@ -356,6 +383,7 @@ describe('delivery RBAC + tenant isolation + IDOR capability matrix (Chunk 7.3)'
     ]).size).toBe(2);
     expect(DELIVERY_RESOURCE_OWNERSHIP).toEqual({
       adminTenantKey: 'companyId',
+      customerOwnership: { companyId: 'companyId', customerId: 'customerId', userId: 'customerUserId' },
       riderOwnership: { companyId: 'companyId', riderId: 'riderId' },
       sellerOwnership: { workspaceCompanyId: 'ownerCompanyId', sellerId: 'sellerId' },
       publicTracking: ['jobId', 'companyId', 'tokenHash', 'expiresAt', 'revokedAt'],
@@ -365,14 +393,16 @@ describe('delivery RBAC + tenant isolation + IDOR capability matrix (Chunk 7.3)'
       expect(routeScope(manifestRoute)).toBe(
         manifestRoute.auth === 'webhookSignature'
           ? 'webhook'
-          : manifestRoute.auth === 'riderBearer'
-            ? 'riderOwn'
-            : manifestRoute.auth === 'public'
-              ? 'public'
-              : manifestRoute.path.startsWith('/api/v1/seller/') ||
-                  manifestRoute.tag === 'delivery-seller'
-                ? 'seller'
-                : 'admin',
+          : manifestRoute.auth === 'customerBearer'
+            ? 'customerOwn'
+            : manifestRoute.auth === 'riderBearer'
+              ? 'riderOwn'
+              : manifestRoute.auth === 'public'
+                ? 'public'
+                : manifestRoute.path.startsWith('/api/v1/seller/') ||
+                    manifestRoute.tag === 'delivery-seller'
+                  ? 'seller'
+                  : 'admin',
       );
     }
   });

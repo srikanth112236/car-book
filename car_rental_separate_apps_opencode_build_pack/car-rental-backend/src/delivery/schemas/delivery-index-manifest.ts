@@ -20,7 +20,7 @@ export interface DeliveryIndexSpec {
 
 export interface DeliveryCollectionSpec {
   name: string;
-  domain: 'delivery' | 'rider' | 'marketplace';
+  domain: 'delivery' | 'rider' | 'marketplace' | 'privacy';
   tenantScoped: boolean;
   indexes: DeliveryIndexSpec[];
   retention: string;
@@ -574,6 +574,160 @@ export function buildDeliveryCollectionSpecs(env: NodeJS.ProcessEnv = process.en
           purpose: 'Tenant active blacklist lookup by identifier type',
         },
         { name: 'ix_deliveryfraudblacklist_company_created', key: { companyId: 1, createdAt: -1 }, purpose: 'Tenant blacklist audit listing' },
+      ],
+    },
+    // ------------------------- captain KYC + DPDP privacy -------------------------
+    {
+      name: 'captainkycrecords',
+      domain: 'rider',
+      tenantScoped: true,
+      retention:
+        'Masked references + peppered hashes + consent audit only (no raw IDs/photos). Unverified/abandoned records expire after KYC_UNVERIFIED_TTL_DAYS (default 30) and are purged by cleanup; verified minimal status/hashes retained per policy.',
+      indexes: [
+        {
+          name: 'ux_captainkycrecords_company_captain',
+          key: { companyId: 1, captainId: 1 },
+          unique: true,
+          purpose: 'One active pilot KYC record per pilot per tenant',
+        },
+        {
+          name: 'ix_captainkycrecords_company_dl_hash',
+          key: { companyId: 1, dlHash: 1, status: 1 },
+          purpose: 'Duplicate DL identity detection across pilot accounts',
+        },
+        {
+          name: 'ix_captainkycrecords_company_rc_hash',
+          key: { companyId: 1, rcHash: 1, status: 1 },
+          purpose: 'Duplicate RC identity detection across pilot accounts',
+        },
+        {
+          name: 'ix_captainkycrecords_company_bank_hash',
+          key: { companyId: 1, bankOrUpiHash: 1 },
+          purpose: 'Duplicate payout account/UPI detection + bank verification cache',
+        },
+        {
+          name: 'ix_captainkycrecords_expiry_status',
+          key: { status: 1, expiresAt: 1 },
+          purpose: 'Batched TTL cleanup of expired unverified/abandoned KYC records',
+        },
+      ],
+    },
+    {
+      name: 'privacydeletionrequests',
+      domain: 'privacy',
+      tenantScoped: true,
+      retention:
+        'Data-subject deletion requests retained as compliance audit; covered categories list erased vs legally retained records with reason codes.',
+      indexes: [
+        {
+          name: 'ux_privacydeletionrequests_request_id',
+          key: { requestId: 1 },
+          unique: true,
+          purpose: 'Deletion request id lookup',
+        },
+        {
+          name: 'ix_privacydeletionrequests_company_subject',
+          key: { companyId: 1, subjectType: 1, subjectId: 1, requestedAt: -1 },
+          purpose: 'Latest deletion request status for one subject',
+        },
+        {
+          name: 'ix_privacydeletionrequests_company_status',
+          key: { companyId: 1, status: 1, requestedAt: -1 },
+          purpose: 'Deletion request processing queue and status reporting',
+        },
+      ],
+    },
+    // ------------------------- rewards program -------------------------
+    {
+      name: 'reward_programs',
+      domain: 'delivery',
+      tenantScoped: true,
+      retention: 'Config history; retained for audit. Superseded programs are archived, never deleted.',
+      indexes: [
+        { name: 'ux_reward_programs_company_code', key: { companyId: 1, code: 1 }, unique: true, purpose: 'Program code unique per tenant' },
+        { name: 'ix_reward_programs_company_status', key: { companyId: 1, status: 1 }, purpose: 'Active/paused program lookup' },
+      ],
+    },
+    {
+      name: 'reward_rules',
+      domain: 'delivery',
+      tenantScoped: true,
+      retention: 'Versioned rules; retained for audit. Effective dating controls runtime use.',
+      indexes: [
+        { name: 'ux_reward_rules_program_code', key: { companyId: 1, programId: 1, code: 1 }, unique: true, purpose: 'Rule code unique per program' },
+        { name: 'ix_reward_rules_company_audience_active', key: { companyId: 1, audience: 1, active: 1 }, purpose: 'Active rules by audience' },
+      ],
+    },
+    {
+      name: 'commission_slab_configs',
+      domain: 'delivery',
+      tenantScoped: true,
+      retention: 'Versioned slab history; never deleted. Ride snapshots keep historical rates immutable.',
+      indexes: [
+        { name: 'ux_commission_slab_configs_company_version', key: { companyId: 1, version: 1 }, unique: true, purpose: 'One row per tenant slab version' },
+        { name: 'ix_commission_slab_configs_active', key: { companyId: 1, active: 1, effectiveFrom: -1 }, purpose: 'Resolve active effective slab config' },
+      ],
+    },
+    {
+      name: 'milestone_progress',
+      domain: 'delivery',
+      tenantScoped: true,
+      retention: 'Period counters; retained for reconciliation and audit.',
+      indexes: [
+        { name: 'ux_milestone_progress_key', key: { companyId: 1, audience: 1, subjectId: 1, periodType: 1, periodKey: 1, ruleId: 1 }, unique: true, purpose: 'Idempotent progress doc per subject/period/rule' },
+        { name: 'ix_milestone_progress_subject', key: { companyId: 1, audience: 1, subjectId: 1 }, purpose: 'Snapshot reads for one subject' },
+      ],
+    },
+    {
+      name: 'milestone_outbox',
+      domain: 'delivery',
+      tenantScoped: true,
+      retention: 'Processed events retained 30 days for replay/debug; failures dead-lettered.',
+      indexes: [
+        { name: 'ux_milestone_outbox_event', key: { eventId: 1 }, unique: true, purpose: 'Outbox event dedupe' },
+        { name: 'ix_milestone_outbox_status_next', key: { status: 1, nextAttemptAt: 1 }, purpose: 'Worker claim/retry sweep' },
+      ],
+    },
+    {
+      name: 'reward_grants',
+      domain: 'delivery',
+      tenantScoped: true,
+      retention: 'Append-only grant records; revoked grants retained for audit.',
+      indexes: [
+        { name: 'ux_reward_grants_period', key: { companyId: 1, audience: 1, subjectId: 1, ruleId: 1, periodKey: 1 }, unique: true, purpose: 'One grant per subject/rule/period' },
+        { name: 'ix_reward_grants_company_month_status', key: { companyId: 1, monthKey: 1, status: 1 }, purpose: 'Monthly budget aggregation + grant listing' },
+        { name: 'ix_reward_grants_company_created', key: { companyId: 1, createdAt: -1 }, purpose: 'Newest-first grant listing' },
+      ],
+    },
+    {
+      name: 'free_day_credits',
+      domain: 'delivery',
+      tenantScoped: true,
+      retention: 'Credit wallet history; used/expired credits retained for audit.',
+      indexes: [
+        { name: 'ux_free_day_credits_credit_id', key: { creditId: 1 }, unique: true, purpose: 'Credit lookup by id' },
+        { name: 'ix_free_day_credits_rider_status', key: { companyId: 1, riderId: 1, status: 1 }, purpose: 'Available credit balance per rider' },
+        { name: 'ix_free_day_credits_rider_date', key: { companyId: 1, riderId: 1, usedIstDate: 1 }, purpose: 'Active commission-free day lookup' },
+      ],
+    },
+    {
+      name: 'customer_cashback_wallets',
+      domain: 'delivery',
+      tenantScoped: true,
+      retention: 'Monthly cashback wallets; retained for finance reconciliation.',
+      indexes: [
+        { name: 'ux_customer_cashback_wallets_month', key: { companyId: 1, customerId: 1, monthKey: 1 }, unique: true, purpose: 'One cashback wallet per customer per IST month' },
+        { name: 'ix_customer_cashback_wallets_customer_status', key: { companyId: 1, customerId: 1, status: 1 }, purpose: 'Active wallet lookup at quote/booking' },
+      ],
+    },
+    {
+      name: 'free_day_activations',
+      domain: 'delivery',
+      tenantScoped: true,
+      retention: 'Per-day commission-free activations; retained for audit and savings reconciliation.',
+      indexes: [
+        { name: 'ux_free_day_activations_rider_date', key: { companyId: 1, riderId: 1, istDate: 1 }, unique: true, purpose: 'One commission-free activation per rider per IST day' },
+        { name: 'ix_free_day_activations_company_date_status', key: { companyId: 1, istDate: 1, status: 1 }, purpose: 'Reconciler day-close sweep of active activations' },
       ],
     },
   ];

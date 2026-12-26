@@ -4,7 +4,7 @@
  * Uses the public serviceability/quote/pincode routes and the customer-namespace
  * `/portal/rides` routes. Every state/money mutation receives an explicit
  * Idempotency-Key from the caller. Quote requests attach the customer bearer
- * when available so an active WheelHouse Pass waiver can be applied server-side.
+ * when available so an active Kwiqdo Pass waiver can be applied server-side.
  */
 
 import { apiUrl } from '@/lib/api-client';
@@ -13,8 +13,12 @@ import type {
   RideActionAck,
   RideCancelRequest,
   RideCancellationResult,
+  RideCashbackHistory,
   RideCreateRequest,
   RideCreateResponse,
+  RideCustomerDiscountHistory,
+  RideCustomerDiscountSnapshot,
+  RideCustomerRewards,
   RideNearbyPincode,
   RidePaymentOrder,
   RidePaymentStatus,
@@ -25,6 +29,9 @@ import type {
   RideQuoteResponse,
   RideRateRequest,
   RideReceipt,
+  RideReferralEvent,
+  RideReferralShare,
+  RideReferralSummary,
   RideServiceabilityRequest,
   RideServiceabilityResponse,
   RideShareLink,
@@ -299,6 +306,48 @@ export const ridesCustomerApi = {
 
   getReceipt: (rideId: string) =>
     ridesRequest<RideReceipt>(mutationPath(rideId, 'receipt'), {
+      auth: 'required',
+    }),
+
+  getRewards: () =>
+    ridesRequest<RideCustomerRewards>('/portal/rewards', {
+      auth: 'required',
+    }),
+
+  getRewardsHistory: (page = 1, limit = 20) =>
+    ridesRequest<RideCashbackHistory>(
+      `/portal/rewards/cashback?page=${encodeURIComponent(String(page))}&limit=${encodeURIComponent(String(limit))}`,
+      { auth: 'required' },
+    ),
+
+  getDiscounts: () =>
+    ridesRequest<RideCustomerDiscountSnapshot>('/portal/rewards/discounts', {
+      auth: 'required',
+    }),
+
+  getDiscountHistory: (page = 1, limit = 20) =>
+    ridesRequest<RideCustomerDiscountHistory>(
+      `/portal/rewards/discounts/history?page=${encodeURIComponent(String(page))}&limit=${encodeURIComponent(String(limit))}`,
+      { auth: 'required' },
+    ),
+
+  getReferrals: () =>
+    ridesRequest<RideReferralSummary>('/portal/rewards/referrals', {
+      auth: 'required',
+    }),
+
+  applyReferral: (code: string, idempotencyKey: string) =>
+    ridesRequest<RideReferralEvent>('/portal/rewards/referrals/apply', {
+      method: 'POST',
+      body: { code },
+      auth: 'required',
+      idempotencyKey,
+    }),
+
+  getReferralShare: () =>
+    ridesRequest<RideReferralShare>('/portal/rewards/referrals/share', {
+      method: 'POST',
+      body: {},
       auth: 'required',
     }),
 

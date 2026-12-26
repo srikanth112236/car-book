@@ -83,6 +83,7 @@ const BRANCH_MANAGER_PERMISSIONS = [
   'kyc.verify',
   'vehicle.documents',
   'rides.ops.manage',
+  'rides.support.manage',
 ];
 
 const ACCOUNTANT_PERMISSIONS = [
@@ -139,6 +140,7 @@ const FLEET_MANAGER_PERMISSIONS = [
   'vehicle.documents',
   'driver.payroll',
   'rides.ops.manage',
+  'rides.support.manage',
 ];
 
 const BOOKING_AGENT_PERMISSIONS = [
@@ -174,6 +176,7 @@ const DISPATCHER_PERMISSIONS = [
   'inspection.view',
   'inspection.verify',
   'rides.ops.manage',
+  'rides.support.manage',
 ];
 
 const FINANCE_MANAGER_PERMISSIONS = [

@@ -35,7 +35,7 @@ const EMPTY: BlogForm = {
   coverImage: '',
   category: '',
   tags: '',
-  author: 'WheelHouse Mobility',
+  author: 'Kwiqdo Mobility',
   status: 'draft',
   featured: false,
   publishedAt: '',

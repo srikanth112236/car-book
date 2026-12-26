@@ -159,6 +159,8 @@ test.describe('delivery tracking page + live stepper (Chunk 4.6)', () => {
 
     let trackGets = 0;
     let pollCalls = 0;
+    let deliveredEventServed = false;
+    let submittedRating: number | null = null;
 
     await page.route('**/api/v1/**', (route) => {
       const request = route.request();
@@ -167,11 +169,32 @@ test.describe('delivery tracking page + live stepper (Chunk 4.6)', () => {
 
       if (path.endsWith('/stream')) return route.abort();
 
+      if (request.method() === 'POST' && path.endsWith(`/bookings/${JOB_ID}/rate`)) {
+        expect(url.searchParams.get('token')).toBe(TOKEN);
+        expect(request.headers()['idempotency-key']).toMatch(/^delivery-/);
+        const body = request.postDataJSON() as any;
+        expect(body).toMatchObject({ rating: 5, comment: 'Great delivery', tags: ['On time'] });
+        submittedRating = Number(body.rating);
+        return route.fulfill({
+          status: 201,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            ok: true,
+            id: JOB_ID,
+            status: 'delivered',
+            message: 'Rating submitted',
+          }),
+        });
+      }
+
       if (path.endsWith(`/track/${TOKEN}/events`)) {
         pollCalls += 1;
         let events: any[] = [];
         if (pollCalls === 2) events = [MOVE_EVENT, ARRIVED_DROP_EVENT];
-        else if (pollCalls === 3) events = [DELIVERED_EVENT];
+        else if (pollCalls === 3) {
+          events = [DELIVERED_EVENT];
+          deliveredEventServed = true;
+        }
         return route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -192,10 +215,18 @@ test.describe('delivery tracking page + live stepper (Chunk 4.6)', () => {
 
       if (path.endsWith(`/track/${TOKEN}`)) {
         trackGets += 1;
+        // React StrictMode may issue the initial read twice; keep returning
+        // the initial verified state until the delivered poll event is served,
+        // then refresh to the terminal read model on the next track GET.
+        const base = deliveredEventServed ? DELIVERED_TRACKING : INITIAL_TRACKING;
+        const body =
+          submittedRating !== null && base === DELIVERED_TRACKING
+            ? { ...base, rating: submittedRating, ratedAt: '2026-12-19T10:04:00.000Z' }
+            : base;
         return route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify(trackGets === 1 ? INITIAL_TRACKING : DELIVERED_TRACKING),
+          body: JSON.stringify(body),
         });
       }
 
@@ -285,21 +316,33 @@ test.describe('delivery tracking page + live stepper (Chunk 4.6)', () => {
     expect(trackGets).toBeGreaterThanOrEqual(2);
     expect(pollCalls).toBeGreaterThanOrEqual(3);
 
-    // Action hooks are honest: clicking shows a non-mutating notice.
+    // Customer actions are live and server-verified: cancel is unavailable after delivery,
+    // rating validates input, sends token + Idempotency-Key, and updates the verified read model.
+    await expect(page.getByTestId('delivery-action-cancel')).toBeDisabled();
+    await expect(page.getByTestId('delivery-action-dispute')).toBeEnabled();
+    await expect(page.getByTestId('delivery-action-rate')).toBeEnabled();
     await page.getByTestId('delivery-action-rate').click();
+    await expect(page.getByTestId('delivery-action-form-rate')).toBeVisible();
+    await page.getByTestId('delivery-action-confirm').click();
+    await expect(page.getByTestId('delivery-tracking-action-note')).toHaveAttribute('data-tone', 'error');
     await expect(page.getByTestId('delivery-tracking-action-note')).toContainText(
-      'Rate delivery is not wired to the public tracking link yet',
+      'Choose a rating from 1 to 5 stars',
     );
+    await page.getByTestId('delivery-rate-option-5').click();
+    await page.getByTestId('delivery-rate-tag').filter({ hasText: 'On time' }).click();
+    await page.getByLabel('Rating comment').fill('Great delivery');
+    const [rateResponse] = await Promise.all([
+      page.waitForResponse(
+        (res) => res.request().method() === 'POST' && res.url().includes(`/bookings/${JOB_ID}/rate`),
+      ),
+      page.getByTestId('delivery-action-confirm').click(),
+    ]);
+    expect(rateResponse.status()).toBe(201);
+    await expect(page.getByTestId('delivery-tracking-action-note')).toHaveAttribute('data-tone', 'success');
     await expect(page.getByTestId('delivery-tracking-action-note')).toContainText(
-      'no request was sent',
+      'rating 5/5 recorded',
     );
-    await expect(page.getByTestId('delivery-tracking-action-note')).toContainText(
-      'DEL-20261219-STEP01',
-    );
-    await expect(page.getByTestId('delivery-action-cancel')).toBeVisible();
-    await expect(page.getByTestId('delivery-action-dispute')).toBeVisible();
-    await expect(page.getByTestId('delivery-tracking-actions')).toContainText(
-      'read-only tracking link',
-    );
+    await expect(page.getByTestId('delivery-tracking-rating')).toContainText('Rated 5/5');
+    await expect(page.getByTestId('delivery-action-rate')).toBeDisabled();
   });
 });

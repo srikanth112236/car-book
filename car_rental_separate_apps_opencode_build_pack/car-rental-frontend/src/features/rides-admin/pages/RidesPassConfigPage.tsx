@@ -29,7 +29,7 @@ const PLAN_DISPLAY_KEYS: Array<{ key: string; label: string }> = [
 ];
 
 /**
- * WheelHouse Pass plan config screen (Phase 7.3): read-only view of the
+ * Kwiqdo Pass plan config screen (Phase 7.3): read-only view of the
  * environment-resolved pass plan config (locked defaults + clamped RIDE_PASS_*
  * env overrides), defaults/bounds/env keys, and feature flag readiness. Plan
  * config is snapshotted per pass; v1 has no admin write path.
@@ -67,7 +67,7 @@ export function RidesPassConfigPage() {
     <div data-testid="rides-pass-config-page" className="space-y-4">
       <PageHeader
         title="Rides pass config"
-        description="WheelHouse Pass plan configuration screen: resolved environment-managed plan values, locked defaults, safe bounds, env key mapping and pass feature flag state."
+        description="Kwiqdo Pass plan configuration screen: resolved environment-managed plan values, locked defaults, safe bounds, env key mapping and pass feature flag state."
         actions={
           <Button variant="secondary" loading={refreshing} onClick={() => void load()} data-testid="rides-pass-config-refresh">
             Refresh

@@ -1,6 +1,6 @@
 {
-  "name": "WheelHouse Customer",
-  "short_name": "WheelHouse",
+  "name": "Kwiqdo Customer",
+  "short_name": "Kwiqdo",
   "description": "Book, track and manage your rides, invoices and loyalty.",
   "start_url": "/customer/dashboard",
   "scope": "/",

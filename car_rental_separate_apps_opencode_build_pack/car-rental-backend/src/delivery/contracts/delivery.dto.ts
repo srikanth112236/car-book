@@ -246,6 +246,11 @@ export class DeliveryTrackResponseDto {
   @IsOptional() @ValidateNested() @Type(() => DeliveryTrackProofStageDto) proofOfDrop?: DeliveryTrackProofStageDto;
   @ApiPropertyOptional({ type: DeliveryTrackReceiptDto })
   @IsOptional() @ValidateNested() @Type(() => DeliveryTrackReceiptDto) receipt?: DeliveryTrackReceiptDto;
+  /** Customer actions state (Chunk 6.8): rating, cancellation snapshot, open/recent dispute. */
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() rating?: number;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() ratedAt?: string;
+  @ApiPropertyOptional({ type: Object }) @IsOptional() @IsObject() cancellation?: Record<string, unknown>;
+  @ApiPropertyOptional({ type: Object }) @IsOptional() @IsObject() dispute?: Record<string, unknown>;
 }
 
 // ---------------------------------------------------------------------------
@@ -386,5 +391,77 @@ export const DELIVERY_PUBLIC_DTO_NAMES = [
   'DeliveryRateDto',
   'CodUpiConfirmDto',
 ] as const;
+
+// ---------------------------------------------------------------------------
+// Customer portal auth + delivery booking ownership (Phase 2)
+// ---------------------------------------------------------------------------
+
+export class CustomerRegisterDto {
+  @ApiProperty({ example: 'Asha Rao', minLength: 2, maxLength: 120 })
+  @IsString() @Length(2, 120) fullName: string;
+  @ApiProperty({ example: 'asha@example.test', maxLength: 160 })
+  @IsString() @MaxLength(160) @Matches(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, { message: 'email must be a valid email address' }) email: string;
+  @ApiProperty({ example: '9876543210' })
+  @IsString() @Matches(/^(\+?91)?[6-9][0-9]{9}$/, { message: 'phone must be a 10-digit Indian mobile number' }) phone: string;
+  @ApiProperty({ minLength: 8, maxLength: 128 })
+  @IsString() @Length(8, 128) password: string;
+  @ApiProperty({ example: true })
+  @IsBoolean() @IsIn([true], { message: 'termsAccepted must be true' }) termsAccepted: boolean;
+  @ApiPropertyOptional({ description: 'Optional workspace slug when the signup page is opened from a tenant link.' })
+  @IsOptional() @IsString() @MaxLength(80) companySlug?: string;
+}
+
+export class CustomerResendVerificationDto {
+  @ApiProperty({ example: 'asha@example.test', maxLength: 160 })
+  @IsString() @MaxLength(160) @Matches(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, { message: 'email must be a valid email address' }) email: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(80) companySlug?: string;
+}
+
+export class CustomerRegisterAckDto {
+  @ApiProperty() @IsBoolean() success: boolean;
+  @ApiProperty() @IsBoolean() verificationRequired: boolean;
+  @ApiProperty() @IsString() @MaxLength(300) message: string;
+}
+
+export class CustomerDevVerificationDto {
+  @ApiProperty() @IsString() email: string;
+  @ApiProperty() @IsString() token: string;
+  @ApiProperty() @IsString() verificationUrl: string;
+  @ApiProperty() @IsDateString() expiresAt: string;
+}
+
+export class DeliveryCustomerProfileDto {
+  @ApiProperty() @IsString() customerId: string;
+  @ApiProperty() @IsString() name: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() email?: string;
+  @ApiProperty() @IsString() phone: string;
+  @ApiProperty() @IsString() companyId: string;
+}
+
+export class DeliveryCustomerBookingDto {
+  @ApiProperty() @IsString() jobId: string;
+  @ApiProperty() @IsString() jobNumber: string;
+  @ApiProperty() @IsString() status: string;
+  @ApiProperty() @IsString() vehicleClass: string;
+  @ApiProperty() @Type(() => Number) @IsNumber() total: number;
+  @ApiProperty() @IsString() paymentStatus: string;
+  @ApiProperty() @IsDateString() createdAt: string;
+  @ApiProperty({ type: Object, description: 'Safe pickup address summary (pincode, locality, city).' })
+  @IsObject() pickup: Record<string, any>;
+  @ApiProperty({ type: Object, description: 'Safe drop address summary (pincode, locality, city).' })
+  @IsObject() drop: Record<string, any>;
+  @ApiPropertyOptional() @IsOptional() @IsString() trackingToken?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() trackingUrl?: string;
+  @ApiPropertyOptional({ type: [Object], description: 'Safe status timeline (no internal actor/contact data).' })
+  @IsOptional() @IsArray() timeline?: Array<Record<string, any>>;
+}
+
+export class DeliveryCustomerBookingListDto {
+  @ApiProperty({ type: [DeliveryCustomerBookingDto] })
+  @IsArray() items: DeliveryCustomerBookingDto[];
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(1) page: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(1) limit: number;
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(0) total: number;
+}
 
 

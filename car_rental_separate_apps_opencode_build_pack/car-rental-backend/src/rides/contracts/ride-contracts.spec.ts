@@ -34,9 +34,9 @@ import {
 } from '../security/ride-rbac.matrix';
 
 describe('rides API contract manifest (Phase 0 lock)', () => {
-  it('locks 84 unique operations with unique method+path pairs', () => {
-    expect(RIDE_ROUTE_COUNT).toBe(84);
-    expect(RIDE_ROUTES).toHaveLength(84);
+  it('locks 139 unique operations with unique method+path pairs', () => {
+    expect(RIDE_ROUTE_COUNT).toBe(139);
+    expect(RIDE_ROUTES).toHaveLength(139);
     const ids = RIDE_ROUTES.map((r) => r.operationId);
     expect(new Set(ids).size).toBe(ids.length);
     const pairs = RIDE_ROUTES.map((r) => `${r.method} ${r.path}`);
@@ -66,6 +66,8 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['POST', '/api/v1/public/rides/quote'],
       ['GET', '/api/v1/public/rides/track/{token}'],
       ['POST', '/api/v1/portal/rides'],
+      ['GET', '/api/v1/portal/rides/last-route'],
+      ['POST', '/api/v1/portal/rides/schedule'],
       ['POST', '/api/v1/portal/rides/{id}/cancel'],
       ['POST', '/api/v1/portal/rides/{id}/rate'],
       ['GET', '/api/v1/portal/rides/preferences'],
@@ -80,10 +82,20 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['GET', '/api/v1/portal/pass'],
       ['GET', '/api/v1/portal/pass/receipts'],
       ['POST', '/api/v1/portal/pass/subscribe'],
+      ['GET', '/api/v1/portal/rewards/discounts'],
+      ['GET', '/api/v1/portal/rewards/discounts/history'],
+      ['GET', '/api/v1/portal/rewards/referrals'],
+      ['POST', '/api/v1/portal/rewards/referrals/apply'],
+      ['POST', '/api/v1/portal/rewards/referrals/share'],
       ['GET', '/api/v1/rider/rides/offers'],
       ['POST', '/api/v1/rider/rides/offers/{id}/accept'],
       ['POST', '/api/v1/rider/rides/offers/{id}/decline'],
       ['GET', '/api/v1/rider/rides/active'],
+      ['GET', '/api/v1/rider/rides/heatmap'],
+      ['GET', '/api/v1/rider/rides/scheduled'],
+      ['GET', '/api/v1/rider/rides/shift/suggestions'],
+      ['GET', '/api/v1/rider/rides/shift/plan'],
+      ['PUT', '/api/v1/rider/rides/shift/plan'],
       ['POST', '/api/v1/rider/rides/{id}/arrived-pickup'],
       ['POST', '/api/v1/rider/rides/{id}/pickup-verify'],
       ['POST', '/api/v1/rider/rides/{id}/arrived-drop'],
@@ -92,9 +104,16 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['POST', '/api/v1/rider/rides/{id}/payment-qr'],
       ['POST', '/api/v1/rider/rides/{id}/cash-collected'],
       ['GET', '/api/v1/rider/rides/finance/summary'],
+      ['GET', '/api/v1/rider/rides/finance/statement'],
+      ['GET', '/api/v1/rider/rides/finance/payouts'],
+      ['POST', '/api/v1/rider/rides/finance/payouts/instant'],
+      ['POST', '/api/v1/rider/rides/finance/payouts/schedule'],
       ['GET', '/api/v1/rider/rides/ledger'],
       ['GET', '/api/v1/rider/rides/linked-account'],
       ['POST', '/api/v1/rider/rides/linked-account'],
+      ['GET', '/api/v1/rider/rides/referrals'],
+      ['POST', '/api/v1/rider/rides/referrals/apply'],
+      ['POST', '/api/v1/rider/rides/referrals/share'],
       ['GET', '/api/v1/rider/rides/{id}/chat'],
       ['POST', '/api/v1/rider/rides/{id}/chat'],
       ['POST', '/api/v1/rider/rides/{id}/call-session'],
@@ -142,6 +161,7 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
   it('requires Idempotency-Key on every money/state mutation', () => {
     const mustBeIdempotent = [
       ['POST', '/api/v1/portal/rides'],
+      ['POST', '/api/v1/portal/rides/schedule'],
       ['POST', '/api/v1/portal/rides/{id}/cancel'],
       ['POST', '/api/v1/portal/rides/{id}/rate'],
       ['PATCH', '/api/v1/portal/rides/preferences'],
@@ -168,6 +188,11 @@ describe('rides API contract manifest (Phase 0 lock)', () => {
       ['POST', '/api/v1/rider/rides/{id}/sos'],
       ['POST', '/api/v1/rider/rides/{id}/smooth-driver-signals'],
       ['POST', '/api/v1/rider/rides/linked-account'],
+      ['POST', '/api/v1/rider/rides/finance/payouts/instant'],
+      ['POST', '/api/v1/rider/rides/finance/payouts/schedule'],
+      ['POST', '/api/v1/portal/rewards/referrals/apply'],
+      ['POST', '/api/v1/rider/rides/referrals/apply'],
+      ['PUT', '/api/v1/rider/rides/shift/plan'],
       ['POST', '/api/v1/rider/rides/penalties/{id}/appeal'],
       ['POST', '/api/v1/admin/rides/zones'],
       ['PATCH', '/api/v1/admin/rides/zones/{id}'],
@@ -249,9 +274,11 @@ describe('rides state machine lock', () => {
     }
   });
 
-  it('reaches every status from searching_driver', () => {
+  it('reaches every status from the initial statuses (searching_driver, scheduled)', () => {
     const visited = new Set<string>();
-    const queue = ['searching_driver'];
+    // scheduled is a creation-only initial status (P1.3): rides are created in
+    // it and promoted to searching_driver, never transitioned back into it.
+    const queue = ['searching_driver', 'scheduled'];
     while (queue.length) {
       const current = queue.shift() as string;
       if (visited.has(current)) continue;
@@ -314,7 +341,17 @@ describe('rides error catalogue and OpenAPI contract', () => {
 
   it('builds an OpenAPI document covering every route, security scheme and paise schema', () => {
     const doc = buildRidesOpenApiDocument();
-    expect(RIDE_VEHICLE_CLASSES).toEqual(['BIKE', 'AUTO', 'CAB_MINI', 'CAB_PRIME', 'CAB_SUV']);
+    expect(RIDE_VEHICLE_CLASSES).toEqual([
+      'SCOOTY',
+      'BIKE_LITE',
+      'BIKE',
+      'E_AUTO',
+      'AUTO',
+      'CAB_ECONOMY',
+      'CAB_MINI',
+      'CAB_PRIME',
+      'CAB_SUV',
+    ]);
     const routePaths = new Set(RIDE_ROUTES.map((r) => r.path));
     expect(Object.keys(doc.paths).sort()).toEqual([...routePaths].sort());
     for (const route of RIDE_ROUTES) {

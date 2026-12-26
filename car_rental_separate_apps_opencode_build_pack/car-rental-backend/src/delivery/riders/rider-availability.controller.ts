@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   HttpCode,
+  Patch,
   Post,
   UseGuards,
   UseInterceptors,
@@ -68,5 +69,15 @@ export class RiderAvailabilityController {
     @Body() dto: RiderAvailabilityActionDto,
   ) {
     return this.availability.pause(rider, dto);
+  }
+
+  @Patch('availability/radar')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  async updateRadar(
+    @CurrentDeliveryRider() rider: DeliveryRiderPrincipal,
+    @Body() body: { preferredPickupRadiusKm?: number; minTripKm?: number | null; maxTripKm?: number | null },
+  ) {
+    return this.availability.updateRadarPreferences(rider, body);
   }
 }

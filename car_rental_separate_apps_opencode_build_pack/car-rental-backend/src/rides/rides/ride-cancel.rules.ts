@@ -316,6 +316,7 @@ export interface RideDriverMovementEvidence {
 export interface RideCancellationRideSnapshot {
   status: string;
   vehicleClass?: string;
+  scheduledAt?: Date | string | null;
   createdAt?: Date | string | null;
   assignedAt?: Date | string | null;
   arrivedPickupAt?: Date | string | null;
@@ -372,6 +373,8 @@ export interface RideCancellationEvidenceSnapshot {
   pickupArrival: Record<string, any>;
   waiting: Record<string, any>;
   appliedCustomerFee?: RideCancellationAppliedCustomerFee;
+  scheduledAt?: string;
+  minutesToScheduledPickup?: number;
   requestLocation?: { lat: number; lng: number };
 }
 
@@ -622,6 +625,23 @@ export function evaluateRideCancellation(
   if (toStatus === 'cancelled_by_driver') {
     waiverReason =
       input.driverNoShow === true && input.forceOutcome === 'driver' ? 'DRIVER_NO_SHOW' : 'DRIVER_CANCEL';
+  } else if (fromStatus === 'scheduled') {
+    // P1.3: free until 15 minutes before scheduled pickup; standard fee after.
+    const scheduledAt = asDate(ride.scheduledAt);
+    const minutesToPickup = scheduledAt
+      ? (scheduledAt.getTime() - now.getTime()) / 60000
+      : Number.POSITIVE_INFINITY;
+    if (minutesToPickup > 15) {
+      waiverReason = 'FREE_WINDOW';
+    } else {
+      waived = false;
+      const feeRule = resolveRideCancellationCustomerFee(policy, {
+        stage: 'after_assign_before_arrival',
+        vehicleClass,
+      });
+      appliedCustomerFee = feeRule;
+      cancellationFeePaise = feeRule.feePaise;
+    }
   } else if (!hasDriverAssignment) {
     waiverReason = 'NO_DRIVER_ASSIGNED';
   } else {
@@ -712,6 +732,14 @@ export function evaluateRideCancellation(
     pickupArrival: pickupEvidence,
     waiting: waitingEvidence.snapshot,
     appliedCustomerFee,
+    ...(asDate(ride.scheduledAt)
+      ? {
+          scheduledAt: asDate(ride.scheduledAt)!.toISOString(),
+          minutesToScheduledPickup: roundedMinutes(
+            Math.max(0, (asDate(ride.scheduledAt)!.getTime() - now.getTime()) / 60000),
+          ),
+        }
+      : {}),
     ...(input.requestLocation &&
     Number.isFinite(Number(input.requestLocation.lat)) &&
     Number.isFinite(Number(input.requestLocation.lng))
@@ -751,7 +779,7 @@ export function evaluateRideCancellation(
 }
 
 /**
- * Phase 6.2: apply a WheelHouse Pass zero-penalty cancellation waiver. The
+ * Phase 6.2: apply a Kwiqdo Pass zero-penalty cancellation waiver. The
  * customer pays no cancellation/pickup/waiting fee, the full paid amount is
  * refundable and driver compensation is cleared (same accounting as a policy
  * waiver). Evidence and policy snapshots are preserved unchanged.

@@ -69,6 +69,39 @@ export class RiderLogoutDto {
   @ApiPropertyOptional({ default: false }) @IsOptional() @IsBoolean() allDevices?: boolean;
 }
 
+export class RiderPasswordRegisterDto {
+  @ApiProperty({ example: 'Vikram Singh' }) @IsString() @Length(2, 120) fullName: string;
+  @ApiProperty({ example: '9876543210' })
+  @IsString() @Matches(DELIVERY_PHONE_PATTERN, { message: 'phone must be a 10-digit Indian mobile number' })
+  phone: string;
+  @ApiPropertyOptional({ example: 'vikram@example.com' })
+  @IsOptional() @IsString() @MaxLength(160) email?: string;
+  @ApiProperty({ minLength: 8 }) @IsString() @Length(8, 128) password: string;
+  @ApiPropertyOptional({ example: 'Hyderabad' })
+  @IsOptional() @IsString() @MaxLength(80) city?: string;
+  @ApiProperty({ example: 'captain-device-1' }) @IsString() @Length(4, 120) deviceId: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(80) companyId?: string;
+}
+
+export class RiderPasswordLoginDto {
+  @ApiProperty({ example: 'vikram@example.com or 9876543210' })
+  @IsString() @Length(3, 160) emailOrPhone: string;
+  @ApiProperty() @IsString() @Length(1, 128) password: string;
+  @ApiProperty({ example: 'captain-device-1' }) @IsString() @Length(4, 120) deviceId: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(80) companyId?: string;
+}
+
+export class RiderForgotPasswordDto {
+  @ApiProperty({ example: 'vikram@example.com' })
+  @IsString() @Length(3, 160) email: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(80) companyId?: string;
+}
+
+export class RiderResetPasswordDto {
+  @ApiProperty() @IsString() @Length(16, 256) token: string;
+  @ApiProperty({ minLength: 8 }) @IsString() @Length(8, 128) newPassword: string;
+}
+
 // ---------------------------------------------------------------------------
 // Profile / documents / vehicles
 // ---------------------------------------------------------------------------
@@ -92,6 +125,8 @@ export class RiderProfileUpdateDto {
   @ApiPropertyOptional({ type: RiderEmergencyContactDto })
   @IsOptional() @ValidateNested() @Type(() => RiderEmergencyContactDto) emergencyContact?: RiderEmergencyContactDto;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(80) city?: string;
+  @ApiPropertyOptional({ enum: ['en', 'hi', 'te', 'kn', 'ta'], default: 'en' })
+  @IsOptional() @IsString() @IsIn(['en', 'hi', 'te', 'kn', 'ta']) preferredLanguage?: string;
   @ApiPropertyOptional({ type: [String], maxItems: 30 })
   @IsOptional() @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) zoneIds?: string[];
   /** Chunk 8.1 payout destination onboarding (stored encrypted, masked in responses). */
@@ -145,6 +180,34 @@ export class RiderVehicleCreateDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(80) model?: string;
   @ApiPropertyOptional({ type: [String], maxItems: 10 })
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) documentIds?: string[];
+}
+
+export class RiderVehicleUpdateDto {
+  @ApiPropertyOptional({ example: 25, minimum: 1, maximum: 3000 })
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(1) @Max(3000) capacityKg?: number;
+  @ApiPropertyOptional({
+    example: 0.25,
+    minimum: 0,
+    maximum: 100,
+    description: 'Vehicle volume capacity in cubic metres (CBM); must be greater than 0.',
+  })
+  @IsOptional() @Type(() => Number) @IsNumber() @IsPositive() @Max(100) capacityCbm?: number;
+  @ApiPropertyOptional({
+    example: 4,
+    minimum: 1,
+    maximum: 20,
+    description: 'Passenger seat capacity for rides vehicles (must meet the class minimum).',
+  })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(20) seats?: number;
+  @ApiPropertyOptional({
+    default: false,
+    description: 'Whether the passenger vehicle has working AC (rides classes).',
+  })
+  @IsOptional() @IsBoolean() isAC?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(80) make?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(80) model?: string;
+  @ApiPropertyOptional({ description: 'Set true to mark this vehicle as active for shifts.' })
+  @IsOptional() @IsBoolean() active?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -397,6 +460,14 @@ export class RiderDeviceRegisterDto {
 export class RiderChatMessageDto {
   @ApiProperty() @IsString() @Length(1, 1000) text: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(80) quickReply?: string;
+  /** Server-assigned response metadata (ignored on request). */
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) messageId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(160) jobId?: string;
+  @ApiPropertyOptional({ enum: ['rider', 'customer', 'support', 'system'] })
+  @IsOptional()
+  @IsIn(['rider', 'customer', 'support', 'system'])
+  senderRole?: 'rider' | 'customer' | 'support' | 'system';
+  @ApiPropertyOptional() @IsOptional() @IsDateString() createdAt?: string;
 }
 
 export class RiderCallSessionDto {

@@ -210,6 +210,8 @@ class FakeModel {
       applyUpdate(row, { $set: clone(update?.$setOnInsert ?? {}) });
       this.seq += 1;
       row._id = `doc_${this.seq}`;
+      if (!row.createdAt) row.createdAt = row.deliveredAt ?? new Date();
+      if (!row.updatedAt) row.updatedAt = row.createdAt;
       this.rows.push(row);
     }
     applyUpdate(row, update);

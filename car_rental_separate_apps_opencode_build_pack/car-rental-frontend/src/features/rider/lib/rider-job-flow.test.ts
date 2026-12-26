@@ -17,10 +17,13 @@ import {
   formatInr,
   formatKm,
   isOfferExpired,
+  isRiderChatStatusOpen,
   jobStatusLabel,
+  maskedCallPurposeForStatus,
   offerExpiryLabel,
   offerRemainingSeconds,
   parsePhotoRefs,
+  riderChatSenderLabel,
   riderNavigationUrl,
   validateOtpInput,
   validateProofForm,
@@ -372,5 +375,118 @@ describe('rider job flow API client (Chunk 5.8)', () => {
     await expect(riderJobFlowApi.acceptOffer(token, 'off_expired', 'idem-2')).rejects.toBeInstanceOf(
       RiderApiError,
     );
+  });
+
+  it('maps masked chat/call helpers and sends rider bearer + Idempotency-Key', async () => {
+    expect(isRiderChatStatusOpen('en_route_pickup')).toBe(true);
+    expect(isRiderChatStatusOpen('rto_in_progress')).toBe(true);
+    expect(isRiderChatStatusOpen('delivered')).toBe(false);
+    expect(maskedCallPurposeForStatus('en_route_pickup')).toBe('pickup');
+    expect(maskedCallPurposeForStatus('in_transit')).toBe('drop');
+    expect(maskedCallPurposeForStatus('unknown')).toBe('support');
+    expect(riderChatSenderLabel('rider')).toBe('You');
+    expect(riderChatSenderLabel('customer')).toBe('Customer');
+
+    const fetchMock = vi.fn(async (url: string, init: any) => {
+      if (url.endsWith('/rider/jobs/job_1/chat') && init.method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            messages: [
+              {
+                messageId: 'msg_1',
+                jobId: 'job_1',
+                senderRole: 'rider',
+                text: 'At the gate',
+                createdAt: '2026-12-19T10:00:00.000Z',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/rider/jobs/job_1/chat') && init.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            messageId: 'msg_2',
+            jobId: 'job_1',
+            senderRole: 'rider',
+            text: 'Reached the gate',
+            quickReply: 'At the gate',
+            createdAt: '2026-12-19T10:01:00.000Z',
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/rider/jobs/job_1/call-session') && init.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            callSessionId: 'call_1',
+            maskedNumber: '+910000000000',
+            expiresAt: '2026-12-19T10:15:00.000Z',
+            purpose: 'pickup',
+            provider: 'stub-masked-call',
+            devMode: true,
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ code: 'NOT_FOUND', message: 'not mocked' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const token = 'rider-token';
+
+    const thread = await riderJobFlowApi.getChatThread(token, 'job_1');
+    expect(thread.messages).toHaveLength(1);
+    const getCall = fetchMock.mock.calls.find(
+      (call) => String(call[0]).endsWith('/rider/jobs/job_1/chat') && call[1].method === 'GET',
+    )!;
+    expect(getCall[1]).toMatchObject({
+      headers: expect.objectContaining({ Authorization: 'Bearer rider-token' }),
+    });
+
+    const sent = await riderJobFlowApi.sendChatMessage(
+      token,
+      'job_1',
+      { text: 'Reached the gate', quickReply: 'At the gate' },
+      'idem-chat-1',
+    );
+    expect(sent).toMatchObject({ messageId: 'msg_2', senderRole: 'rider', text: 'Reached the gate' });
+    const postChat = fetchMock.mock.calls.find(
+      (call) => String(call[0]).endsWith('/rider/jobs/job_1/chat') && call[1].method === 'POST',
+    )!;
+    expect(postChat[1]).toMatchObject({
+      method: 'POST',
+      headers: expect.objectContaining({
+        Authorization: 'Bearer rider-token',
+        'Idempotency-Key': 'idem-chat-1',
+      }),
+    });
+    expect(JSON.parse(postChat[1].body)).toEqual({ text: 'Reached the gate', quickReply: 'At the gate' });
+
+    const callSession = await riderJobFlowApi.createCallSession(
+      token,
+      'job_1',
+      { purpose: 'pickup' },
+      'idem-call-1',
+    );
+    expect(callSession).toMatchObject({
+      callSessionId: 'call_1',
+      maskedNumber: '+910000000000',
+      devMode: true,
+    });
+    const postCall = fetchMock.mock.calls.find((call) =>
+      String(call[0]).endsWith('/rider/jobs/job_1/call-session'),
+    )!;
+    expect(postCall[1]).toMatchObject({
+      method: 'POST',
+      headers: expect.objectContaining({
+        Authorization: 'Bearer rider-token',
+        'Idempotency-Key': 'idem-call-1',
+      }),
+    });
+    expect(JSON.parse(postCall[1].body)).toEqual({ purpose: 'pickup' });
   });
 });

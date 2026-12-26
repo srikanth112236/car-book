@@ -7,6 +7,9 @@ export type {
   RiderInvoiceView,
   RiderLedgerEntryView,
   RiderMeView,
+  RiderMilestonesSummaryView,
+  RiderMilestoneView,
+  RiderMilestonesView,
   RiderNotificationView,
   RiderOtpRequestView,
   RiderPenaltyView,
@@ -310,14 +313,111 @@ export function isValidRiderOtp(value: unknown): boolean {
   return /^\d{4,6}$/.test(String(value ?? '').trim());
 }
 
+export const RIDER_DOCUMENT_NUMBER_REQUIRED_TYPES = [
+  'aadhaar',
+  'pan',
+  'driving_licence',
+  'rc',
+  'insurance',
+  'puc',
+  'permit',
+] as const;
+
+const RIDER_DOCUMENT_NUMBER_REQUIRED_SET = new Set<string>(RIDER_DOCUMENT_NUMBER_REQUIRED_TYPES);
+
+export function isRiderDocumentNumberRequired(type: unknown): boolean {
+  return RIDER_DOCUMENT_NUMBER_REQUIRED_SET.has(String(type ?? '').trim().toLowerCase());
+}
+
+export function documentNumberHint(type: unknown): string {
+  const key = String(type ?? '').trim().toLowerCase();
+  const hints: Record<string, string> = {
+    aadhaar: '12 digits, spaces allowed (e.g. 1234 5678 9012)',
+    pan: '10 characters like ABCDE1234F',
+    driving_licence: 'e.g. KA0120110001234 (12-16 characters)',
+    rc: 'e.g. KA01AB1234 or 22BH1234AA',
+    insurance: '6-30 letters/digits, / or - (e.g. POL-2026-001)',
+    puc: '6-30 letters/digits (e.g. PUC-2026-001)',
+    permit: '6-30 letters/digits (e.g. PERMIT-2026-001)',
+    selfie: 'Not required for selfie',
+    other: 'Optional reference number',
+  };
+  return hints[key] ?? 'Enter the number exactly as printed.';
+}
+
+/** Format-only validation for manually typed document numbers (no registry API call). */
+export function validateDocumentNumberFormat(type: unknown, raw: unknown): string | null {
+  const docType = String(type ?? '').trim().toLowerCase();
+  const rawText = String(raw ?? '').trim();
+  const label = documentTypeLabel(docType);
+  if (!rawText) {
+    return isRiderDocumentNumberRequired(docType)
+      ? `${label} number is required (manual entry; format checked).`
+      : null;
+  }
+  if (rawText.length > 60) return `${label} number must be at most 60 characters.`;
+  if (docType === 'aadhaar') {
+    const normalized = rawText.replace(/[\s-]+/g, '');
+    return /^\d{12}$/.test(normalized)
+      ? null
+      : 'Aadhaar number must be 12 digits (spaces allowed, e.g. 1234 5678 9012).';
+  }
+  if (docType === 'pan') {
+    const normalized = rawText.replace(/\s+/g, '').toUpperCase();
+    return /^[A-Z]{5}\d{4}[A-Z]$/.test(normalized)
+      ? null
+      : 'PAN must be 10 characters like ABCDE1234F (5 letters, 4 digits, 1 letter).';
+  }
+  if (docType === 'driving_licence') {
+    const normalized = rawText.replace(/[\s-]+/g, '').toUpperCase();
+    return /^[A-Z]{2}\d{2}[A-Z0-9]{8,12}$/.test(normalized)
+      ? null
+      : 'Driving licence must be 12-16 characters like KA0120110001234.';
+  }
+  if (docType === 'rc') {
+    return validateVehicleRegistrationFormat(rawText);
+  }
+  if (docType === 'insurance' || docType === 'puc' || docType === 'permit') {
+    const normalized = rawText.replace(/\s+/g, '').toUpperCase();
+    return /^[A-Z0-9][A-Z0-9/-]{5,29}$/.test(normalized)
+      ? null
+      : `${label} number must be 6-30 letters, digits, / or - (no spaces).`;
+  }
+  return null;
+}
+
+export function normalizeVehicleRegistrationInput(raw: unknown): string {
+  return String(raw ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, '');
+}
+
+/** Standard Indian registration (KA01AB1234/MH12DE1433) or BH series (22BH1234AA). */
+export function validateVehicleRegistrationFormat(raw: unknown): string | null {
+  const normalized = normalizeVehicleRegistrationInput(raw);
+  if (!normalized) {
+    return 'Enter the vehicle registration number (e.g. KA01AB1234 or 22BH1234AA).';
+  }
+  const standard = /^[A-Z]{2}\d{1,2}[A-Z]{1,3}\d{4}$/.test(normalized);
+  const bhSeries = /^\d{2}BH\d{4}[A-Z]{1,2}$/.test(normalized);
+  if (!standard && !bhSeries) {
+    return 'Registration number must be a valid Indian format like KA01AB1234, MH12DE1433 or 22BH1234AA.';
+  }
+  return null;
+}
+
 export function validateDocumentForm(input: {
   type?: string;
+  number?: string;
   fileReference?: string;
   expiresAt?: string;
 }): string | null {
   if (!input?.type || !RIDER_DOCUMENT_TYPE_OPTIONS.includes(input.type as any)) {
     return 'Choose a document type.';
   }
+  const numberError = validateDocumentNumberFormat(input.type, input.number);
+  if (numberError) return numberError;
   const fileReference = String(input.fileReference ?? '').trim();
   if (fileReference.length < 1 || fileReference.length > 4096) {
     return 'Enter a photo/file reference for the document.';
@@ -335,22 +435,34 @@ export function validateDocumentForm(input: {
   return null;
 }
 
+export function validateVehicleCbm(value: string | number | undefined | null): string | null {
+  if (value === undefined || value === null || String(value).trim() === '') {
+    return 'Volume capacity (CBM) is required.';
+  }
+  const capacityCbm = Number(value);
+  if (!Number.isFinite(capacityCbm) || capacityCbm <= 0 || capacityCbm > 100) {
+    return 'Volume capacity must be greater than 0 and at most 100 CBM.';
+  }
+  return null;
+}
+
 export function validateVehicleForm(input: {
   vehicleClass?: string;
   registrationNumber?: string;
   capacityKg?: string | number;
+  capacityCbm?: string | number;
 }): string | null {
   if (!input?.vehicleClass || !RIDER_VEHICLE_CLASS_OPTIONS.includes(input.vehicleClass as any)) {
     return 'Choose a vehicle class.';
   }
-  const registration = String(input.registrationNumber ?? '').trim().toUpperCase().replace(/\s+/g, '');
-  if (!/^[A-Z0-9-]{4,20}$/.test(registration)) {
-    return 'Registration number must be 4-20 letters/digits (e.g. KA01AB1234).';
-  }
+  const registrationError = validateVehicleRegistrationFormat(input.registrationNumber);
+  if (registrationError) return registrationError;
   const capacity = Number(input.capacityKg);
   if (!Number.isFinite(capacity) || capacity < 1 || capacity > 3000) {
     return 'Capacity must be between 1 and 3000 kg.';
   }
+  const cbmError = validateVehicleCbm(input.capacityCbm);
+  if (cbmError) return cbmError;
   return null;
 }
 
@@ -361,11 +473,25 @@ export function validateAppealForm(input: { reason?: string }): string | null {
   return null;
 }
 
+export function milestoneCategoryLabel(category: string): string {
+  switch (String(category ?? '').trim().toLowerCase()) {
+    case 'lifetime':
+      return 'Lifetime deliveries';
+    case 'weekly':
+      return 'This week';
+    case 'quality':
+      return 'Quality';
+    default:
+      return 'Milestone';
+  }
+}
+
 export function riderAppNavItems(): Array<{ to: string; label: string; end?: boolean }> {
   return [
     { to: '/rider', label: 'Home', end: true },
     { to: '/rider/jobs', label: 'Jobs' },
     { to: '/rider/earnings', label: 'Earnings' },
+    { to: '/rider/milestones', label: 'Milestones' },
     { to: '/rider/plan', label: 'Plan' },
     { to: '/rider/shift', label: 'Shift' },
     { to: '/rider/documents', label: 'Docs' },

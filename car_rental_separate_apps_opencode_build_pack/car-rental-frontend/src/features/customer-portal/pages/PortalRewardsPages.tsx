@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { usePortalStore } from '@/features/customer-portal/store';
 import { portalApi } from '@/features/customer-portal/api/portal.api';
@@ -77,6 +78,14 @@ export function PortalRewardsPage() {
 
   return (
     <div className="space-y-6 pb-12">
+      <Link
+        to="/customer/savings"
+        data-testid="portal-rewards-savings-link"
+        className="flex items-center justify-between gap-3 rounded-2xl border border-teal-200 bg-teal-50 px-4 py-3 text-xs font-bold text-teal-800 hover:bg-teal-100"
+      >
+        <span>View instant ride discounts, monthly caps &amp; legacy savings</span>
+        <span aria-hidden>→</span>
+      </Link>
       {/* Hero Banner */}
       <div className="rounded-2xl border border-amber-800/10 bg-gradient-to-r from-amber-900 via-slate-900 to-amber-950 p-6 text-white shadow-lg md:p-8">
         <div className="flex flex-col justify-between gap-6 md:flex-row md:items-center">

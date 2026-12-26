@@ -29,6 +29,11 @@ export interface DeliveryTrackingTimers {
   clearTimeout: (handle: any) => void;
 }
 
+export interface DeliveryTrackingResumeTruncatedInfo {
+  fromSeq: number;
+  latestSeq?: number;
+}
+
 export interface DeliveryTrackingRealtimeOptions {
   token: string;
   jobId: string;
@@ -36,6 +41,8 @@ export interface DeliveryTrackingRealtimeOptions {
   onEnvelope: (envelope: DeliveryRealtimeEnvelope) => void;
   onStatus?: (status: DeliveryTrackingTransport) => void;
   onError?: (message: string) => void;
+  /** Fired when replay events were truncated; caller should refresh the verified snapshot. */
+  onResumeTruncated?: (info: DeliveryTrackingResumeTruncatedInfo) => void;
   socketOrigin?: string;
   socketFactory?: (url: string, options: Record<string, unknown>) => DeliveryTrackingSocketLike;
   eventSourceFactory?: (url: string) => DeliveryTrackingEventSourceLike;
@@ -286,6 +293,19 @@ export class DeliveryTrackingRealtime {
       if (payload.jobId !== this.options.jobId && payload.room !== `job:${this.options.jobId}`) return;
       clearWatchdog();
       this.onLive();
+      if (payload.hasGap === true || payload.truncated === true) {
+        try {
+          this.options.onResumeTruncated?.({
+            fromSeq: Number(payload.fromSeq ?? this.cursor) || this.cursor,
+            latestSeq:
+              payload.latestSeq !== undefined && Number.isFinite(Number(payload.latestSeq))
+                ? Number(payload.latestSeq)
+                : undefined,
+          });
+        } catch {
+          /* snapshot refresh is additive */
+        }
+      }
     };
 
     const onRoomError = (payload: any) => {
@@ -428,9 +448,23 @@ export class DeliveryTrackingRealtime {
       const envelope = coerceEnvelope(parsed);
       if (envelope) this.handleEnvelope(envelope);
     };
-    source.addEventListener?.('realtime:ready', () => {
+    source.addEventListener?.('realtime:ready', (event: any) => {
       if (this.sse !== source || this.stopped) return;
       this.setStatus('sse');
+      const payload = parseEventData(event?.data);
+      if (payload && (payload.hasGap === true || payload.truncated === true)) {
+        try {
+          this.options.onResumeTruncated?.({
+            fromSeq: Number(payload.fromSeq ?? this.cursor) || this.cursor,
+            latestSeq:
+              payload.latestSeq !== undefined && Number.isFinite(Number(payload.latestSeq))
+                ? Number(payload.latestSeq)
+                : undefined,
+          });
+        } catch {
+          /* snapshot refresh is additive */
+        }
+      }
     });
     source.onerror = () => {
       if (this.sse !== source || this.stopped) return;
@@ -513,6 +547,19 @@ export class DeliveryTrackingRealtime {
     const events = Array.isArray(result?.events) ? [...result.events] : [];
     events.sort((a, b) => Number(a.seq) - Number(b.seq));
     this.applyBatch(events);
+    if ((result as any)?.truncated === true) {
+      try {
+        this.options.onResumeTruncated?.({
+          fromSeq: Number(result.fromSeq ?? this.cursor) || this.cursor,
+          latestSeq:
+            result.latestSeq !== undefined && Number.isFinite(Number(result.latestSeq))
+              ? Number(result.latestSeq)
+              : undefined,
+        });
+      } catch {
+        /* snapshot refresh is additive */
+      }
+    }
     this.pollDelayMs = this.pollIntervalMs;
     if (this.fallback === 'polling') this.setStatus('polling');
     this.schedulePoll(this.pollDelayMs);
@@ -616,6 +663,20 @@ export class DeliveryTrackingRealtime {
         const combined = [...fetched, ...this.pendingGapEnvelopes];
         this.pendingGapEnvelopes = [];
         this.applyBatch(combined);
+        if ((result as any)?.truncated === true) {
+          try {
+            this.options.onResumeTruncated?.({
+              fromSeq: Number((result as any).fromSeq ?? from) || from,
+              latestSeq:
+                (result as any).latestSeq !== undefined &&
+                Number.isFinite(Number((result as any).latestSeq))
+                  ? Number((result as any).latestSeq)
+                  : undefined,
+            });
+          } catch {
+            /* snapshot refresh is additive */
+          }
+        }
       })
       .catch(() => {
         this.gapFilling = false;

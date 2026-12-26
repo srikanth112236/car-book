@@ -8,6 +8,7 @@ import { MetricsService } from '../common/metrics/metrics.service';
 import { RealtimeMetricsService } from '../common/metrics/realtime-metrics.service';
 import { DeliveryMetricsService } from '../delivery/observability/delivery-metrics.service';
 import { RidesMetricsService } from '../rides/observability/rides-metrics.service';
+import { NotificationObservabilityService } from '../push/notification-observability.service';
 import { ProductionReadinessService } from './production-readiness.service';
 import { QueueService } from '../common/queue/queue.service';
 
@@ -22,6 +23,7 @@ export class HealthController {
     private realtimeMetrics: RealtimeMetricsService,
     @Optional() private deliveryMetrics?: DeliveryMetricsService,
     @Optional() private ridesMetrics?: RidesMetricsService,
+    @Optional() private notificationOps?: NotificationObservabilityService,
   ) {}
 
   @Public()
@@ -50,7 +52,12 @@ export class HealthController {
     const globalText = await this.metrics.render();
     const deliveryText = this.deliveryMetrics?.renderPrometheus();
     const ridesText = this.ridesMetrics?.renderPrometheus();
-    return res.send([globalText, deliveryText, ridesText].filter(Boolean).join('\n'));
+    const notificationText = this.notificationOps
+      ? await this.notificationOps.renderPrometheus().catch(() => '')
+      : '';
+    return res.send(
+      [globalText, deliveryText, ridesText, notificationText].filter(Boolean).join('\n'),
+    );
   }
 
   @Public()
@@ -62,12 +69,17 @@ export class HealthController {
     }
     const snapshot = await this.metrics.snapshot();
     res.setHeader('Cache-Control', 'no-store');
+    const [readiness, notifications] = await Promise.all([
+      this.readiness.evaluate(),
+      this.notificationOps ? this.notificationOps.getHealth().catch(() => null) : null,
+    ]);
     return res.json({
       ...snapshot,
-      ready: (await this.readiness.evaluate()).ready,
+      ready: readiness.ready,
       realtime: this.realtimeMetrics.snapshot(),
       ...(this.deliveryMetrics ? { delivery: this.deliveryMetrics.snapshot() } : {}),
       ...(this.ridesMetrics ? { rides: this.ridesMetrics.snapshot() } : {}),
+      ...(notifications ? { notifications } : {}),
     });
   }
 

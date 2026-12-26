@@ -26,7 +26,7 @@ describe('notification channel provider guards', () => {
       });
       const payload = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
       expect(payload.html).toContain('href="https://app.example.com/admin/approvals"');
-      expect(payload.text).toContain('Open in WheelHouse: https://app.example.com/admin/approvals');
+      expect(payload.text).toContain('Open in Kwiqdo: https://app.example.com/admin/approvals');
     } finally {
       fetchMock.mockRestore();
       if (originalWebUrl === undefined) delete process.env.WEB_URL;

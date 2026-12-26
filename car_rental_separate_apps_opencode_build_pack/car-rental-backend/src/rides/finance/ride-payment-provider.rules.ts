@@ -26,6 +26,12 @@ export const RIDE_TEST_GATEWAY_REFUND_DISCLOSURE =
   'Razorpay test-mode refund created; no real money is returned.';
 export const RIDE_DEV_GATEWAY_REFUND_DISCLOSURE =
   'Dev refund adapter (rides): simulated refund processed locally; no real gateway refund was sent and no money was returned.';
+export const RIDE_DEV_AUTOPAY_DISCLOSURE =
+  'Dev autopay adapter (rides): simulated UPI mandate created locally; no real debit mandate exists and no money was collected. Activation and charges require verified webhooks.';
+export const RIDE_LIVE_AUTOPAY_DISCLOSURE =
+  'Razorpay UPI autopay subscription created; the mandate is activated and charged only when the customer authorizes it in their UPI app and verified webhooks confirm it.';
+export const RIDE_TEST_AUTOPAY_DISCLOSURE =
+  'Razorpay test-mode UPI autopay subscription created; no real mandate or money movement occurs in test mode.';
 
 export interface RideGatewayProviderSelection {
   ok: boolean;

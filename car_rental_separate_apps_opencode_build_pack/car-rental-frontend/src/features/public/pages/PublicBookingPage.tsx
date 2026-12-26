@@ -118,7 +118,7 @@ export function PublicBookingPage() {
         key: payment.keyId,
         orderId: payment.orderId,
         amount: payment.amountINR,
-        name: data?.company?.name || 'WheelHouse',
+        name: data?.company?.name || 'Kwiqdo',
         description: `Booking ${created.booking?.bookingNumber || ''}`,
         prefillName: name,
         prefillEmail: email,

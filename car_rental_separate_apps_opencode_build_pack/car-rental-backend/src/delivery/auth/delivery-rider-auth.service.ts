@@ -1,13 +1,16 @@
 import 'reflect-metadata';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   HttpException,
   Injectable,
+  NotFoundException,
   Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import * as bcrypt from 'bcryptjs';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
@@ -20,10 +23,14 @@ import {
   type DeliveryActionAckDto,
 } from '../contracts/common.dto';
 import type {
+  RiderForgotPasswordDto,
   RiderLogoutDto,
   RiderOtpRequestDto,
   RiderOtpVerifyDto,
+  RiderPasswordLoginDto,
+  RiderPasswordRegisterDto,
   RiderRefreshDto,
+  RiderResetPasswordDto,
 } from '../contracts/rider.dto';
 import type {
   RiderAuthSessionDto,
@@ -920,5 +927,262 @@ export class RiderAuthService {
       status: 'revoked',
       message: 'Logged out current device',
     };
+  }
+
+  private resolvePasswordCompanyId(
+    explicitCompanyId: string | undefined,
+    env: NodeJS.ProcessEnv,
+  ): string {
+    const clean = String(explicitCompanyId ?? '').trim();
+    if (clean) return clean;
+    if (!isProduction(env)) return 'comp_demo_seed01';
+    throw new BadRequestException({
+      code: 'RIDER_COMPANY_REQUIRED',
+      message: 'companyId is required for rider authentication',
+    });
+  }
+
+  private async issuePasswordSession(
+    riderRow: any,
+    deviceId: string,
+    isNewRider: boolean,
+    now: Date,
+    env: NodeJS.ProcessEnv,
+  ): Promise<RiderAuthSessionDto> {
+    const refreshToken = generateRiderRefreshToken();
+    const refreshTokenExpiresAt = new Date(
+      now.getTime() + resolveRiderRefreshTtlDays(env) * 24 * 3600 * 1000,
+    );
+    await this.upsertDeviceSession({
+      companyId: String(riderRow.companyId),
+      riderId: String(riderRow.riderId),
+      deviceId,
+      refreshTokenHash: hashRiderRefreshToken(refreshToken),
+      refreshTokenExpiresAt,
+      now,
+      deviceInfo: 'wheelhouse-captain-expo',
+    });
+    const { accessToken, expiresIn } = await this.signAccessToken(riderRow, deviceId, env);
+    return {
+      accessToken,
+      refreshToken,
+      expiresIn,
+      riderId: String(riderRow.riderId),
+      isNewRider,
+      onboardingStatus: String(riderRow.onboardingStatus || 'registered'),
+    };
+  }
+
+  async registerWithPassword(
+    dto: RiderPasswordRegisterDto,
+    options: RiderAuthOptions = {},
+  ): Promise<RiderAuthSessionDto> {
+    const env = options.env ?? process.env;
+    const now = this.now(options);
+    const companyId = this.resolvePasswordCompanyId(dto.companyId ?? options.companyId, env);
+    const phone = String(dto.phone ?? '').trim();
+    if (!DELIVERY_PHONE_PATTERN.test(phone)) {
+      throw new BadRequestException('phone must be a 10-digit Indian mobile number');
+    }
+    const email = dto.email ? String(dto.email).trim().toLowerCase() : undefined;
+    const fullName = String(dto.fullName ?? '').trim();
+    const city = dto.city ? String(dto.city).trim() : undefined;
+    const deviceId = validateDeviceId(dto.deviceId);
+    const passwordHash = await bcrypt.hash(String(dto.password), 10);
+
+    const existing: any = await this.riders
+      .findOne({
+        companyId,
+        $or: [{ phone }, ...(email ? [{ email }] : [])],
+      })
+      .select('+passwordHash')
+      .lean();
+
+    if (existing?.passwordHash) {
+      throw new ConflictException('A pilot account with this mobile or email already exists. Sign in instead.');
+    }
+
+    let riderRow: any;
+    let isNewRider = true;
+    if (existing) {
+      isNewRider = false;
+      const updated = await this.riders.findOneAndUpdate(
+        { companyId, riderId: existing.riderId },
+        {
+          $set: {
+            fullName: fullName || existing.fullName,
+            ...(email ? { email } : {}),
+            ...(city ? { city } : {}),
+            passwordHash,
+            lastLoginAt: now,
+          },
+        },
+        { new: true },
+      );
+      riderRow = plain(updated) ?? existing;
+    } else {
+      const riderId = `rdr_${randomBytes(10).toString('hex')}`;
+      const created = await this.riders.create({
+        riderId,
+        companyId,
+        phone,
+        phoneVerifiedAt: now,
+        fullName,
+        ...(email ? { email } : {}),
+        ...(city ? { city } : {}),
+        passwordHash,
+        status: 'pending_kyc',
+        onboardingStatus: 'registered',
+        kycStatus: 'pending',
+        lastLoginAt: now,
+      });
+      riderRow = plain(created);
+    }
+
+    await this.writeAudit('delivery.rider.registered', companyId, String(riderRow.riderId), String(riderRow.riderId), {
+      deviceId,
+      method: 'password',
+    });
+    return this.issuePasswordSession(riderRow, deviceId, isNewRider, now, env);
+  }
+
+  async loginWithPassword(
+    dto: RiderPasswordLoginDto,
+    options: RiderAuthOptions = {},
+  ): Promise<RiderAuthSessionDto> {
+    const env = options.env ?? process.env;
+    const now = this.now(options);
+    const companyId = this.resolvePasswordCompanyId(dto.companyId ?? options.companyId, env);
+    const raw = String(dto.emailOrPhone ?? '').trim();
+    const lower = raw.toLowerCase();
+    const digits = raw.replace(/\D/g, '').slice(-10);
+    const deviceId = validateDeviceId(dto.deviceId);
+
+    const riderRow: any = await this.riders
+      .findOne({
+        companyId,
+        $or: [
+          { email: lower },
+          ...(DELIVERY_PHONE_PATTERN.test(digits) ? [{ phone: digits }] : []),
+        ],
+      })
+      .select('+passwordHash')
+      .lean();
+
+    if (!riderRow) {
+      throw new UnauthorizedException('Account not found. Please register first, then sign in.');
+    }
+    if (!riderRow.passwordHash) {
+      throw new UnauthorizedException('No password set yet. Sign in with Phone OTP or register a password.');
+    }
+    if (riderRow.status === 'blocked' || riderRow.status === 'suspended') {
+      throw new ForbiddenException('Pilot account is suspended or blocked.');
+    }
+    const ok = await bcrypt.compare(String(dto.password ?? ''), riderRow.passwordHash);
+    if (!ok) {
+      throw new UnauthorizedException('Invalid credentials.');
+    }
+
+    await this.riders.updateOne(
+      { companyId, riderId: riderRow.riderId },
+      { $set: { lastLoginAt: now } },
+    );
+
+    await this.writeAudit('delivery.rider.login', companyId, String(riderRow.riderId), String(riderRow.riderId), {
+      deviceId,
+      method: 'password',
+    });
+    const isNewRider = !(riderRow.fullName && String(riderRow.fullName).trim().length >= 2);
+    return this.issuePasswordSession(riderRow, deviceId, isNewRider, now, env);
+  }
+
+  async forgotPassword(
+    dto: RiderForgotPasswordDto,
+    options: RiderAuthOptions = {},
+  ): Promise<{ success: boolean; message: string }> {
+    const env = options.env ?? process.env;
+    const email = String(dto.email ?? '').trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      throw new BadRequestException('A valid email address is required');
+    }
+    const companyId = String(dto.companyId ?? options.companyId ?? '').trim();
+    const riderRow: any = await this.riders
+      .findOne({ ...(companyId ? { companyId } : {}), email })
+      .lean();
+
+    if (riderRow) {
+      const token = randomBytes(32).toString('hex');
+      const tokenHash = createHash('sha256').update(token).digest('hex');
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+      await this.riders.updateOne(
+        { _id: riderRow._id },
+        { $set: { passwordResetTokenHash: tokenHash, passwordResetExpiresAt: expiresAt } },
+      );
+      if (!isProduction(env)) {
+        await this.riders.db.collection('dev_email_outbox').updateOne(
+          { email, purpose: 'rider_password_reset' },
+          {
+            $set: {
+              email,
+              purpose: 'rider_password_reset',
+              token,
+              expiresAt,
+              updatedAt: new Date(),
+            },
+          },
+          { upsert: true },
+        );
+      }
+    }
+    return {
+      success: true,
+      message: 'If a pilot account exists for this email, a reset token has been sent.',
+    };
+  }
+
+  async getDevResetToken(rawEmail?: string, env: NodeJS.ProcessEnv = process.env) {
+    if (isProduction(env)) {
+      throw new NotFoundException('Not found');
+    }
+    const email = String(rawEmail ?? '').trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      throw new BadRequestException('email is required');
+    }
+    const row: any = await this.riders.db
+      .collection('dev_email_outbox')
+      .findOne({ email, purpose: 'rider_password_reset' });
+    if (!row?.token) {
+      throw new NotFoundException('No dev reset token found for this email');
+    }
+    const expiresAt = row.expiresAt instanceof Date ? row.expiresAt : new Date(row.expiresAt);
+    if (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()) {
+      throw new NotFoundException('Dev reset token expired');
+    }
+    return { email, token: String(row.token), expiresAt: expiresAt.toISOString() };
+  }
+
+  async resetPassword(dto: RiderResetPasswordDto): Promise<{ success: boolean }> {
+    const cleanToken = String(dto.token ?? '').trim();
+    const newPassword = String(dto.newPassword ?? '');
+    if (newPassword.trim().length < 8) {
+      throw new BadRequestException('New password must be at least 8 characters');
+    }
+    const tokenHash = createHash('sha256').update(cleanToken).digest('hex');
+    const riderRow: any = await this.riders.findOne({
+      passwordResetTokenHash: tokenHash,
+      passwordResetExpiresAt: { $gt: new Date() },
+    });
+    if (!riderRow) {
+      throw new UnauthorizedException('Invalid or expired reset token');
+    }
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    await this.riders.updateOne(
+      { _id: riderRow._id },
+      {
+        $set: { passwordHash },
+        $unset: { passwordResetTokenHash: 1, passwordResetExpiresAt: 1 },
+      },
+    );
+    return { success: true };
   }
 }

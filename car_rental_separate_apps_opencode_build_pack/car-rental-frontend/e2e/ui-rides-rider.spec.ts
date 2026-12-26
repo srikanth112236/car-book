@@ -101,7 +101,7 @@ function summaryBase(overrides: Record<string, any> = {}) {
     },
     commissionSlabs: [
       { slab: 1, fromRide: 1, toRide: 10, rateBps: 1500, ratePercent: 15, label: 'slab_1_1-10', current: false },
-      { slab: 2, fromRide: 11, toRide: 20, rateBps: 1200, ratePercent: 12, label: 'slab_2_11-20', current: true },
+      { slab: 2, fromRide: 11, toRide: 15, rateBps: 1200, ratePercent: 12, label: 'slab_2_11-15', current: true },
       { slab: 3, fromRide: 21, toRide: null, rateBps: 1000, ratePercent: 10, label: 'slab_3_21-plus', current: false },
     ],
     onlinePolicy: {
@@ -565,8 +565,8 @@ async function mockRiderRidesApi(
           qrId: `qr_e2e_${suffix}`,
           rideId: RIDE_ID,
           provider: 'rides-dev-upi-qr',
-          upiUri: 'upi://pay?pa=wheelhouse@upi&pn=WheelHouse&am=145.00&cu=INR&tr=rd_e2e_1',
-          qrPayload: 'upi://pay?pa=wheelhouse@upi&pn=WheelHouse&am=145.00&cu=INR&tr=rd_e2e_1',
+          upiUri: 'upi://pay?pa=wheelhouse@upi&pn=Kwiqdo&am=145.00&cu=INR&tr=rd_e2e_1',
+          qrPayload: 'upi://pay?pa=wheelhouse@upi&pn=Kwiqdo&am=145.00&cu=INR&tr=rd_e2e_1',
           amountPaise: TOTAL_PAISE,
           currency: 'INR',
           expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),

@@ -1,4 +1,8 @@
 import type { RideVehicleClass } from './ride-domain';
+import {
+  kwiqdoCommissionSlabForRideNumber,
+  resolveKwiqdoVehicleCategory,
+} from '../pricing/ride-kwiqdo.rules';
 
 /**
  * Local Rides money rules - Phase 0 lock (pure functions, no I/O).
@@ -12,8 +16,8 @@ import type { RideVehicleClass } from './ride-domain';
  *    pickup compensation + extra-stop fare. Excluded: customer platform fee,
  *    GST/taxes, tolls/parking pass-through, pass discounts.
  * 3. Commission slabs are marginal per completed ride per driver per IST
- *    calendar day: rides 1-10 = 15%, 11-20 = 12%, 21+ = 10% (rate locked at
- *    completion, never recalculated).
+ *    calendar day (Rewards v3): rides 1-10 = 15%, 11-15 = 12%, 16+ = 10%
+ *    (rate locked at completion, never recalculated).
  * 4. Customer platform fee is additive (Rs 3 = 300 paise), never deducted from
  *    the driver's fare entitlement. Driver net = commission base - commission.
  *    Cash rides put the fee in the rider's hands, so rider dues =
@@ -63,20 +67,45 @@ export function istDayKey(date: Date): string {
 export interface RideCommissionSlab {
   slab: number;
   fromRide: number;
-  /** Inclusive upper bound; null means open-ended (21+). */
+  /** Inclusive upper bound; null means open-ended (16+). */
   toRide: number | null;
   rateBps: number;
 }
 
 export const RIDE_COMMISSION_SLABS: readonly RideCommissionSlab[] = [
   { slab: 1, fromRide: 1, toRide: 10, rateBps: 1500 }, // 15%
-  { slab: 2, fromRide: 11, toRide: 20, rateBps: 1200 }, // 12%
-  { slab: 3, fromRide: 21, toRide: null, rateBps: 1000 }, // 10%
+  { slab: 2, fromRide: 11, toRide: 15, rateBps: 1200 }, // 12%
+  { slab: 3, fromRide: 16, toRide: null, rateBps: 1000 }, // 10%
 ] as const;
 
-export function commissionSlabForRideNumber(rideNumberToday: number): RideCommissionSlab {
+/**
+ * Resolve the daily marginal commission slab for a ride position.
+ *
+ * Tuned Kwiqdo rules: when a recognized vehicle class/category is supplied the
+ * vehicle-specific schedule applies (Bike 1-10/11-16/17+, Auto 1-7/8-11/12+,
+ * Cab 1-4/5-8/9+). Legacy callers without a vehicle class keep the flat v3
+ * schedule (1-10/11-15/16+) for backward compatibility.
+ */
+export function commissionSlabForRideNumber(
+  rideNumberToday: number,
+  vehicleClass?: unknown,
+): RideCommissionSlab {
   if (!Number.isSafeInteger(rideNumberToday) || rideNumberToday < 1) {
     throw new RangeError('rideNumberToday must be an integer >= 1');
+  }
+  if (
+    vehicleClass !== undefined &&
+    vehicleClass !== null &&
+    String(vehicleClass).trim() !== '' &&
+    resolveKwiqdoVehicleCategory(vehicleClass)
+  ) {
+    const slab = kwiqdoCommissionSlabForRideNumber(vehicleClass, rideNumberToday);
+    return {
+      slab: slab.slab,
+      fromRide: slab.fromRide,
+      toRide: slab.toRide,
+      rateBps: slab.rateBps,
+    };
   }
   const slab = RIDE_COMMISSION_SLABS.find(
     (entry) => rideNumberToday >= entry.fromRide && (entry.toRide === null || rideNumberToday <= entry.toRide),
@@ -85,8 +114,11 @@ export function commissionSlabForRideNumber(rideNumberToday: number): RideCommis
   return slab;
 }
 
-export function commissionRateBpsForRideNumber(rideNumberToday: number): number {
-  return commissionSlabForRideNumber(rideNumberToday).rateBps;
+export function commissionRateBpsForRideNumber(
+  rideNumberToday: number,
+  vehicleClass?: unknown,
+): number {
+  return commissionSlabForRideNumber(rideNumberToday, vehicleClass).rateBps;
 }
 
 /** Half-up integer rounding of base * rateBps / 10000 (positive inputs). */
@@ -145,8 +177,10 @@ export interface RideCommissionResult {
 export function computeRideCommission(input: {
   rideNumberToday: number;
   commissionBasePaise: number;
+  /** Optional vehicle class/category enabling tuned vehicle-specific slabs. */
+  vehicleClass?: unknown;
 }): RideCommissionResult {
-  const slab = commissionSlabForRideNumber(input.rideNumberToday);
+  const slab = commissionSlabForRideNumber(input.rideNumberToday, input.vehicleClass);
   const base = assertPaise(input.commissionBasePaise, 'commissionBasePaise');
   const commissionPaise = computeCommissionPaise(base, slab.rateBps);
   return {
@@ -215,9 +249,13 @@ export interface RideDuesCapPaise {
 
 /** Dues magnitude caps (positive paise) by vehicle class. Configurable per zone later. */
 export const RIDE_DUES_CAPS_PAISE: Record<RideVehicleClass, RideDuesCapPaise> = {
-  BIKE: { softPaise: 10_000, hardPaise: 15_000 }, // -Rs 100 / -Rs 150
+  SCOOTY: { softPaise: 10_000, hardPaise: 15_000 }, // -Rs 100 / -Rs 150
+  BIKE_LITE: { softPaise: 10_000, hardPaise: 15_000 },
+  BIKE: { softPaise: 10_000, hardPaise: 15_000 },
+  E_AUTO: { softPaise: 10_000, hardPaise: 15_000 },
   AUTO: { softPaise: 10_000, hardPaise: 15_000 },
-  CAB_MINI: { softPaise: 25_000, hardPaise: 35_000 }, // -Rs 250 / -Rs 350
+  CAB_ECONOMY: { softPaise: 25_000, hardPaise: 35_000 }, // -Rs 250 / -Rs 350
+  CAB_MINI: { softPaise: 25_000, hardPaise: 35_000 },
   CAB_PRIME: { softPaise: 25_000, hardPaise: 35_000 },
   CAB_SUV: { softPaise: 25_000, hardPaise: 35_000 },
 };
@@ -331,7 +369,7 @@ export function evaluateCashEligibility(input: {
   };
 }
 
-/** WheelHouse Pass (customer) locked defaults. */
+/** Kwiqdo Pass (customer) locked defaults. */
 export const RIDE_PASS_DEFAULTS = {
   pricePaise: 9_900, // Rs 99 / month
   feeWaivedRidesPerMonth: 40,

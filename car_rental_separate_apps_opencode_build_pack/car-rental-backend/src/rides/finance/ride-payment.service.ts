@@ -29,6 +29,10 @@ import type { RideCustomerPrincipal } from '../security/ride-customer-auth';
 import type { RideRiderPrincipal } from '../security/ride-rider-auth';
 import { Ride, type RideDocument } from '../rides/schemas/ride.schema';
 import {
+  MANDATORY_PLATFORM_ERROR_CODE,
+  isRideMandatoryPlatform,
+} from './mandatory-platform-pay.rules';
+import {
   findOneAndUpdateLean,
   findOneLean,
   normalizeNow,
@@ -37,6 +41,9 @@ import {
 } from '../rides/ride-store.utils';
 import { MobilityLedgerService } from './mobility-ledger.service';
 import { RideFinancialService } from './ride-financial.service';
+import { CustomerCashbackService } from '../../delivery/rewards/customer-cashback.service';
+import { CustomerDiscountService } from '../../delivery/rewards/customer-discount.service';
+import { isCustomerDiscountEnabled } from '../../delivery/rewards/rewards-feature-flags';
 import { isOnlineOnlyPolicy } from '../compliance/rider-compliance.rules';
 import { RidePaymentIntentService, type RidePaymentIntentPhase } from './ride-payment-intent.service';
 import { RideSettlementTransferService } from './ride-settlement-transfer.service';
@@ -75,6 +82,13 @@ import {
   buildRideReceipt,
   resolveRidePaymentModeAvailability,
 } from './ride-payment-ux.rules';
+import { planRideNsfRecovery } from './ride-nsf-settlement.rules';
+import { computeRideBookingSplit } from './ride-booking-split.rules';
+import { computeKwiqdoRideCommission } from '../pricing/ride-kwiqdo.rules';
+import { RideCompanyRevenueService } from './ride-company-revenue.service';
+import { RidePushDispatcherService } from '../notifications/ride-push-dispatcher.service';
+import { NotificationDispatchService } from '../../push/notification-dispatch.service';
+import { dispatchNotificationBestEffort } from '../../push/notification-dispatch.helper';
 
 const PREPAID_ELIGIBLE_RIDE_STATUSES = new Set([
   'searching_driver',
@@ -177,6 +191,8 @@ export interface RecordRidePaymentFailureResult {
   status: 'recorded' | 'ignored';
   reason?: string;
   ride?: any;
+  /** Graceful NSF recovery plan when the failure was insufficient funds. */
+  nsfRecovery?: Record<string, any>;
 }
 
 /** Verified gateway refund webhook (Phase 4.3): reconciles provider refund state. */
@@ -323,6 +339,7 @@ export function toRidePaymentStatusDto(
   const payment = ride?.payment && typeof ride.payment === 'object' ? ride.payment : {};
   const dto: Record<string, any> = {
     rideId: String(ride?.rideId ?? ''),
+    mandatoryPlatformPay: isRideMandatoryPlatform(ride),
     ...(mode ? { mode } : {}),
     status,
     amountDuePaise,
@@ -330,10 +347,82 @@ export function toRidePaymentStatusDto(
     ...(lockedFarePaise !== undefined ? { lockedFarePaise } : {}),
     personalQrWarning: RIDE_PERSONAL_QR_WARNING,
   };
+  const cashbackAppliedPaise = Math.max(
+    0,
+    Math.trunc(Number(ride?.cashbackAppliedPaise) || 0),
+  );
+  if (cashbackAppliedPaise > 0) dto.cashbackAppliedPaise = cashbackAppliedPaise;
+  const discountAppliedPaise = Math.max(
+    0,
+    Math.trunc(Number(ride?.discountAppliedPaise) || 0),
+  );
+  if (discountAppliedPaise > 0) dto.discountAppliedPaise = discountAppliedPaise;
+  if (ride?.discountRuleLabel) dto.discountRuleLabel = String(ride.discountRuleLabel);
+  if (ride?.discountMonthlyCapPaise !== undefined) {
+    dto.discountMonthlyCapPaise = Math.max(0, Math.trunc(Number(ride.discountMonthlyCapPaise) || 0));
+  }
+  if (ride?.discountMonthlyUsedPaise !== undefined) {
+    dto.discountMonthlyUsedPaise = Math.max(0, Math.trunc(Number(ride.discountMonthlyUsedPaise) || 0));
+  }
+  if (ride?.discountMonthlyRemainingPaise !== undefined) {
+    dto.discountMonthlyRemainingPaise = Math.max(
+      0,
+      Math.trunc(Number(ride.discountMonthlyRemainingPaise) || 0),
+    );
+  }
+  const savingsLines = Array.isArray(ride?.savingsLines)
+    ? ride.savingsLines
+        .filter((line: any) => line && typeof line === 'object')
+        .map((line: any) => ({ ...line }))
+    : [];
+  if (savingsLines.length > 0) dto.savingsLines = savingsLines;
   const paymentReference = payment.paymentReference ?? ride?.paymentReference ?? financial?.paymentReference;
   if (paymentReference !== undefined && paymentReference !== null && String(paymentReference).trim()) {
     dto.paymentReference = String(paymentReference);
   }
+  const fareSnapshot =
+    ride?.fareSnapshot && typeof ride.fareSnapshot === 'object'
+      ? ride.fareSnapshot
+      : ride?.fare && typeof ride.fare === 'object'
+        ? ride.fare
+        : {};
+  const appliedDiscountTotal = cashbackAppliedPaise + discountAppliedPaise;
+  const fareBeforeDiscountPaise =
+    lockedFarePaise !== undefined
+      ? lockedFarePaise
+      : Number.isSafeInteger(amountDuePaise)
+        ? amountDuePaise + appliedDiscountTotal
+        : undefined;
+  if (fareBeforeDiscountPaise !== undefined) {
+    dto.fareBeforeDiscountPaise = fareBeforeDiscountPaise;
+  }
+  dto.totalPayablePaise = Number.isSafeInteger(amountDuePaise)
+    ? amountDuePaise
+    : Math.max(0, Number(fareBeforeDiscountPaise ?? 0) - appliedDiscountTotal);
+  const taxRaw = Number(fareSnapshot.taxPaise ?? financial?.taxPaise);
+  if (Number.isSafeInteger(taxRaw) && taxRaw >= 0) dto.taxPaise = taxRaw;
+  const platformFeeRaw = Number(
+    fareSnapshot.platformFeeChargePaise ??
+      fareSnapshot.platformFeePaise ??
+      financial?.platformFeeChargePaise,
+  );
+  if (Number.isSafeInteger(platformFeeRaw) && platformFeeRaw >= 0) {
+    dto.platformFeePaise = platformFeeRaw;
+  }
+  // Transparent tuned fare breakdown persisted on the ride (quote -> ride doc),
+  // with legacy fareSnapshot fallback so older rides still expose slab details.
+  const storedBreakdown =
+    ride?.fareBreakdown && typeof ride.fareBreakdown === 'object'
+      ? { ...ride.fareBreakdown }
+      : fareSnapshot &&
+          typeof fareSnapshot === 'object' &&
+          (fareSnapshot.baseFarePaise !== undefined ||
+            fareSnapshot.distanceFarePaise !== undefined ||
+            fareSnapshot.platformFeeChargePaise !== undefined ||
+            fareSnapshot.totalChargePaise !== undefined)
+        ? { ...fareSnapshot }
+        : null;
+  if (storedBreakdown) dto.fareBreakdown = storedBreakdown;
   if (payment.qr && typeof payment.qr === 'object') {
     const qr = { ...payment.qr };
     if (status === 'paid' && qr.status !== 'paid') {
@@ -350,6 +439,184 @@ export function toRidePaymentStatusDto(
   if (paidAt) dto.paidAt = paidAt;
   const payoutSpeedRaw = String(payment.payoutSpeed ?? '').trim().toLowerCase();
   if (isRidePayoutSpeed(payoutSpeedRaw)) dto.payoutSpeed = payoutSpeedRaw;
+  // Booking split transparency (additive; legacy rides without
+  // `bookingPaymentMode` keep the original DTO shape).
+  const rawBookingPaymentMode = String(
+    financial?.bookingPaymentMode ??
+      ride?.bookingPaymentMode ??
+      payment.bookingPaymentMode ??
+      ride?.fareBreakdown?.split?.bookingPaymentMode ??
+      ride?.splitSnapshot?.bookingPaymentMode ??
+      '',
+  )
+    .trim()
+    .toLowerCase();
+  if (rawBookingPaymentMode === 'split_70_30' || rawBookingPaymentMode === 'online_100') {
+    let split: Record<string, any> | null = null;
+    if (
+      financial &&
+      financial.companyCollectPaise !== undefined &&
+      financial.companyCollectPaise !== null &&
+      Number.isFinite(Number(financial.companyCollectPaise))
+    ) {
+      const totalFarePaise = Math.max(0, Math.trunc(Number(financial.totalChargePaise) || 0));
+      const commissionPaise = Math.max(0, Math.trunc(Number(financial.commissionPaise) || 0));
+      const platformFeePaise = Math.max(
+        0,
+        Math.trunc(Number(financial.platformFeeChargePaise) || 0),
+      );
+      const companyCollectPaise = Math.max(
+        0,
+        Math.trunc(Number(financial.companyCollectPaise) || 0),
+      );
+      const taxPaise = Math.max(0, Math.trunc(Number(financial.taxPaise) || 0));
+      const pilotDirectPaise = Math.max(
+        0,
+        Math.trunc(
+          Number(financial.pilotDirectPaise ?? Math.max(0, totalFarePaise - companyCollectPaise)) ||
+            0,
+        ),
+      );
+      const pilotWalletCreditPaise = Math.max(
+        0,
+        Math.trunc(
+          Number(
+            financial.pilotWalletCreditPaise ??
+              Math.max(
+                0,
+                rawBookingPaymentMode === 'online_100'
+                  ? totalFarePaise - commissionPaise - platformFeePaise - taxPaise
+                  : companyCollectPaise - commissionPaise - platformFeePaise - taxPaise,
+              ),
+          ) || 0,
+        ),
+      );
+      const companyRetainedPaise = Math.max(
+        0,
+        Math.trunc(
+          Number(
+            financial.companyRetainedPaise ??
+              Math.max(0, companyCollectPaise - pilotWalletCreditPaise),
+          ) || 0,
+        ),
+      );
+      split = {
+        currency: 'INR',
+        bookingPaymentMode: rawBookingPaymentMode,
+        totalFarePaise,
+        commissionPaise,
+        platformFeePaise,
+        taxPaise,
+        companyCollectPaise,
+        pilotDirectPaise,
+        pilotWalletCreditPaise,
+        companyRetainedPaise,
+        companyShareBps: 3000,
+        companyShareStatus: String(
+          status === 'paid'
+            ? 'confirmed'
+            : (financial.companyShareStatus ?? 'pending'),
+        ),
+      };
+    } else {
+      const storedSplit =
+        ride?.fareBreakdown?.split && typeof ride.fareBreakdown.split === 'object'
+          ? ride.fareBreakdown.split
+          : ride?.splitSnapshot && typeof ride.splitSnapshot === 'object'
+            ? ride.splitSnapshot
+            : null;
+      if (storedSplit && String(storedSplit.bookingPaymentMode ?? '') === rawBookingPaymentMode) {
+        split = {
+          currency: 'INR',
+          ...storedSplit,
+          companyShareStatus: String(
+            status === 'paid' ? 'confirmed' : (storedSplit.companyShareStatus ?? 'pending'),
+          ),
+        };
+      } else {
+        try {
+          const totalFarePaise = Math.max(
+            0,
+            Math.trunc(
+              Number(
+                dto.fareBeforeDiscountPaise ??
+                  dto.amountDuePaise ??
+                  ride?.amountDuePaise ??
+                  0,
+              ) || 0,
+            ),
+          );
+          const fareSnap =
+            ride?.fareSnapshot && typeof ride.fareSnapshot === 'object'
+              ? ride.fareSnapshot
+              : {};
+          const platformFeeEstimate = Math.max(0, Math.trunc(Number(dto.platformFeePaise) || 0));
+          const taxEstimate = Math.max(0, Math.trunc(Number(fareSnap.taxPaise) || 0));
+          // Pending rides have no locked financial row yet: estimate commission
+          // at the first daily slab of the vehicle category so the exposed
+          // wallet credit matches the quote-time split estimate.
+          let commissionEstimate = 0;
+          try {
+            const snapshot = fareSnap;
+            const subtotalRaw = Number(
+              snapshot.fareSubtotalPaise ?? snapshot.commissionBasePaise,
+            );
+            const passThroughEstimate = Math.max(
+              0,
+              Math.trunc(Number(snapshot.passThroughPaise) || 0),
+            );
+            const commissionBase =
+              Number.isFinite(subtotalRaw) && subtotalRaw > 0
+                ? Math.trunc(subtotalRaw)
+                : Math.max(
+                    0,
+                    totalFarePaise - platformFeeEstimate - taxEstimate - passThroughEstimate,
+                  );
+            commissionEstimate = computeKwiqdoRideCommission({
+              vehicleClass: ride?.vehicleClass ?? ride?.assignment?.vehicleClass,
+              rideNumberToday: 1,
+              commissionBasePaise: commissionBase,
+            }).commissionPaise;
+          } catch {
+            commissionEstimate = 0;
+          }
+          const computed = computeRideBookingSplit({
+            bookingPaymentMode: rawBookingPaymentMode,
+            totalFarePaise,
+            commissionPaise: commissionEstimate,
+            platformFeePaise: platformFeeEstimate,
+            taxPaise: taxEstimate,
+          });
+          split = {
+            ...computed,
+            companyShareStatus: status === 'paid' ? 'confirmed' : 'pending',
+          };
+        } catch {
+          split = null;
+        }
+      }
+    }
+    if (split) {
+      dto.bookingPaymentMode = rawBookingPaymentMode;
+      dto.split = split;
+      dto.companyCollectPaise = Math.max(0, Math.trunc(Number(split.companyCollectPaise) || 0));
+      dto.pilotDirectPaise = Math.max(0, Math.trunc(Number(split.pilotDirectPaise) || 0));
+      dto.pilotWalletCreditPaise = Math.max(
+        0,
+        Math.trunc(Number(split.pilotWalletCreditPaise) || 0),
+      );
+      dto.companyRetainedPaise = Math.max(
+        0,
+        Math.trunc(
+          Number(
+            split.companyRetainedPaise ??
+              dto.companyCollectPaise - dto.pilotWalletCreditPaise,
+          ) || 0,
+        ),
+      );
+      dto.companyShareStatus = String(split.companyShareStatus ?? 'pending');
+    }
+  }
   const stage = String(payment.phase ?? payment.paymentStage ?? '').trim();
   if (stage === 'prepaid' || stage === 'end_of_ride') dto.paymentStage = stage;
   else if (payment.prepaid === true) dto.paymentStage = 'prepaid';
@@ -365,6 +632,12 @@ export function toRidePaymentStatusDto(
   dto.paymentModeAvailability = resolveRidePaymentModeAvailability({ ride, env });
   const failureGuidance = buildRidePaymentFailureGuidance({ ride, env });
   if (failureGuidance) dto.failureGuidance = failureGuidance;
+  if (status !== 'paid' && payment.nsfRecovery && typeof payment.nsfRecovery === 'object') {
+    dto.nsfRecovery = { ...payment.nsfRecovery };
+  }
+  if (payment.nsfCarryOver && typeof payment.nsfCarryOver === 'object') {
+    dto.nsfCarryOver = { ...payment.nsfCarryOver };
+  }
   return dto;
 }
 
@@ -428,6 +701,11 @@ export class RidePaymentService {
     @Optional() providerService?: RidesPaymentProviderService,
     @Optional() qrProviderService?: RidesUpiQrProviderService,
     @Optional() settlementService?: RideSettlementTransferService,
+    @Optional() private readonly cashback?: CustomerCashbackService,
+    @Optional() private readonly discount?: CustomerDiscountService,
+    @Optional() private readonly companyRevenue?: RideCompanyRevenueService,
+    @Optional() private readonly ridePush?: RidePushDispatcherService,
+    @Optional() private readonly notifications?: NotificationDispatchService,
   ) {
     this.settlement = settlementService;
     this.gateway = providerService ?? new RidesPaymentProviderService();
@@ -435,6 +713,98 @@ export class RidePaymentService {
     this.intents =
       paymentIntentService ??
       (intentModel ? new RidePaymentIntentService(intentModel, this.gateway) : undefined);
+  }
+
+  private appliedDiscountPaise(ride: any): number {
+    const cashback = Number(ride?.cashbackAppliedPaise);
+    const discount = Number(ride?.discountAppliedPaise);
+    const value = Math.max(0, Number.isSafeInteger(cashback) ? cashback : 0) +
+      Math.max(0, Number.isSafeInteger(discount) ? discount : 0);
+    if (value <= 0) return 0;
+    const gross = Math.max(0, Math.trunc(Number(ride?.fareSnapshot?.totalChargePaise) || 0));
+    return gross > 0 ? Math.min(value, gross) : value;
+  }
+
+  /**
+   * Amount collected online for the ride: for `split_70_30` bookings only the
+   * company share (30% / commission + fee floor) is collected online and the
+   * pilot collects the direct share at drop-off; legacy and `online_100`
+   * bookings collect the full locked customer charge online.
+   */
+  private resolveOnlineChargeBasePaise(ride: any, financial: any): number {
+    const total = Math.max(0, Math.trunc(Number(financial?.totalChargePaise) || 0));
+    const mode = String(
+      financial?.bookingPaymentMode ??
+        ride?.bookingPaymentMode ??
+        ride?.payment?.bookingPaymentMode ??
+        '',
+    )
+      .trim()
+      .toLowerCase();
+    if (mode === 'split_70_30') {
+      const companyCollect = Math.trunc(Number(financial?.companyCollectPaise));
+      if (Number.isSafeInteger(companyCollect) && companyCollect >= 0) {
+        return Math.min(total, companyCollect);
+      }
+    }
+    return total;
+  }
+
+  private resolveExpectedOnlineChargePaise(ride: any, financial: any): number {
+    return Math.max(
+      0,
+      this.resolveOnlineChargeBasePaise(ride, financial) - this.appliedDiscountPaise(ride),
+    );
+  }
+
+  /**
+   * Split-aware online amount for a prepaid order created before a pilot is
+   * assigned (no financial preview/rider yet). Uses the locked fare snapshot
+   * and the first daily commission slab for the booking split estimate so a
+   * split_70_30 prepaid order collects only the company share.
+   */
+  private resolvePrepaidOnlineChargePaise(ride: any, totalChargePaise: number): number {
+    const total = Math.max(0, Math.trunc(Number(totalChargePaise) || 0));
+    const discount = this.appliedDiscountPaise(ride);
+    const mode = String(ride?.bookingPaymentMode ?? '').trim().toLowerCase();
+    if (mode !== 'split_70_30') {
+      return Math.max(0, total - discount);
+    }
+    try {
+      const snapshot =
+        ride?.fareSnapshot && typeof ride.fareSnapshot === 'object' ? ride.fareSnapshot : {};
+      const fee = Math.max(
+        0,
+        Math.trunc(
+          Number(
+            snapshot.platformFeeChargePaise ??
+              (ride?.platformFeeWaived === true ? 0 : snapshot.platformFeePaise),
+          ) || 0,
+        ),
+      );
+      const tax = Math.max(0, Math.trunc(Number(snapshot.taxPaise) || 0));
+      const passThrough = Math.max(0, Math.trunc(Number(snapshot.passThroughPaise) || 0));
+      const subtotalRaw = Number(snapshot.fareSubtotalPaise ?? snapshot.commissionBasePaise);
+      const commissionBase =
+        Number.isFinite(subtotalRaw) && subtotalRaw > 0
+          ? Math.trunc(subtotalRaw)
+          : Math.max(0, total - fee - tax - passThrough);
+      const commissionPaise = computeKwiqdoRideCommission({
+        vehicleClass: ride?.vehicleClass ?? ride?.assignment?.vehicleClass,
+        rideNumberToday: 1,
+        commissionBasePaise: commissionBase,
+      }).commissionPaise;
+      const split = computeRideBookingSplit({
+        bookingPaymentMode: 'split_70_30',
+        totalFarePaise: total,
+        commissionPaise,
+        platformFeePaise: fee,
+        taxPaise: tax,
+      });
+      return Math.max(0, split.companyCollectPaise - discount);
+    } catch {
+      return Math.max(0, total - discount);
+    }
   }
 
   private async writeAudit(entry: any): Promise<void> {
@@ -557,12 +927,21 @@ export class RidePaymentService {
     options: { now: Date; actorId: string; session?: any },
   ): Promise<any | null> {
     if (!financial) return null;
-    return this.ledger.postRideCompletionEntries(financial, {
+    const result = await this.ledger.postRideCompletionEntries(financial, {
       actorId: options.actorId,
       occurredAt: financial.completedAt ?? options.now,
       now: options.now,
       ...(options.session ? { session: options.session } : {}),
     });
+    // Explicit company-revenue ledger row (idempotent per ride; company keeps
+    // commission + platform fee + tax out of the online company share).
+    if (this.companyRevenue) {
+      await this.companyRevenue.recordRideRevenue(financial, {
+        now: options.now,
+        actorId: options.actorId,
+      });
+    }
+    return result;
   }
 
   private assertNoClientSuppliedAmount(dto: any): void {
@@ -667,7 +1046,7 @@ export class RidePaymentService {
     );
     if (phase === 'prepaid' && !hasRider) {
       const locked = resolveRideLockedFareChargePaise(ride);
-      amountPaise = locked.amountPaise;
+      amountPaise = this.resolvePrepaidOnlineChargePaise(ride, locked.amountPaise);
       lockedAmountSource = locked.source;
     } else {
       const preview = await this.financials.previewFinancialForRide(ride, {
@@ -676,7 +1055,7 @@ export class RidePaymentService {
         paymentMode: mode,
         paymentStatus: 'pending',
       });
-      amountPaise = Number(preview?.totalChargePaise);
+      amountPaise = this.resolveExpectedOnlineChargePaise(ride, preview);
     }
     if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
       throw new BadRequestException('Locked ride charge must be a positive integer paise amount');
@@ -938,10 +1317,15 @@ export class RidePaymentService {
   }
 
   private async completeWithPayment(input: CompleteWithPaymentInput): Promise<CompleteWithPaymentResult> {
+    // A successful capture (or fallback mode switch) clears any prior NSF
+    // settlement hold so the pilot transfer can release normally.
+    const cleanPayment: Record<string, any> = { ...(input.payment ?? {}) };
+    delete cleanPayment.nsfRecovery;
+    delete cleanPayment.nsfHold;
     const patch = {
       paymentMode: input.mode,
       paymentStatus: 'paid',
-      payment: input.payment,
+      payment: cleanPayment,
       amountDuePaise: input.amountDuePaise,
       amountPaidPaise: input.amountPaidPaise,
       paidAt: input.paidAt,
@@ -1049,6 +1433,38 @@ export class RidePaymentService {
         duesPaise: Math.max(0, Math.trunc(Number(priorDuesPaise ?? 0) || 0)),
       });
     }
+    if (this.cashback || this.discount) {
+      try {
+        const completedRide = result?.ride ?? {};
+        const customerId = String(completedRide.customerId ?? '').trim();
+        if (customerId) {
+          const completedAt =
+            result?.financial?.completedAt ??
+            completedRide.completedAt ??
+            input.completedAt ??
+            input.paidAt;
+          if (isCustomerDiscountEnabled() && this.discount) {
+            await this.discount.handleRideCompleted({
+              companyId: input.companyId,
+              customerId,
+              rideId: input.rideId,
+              completedAt,
+              now: input.now,
+            });
+          } else if (this.cashback) {
+            await this.cashback.handleRideCompleted({
+              companyId: input.companyId,
+              customerId,
+              rideId: input.rideId,
+              completedAt,
+              now: input.now,
+            });
+          }
+        }
+      } catch {
+        /* cashback/discount redemption never blocks ride completion */
+      }
+    }
     return result;
   }
 
@@ -1147,7 +1563,12 @@ export class RidePaymentService {
         paymentMode: args.mode,
         paymentStatus: 'paid',
       });
-      if (Number(preview.totalChargePaise) !== Number(args.expectedPaise)) return;
+      if (
+        this.resolveExpectedOnlineChargePaise(args.ride, preview) !==
+        Number(args.expectedPaise)
+      ) {
+        return;
+      }
       const paymentReference = String(
         args.paymentReference ?? args.paymentId ?? preview.paymentReference ?? '',
       ).trim();
@@ -1280,6 +1701,15 @@ export class RidePaymentService {
       const ride = await this.loadRideForRider(companyId, rideId, riderId);
       const status = String(ride.status ?? '');
 
+      if (mode === 'cash' && isRideMandatoryPlatform(ride)) {
+        throw new BadRequestException({
+          code: MANDATORY_PLATFORM_ERROR_CODE,
+          message: 'Cash is disabled on this trip. Complete payment via Platform Online / UPI QR.',
+          rideId,
+          mode,
+        });
+      }
+
       if (status === 'completed') {
         const existingMode = resolvePaymentMode(ride);
         if (existingMode && existingMode !== mode) {
@@ -1390,7 +1820,10 @@ export class RidePaymentService {
         });
 
         const confirmed = (dto as any)?.confirmedCashReceived !== false;
-        const totalChargePaise = preview.totalChargePaise;
+        const totalChargePaise = Math.max(
+          0,
+          preview.totalChargePaise - this.appliedDiscountPaise(ride),
+        );
         if (!confirmed) {
           const payment = {
             mode: 'cash',
@@ -1621,6 +2054,14 @@ export class RidePaymentService {
       const ride = await this.loadRideForRider(companyId, rideId, riderId);
       const status = String(ride.status ?? '');
 
+      if (isRideMandatoryPlatform(ride)) {
+        throw new BadRequestException({
+          code: MANDATORY_PLATFORM_ERROR_CODE,
+          message: 'Cash confirmation is disabled on this mandatory platform-payment ride.',
+          rideId,
+        });
+      }
+
       if (status === 'completed') {
         const existingMode = resolvePaymentMode(ride);
         if (existingMode === 'cash') {
@@ -1667,7 +2108,10 @@ export class RidePaymentService {
         env,
       });
 
-      const totalChargePaise = preview.totalChargePaise;
+      const totalChargePaise = Math.max(
+        0,
+        preview.totalChargePaise - this.appliedDiscountPaise(ride),
+      );
       const existingPayment: Record<string, any> =
         ride.payment && typeof ride.payment === 'object' ? ride.payment : {};
       const payment: Record<string, any> = {
@@ -1745,6 +2189,118 @@ export class RidePaymentService {
       rideId,
       mode: 'cash',
     });
+  }
+
+  /**
+   * Captain logs an NSF carry-over at drop-off: records that the customer's
+   * pending online payment could not be completed (insufficient funds) and
+   * will be carried over. No money is captured and the ride stays
+   * `payment_pending` until cash/UPI is confirmed or the link is retried.
+   */
+  async logNsfCarryOver(
+    rider: RideRiderPrincipal,
+    rideIdInput: string,
+    dto: { note?: string } | Record<string, any> = {},
+    options: RidePaymentOptions = {},
+  ): Promise<Record<string, any>> {
+    const { companyId, riderId } = this.riderIdentity(rider);
+    const rideId = clean(rideIdInput, 'rideId');
+    const now = normalizeNow(options.now);
+    const env = options.env ?? process.env;
+    const note = String((dto as any)?.note ?? '').trim().slice(0, 300);
+    const ride = await this.loadRideForRider(companyId, rideId, riderId);
+    if (resolvePaymentStatus(ride) === 'paid' || String(ride.status ?? '') === 'completed') {
+      throw new ConflictException({
+        code: 'RIDE_PAYMENT_ALREADY_PAID',
+        message: 'Ride payment is already captured',
+        rideId,
+        mode: resolvePaymentMode(ride) ?? null,
+      });
+    }
+    const status = String(ride.status ?? '');
+    if (status !== 'payment_pending' && status !== 'arrived_drop') {
+      throw new ConflictException({
+        code: 'RIDE_INVALID_TRANSITION',
+        reasonCode: 'NSF_CARRY_OVER_NOT_ALLOWED',
+        message: `Ride status '${status}' cannot log an NSF carry-over; expected 'arrived_drop' or 'payment_pending'`,
+        rideId,
+        status,
+      });
+    }
+    let pendingOnlinePaise = 0;
+    try {
+      const onlineMode = isOnlinePaymentMode(ride?.payment?.mode)
+        ? ride.payment.mode
+        : isOnlinePaymentMode(ride?.paymentMode)
+          ? ride.paymentMode
+          : 'online';
+      const preview = await this.financials.previewFinancialForRide(ride, {
+        completedAt: now,
+        now,
+        paymentMode: onlineMode,
+        paymentStatus: 'pending',
+      });
+      pendingOnlinePaise = this.resolveExpectedOnlineChargePaise(ride, preview);
+    } catch {
+      pendingOnlinePaise = Math.max(0, Math.trunc(Number(ride?.amountDuePaise) || 0));
+    }
+    const existingPayment: Record<string, any> =
+      ride.payment && typeof ride.payment === 'object' ? ride.payment : {};
+    const carryOver: Record<string, any> = {
+      logged: true,
+      status: 'carried_over',
+      pendingOnlinePaise,
+      ...(note ? { note } : {}),
+      loggedAt: now.toISOString(),
+      loggedBy: riderId,
+    };
+    const payment: Record<string, any> = {
+      ...existingPayment,
+      nsfCarryOver: carryOver,
+      ...(existingPayment.nsfRecovery && typeof existingPayment.nsfRecovery === 'object'
+        ? {
+            nsfRecovery: {
+              ...existingPayment.nsfRecovery,
+              carryOverLogged: true,
+              carryOverLoggedAt: now.toISOString(),
+              ...(note ? { carryOverNote: note } : {}),
+            },
+          }
+        : {}),
+    };
+    const version = Number.isFinite(Number(ride.version)) ? Number(ride.version) : 0;
+    const updated = await findOneAndUpdateLean(
+      this.rides,
+      { companyId, rideId, status, version },
+      { $set: { payment, version: version + 1 } },
+      { new: true },
+    );
+    if (!updated) {
+      throw new ConflictException({
+        code: 'RIDE_INVALID_TRANSITION',
+        reasonCode: 'RIDE_CHANGED',
+        message: 'Ride changed while logging the NSF carry-over; retry',
+        rideId,
+      });
+    }
+    await this.writeAudit({
+      companyId,
+      actorId: riderId,
+      action: 'rides.payment.nsf_carry_over_logged',
+      entity: 'rides.payment',
+      entityId: rideId,
+      after: { rideId, riderId, pendingOnlinePaise, note: note || null },
+    });
+    let financial: any = null;
+    try {
+      financial = await this.financials.findFinancialByRideId(companyId, rideId);
+    } catch {
+      financial = null;
+    }
+    return {
+      ...toRidePaymentStatusDto(updated, financial, { now, env }),
+      nsfCarryOver: carryOver,
+    };
   }
 
   /**
@@ -1957,7 +2513,7 @@ export class RidePaymentService {
           paymentMode: 'company_qr',
           paymentStatus: 'pending',
         });
-        totalChargePaise = Number(preview?.totalChargePaise);
+        totalChargePaise = this.resolveExpectedOnlineChargePaise(ride, preview);
       }
       if (!Number.isSafeInteger(totalChargePaise) || totalChargePaise <= 0) {
         throw new BadRequestException('Locked ride charge must be a positive integer paise amount');
@@ -2291,6 +2847,219 @@ export class RidePaymentService {
     return this.createPaymentOrder(customer, rideIdInput, { ...(dto || {}), prepaid: true }, options);
   }
 
+  /**
+   * P2.1 split-fare context: verifies the ride belongs to the customer and is
+   * awaiting payment, then derives the locked net payable (fare minus instant
+   * discount) server-side.
+   */
+  async getSplitRideContext(input: {
+    companyId: string;
+    rideId: string;
+    customerId?: string;
+    now?: Date;
+    env?: NodeJS.ProcessEnv;
+  }): Promise<{
+    companyId: string;
+    rideId: string;
+    customerId: string;
+    status: string;
+    paymentStatus: string;
+    totalPayablePaise: number;
+  }> {
+    const companyId = clean(input?.companyId, 'companyId');
+    const rideId = clean(input?.rideId, 'rideId');
+    const now = normalizeNow(input?.now);
+    const env = input?.env ?? process.env;
+    const ride = await findOneLean(this.rides, { companyId, rideId });
+    if (!ride) {
+      throw new NotFoundException({ code: 'RIDE_NOT_FOUND', message: 'Ride not found', rideId });
+    }
+    const ownerId = String(ride.customerId ?? '').trim();
+    if (input?.customerId && ownerId !== String(input.customerId).trim()) {
+      throw new ForbiddenException({
+        code: 'RIDE_FORBIDDEN',
+        message: 'Only the customer who booked the ride can manage its split fare',
+        rideId,
+      });
+    }
+    if (!ownerId) {
+      throw new ForbiddenException({ code: 'RIDE_FORBIDDEN', message: 'Ride has no customer', rideId });
+    }
+    const status = String(ride.status ?? '');
+    if (status === 'completed' || resolvePaymentStatus(ride) === 'paid') {
+      throw new ConflictException({
+        code: 'RIDE_PAYMENT_ALREADY_PAID',
+        message: 'Ride payment is already captured',
+        rideId,
+      });
+    }
+    if (status !== 'payment_pending') {
+      throw new ConflictException({
+        code: 'RIDE_INVALID_TRANSITION',
+        reasonCode: 'SPLIT_REQUIRES_PAYMENT_PENDING',
+        message: `Ride status '${status}' cannot be split; split is available when payment is pending`,
+        rideId,
+        status,
+      });
+    }
+    const preview = await this.financials.previewFinancialForRide(ride, {
+      completedAt: now,
+      now,
+      paymentMode: 'online',
+      paymentStatus: 'pending',
+    });
+    const totalPayablePaise = Math.max(
+      0,
+      Math.trunc(Number(preview?.totalChargePaise) || 0) - this.appliedDiscountPaise(ride),
+    );
+    if (!Number.isSafeInteger(totalPayablePaise) || totalPayablePaise <= 0) {
+      throw new ConflictException({
+        code: 'RIDE_INVALID_TRANSITION',
+        reasonCode: 'SPLIT_AMOUNT_UNAVAILABLE',
+        message: 'Ride payable is not available for split fare',
+        rideId,
+      });
+    }
+    return {
+      companyId,
+      rideId,
+      customerId: ownerId,
+      status,
+      paymentStatus: resolvePaymentStatus(ride),
+      totalPayablePaise,
+    };
+  }
+
+  /**
+   * P2.1 split-fare finalization: when every share (inviter + invitees) has
+   * been captured via verified webhooks, the sum equals the locked ride
+   * payable. Completes the ride once with a synthetic split payment snapshot
+   * (per-share references retained), posting the normal immutable financial +
+   * ledger entries and unchanged captain settlement.
+   */
+  async finalizeSplitFarePayment(input: {
+    companyId: string;
+    rideId: string;
+    splitId: string;
+    totalPayablePaise: number;
+    shares: Array<{
+      key: string;
+      role: 'inviter' | 'invitee';
+      inviteId?: string;
+      amountPaise: number;
+      providerPaymentId?: string;
+      paymentId?: string;
+      paidAt?: string;
+    }>;
+    now?: Date;
+    env?: NodeJS.ProcessEnv;
+    actorId?: string;
+  }): Promise<{ status: 'processed' | 'replayed'; ride?: any; financial?: any; ledger?: any }> {
+    const companyId = clean(input?.companyId, 'companyId');
+    const rideId = clean(input?.rideId, 'rideId');
+    const splitId = clean(input?.splitId, 'splitId');
+    const now = normalizeNow(input?.now);
+    const env = input?.env ?? process.env;
+    const total = Number(input?.totalPayablePaise);
+    const shares = Array.isArray(input?.shares) ? input.shares : [];
+    const shareTotal = shares.reduce(
+      (sum, share) => sum + Math.max(0, Math.trunc(Number(share?.amountPaise) || 0)),
+      0,
+    );
+    if (!Number.isSafeInteger(total) || total <= 0 || shareTotal !== total) {
+      throw new UnprocessableEntityException({
+        code: 'RIDE_PAYMENT_AMOUNT_MISMATCH',
+        reasonCode: 'SPLIT_TOTAL_MISMATCH',
+        message: 'Split shares must sum exactly to the locked ride payable',
+        rideId,
+        totalPayablePaise: total,
+        sharesTotalPaise: shareTotal,
+      });
+    }
+    const ride = await findOneLean(this.rides, { companyId, rideId });
+    if (!ride) {
+      throw new NotFoundException({ code: 'RIDE_NOT_FOUND', message: 'Ride not found', rideId });
+    }
+    const storedPayment: Record<string, any> =
+      ride.payment && typeof ride.payment === 'object' ? ride.payment : {};
+    if (resolvePaymentStatus(ride) === 'paid') {
+      if (String(storedPayment.splitId ?? '') === splitId) {
+        return { status: 'replayed', ride };
+      }
+      throw new ConflictException({
+        code: 'RIDE_PAYMENT_ALREADY_PAID',
+        message: 'Ride payment was already captured outside the split plan',
+        rideId,
+      });
+    }
+    if (String(ride.status ?? '') !== 'payment_pending') {
+      throw new ConflictException({
+        code: 'RIDE_INVALID_TRANSITION',
+        reasonCode: 'SPLIT_REQUIRES_PAYMENT_PENDING',
+        message: `Ride status '${String(ride.status)}' cannot be finalized by split fare`,
+        rideId,
+      });
+    }
+    const payment: Record<string, any> = {
+      mode: 'online',
+      status: 'paid',
+      amountDuePaise: total,
+      amountPaidPaise: total,
+      selectedAt: storedPayment.selectedAt ?? now.toISOString(),
+      paidAt: now.toISOString(),
+      paymentId: `split_${splitId}`,
+      paymentReference: `split_${splitId}`,
+      provider: storedPayment.provider ?? 'split_fare',
+      splitId,
+      splitPayments: shares.map((share) => ({
+        key: String(share.key ?? ''),
+        role: share.role === 'inviter' ? 'inviter' : 'invitee',
+        ...(share.inviteId ? { inviteId: String(share.inviteId) } : {}),
+        amountPaise: Math.max(0, Math.trunc(Number(share.amountPaise) || 0)),
+        ...(share.paymentId ? { paymentId: String(share.paymentId) } : {}),
+        ...(share.providerPaymentId ? { providerPaymentId: String(share.providerPaymentId) } : {}),
+        ...(share.paidAt ? { paidAt: String(share.paidAt) } : {}),
+      })),
+      confirmedBySplit: true,
+    };
+    const outcome = await this.completeWithPayment({
+      companyId,
+      rideId,
+      mode: 'online',
+      payment,
+      amountDuePaise: total,
+      amountPaidPaise: total,
+      paidAt: now,
+      now,
+      env,
+      actor: { type: 'system', id: input.actorId ?? 'split_fare' },
+      actorId: input.actorId ?? 'split_fare',
+      reasonCode: 'SPLIT_FARE_COLLECTED',
+      note: 'Split fare fully collected; ride completed',
+    });
+    if (!outcome.replayed) {
+      await this.writeAudit({
+        companyId,
+        actorId: input.actorId ?? 'split_fare',
+        action: 'rides.payment.split_completed',
+        entity: 'rides.payment',
+        entityId: rideId,
+        after: {
+          rideId,
+          splitId,
+          amountPaise: total,
+          shares: payment.splitPayments,
+        },
+      });
+    }
+    return {
+      status: outcome.replayed ? 'replayed' : 'processed',
+      ride: outcome.ride,
+      financial: outcome.financial,
+      ledger: outcome.ledger,
+    };
+  }
+
   /** Customer payment status / receipt reference / QR + polling fallback for one ride. */
   async getCustomerPaymentStatus(
     customer: RideCustomerPrincipal,
@@ -2450,7 +3219,7 @@ export class RidePaymentService {
           });
         }
         const financial = await this.ensureFinancial(ride, { now, env });
-        const expected = Number(financial?.totalChargePaise ?? resolveAmountDuePaise(ride, financial));
+        const expected = this.resolveExpectedOnlineChargePaise(ride, financial);
         this.assertConfirmedPayment(input, expected, ride, intent);
         await this.ensurePaidIntentForConfirmation({
           companyId,
@@ -2751,6 +3520,25 @@ export class RidePaymentService {
           mode === 'company_qr'
             ? (await findOneLean(this.rides, { companyId, rideId })) ?? updated
             : updated;
+        const prepaidCustomerId = String(
+          finalUpdated?.customerId ?? ride.customerId ?? '',
+        ).trim();
+        if (prepaidCustomerId) {
+          await dispatchNotificationBestEffort(this.notifications, {
+            companyId,
+            audience: 'customer',
+            principalId: prepaidCustomerId,
+            event: 'payment.prepaid_captured',
+            data: {
+              rideId,
+              ...(paymentReference ? { paymentReference: String(paymentReference) } : {}),
+              amountPaise: expected,
+            },
+            dedupeKey: `payment:${rideId}:prepaid_captured`,
+            now,
+            env,
+          });
+        }
         return {
           ...toRidePaymentStatusDto(finalUpdated, undefined, { now, env }),
           replayed: false,
@@ -2783,14 +3571,15 @@ export class RidePaymentService {
         paymentMode: mode,
         paymentStatus: 'paid',
       });
-      const expected = intent ? Number(intent.amountPaise) : preview.totalChargePaise;
-      if (intent && Number(intent.amountPaise) !== preview.totalChargePaise) {
+      const netExpected = this.resolveExpectedOnlineChargePaise(ride, preview);
+      const expected = intent ? Number(intent.amountPaise) : netExpected;
+      if (intent && Number(intent.amountPaise) !== netExpected) {
         throw paymentAmountMismatch(
           'LOCKED_AMOUNT_MISMATCH',
-          `Payment intent amount ${intent.amountPaise} does not match the locked ride charge ${preview.totalChargePaise}`,
+          `Payment intent amount ${intent.amountPaise} does not match the locked ride charge ${netExpected}`,
           {
             rideId,
-            expectedAmountPaise: preview.totalChargePaise,
+            expectedAmountPaise: netExpected,
             lockedIntentAmountPaise: Number(intent.amountPaise),
           },
         );
@@ -2940,13 +3729,41 @@ export class RidePaymentService {
       failedAt: now.toISOString(),
       source: 'webhook',
     };
+    // Graceful end-of-ride NSF handling: persist a non-blocking recovery plan
+    // (retry/switch guidance, dues cap projection, pilot settlement hold) on
+    // the payment snapshot. Payment/ride completion state is never rolled back.
+    const amountDueForRecovery = Math.max(
+      0,
+      Math.trunc(Number(ride.amountDuePaise ?? storedPayment.amountDuePaise ?? 0) || 0),
+    );
+    const nsfRecovery = planRideNsfRecovery({
+      rideId,
+      vehicleClass: ride.vehicleClass,
+      currentMode: mode ?? 'online',
+      ...(Array.isArray(ride.allowedPaymentModes)
+        ? { allowedPaymentModes: ride.allowedPaymentModes }
+        : {}),
+      failureReason: lastFailure.reason,
+      amountDuePaise: amountDueForRecovery,
+    });
     const version = Number.isFinite(Number(ride.version)) ? Number(ride.version) : 0;
+    const nsfFields = nsfRecovery.nsfDetected
+      ? {
+          nsfRecovery,
+          nsfHold: nsfRecovery.holdPilotSettlement === true,
+        }
+      : {};
     const updated = await findOneAndUpdateLean(
       this.rides,
       { companyId, rideId, paymentStatus: { $ne: 'paid' } },
       {
         $set: {
-          payment: { ...storedPayment, lastFailure, failedAttempts: attempts },
+          payment: {
+            ...storedPayment,
+            lastFailure,
+            failedAttempts: attempts,
+            ...nsfFields,
+          },
           version: version + 1,
         },
       },
@@ -2962,9 +3779,38 @@ export class RidePaymentService {
       action: 'rides.payment.failed_recorded',
       entity: 'rides.payment',
       entityId: rideId,
-      after: { rideId, ...lastFailure, failedAttempts: attempts },
+      after: {
+        rideId,
+        ...lastFailure,
+        failedAttempts: attempts,
+        ...(nsfRecovery.nsfDetected
+          ? {
+              nsfDetected: true,
+              holdPilotSettlement: nsfRecovery.holdPilotSettlement,
+              customerMessage: nsfRecovery.customerMessage,
+            }
+          : {}),
+      },
     });
-    return { status: 'recorded', ride: updated };
+    if (this.ridePush) {
+      try {
+        await this.ridePush.dispatchPaymentFailed({
+          companyId,
+          rideId,
+          seq:
+            Number((updated as any).eventSequence ?? (ride as any).eventSequence ?? 0) || 1,
+          now,
+          env: input.env,
+        });
+      } catch {
+        /* payment failed push is best-effort; failure state remains authoritative */
+      }
+    }
+    return {
+      status: 'recorded',
+      ride: updated,
+      ...(nsfRecovery.nsfDetected ? { nsfRecovery } : {}),
+    };
   }
 
   private async markIntentFailure(
@@ -3085,6 +3931,21 @@ export class RidePaymentService {
       entityId: rideId,
       after: { rideId, ...refund, refundStatus: totalRefunded >= paidPaise ? 'refunded' : 'partially_refunded' },
     });
+    const refundCustomerId = String(
+      (updated as any)?.customerId ?? ride.customerId ?? '',
+    ).trim();
+    if (refundCustomerId) {
+      await dispatchNotificationBestEffort(this.notifications, {
+        companyId,
+        audience: 'customer',
+        principalId: refundCustomerId,
+        event: 'ride.refund_processed',
+        data: { rideId, refundId, amountPaise: refundPaise },
+        dedupeKey: `ride:${rideId}:refund_processed`,
+        now,
+        env: input.env,
+      });
+    }
     return { status: 'recorded', ride: updated ?? ride };
   }
 

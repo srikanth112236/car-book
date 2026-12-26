@@ -727,7 +727,7 @@ export function OperatingSystemHero() {
             <div className="pub-premium-hero-badge">
               <span>
                 <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                The WheelHouse platform
+                The Kwiqdo platform
               </span>
               <span className="pub-premium-hero-meta">Built on our own fleet</span>
             </div>
@@ -805,7 +805,7 @@ export function JournalShelfHero({ posts }: { posts: BlogPost[] }) {
             <div className="pub-premium-hero-badge">
               <span>
                 <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                The WheelHouse journal
+                The Kwiqdo journal
               </span>
               <span className="pub-premium-hero-meta">From the operating floor</span>
             </div>
@@ -887,7 +887,7 @@ export function TrustCentreHero({ doc, docs }: { doc: LegalDoc; docs: LegalDoc[]
           <div className="pub-trust-stack" data-gsap="parallax">
             <div className="pub-trust-seal">
               <PubIcon name="shield" size={26} />
-              <span>WheelHouse<br />Trust Centre</span>
+              <span>Kwiqdo<br />Trust Centre</span>
             </div>
             {docs.map((item, index) => (
               <Link

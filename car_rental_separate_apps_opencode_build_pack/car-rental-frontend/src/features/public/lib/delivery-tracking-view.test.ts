@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canCancelDelivery,
+  canOpenDeliveryDispute,
+  canRateDelivery,
+  parseDeliveryEvidenceRefs,
+  validateDeliveryCancelForm,
+  validateDeliveryDisputeForm,
+  validateDeliveryRateForm,
   buildDeliveryStatusStepper,
   formatDeliveryEta,
   isDeliveryExceptionStatus,
@@ -82,6 +89,54 @@ describe('delivery status stepper (Chunk 4.6)', () => {
     expect(unknown.exception).toBe(true);
     expect(unknown.currentKey).toBeNull();
     expect(unknown.steps.every((step) => step.state === 'upcoming')).toBe(true);
+  });
+});
+
+describe('delivery customer actions policy (cancel / dispute / rate)', () => {
+  it('gates cancel, dispute and rate by job status and existing state', () => {
+    for (const status of ['booked', 'searching_rider', 'no_rider_found', 'rider_assigned', 'en_route_pickup', 'arrived_pickup']) {
+      expect(canCancelDelivery(status)).toBe(true);
+    }
+    for (const status of ['picked_up', 'in_transit', 'arrived_drop', 'delivered', 'cancelled_by_customer']) {
+      expect(canCancelDelivery(status)).toBe(false);
+    }
+    expect(canOpenDeliveryDispute('in_transit')).toBe(true);
+    expect(canOpenDeliveryDispute('delivered')).toBe(true);
+    expect(canOpenDeliveryDispute('booked')).toBe(false);
+    expect(canOpenDeliveryDispute('disputed')).toBe(false);
+    expect(canOpenDeliveryDispute('delivered', { status: 'open' })).toBe(false);
+    expect(canOpenDeliveryDispute('delivered', { status: 'resolved_rejected' })).toBe(true);
+    expect(canRateDelivery('delivered')).toBe(true);
+    expect(canRateDelivery('closed')).toBe(true);
+    expect(canRateDelivery('delivered', 5)).toBe(false);
+    expect(canRateDelivery('in_transit')).toBe(false);
+  });
+
+  it('parses evidence refs and validates cancel/dispute/rate forms client-side', () => {
+    expect(parseDeliveryEvidenceRefs('photo_1, photo_2\nphoto_1, , receipt_3')).toEqual([
+      'photo_1',
+      'photo_2',
+      'receipt_3',
+    ]);
+    expect(validateDeliveryCancelForm({ reason: 'changed_plan' })).toBeNull();
+    expect(validateDeliveryCancelForm({ reason: 'bogus' })).toMatch(/reason/i);
+    expect(validateDeliveryCancelForm({ reason: 'other', note: 'x'.repeat(501) })).toMatch(/500/);
+    expect(validateDeliveryDisputeForm({ reason: 'damaged', description: 'short' })).toBeNull();
+    expect(validateDeliveryDisputeForm({ reason: 'damaged', description: 'no' })).toMatch(/5 characters/);
+    expect(validateDeliveryDisputeForm({ reason: 'bogus', description: 'valid description' })).toMatch(/reason/i);
+    expect(
+      validateDeliveryDisputeForm({
+        reason: 'damaged',
+        description: 'valid description',
+        evidenceIds: Array.from({ length: 11 }, (_, index) => `ref_${index}`),
+      }),
+    ).toMatch(/at most 10/);
+    expect(validateDeliveryDisputeForm({ reason: 'damaged', description: 'x'.repeat(2001) })).toMatch(/2000/);
+    expect(validateDeliveryRateForm({ rating: 5, comment: 'Great', tags: ['On time'] })).toBeNull();
+    expect(validateDeliveryRateForm({ rating: null })).toMatch(/1 to 5/);
+    expect(validateDeliveryRateForm({ rating: 6 })).toMatch(/1 to 5/);
+    expect(validateDeliveryRateForm({ rating: 4, comment: 'x'.repeat(1001) })).toMatch(/1000/);
+    expect(validateDeliveryRateForm({ rating: 4, tags: ['x'.repeat(41)] })).toMatch(/1-40/);
   });
 });
 

@@ -56,10 +56,14 @@ export const ROUTE_PERMISSIONS = {
   ridesZones: 'rides.zones.manage',
   ridesRateCards: 'rides.ratecards.manage',
   ridesPassConfig: 'rides.settlements.manage',
+  ridesSupport: 'rides.support.manage',
+  ridesEngagement: 'notifications.manage',
   deliveryObservability: 'settings.manage',
   riderDirectory: 'settings.manage',
   riderPlans: 'settings.manage',
   riderPayouts: 'settings.manage',
+  rewardPrograms: 'rewards.view',
+  rewardProgramGrants: 'rewards.view',
 
   // Fleet & Drivers
   fleet: 'vehicles.view',

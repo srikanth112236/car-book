@@ -1,8 +1,11 @@
 import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import {
+  CancelSubscriptionResult,
   CreatePaymentOrderInput,
   CreatePaymentOrderResult,
+  CreateSubscriptionInput,
+  CreateSubscriptionResult,
   PaymentProvider,
   RefundPaymentInput,
   RefundPaymentResult,
@@ -317,6 +320,110 @@ export class RazorpayPaymentProvider implements PaymentProvider {
       devMode: false,
       disclosure: this.live ? DELIVERY_LIVE_REFUND_DISCLOSURE : DELIVERY_TEST_REFUND_DISCLOSURE,
     };
+  }
+
+  /**
+   * P1.5: create a Razorpay subscription (monthly UPI autopay mandate) under a
+   * lazily-created plan priced from the server-locked pass amount. The
+   * subscription stays uncharged until the customer authorizes the mandate in
+   * the UPI app and Razorpay delivers verified webhooks.
+   */
+  async createSubscription(input: CreateSubscriptionInput): Promise<CreateSubscriptionResult> {
+    this.assertConfigured();
+    const amountPaise = Math.round(Number(input?.amountPaise));
+    if (!Number.isFinite(amountPaise) || amountPaise < 1) {
+      throw new BadRequestException({ code: 'PAYMENT_AMOUNT_INVALID', message: 'amountPaise must be greater than zero' });
+    }
+    if (String(input?.currency || '').toUpperCase() !== 'INR') {
+      throw new BadRequestException({ code: 'PAYMENT_CURRENCY_UNSUPPORTED', message: 'Only INR subscriptions are supported' });
+    }
+    const totalCount = Math.round(Number(input?.totalCount));
+    if (!Number.isInteger(totalCount) || totalCount < 1) {
+      throw new BadRequestException({ code: 'SUBSCRIPTION_TOTAL_COUNT_INVALID', message: 'totalCount must be a positive integer' });
+    }
+    const notes: Record<string, string> = {};
+    for (const [key, value] of Object.entries(input?.notes || {})) {
+      if (value === undefined || value === null) continue;
+      notes[String(key).slice(0, 64)] = String(value).slice(0, 256);
+    }
+    const planName = clean(input?.planName).slice(0, 120) || 'Kwiqdo Pass';
+    let planData: any;
+    try {
+      planData = await this.request('/plans', {
+        method: 'POST',
+        body: {
+          period: 'monthly',
+          interval: 1,
+          item: {
+            name: planName,
+            amount: amountPaise,
+            currency: 'INR',
+            ...(clean(input?.planDescription) ? { description: clean(input.planDescription).slice(0, 250) } : {}),
+          },
+          notes,
+        },
+      });
+    } catch (error: any) {
+      const response = error?.getResponse?.() ?? {};
+      const reason = safeProviderCode(response?.reason || 'PROVIDER_ERROR');
+      throw providerUnavailable(reason, { provider: this.name });
+    }
+    const planId = clean(planData?.id);
+    const planAmount = Number(planData?.item?.amount ?? planData?.amount);
+    if (!planId || (Number.isFinite(planAmount) && planAmount !== amountPaise)) {
+      throw providerUnavailable('INVALID_PLAN_RESPONSE', { provider: this.name });
+    }
+    const idempotencyKey = clean(input?.idempotencyKey).slice(0, 120) || undefined;
+    let data: any;
+    try {
+      data = await this.request('/subscriptions', {
+        method: 'POST',
+        body: {
+          plan_id: planId,
+          total_count: totalCount,
+          quantity: 1,
+          customer_notify: 1,
+          notes,
+        },
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      });
+    } catch (error: any) {
+      const response = error?.getResponse?.() ?? {};
+      const reason = safeProviderCode(response?.reason || 'PROVIDER_ERROR');
+      throw providerUnavailable(reason, { provider: this.name });
+    }
+    const subscriptionId = clean(data?.id);
+    if (!subscriptionId) throw providerUnavailable('INVALID_SUBSCRIPTION_RESPONSE', { provider: this.name });
+    const shortUrl = clean(data?.short_url);
+    return {
+      subscriptionId,
+      ...(shortUrl ? { shortUrl } : {}),
+      status: clean(data?.status).toLowerCase() || 'created',
+      provider: this.name,
+      devMode: false,
+    };
+  }
+
+  /** P1.5: request Razorpay to cancel a subscription at the end of its current cycle. */
+  async cancelSubscription(subscriptionId: string): Promise<CancelSubscriptionResult> {
+    this.assertConfigured();
+    const id = clean(subscriptionId);
+    if (!id) {
+      throw new BadRequestException({ code: 'SUBSCRIPTION_ID_REQUIRED', message: 'subscriptionId is required' });
+    }
+    let data: any;
+    try {
+      data = await this.request(`/subscriptions/${encodeURIComponent(id)}/cancel`, {
+        method: 'POST',
+        body: { cancel_at_cycle_end: 1 },
+      });
+    } catch (error: any) {
+      const response = error?.getResponse?.() ?? {};
+      const reason = safeProviderCode(response?.reason || 'PROVIDER_ERROR');
+      throw providerUnavailable(reason, { provider: this.name });
+    }
+    const responseId = clean(data?.id) || id;
+    return { subscriptionId: responseId, status: clean(data?.status).toLowerCase() || 'cancelled' };
   }
 
   /** Test/helper: sign a raw webhook body with the configured webhook secret. */

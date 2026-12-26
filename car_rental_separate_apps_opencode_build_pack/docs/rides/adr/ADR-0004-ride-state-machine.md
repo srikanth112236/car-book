@@ -15,6 +15,7 @@ Zero double-booking and ledger correctness depend on knowing exactly which statu
 Locked 16 statuses and transition table in `src/rides/contracts/ride-domain.ts`:
 
 ```
+scheduled             -> searching_driver | cancelled_by_customer | expired
 searching_driver -> driver_assigned | no_driver_found | cancelled_by_customer | expired
 
 driver_assigned  -> en_route_pickup | cancelled_by_customer | cancelled_by_driver

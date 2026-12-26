@@ -506,10 +506,23 @@ export async function installDeliveryMultiContextBackend(
     } catch {
       body = {};
     }
+    const corsOrigin = request.headers()['origin'];
+    const corsHeaders: Record<string, string> = corsOrigin
+      ? {
+          'access-control-allow-origin': corsOrigin,
+          'access-control-allow-credentials': 'true',
+          'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS',
+          'access-control-allow-headers':
+            'authorization,content-type,idempotency-key,x-api-key,x-correlation-id,x-api-version,x-branch-id',
+          vary: 'Origin',
+        }
+      : {};
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: corsHeaders, body: '' });
     const fulfill = (payload: any, status = 200) =>
       route.fulfill({
         status,
         contentType: 'application/json',
+        headers: corsHeaders,
         body: JSON.stringify(payload ?? {}),
       });
     if (options.onRequest && (await options.onRequest({ path, method, body, route, json: fulfill }))) {
@@ -517,6 +530,15 @@ export async function installDeliveryMultiContextBackend(
     }
 
     if (path.endsWith('/auth/refresh')) return fulfill({ accessToken: syntheticAdminToken() });
+    if (path.endsWith('/portal/marketplace/delivery/me')) {
+      return fulfill({
+        customerId: 'cust_multi_1',
+        name: 'Watch Customer',
+        email: 'watch.customer@example.test',
+        phone: '9876543210',
+        companyId: 'comp_demo_seed01',
+      });
+    }
     if (path.endsWith('/auth/me')) return fulfill(ADMIN_USER);
     if (path.endsWith('/onboarding/state')) {
       return fulfill({
@@ -536,7 +558,7 @@ export async function installDeliveryMultiContextBackend(
     if (path.endsWith('/public/marketplace/delivery/quote')) {
       return fulfill(quoteFor(String(body?.vehicleClass || '2W')));
     }
-    if (path.endsWith('/public/marketplace/delivery/book') && method === 'POST') {
+    if (path.endsWith('/portal/marketplace/delivery/book') && method === 'POST') {
       state.bookCalls.push({ body, key: String(request.headers()['idempotency-key'] ?? '') });
       if (!state.booked) {
         state.booked = true;

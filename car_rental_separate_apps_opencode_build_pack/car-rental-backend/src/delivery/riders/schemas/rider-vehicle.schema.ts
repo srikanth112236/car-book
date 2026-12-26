@@ -35,6 +35,7 @@ export class RiderVehicle {
   @Prop() make?: string;
   @Prop() model?: string;
   @Prop({ required: true, enum: RIDER_VEHICLE_STATUSES, default: 'active' }) status: string;
+  @Prop({ default: false }) active?: boolean;
   @Prop({ type: [String], default: [] }) documentIds: string[];
   @Prop({ type: Date }) verifiedAt?: Date;
   /** Controlled pilot ops import provenance (non-synthetic, audited). */

@@ -7,4 +7,21 @@ module.exports = defineConfig([
   {
     ignores: ['dist/*'],
   },
+  {
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "Literal[value=/\\/rider\\/rides/]",
+          message:
+            'Customer app must NEVER call /rider/rides/* (driver-only namespace). Use /portal/rides/* instead.',
+        },
+        {
+          selector: "TemplateElement[value.raw=/\\/rider\\/rides/]",
+          message:
+            'Customer app must NEVER call /rider/rides/* (driver-only namespace). Use /portal/rides/* instead.',
+        },
+      ],
+    },
+  },
 ]);

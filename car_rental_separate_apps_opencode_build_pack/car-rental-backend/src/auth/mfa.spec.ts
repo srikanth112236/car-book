@@ -34,10 +34,10 @@ describe('MFA TOTP', () => {
 
   it('builds a standards-compliant otpauth URI and recovery codes', () => {
     const secret = generateTotpSecret();
-    const url = otpauthUrl('WheelHouse', 'owner@example.com', secret);
+    const url = otpauthUrl('Kwiqdo', 'owner@example.com', secret);
     expect(url).toContain('otpauth://totp/');
     expect(url).toContain(`secret=${secret}`);
-    expect(url).toContain('issuer=WheelHouse');
+    expect(url).toContain('issuer=Kwiqdo');
     const codes = generateRecoveryCodes(8);
     expect(codes).toHaveLength(8);
     expect(new Set(codes).size).toBe(8);

@@ -18,6 +18,9 @@ export const RIDE_MOBILITY_LEDGER_TYPES = [
   'cash_dues',
   'settlement',
   'pass_fee_waiver',
+  'advance_disbursement',
+  'advance_repayment',
+  'tax',
 ] as const;
 export type RideMobilityLedgerEntryType = (typeof RIDE_MOBILITY_LEDGER_TYPES)[number];
 
@@ -29,6 +32,7 @@ export const RIDE_LEDGER_REFERENCE_TYPES = {
   reversal: 'reversal',
   pass: 'pass',
   settlement: 'settlement',
+  advance: 'advance',
 } as const;
 export const RIDE_LEDGER_ENTRY_ID_PREFIX = 'mle_';
 export const RIDE_LEDGER_MAX_REFERENCE_LENGTH = 120;
@@ -287,6 +291,76 @@ export function buildRideCompletionLedgerPostings(financial: Record<string, any>
   if (!Number.isSafeInteger(commission) || commission < 0) throw invalid('financial.commissionPaise is invalid');
   if (!Number.isSafeInteger(totalCharge) || totalCharge < 0) throw invalid('financial.totalChargePaise is invalid');
   const postings: RideCompletionLedgerPosting[] = [];
+  const bookingPaymentMode = String(financial.bookingPaymentMode ?? '').trim().toLowerCase();
+  if (
+    (bookingPaymentMode === 'split_70_30' || bookingPaymentMode === 'online_100') &&
+    mode !== 'cash'
+  ) {
+    // Split-aware completion postings (same `ride` referenceType + deterministic
+    // entry ids as legacy postings, so webhook/retry replays can never
+    // double-credit the pilot wallet). The company retains commission,
+    // platform fee and tax out of its online share; only the excess is credited
+    // to the pilot's Kwiqdo Wallet:
+    //  - split_70_30: ride_fare +companyCollect, debits commission/platform_fee/tax
+    //  - online_100:  ride_fare +totalCharge, debits commission/platform_fee/tax
+    // Debits are capped by the credited amount so the net can never go negative.
+    const platformFeeRaw = Number(financial.platformFeeChargePaise);
+    const platformFeeChargePaise =
+      Number.isSafeInteger(platformFeeRaw) && platformFeeRaw >= 0 ? platformFeeRaw : 0;
+    const taxRaw = Number(financial.taxPaise);
+    const taxPaise = Number.isSafeInteger(taxRaw) && taxRaw >= 0 ? taxRaw : 0;
+    const referenceType = RIDE_LEDGER_REFERENCE_TYPES.ride;
+    let creditPaise: number;
+    let creditDescription: string;
+    if (bookingPaymentMode === 'online_100') {
+      creditPaise = totalCharge;
+      creditDescription = 'Ride fare credited to Kwiqdo Wallet (100% online)';
+    } else {
+      const companyCollectRaw = Number(financial.companyCollectPaise);
+      creditPaise =
+        Number.isSafeInteger(companyCollectRaw) && companyCollectRaw >= 0
+          ? Math.min(totalCharge, companyCollectRaw)
+          : Math.min(totalCharge, commission + platformFeeChargePaise + taxPaise);
+      creditDescription = 'Company online share credited to Kwiqdo Wallet (70/30 split)';
+    }
+    if (creditPaise > 0) {
+      postings.push({
+        type: 'ride_fare',
+        amountPaise: creditPaise,
+        referenceType,
+        referenceId: rideId,
+        rideId,
+        description: creditDescription,
+      });
+    }
+    let remaining = creditPaise;
+    const pushDebit = (
+      type: 'commission' | 'platform_fee' | 'tax',
+      amountPaise: number,
+      description: string,
+    ) => {
+      const debit = Math.min(Math.max(0, amountPaise), remaining);
+      if (debit <= 0) return;
+      remaining -= debit;
+      postings.push({
+        type,
+        amountPaise: -debit,
+        referenceType,
+        referenceId: rideId,
+        rideId,
+        description,
+      });
+    };
+    pushDebit('commission', commission, 'Ride commission debit');
+    pushDebit(
+      'platform_fee',
+      platformFeeChargePaise,
+      'Platform fee debit (covered by company share)',
+    );
+    pushDebit('tax', taxPaise, 'Tax / GST debit (company liability)');
+    return postings;
+  }
+
   if (fareBase > 0) {
     postings.push({
       type: 'ride_fare',

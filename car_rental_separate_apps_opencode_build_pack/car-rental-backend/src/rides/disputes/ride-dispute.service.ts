@@ -19,6 +19,14 @@ import type {
 import type { RideCustomerPrincipal } from '../security/ride-customer-auth';
 import { RideRefundService } from '../finance/ride-refund.service';
 import { RideSettlementTransferService } from '../finance/ride-settlement-transfer.service';
+import { CustomerCashbackService } from '../../delivery/rewards/customer-cashback.service';
+import { CustomerDiscountService } from '../../delivery/rewards/customer-discount.service';
+import { isCustomerDiscountEnabled } from '../../delivery/rewards/rewards-feature-flags';
+import { MilestoneOutboxService } from '../../delivery/rewards/milestone-outbox.service';
+import {
+  MILESTONE_OUTBOX_TYPES,
+  deterministicOutboxEventId,
+} from '../../delivery/rewards/milestone-engine.rules';
 import { buildRideRefundSnapshot } from '../finance/ride-refund.rules';
 import { Ride, type RideDocument } from '../rides/schemas/ride.schema';
 import { buildRideTransitionSet, planRideTransition } from '../rides/ride-state';
@@ -39,6 +47,8 @@ import {
   RideDispute,
   type RideDisputeDocument,
 } from './schemas/ride-dispute.schema';
+import { NotificationDispatchService } from '../../push/notification-dispatch.service';
+import { dispatchNotificationBestEffort } from '../../push/notification-dispatch.helper';
 
 /**
  * Local Rides dispute + post-completion refund/reversal flow (Phase 3.5).
@@ -113,6 +123,10 @@ export class RideDisputeService {
     private readonly refunds: RideRefundService,
     @Optional() private readonly audit?: AuditLogService,
     @Optional() private readonly settlement?: RideSettlementTransferService,
+    @Optional() private readonly milestoneOutbox?: MilestoneOutboxService,
+    @Optional() private readonly cashback?: CustomerCashbackService,
+    @Optional() private readonly discount?: CustomerDiscountService,
+    @Optional() private readonly notifications?: NotificationDispatchService,
   ) {}
 
   private async writeAudit(entry: any): Promise<void> {
@@ -128,7 +142,7 @@ export class RideDisputeService {
     customer: RideCustomerPrincipal,
     rideIdInput: string,
     dto: RideDisputeRequestDto | Record<string, any>,
-    options: { now?: Date } = {},
+    options: { now?: Date; env?: NodeJS.ProcessEnv } = {},
   ): Promise<Record<string, any>> {
     const companyId = String(customer?.companyId || '').trim();
     const customerId = String(customer?.customerId || '').trim();
@@ -241,6 +255,21 @@ export class RideDisputeService {
         evidenceSnapshotHash,
       },
     });
+    const assignedRiderId = String(
+      created.riderId ?? ride.assignment?.riderId ?? '',
+    ).trim();
+    if (assignedRiderId) {
+      await dispatchNotificationBestEffort(this.notifications, {
+        companyId,
+        audience: 'captain',
+        principalId: assignedRiderId,
+        event: 'dispute.opened',
+        data: { disputeId, rideId, reasonCode },
+        dedupeKey: `dispute:${disputeId}:opened`,
+        now,
+        env: options.env,
+      });
+    }
     return {
       ok: true,
       rideId,
@@ -276,7 +305,7 @@ export class RideDisputeService {
     user: AuthUser,
     disputeIdInput: string,
     dto: RideDisputeResolveDto | Record<string, any>,
-    options: { now?: Date } = {},
+    options: { now?: Date; env?: NodeJS.ProcessEnv } = {},
   ): Promise<Record<string, any>> {
     const companyId = String(user?.companyId || '').trim();
     if (!companyId) throw new ForbiddenException({ code: 'RIDE_FORBIDDEN', message: 'No company scope' });
@@ -339,6 +368,38 @@ export class RideDisputeService {
         now,
       });
       reversalEntryIds = reversed.reversalEntryIds;
+      if (riderId && this.milestoneOutbox) {
+        const completedAtRaw = ride.completedAt ? new Date(ride.completedAt) : null;
+        const completedAt =
+          completedAtRaw && Number.isFinite(completedAtRaw.getTime())
+            ? completedAtRaw.toISOString()
+            : undefined;
+        try {
+          await this.milestoneOutbox.appendEvent({
+            eventId: deterministicOutboxEventId({
+              type: MILESTONE_OUTBOX_TYPES.tripReversed,
+              companyId,
+              subjectKey: rideId,
+              suffix: disputeId,
+            }),
+            companyId,
+            type: MILESTONE_OUTBOX_TYPES.tripReversed,
+            payload: {
+              rideId,
+              riderId,
+              ...(ride.customerId ? { customerId: String(ride.customerId) } : {}),
+              service: 'ride',
+              reversedAt: now.toISOString(),
+              refundPaise: evaluation.refundPaise,
+              reason: evaluation.resolution,
+              ...(completedAt ? { completedAt } : {}),
+            },
+            now,
+          });
+        } catch {
+          /* reversal is recorded; reconciler recomputes canonical progress */
+        }
+      }
       const amountPaidPaise = Math.max(0, Math.trunc(Number(ride.amountPaidPaise) || 0)) || totalChargePaise;
       refundSnapshot = buildRideRefundSnapshot({
         companyId,
@@ -487,6 +548,33 @@ export class RideDisputeService {
         /* settlement reversal never blocks dispute resolution */
       }
     }
+    if (
+      (this.cashback || this.discount) &&
+      ride.customerId &&
+      (evaluation.refundPaise > 0 || evaluation.reverseLedgerEntries)
+    ) {
+      try {
+        if (isCustomerDiscountEnabled() && this.discount) {
+          await this.discount.reverseRideDiscount({
+            companyId,
+            customerId: String(ride.customerId),
+            rideId,
+            reason: `dispute_${evaluation.action}`,
+            now,
+          });
+        } else if (this.cashback) {
+          await this.cashback.reverseRideCashback({
+            companyId,
+            customerId: String(ride.customerId),
+            rideId,
+            reason: `dispute_${evaluation.action}`,
+            now,
+          });
+        }
+      } catch {
+        /* reward reversal never blocks dispute resolution */
+      }
+    }
     await this.writeAudit(planned.audit);
     await this.writeAudit({
       companyId,
@@ -509,6 +597,37 @@ export class RideDisputeService {
         resolutionSnapshotCapturedAt: resolutionSnapshot.capturedAt,
       },
     });
+    const disputeCustomerId = String(ride.customerId ?? dispute.customerId ?? '').trim();
+    if (disputeCustomerId) {
+      if (evaluation.refundPaise > 0) {
+        const refundId = String((refundSnapshot as any)?.refundId ?? disputeId);
+        await dispatchNotificationBestEffort(this.notifications, {
+          companyId,
+          audience: 'customer',
+          principalId: disputeCustomerId,
+          event: 'payment.refund_initiated',
+          data: { rideId, refundId, amountPaise: evaluation.refundPaise },
+          dedupeKey: `payment:${rideId}:refund_initiated:${refundId}`,
+          now,
+          env: options.env,
+        });
+      }
+      await dispatchNotificationBestEffort(this.notifications, {
+        companyId,
+        audience: 'customer',
+        principalId: disputeCustomerId,
+        event: 'dispute.resolved',
+        data: {
+          disputeId,
+          rideId,
+          action: evaluation.action,
+          status: evaluation.disputeStatus,
+        },
+        dedupeKey: `dispute:${disputeId}:resolved`,
+        now,
+        env: options.env,
+      });
+    }
     return toRideDisputeDto(updatedDispute);
   }
 }

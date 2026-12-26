@@ -46,6 +46,15 @@ export class RiderAvailability {
   @Prop({ required: true }) companyId: string;
   @Prop({ required: true, enum: RIDER_AVAILABILITY_STATUSES, default: 'OFFLINE' }) status: string;
   @Prop({ default: false }) acceptingJobs: boolean;
+  /** Captain opt-in for dedicated Hourly Rental requests (default false). */
+  @Prop({ default: false }) acceptsHourlyRentals?: boolean;
+  /** Captain radar pickup range preference in km (1..25). */
+  @Prop({ min: 1, max: 25 }) preferredPickupRadiusKm?: number;
+  /** Captain preferred outgoing trip distance bounds in km. */
+  @Prop({ min: 0, max: 200 }) minTripKm?: number;
+  @Prop({ min: 0, max: 500 }) maxTripKm?: number;
+  /** Auto-detected active ride zone id from live GPS. */
+  @Prop() currentZoneId?: string;
   @Prop({ type: Date, default: () => new Date() }) since: Date;
   @Prop({ type: Date }) lastHeartbeatAt?: Date;
   @Prop({ type: Date }) lastLocationAt?: Date;

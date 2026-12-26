@@ -197,7 +197,7 @@ export function DaySheetModal({ open, onClose, dayLabel, rows }: { open: boolean
       <div id="day-sheet-pdf" className="rounded-lg border border-line bg-white p-5 text-slate-900">
         <div className="flex items-start justify-between border-b-2 border-slate-900 pb-3">
           <div>
-            <p className="text-lg font-black">WheelHouse Ops — Day Sheet</p>
+            <p className="text-lg font-black">Kwiqdo Ops — Day Sheet</p>
             <p className="text-xs text-slate-500">{dayLabel} · {rows.length} assignment(s)</p>
           </div>
           <p className="text-xs text-slate-500">{new Date().toLocaleString('en-IN')}</p>

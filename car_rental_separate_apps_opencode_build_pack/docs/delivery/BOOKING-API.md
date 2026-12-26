@@ -1,11 +1,12 @@
 # Delivery Booking API + Payment Abstraction (Chunk 2.7)
 
-Date: 19 Dec 2026
-Status: **Track 2 / Chunk 2.7 complete - `POST /delivery/book` from signed quote, guest status lookup, dev-no-op payment intent + pending ledger stub, job-scoped tracking token, fail-closed production payment**
+Date: 19 Dec 2026 (Phase 2 update: 21 Dec 2026)
+Status: **Track 2 / Chunk 2.7 complete — updated by Phase 2 login-to-book:** new delivery bookings now require an authenticated verified customer and use `POST /api/v1/portal/marketplace/delivery/book` (see `CUSTOMER-LOGIN-BOOKING.md`). The former guest `POST /public/marketplace/delivery/book` route is retired; the public lookup below remains for legacy guest bookings. All other booking/payment/tracking behaviour in this document still applies.
 
 Sources of truth:
+- Customer auth + portal booking (Phase 2): `src/auth/customer-auth.controller.ts`, `customer-auth.service.ts`, `src/delivery/booking/delivery-customer.controller.ts`, `delivery-customer.service.ts`, `customer-portal.guard.ts` (see `CUSTOMER-LOGIN-BOOKING.md`)
 - Booking service: `car-rental-backend/src/delivery/booking/delivery-booking.service.ts`
-- Controller: `car-rental-backend/src/delivery/booking/delivery-booking.controller.ts`
+- Legacy lookup controller: `car-rental-backend/src/delivery/booking/delivery-booking.controller.ts`
 - Module: `car-rental-backend/src/delivery/booking/delivery-booking.module.ts`
 - Payment abstraction: `car-rental-backend/src/delivery/payments/delivery-payment.service.ts`, `delivery-payment.module.ts`
 - Payment schemas: `car-rental-backend/src/delivery/payments/schemas/delivery-payment-intent.schema.ts`, `delivery-ledger-entry.schema.ts`

@@ -298,7 +298,7 @@ test.describe('delivery multi-context customer + rider + admin E2E (Chunk 7.7)',
 
       const manifest = await (await riderPage.request.get('/manifest-rider.webmanifest')).json();
       expect(manifest).toMatchObject({
-        name: 'WheelHouse Rider',
+        name: 'Kwiqdo Rider',
         start_url: '/rider',
         scope: '/rider',
         display: 'standalone',
@@ -354,34 +354,29 @@ test.describe('delivery multi-context customer + rider + admin E2E (Chunk 7.7)',
         { status: 'en_route_pickup', at: '2026-12-20T10:02:00.000Z', note: 'Rider accepted' },
         { status: 'in_transit', at: '2026-12-20T10:04:00.000Z', note: 'Picked up' },
       ];
-      let liveAttempts = 0;
-      let detailAttempts = 0;
+      let failLive = true;
+      let failDetail = true;
       await installDeliveryMultiContextBackend(adminPage, adminState, {
         onRequest: async ({ path, method, json }) => {
-          if (method === 'GET' && path.endsWith('/admin/delivery/ops/live')) {
-            liveAttempts += 1;
-            if (liveAttempts === 1) {
-              await new Promise((resolve) => setTimeout(resolve, 700));
-              await json(
-                { code: 'DELIVERY_OPS_UNAVAILABLE', message: 'Live ops board temporarily unavailable' },
-                503,
-              );
-              return true;
-            }
+          if (method === 'GET' && path.endsWith('/admin/delivery/ops/live') && failLive) {
+            await new Promise((resolve) => setTimeout(resolve, 700));
+            await json(
+              { code: 'DELIVERY_OPS_UNAVAILABLE', message: 'Live ops board temporarily unavailable' },
+              503,
+            );
+            return true;
           }
           if (
             method === 'GET' &&
-            path.endsWith(`/admin/delivery/jobs/${DELIVERY_JOB_ID}`)
+            path.endsWith(`/admin/delivery/jobs/${DELIVERY_JOB_ID}`) &&
+            failDetail
           ) {
-            detailAttempts += 1;
-            if (detailAttempts === 1) {
-              await new Promise((resolve) => setTimeout(resolve, 600));
-              await json(
-                { code: 'DELIVERY_JOB_DETAIL_UNAVAILABLE', message: 'Job detail temporarily unavailable' },
-                503,
-              );
-              return true;
-            }
+            await new Promise((resolve) => setTimeout(resolve, 600));
+            await json(
+              { code: 'DELIVERY_JOB_DETAIL_UNAVAILABLE', message: 'Job detail temporarily unavailable' },
+              503,
+            );
+            return true;
           }
           return false;
         },
@@ -397,6 +392,7 @@ test.describe('delivery multi-context customer + rider + admin E2E (Chunk 7.7)',
         'Live ops board temporarily unavailable',
       );
       // Retry loads the board (skeleton removed, data visible).
+      failLive = false;
       await adminPage.getByRole('button', { name: 'Retry' }).first().click();
       await expect(adminPage.getByTestId('ops-summary')).toBeVisible();
       await expect(adminPage.locator('[aria-label="Loading live ops"]')).toHaveCount(0);
@@ -408,6 +404,7 @@ test.describe('delivery multi-context customer + rider + admin E2E (Chunk 7.7)',
       await expect(drawer).toBeVisible();
       await expect(adminPage.locator('[aria-label="Loading job detail"]')).toBeVisible();
       await expect(drawer.getByText("Couldn't load this section")).toBeVisible();
+      failDetail = false;
       await drawer.getByRole('button', { name: 'Retry' }).click();
       await expect(adminPage.getByTestId('ops-job-detail')).toBeVisible();
       await expect(drawer).toContainText(DELIVERY_JOB_NUMBER);

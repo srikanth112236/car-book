@@ -363,7 +363,7 @@ export function CaasPage() {
           </>
         }
         body="A car is more than the EMI. Insurance, servicing, tyres, depreciation and resale all add up."
-        columns={['Cost', 'Owning a car', 'WheelHouse CaaS']}
+        columns={['Cost', 'Owning a car', 'Kwiqdo CaaS']}
         rows={[
           ['Down payment', '10–20% upfront', 'No down payment'],
           ['Monthly outgo', 'EMI + insurance + service', 'One fixed monthly plan'],

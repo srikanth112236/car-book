@@ -5,7 +5,10 @@ import { DeliveryRealtimeBufferService } from '../realtime/delivery-realtime-buf
 import { DeliveryRealtimePubSubService } from '../realtime/delivery-realtime-pubsub.service';
 import { DELIVERY_REALTIME_CHANNEL, jobRoom, type DeliveryRealtimeEnvelope } from '../realtime/delivery-realtime.types';
 import { DeliveryTrackingController } from './delivery-tracking.controller';
-import { DeliveryTrackingService } from './delivery-tracking.service';
+import {
+  DeliveryTrackingService,
+  buildTrackingRealtimePatch,
+} from './delivery-tracking.service';
 import {
   DeliveryTrackingTokenService,
   hashDeliveryTrackingToken,
@@ -168,6 +171,114 @@ describe('delivery tracking status + token authorization (Chunk 4.2)', () => {
     expect(light.rider).toBeUndefined();
     expect(light.riderLocation).toBeUndefined();
     expect(light.etaSec).toBe(420);
+  });
+
+  it('projects customer action state (rating, cancellation snapshot, dispute) without raw PII', async () => {
+    const issued = issueFor();
+    const state = {
+      job: makeJob(issued.tokenHash, {
+        status: 'disputed',
+        rating: 4,
+        ratedAt: new Date('2026-12-19T09:59:00.000Z'),
+        cancellation: {
+          stage: 'before_assign',
+          cancellationFee: 0,
+          refundableAmount: 139.24,
+          refundExecution: 'not_executed',
+        },
+        edgeCase: {
+          dispute: {
+            latestDisputeId: 'disp_1',
+            activeDisputeId: 'disp_1',
+            status: 'open',
+            reason: 'late_delivery',
+            openedAt: new Date('2026-12-19T09:59:30.000Z'),
+            internalSecret: 'do-not-expose',
+          },
+        },
+      }),
+    };
+    const { model } = makeJobModel(state);
+    const service = new DeliveryTrackingService(model);
+    const result = await service.getTracking(issued.token, { now: NOW, env: ENV });
+    expect(result.rating).toBe(4);
+    expect(result.ratedAt).toBe('2026-12-19T09:59:00.000Z');
+    expect(result.cancellation).toEqual({
+      stage: 'before_assign',
+      cancellationFee: 0,
+      refundableAmount: 139.24,
+      refundExecution: 'not_executed',
+    });
+    expect(result.dispute).toEqual({
+      disputeId: 'disp_1',
+      activeDisputeId: 'disp_1',
+      status: 'open',
+      reason: 'late_delivery',
+      openedAt: '2026-12-19T09:59:30.000Z',
+    });
+    expect(JSON.stringify(result)).not.toContain('internalSecret');
+  });
+
+  it('builds a safe realtime patch with rider, proof, receipt and action state (no raw PII)', async () => {
+    const issued = issueFor();
+    const state = {
+      job: makeJob(issued.tokenHash, {
+        status: 'delivered',
+        proofOfPickup: { otpVerified: true, photos: ['p1'], capturedAt: new Date('2026-12-19T09:57:00.000Z') },
+        proofOfDrop: { otpVerified: true, photos: ['d1'], signatureId: 'sig_1', capturedAt: new Date('2026-12-19T10:03:00.000Z') },
+        timeline: [
+          { status: 'booked', at: new Date('2026-12-19T09:50:00.000Z') },
+          { status: 'delivered', at: new Date('2026-12-19T10:03:00.000Z') },
+        ],
+        rating: 5,
+        ratedAt: new Date('2026-12-19T10:04:00.000Z'),
+        edgeCase: {
+          dispute: {
+            latestDisputeId: 'disp_9',
+            status: 'open',
+            reason: 'damaged',
+            openedAt: new Date('2026-12-19T10:05:00.000Z'),
+          },
+        },
+        customerContact: { phone: '9876543210' },
+        assignment: {
+          riderId: 'rider_1',
+          leaseToken: 'lease_secret',
+          rider: {
+            name: 'Ravi Kumar',
+            vehicleClass: '2W',
+            rating: 4.8,
+            vehicleNumberMasked: 'KA01**1234',
+            phoneMasked: '98******10',
+            phone: '9123456780',
+          },
+        },
+      }),
+    };
+    const patch = buildTrackingRealtimePatch(state.job, NOW);
+    expect(patch.status).toBe('delivered');
+    expect(patch.rider).toEqual({
+      name: 'Ravi Kumar',
+      vehicleClass: '2W',
+      rating: 4.8,
+      vehicleNumberMasked: 'KA01**1234',
+      phoneMasked: '98******10',
+    });
+    expect(patch.proofOfPickup).toMatchObject({ stage: 'pickup', status: 'verified', photoCount: 1 });
+    expect(patch.proofOfDrop).toMatchObject({
+      stage: 'drop',
+      status: 'verified',
+      photoCount: 1,
+      hasSignature: true,
+    });
+    expect(patch.receipt).toMatchObject({ total: 139.24, paymentStatus: 'pending' });
+    expect(patch.rating).toBe(5);
+    expect(patch.dispute).toMatchObject({ disputeId: 'disp_9', status: 'open', reason: 'damaged' });
+    const serialized = JSON.stringify(patch);
+    expect(serialized).not.toContain('9123456780');
+    expect(serialized).not.toContain('9876543210');
+    expect(serialized).not.toContain('lease_secret');
+    expect(serialized).not.toContain('customerContact');
   });
 
   it('includes verified pickup/drop coords + route polyline when map adapter is wired', async () => {

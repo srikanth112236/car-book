@@ -105,3 +105,33 @@ New model `ProofOfDelivery` (`proofofdelivery`, tenant-scoped, uses the existing
 - Real image upload/storage, server-side image hashing and duplicate detection: Chunk 6.2.
 - Full rider PWA shell, install prompt, offline queue and push wiring: Chunk 5.10.
 - D8 insurance/declared-value policy and D3 contractor terms remain external owner decisions; disclosures shown in 5.8 are the same placeholders used by booking.
+
+---
+
+## 8. Rider masked chat & masked call sessions (20 Dec 2026 gap closure)
+
+The three remaining manifest gaps (`GET/POST /api/v1/rider/jobs/:id/chat`, `POST /api/v1/rider/jobs/:id/call-session`) are now
+implemented; full detail is in `docs/delivery/RIDER-MASKED-CHAT-CALL.md`.
+
+- Backend: `RiderCommunicationService` + pure rules (`rider-communication.rules.ts`) wired into `RiderJobFlowController`
+  (`@Public` + `RiderBearerGuard`, contract headers; POST chat/call require `Idempotency-Key` via `DeliveryIdempotencyInterceptor`).
+  Messages/call sessions are embedded and capped on `deliveryjobs` (100 messages/20 sessions, atomic `$push`+`$slice`), no new
+  collection/index/migration.
+- Access/privacy: only the tenant + currently assigned rider can read/send; wrong rider/tenant/unknown job → 404 `JOB_NOT_FOUND`;
+  closed job statuses → 409 `JOB_CHAT_CLOSED`/`JOB_CALL_CLOSED`; blank/oversized messages → 400. No raw customer/rider phone is read,
+  stored, audited, published or returned; public message projection strips internal `senderId`; audit rows record metadata only.
+- Call sessions: return `callSessionId`, `maskedNumber`, `expiresAt`, `purpose`, `provider`, `devMode`. Phase 4 replaces the static
+  relay pool with the explicit `DELIVERY_MASKED_CALL_PROVIDER` port: default `none` fails closed 503; non-production `stub` returns
+  a labelled non-dialable placeholder `+910000000000` (`provider:'stub-masked-call', devMode:true`); production `stub` and future
+  `carrier` selection fail closed 503 (`LIVE_ADAPTER_NOT_IMPLEMENTED` for carrier); legacy `DELIVERY_MASKED_CALL_RELAY_NUMBERS` is
+  ignored. Live carrier bridging remains external telephony-provider/legal work. See `docs/delivery/MASKED-CALL-PROVIDER.md`.
+- Frontend: `RiderCommunicationPanel` mounted under the active job panel in `RiderJobFlowPage` (masked disclosure, lazy chat load,
+  message list, quick-reply chips, send with idempotency key, masked call button, dev placeholder labelled non-dialable/no tel link,
+  dial link only when a provider returns devMode:false; no raw personal numbers from these endpoints).
+- Tests: backend `rider-communication.spec.ts` 11 tests; security suite now 123/123 implemented (0 gaps); OpenAPI check **123 routes /
+  107 paths / 150 schemas** (optional response metadata documented); frontend `rider-job-flow.test.ts` 7 tests + `tsc`; UI E2E
+  `ui-delivery-rider-flow.spec.ts` and real full-stack E2E `delivery-realtime-flow.spec.ts` (Bengaluru + Mumbai) assert masked chat
+  persistence/call session/no raw phone leak; `delivery-realtime-actions-negative.spec.ts` asserts 401/404 auth-scoped refusal.
+- Honest limits: public customer tracking-link call/chat buttons remain disabled placeholders (no customer contact-session route in
+  manifest); incoming `senderRole:'customer'` messages would render if persisted by a future customer endpoint; existing post-accept
+  job-detail contact field policy is unchanged; no live phone call is placed locally.

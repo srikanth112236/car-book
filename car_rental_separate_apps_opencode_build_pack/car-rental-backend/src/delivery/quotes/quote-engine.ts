@@ -38,6 +38,7 @@ export interface QuotePricingRule {
   fragileFee?: number;
   coldChainFee?: number;
   nightFee?: number;
+  platformFee?: number;
   taxPct?: number;
   commissionPct?: number;
   cancellationPolicy?: DeliveryCancellationRuleDto[];
@@ -51,6 +52,7 @@ export interface QuoteParcelSnapshot {
   description?: string;
   weightKg: number;
   volumeCbm: number;
+  quantity?: number;
   dimensionsCm?: { lengthCm: number; widthCm: number; heightCm: number };
   declaredValue?: number;
   fragile?: boolean;
@@ -208,8 +210,18 @@ export function buildDeliveryQuote(input: QuoteEngineInput): QuoteCalculation {
   }
   const rule = input.rule ?? ({} as QuotePricingRule);
   const parcel = input.parcel ?? ({} as QuoteParcelSnapshot);
-  const weightKg = nonNegative(parcel.weightKg, 0);
-  const volumeCbm = nonNegative(parcel.volumeCbm, 0);
+  const rawWeightKg = nonNegative(parcel.weightKg, 0);
+  const rawVolumeCbm = nonNegative(parcel.volumeCbm, 0);
+  const quantity = Math.max(1, Math.trunc(nonNegative(parcel.quantity, 1)));
+  const dims = parcel.dimensionsCm;
+  const volumetricPerItemKg =
+    dims && dims.lengthCm > 0 && dims.widthCm > 0 && dims.heightCm > 0
+      ? money((dims.lengthCm * dims.widthCm * dims.heightCm) / 5000)
+      : 0;
+  const billablePerItemKg = Math.max(rawWeightKg, volumetricPerItemKg);
+  const weightKg = money(billablePerItemKg * quantity);
+  const volumeCbm = Number((rawVolumeCbm * quantity).toFixed(4));
+  const usedVolumetric = volumetricPerItemKg > rawWeightKg;
   const env = input.env ?? process.env;
 
   if (input.pickupSlotAt !== undefined && input.pickupSlotAt !== null) {
@@ -231,13 +243,18 @@ export function buildDeliveryQuote(input: QuoteEngineInput): QuoteCalculation {
   const weightSlab = selectSlab(rule.weightSlabs, weightKg, 'weight');
   if (weightSlab) {
     const amount = money(weightSlab.fee);
-    lineItems.push({ code: 'weight_slab', label: `Weight slab (up to ${weightSlab.upToKg} kg)`, amount });
+    const noteParts: string[] = [];
+    if (quantity > 1) noteParts.push(`${quantity} pcs`);
+    if (usedVolumetric) noteParts.push(`vol. ${weightKg.toFixed(2)} kg`);
+    const suffix = noteParts.length ? ` · ${noteParts.join(', ')}` : '';
+    lineItems.push({ code: 'weight_slab', label: `Weight slab (up to ${weightSlab.upToKg} kg${suffix})`, amount });
     preTaxSubtotal += amount;
   }
   const volumeSlab = selectSlab(rule.volumeSlabs, volumeCbm, 'volume');
   if (volumeSlab) {
     const amount = money(volumeSlab.fee);
-    lineItems.push({ code: 'volume_slab', label: `Volume slab (up to ${volumeSlab.upToKg} cbm)`, amount });
+    const volSuffix = quantity > 1 ? ` · ${quantity} pcs` : '';
+    lineItems.push({ code: 'volume_slab', label: `Volume slab (up to ${volumeSlab.upToKg} cbm${volSuffix})`, amount });
     preTaxSubtotal += amount;
   }
 
@@ -277,6 +294,11 @@ export function buildDeliveryQuote(input: QuoteEngineInput): QuoteCalculation {
       lineItems.push({ code: 'night_fee', label: 'Night slot fee', amount: nightFee });
       preTaxSubtotal += nightFee;
     }
+  }
+  const platformFee = money(nonNegative(rule.platformFee));
+  if (platformFee > 0) {
+    lineItems.push({ code: 'platform_fee', label: 'Platform fee', amount: platformFee });
+    preTaxSubtotal += platformFee;
   }
 
   const subtotal = money(preTaxSubtotal);

@@ -105,9 +105,15 @@ export class DeliveryRealtimeBufferService {
     if (existingIndex >= 0) {
       list[existingIndex] = envelope;
     } else {
-      list.push(envelope);
+      const last = list[list.length - 1];
+      if (!last || envelope.seq > last.seq) {
+        // Common case: monotonic per-stream seq appends in order.
+        list.push(envelope);
+      } else {
+        list.push(envelope);
+        list.sort((a, b) => a.seq - b.seq);
+      }
     }
-    list.sort((a, b) => a.seq - b.seq);
     if (list.length > capacity) list.splice(0, list.length - capacity);
     this.memory.set(key, list);
   }
@@ -143,11 +149,15 @@ export class DeliveryRealtimeBufferService {
     try {
       if (typeof client.zadd !== 'function') return;
       await client.zadd(key, seq, JSON.stringify(normalized));
+      let trimmed = false;
       if (typeof client.zremrangebyrank === 'function') {
         // Keep the newest `capacity` members (rank 0 is the lowest seq).
-        await client.zremrangebyrank(key, 0, -(capacity + 1));
+        const removed = await client.zremrangebyrank(key, 0, -(capacity + 1));
+        trimmed = Number(removed) > 0;
       }
-      if (typeof client.expire === 'function') {
+      // Refresh TTL only on creation/trim so high-frequency location pings do
+      // not pay an extra Redis round trip for every event.
+      if (typeof client.expire === 'function' && (seq === 1 || trimmed)) {
         await client.expire(key, ttlSeconds);
       }
     } catch {

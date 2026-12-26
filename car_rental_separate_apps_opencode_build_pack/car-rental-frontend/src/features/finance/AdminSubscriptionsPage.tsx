@@ -1314,7 +1314,7 @@ export const AdminSubscriptionsPage: React.FC<AdminSubscriptionsPageProps> = ({ 
                 Verification & Key Handover Complete ✓
               </span>
               <h3 className="text-xl font-black text-slate-900 mt-2">
-                Thank You for Choosing WheelHouse CaaS!
+                Thank You for Choosing Kwiqdo CaaS!
               </h3>
               <p className="text-sm font-semibold text-emerald-800 mt-1">
                 Your luxury ride is ready. Enjoy your drive and safe travels on every road! 🚗💨

@@ -37,7 +37,7 @@ export const RIDE_DEV_UPI_QR_DISCLOSURE =
 export const RIDE_DEV_GATEWAY_DISCLOSURE =
   'Dev payment gateway adapter (rides): pending test order; no real payment is collected and no live gateway is connected.';
 export const RIDE_PERSONAL_QR_WARNING =
-  'Pay only the exact locked fare shown in the WheelHouse app. Never scan or pay a driver personal QR code or personal UPI ID; use only in-app online payment or the company QR shown in the app.';
+  'Pay only the exact locked fare shown in the Kwiqdo app. Never scan or pay a driver personal QR code or personal UPI ID; use only in-app online payment or the company QR shown in the app.';
 
 function clampInt(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
@@ -433,7 +433,7 @@ export function buildDevRideUpiQr(input: {
     .digest('hex');
   const qrId = `rqr_${digest.slice(0, 16)}`;
   const amount = (amountPaise / 100).toFixed(2);
-  const upiUri = `upi://pay?pa=wheelhouse.dev@upi&pn=WheelHouse&am=${amount}&cu=INR&tr=${encodeURIComponent(rideId)}`;
+  const upiUri = `upi://pay?pa=wheelhouse.dev@upi&pn=Kwiqdo&am=${amount}&cu=INR&tr=${encodeURIComponent(rideId)}`;
   return {
     qrId,
     rideId,

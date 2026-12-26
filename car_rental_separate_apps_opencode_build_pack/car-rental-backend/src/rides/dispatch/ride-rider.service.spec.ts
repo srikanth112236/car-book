@@ -28,10 +28,14 @@ function offerDoc(overrides: Record<string, any> = {}) {
       dropAreaLabel: 'Jubilee Hills',
       pickupDistanceKm: 1.2,
       roadKm: 6,
+      tripDistanceKm: 6,
       estimatedDurationMin: 12,
       paymentMode: 'online',
       fareSubtotalPaise: 6600,
+      grossFarePaise: 6600,
       pickupCompensationPaise: 0,
+      commissionBps: 1500,
+      commissionPaise: 990,
       netEarningsPaise: 5610,
       slabPreview: { rateBps: 1500 },
       approximate: false,
@@ -69,10 +73,14 @@ describe('RideRiderService offers/decline/active ride (Phase 2.3)', () => {
       dropAreaLabel: 'Jubilee Hills',
       pickupDistanceKm: 1.2,
       roadKm: 6,
+      tripDistanceKm: 6,
       estimatedDurationMin: 12,
       paymentMode: 'online',
       fareSubtotalPaise: 6600,
+      grossFarePaise: 6600,
       pickupCompensationPaise: 0,
+      commissionBps: 1500,
+      commissionPaise: 990,
       netEarningsPaise: 5610,
       slabPreview: { rateBps: 1500 },
       approximate: false,
@@ -212,5 +220,58 @@ describe('RideRiderService offers/decline/active ride (Phase 2.3)', () => {
     await expect(
       harness.service.getActiveRide({ companyId: 'comp_a', riderId: 'rider_1' }),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('aggregates recent ride pickups into coarse demand heatmap cells without raw customer data', async () => {
+    const harness = buildHarness();
+    const recent = new Date(NOW.getTime() - 5 * 60_000);
+    const old = new Date(NOW.getTime() - 3 * 60 * 60_000);
+    for (let i = 0; i < 5; i += 1) {
+      await harness.rides.model.create({
+        rideId: `rd_${i}`,
+        companyId: 'comp_a',
+        status: 'completed',
+        pickup: { lat: 17.441 + i * 0.0005, lng: 78.441 },
+        createdAt: recent,
+      });
+    }
+    await harness.rides.model.create({
+      rideId: 'rd_cancelled',
+      companyId: 'comp_a',
+      status: 'cancelled_by_customer',
+      pickup: { lat: 17.441, lng: 78.441 },
+      createdAt: recent,
+    });
+    await harness.rides.model.create({
+      rideId: 'rd_old',
+      companyId: 'comp_a',
+      status: 'completed',
+      pickup: { lat: 17.441, lng: 78.441 },
+      createdAt: old,
+    });
+    await harness.rides.model.create({
+      rideId: 'rd_other_company',
+      companyId: 'comp_b',
+      status: 'completed',
+      pickup: { lat: 17.441, lng: 78.441 },
+      createdAt: recent,
+    });
+
+    const heatmap = await harness.service.getDemandHeatmap(
+      { companyId: 'comp_a', riderId: 'rider_1' },
+      { now: NOW },
+    );
+    expect(heatmap.ttlSec).toBe(180); // RIDE_HEATMAP_CACHE_TTL_SECONDS default (P1.3)
+    expect(heatmap.minCellCount).toBe(5);
+    expect(heatmap.suppressedCellCount).toBe(0);
+    expect(heatmap.cells).toHaveLength(1);
+    expect(heatmap.cells[0]).toMatchObject({
+      demandLevel: 'high',
+      demandCount: 5,
+      cellId: '17.44,78.44',
+      projectedEarningsPaise: 0, // no financials wired in this harness
+    });
+    expect(heatmap.cells[0].polygon).toHaveLength(4);
+    expect(JSON.stringify(heatmap)).not.toContain('customer');
   });
 });

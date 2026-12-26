@@ -97,6 +97,11 @@ export class RideDriverSnapshotDto {
   @ApiPropertyOptional({ minimum: 1, maximum: 5 })
   @IsOptional() @Type(() => Number) @IsNumber() @Min(1) @Max(5) rating?: number;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) photoUrl?: string;
+  /** Non-PII trust flag: true only when captain identity + vehicle KYC is verified. */
+  @ApiPropertyOptional({ description: 'True when the assigned pilot has completed identity verification.' })
+  @IsOptional()
+  @IsBoolean()
+  identityVerified?: boolean;
 }
 
 // ---------------------------------------------------------------------------

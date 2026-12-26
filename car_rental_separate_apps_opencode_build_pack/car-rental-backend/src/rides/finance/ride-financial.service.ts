@@ -9,9 +9,24 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { AuditLogService } from '../../common/audit/audit-log.service';
 import { istDayKey } from '../contracts/ride-money.rules';
+import {
+  isRewardsV3QualifyingRide,
+  REWARDS_V3_MIN_TRIP_FARE_PAISE,
+} from '../../delivery/rewards/reward-v3.rules';
 import { RiderAvailability } from '../../delivery/riders/schemas/rider-availability.schema';
 import { RideAssignment, type RideAssignmentDocument } from '../dispatch/schemas/ride-assignment.schema';
 import { RideComplianceService } from '../compliance/ride-compliance.service';
+import { CommissionSlabService } from '../../delivery/rewards/commission-slab.service';
+import { MilestoneOutboxService } from '../../delivery/rewards/milestone-outbox.service';
+import { RewardsRealtimePublisherService } from '../../delivery/rewards/rewards-realtime-publisher.service';
+import { RidePushDispatcherService } from '../notifications/ride-push-dispatcher.service';
+import { NotificationDispatchService } from '../../push/notification-dispatch.service';
+import { dispatchNotificationBestEffort } from '../../push/notification-dispatch.helper';
+import { EngagementPushService } from '../engagement/engagement-push.service';
+import {
+  MILESTONE_OUTBOX_TYPES,
+  deterministicOutboxEventId,
+} from '../../delivery/rewards/milestone-engine.rules';
 import { normalizeSlabOverrideRateBps } from '../compliance/rider-compliance.rules';
 import { Ride, type RideDocument } from '../rides/schemas/ride.schema';
 import { buildRideTransitionSet, planRideTransition, type RideActorInput } from '../rides/ride-state';
@@ -32,6 +47,7 @@ import {
   isOnlineRidePaymentMode,
   resolveRideFinancialCompletedAt,
   resolveRideFinancialPaymentMode,
+  type RideCommissionSlabConfigInput,
   type RideFinancialSnapshot,
 } from './ride-financial.rules';
 
@@ -119,7 +135,46 @@ export class RideFinancialService {
     @Optional() @InjectModel(RiderAvailability.name) private readonly availabilities?: Model<any>,
     @Optional() private readonly audit?: AuditLogService,
     @Optional() private readonly compliance?: RideComplianceService,
+    @Optional() private readonly commissionSlabs?: CommissionSlabService,
+    @Optional() private readonly milestoneOutbox?: MilestoneOutboxService,
+    @Optional() private readonly rewardsRealtime?: RewardsRealtimePublisherService,
+    @Optional() private readonly engagementPush?: EngagementPushService,
+    @Optional() private readonly ridePush?: RidePushDispatcherService,
+    @Optional() private readonly notifications?: NotificationDispatchService,
   ) {}
+
+  private async resolveSlabConfigForTrip(args: {
+    companyId: string;
+    riderId: string;
+    tripNumber: number;
+    now: Date;
+    vehicleClass?: unknown;
+  }): Promise<RideCommissionSlabConfigInput | undefined> {
+    if (!this.commissionSlabs) return undefined;
+    try {
+      const resolved = await this.commissionSlabs.resolveForTrip({
+        companyId: args.companyId,
+        riderId: args.riderId,
+        tripNumber: args.tripNumber,
+        now: args.now,
+        ...(args.vehicleClass !== undefined ? { vehicleClass: args.vehicleClass } : {}),
+      });
+      return {
+        ...(resolved.configId ? { configId: resolved.configId } : {}),
+        ...(resolved.configVersion !== undefined ? { configVersion: resolved.configVersion } : {}),
+        mode: resolved.mode,
+        slabNumber: resolved.slabNumber,
+        fromRide: resolved.slab.fromRide,
+        toRide: resolved.slab.toRide,
+        rateBps: resolved.rateBps,
+        baseRateBps: resolved.baseRateBps,
+        freeDayActive: resolved.freeDayActive,
+        ...(resolved.overrideReason ? { overrideReason: resolved.overrideReason } : {}),
+      };
+    } catch {
+      return undefined;
+    }
+  }
 
   private async writeAudit(entry: any): Promise<void> {
     if (!this.audit) return;
@@ -142,21 +197,37 @@ export class RideFinancialService {
     rideId: string;
     paymentMode: string;
     completedAt: Date;
+    /** Rewards v3: only rides at/above the trip floor advance the slab counter. */
+    countsTowardSlab?: boolean;
     session?: any;
   }): Promise<any> {
     const online = isOnlineRidePaymentMode(args.paymentMode);
-    const update: Record<string, any> = {
-      $inc: {
-        completedRides: 1,
-        ...(online ? { onlineRides: 1 } : { cashRides: 1 }),
-      },
-      $set: {
-        companyId: args.companyId,
-        lastRideId: args.rideId,
-        lastCompletedAt: args.completedAt,
-      },
-      $setOnInsert: online ? { cashRides: 0 } : { onlineRides: 0 },
-    };
+    const countsTowardSlab = args.countsTowardSlab !== false;
+    const update: Record<string, any> = countsTowardSlab
+      ? {
+          $inc: {
+            completedRides: 1,
+            ...(online ? { onlineRides: 1 } : { cashRides: 1 }),
+          },
+          $set: {
+            companyId: args.companyId,
+            lastRideId: args.rideId,
+            lastCompletedAt: args.completedAt,
+          },
+          $setOnInsert: online ? { cashRides: 0 } : { onlineRides: 0 },
+        }
+      : {
+          $inc: online ? { onlineRides: 1 } : { cashRides: 1 },
+          $set: {
+            companyId: args.companyId,
+            lastRideId: args.rideId,
+            lastCompletedAt: args.completedAt,
+          },
+          $setOnInsert: {
+            completedRides: 0,
+            ...(online ? { cashRides: 0 } : { onlineRides: 0 }),
+          },
+        };
     for (let attempt = 0; attempt < 6; attempt += 1) {
       try {
         const counter = await findOneAndUpdateLean(
@@ -184,15 +255,17 @@ export class RideFinancialService {
     riderId: string;
     istDayKey: string;
     paymentMode: string;
+    countsTowardSlab?: boolean;
     session?: any;
   }): Promise<void> {
     const online = isOnlineRidePaymentMode(args.paymentMode);
+    const countsTowardSlab = args.countsTowardSlab !== false;
     await updateOneModel(
       this.counters,
       { riderId: args.riderId, istDayKey: args.istDayKey },
       {
         $inc: {
-          completedRides: -1,
+          ...(countsTowardSlab ? { completedRides: -1 } : {}),
           ...(online ? { onlineRides: -1 } : { cashRides: -1 }),
         },
       },
@@ -245,11 +318,29 @@ export class RideFinancialService {
     const completedAt = resolveRideFinancialCompletedAt(ride, options.completedAt, options.now);
     const dayKey = istDayKey(completedAt);
     const counter = await findOneLean(this.counters, { riderId, istDayKey: dayKey });
-    const rideNumberToday = Math.max(1, Math.trunc(Number(counter?.completedRides ?? 0) || 0) + 1);
+    const countsTowardSlab = isRewardsV3QualifyingRide(
+      {
+        ...ride,
+        status: 'completed',
+        completedAt: completedAt.toISOString(),
+      },
+      { minTripFarePaise: REWARDS_V3_MIN_TRIP_FARE_PAISE },
+    );
+    const completedBefore = Math.max(0, Math.trunc(Number(counter?.completedRides ?? 0) || 0));
+    const rideNumberToday = countsTowardSlab
+      ? Math.max(1, completedBefore + 1)
+      : Math.max(1, completedBefore);
     const complianceState = this.compliance
       ? await this.compliance.getState(ride.companyId, riderId)
       : null;
     const commissionRateOverrideBps = normalizeSlabOverrideRateBps(complianceState?.slabOverrideRateBps);
+    const commissionSlabConfig = await this.resolveSlabConfigForTrip({
+      companyId: String(ride.companyId ?? ''),
+      riderId,
+      tripNumber: rideNumberToday,
+      now: completedAt,
+      vehicleClass: ride.vehicleClass ?? ride.assignment?.vehicleClass,
+    });
     return buildRideFinancialSnapshot({
       ride,
       rideNumberToday,
@@ -260,6 +351,7 @@ export class RideFinancialService {
       ...(options.paymentMode ? { paymentMode: options.paymentMode } : {}),
       ...(options.paymentStatus ? { paymentStatus: options.paymentStatus } : {}),
       ...(commissionRateOverrideBps !== undefined ? { commissionRateOverrideBps } : {}),
+      ...(commissionSlabConfig ? { commissionSlabConfig } : {}),
     });
   }
 
@@ -281,6 +373,14 @@ export class RideFinancialService {
     const completedAt = resolveRideFinancialCompletedAt(ride, input.completedAt, input.now);
     const paymentMode = resolveRideFinancialPaymentMode(ride, input.paymentMode);
     const dayKey = istDayKey(completedAt);
+    const countsTowardSlab = isRewardsV3QualifyingRide(
+      {
+        ...ride,
+        status: 'completed',
+        completedAt: completedAt.toISOString(),
+      },
+      { minTripFarePaise: REWARDS_V3_MIN_TRIP_FARE_PAISE },
+    );
 
     const existing = await findOneLean(this.financials, { rideId }, input.session);
     if (existing) {
@@ -303,6 +403,7 @@ export class RideFinancialService {
         rideId,
         paymentMode,
         completedAt,
+        countsTowardSlab,
         session,
       });
       const rideNumberToday = Math.max(1, Math.trunc(Number(counter?.completedRides) || 0));
@@ -314,6 +415,13 @@ export class RideFinancialService {
         input.commissionRateOverrideBps !== undefined && input.commissionRateOverrideBps !== null
           ? input.commissionRateOverrideBps
           : complianceOverrideRate;
+      const commissionSlabConfig = await this.resolveSlabConfigForTrip({
+        companyId,
+        riderId,
+        tripNumber: rideNumberToday,
+        now: completedAt,
+        vehicleClass: ride.vehicleClass ?? ride.assignment?.vehicleClass,
+      });
       const snapshot = buildRideFinancialSnapshot({
         ride,
         rideNumberToday,
@@ -325,6 +433,7 @@ export class RideFinancialService {
         paymentMode,
         paymentStatus: input.paymentStatus,
         commissionRateOverrideBps,
+        ...(commissionSlabConfig ? { commissionSlabConfig } : {}),
         ...(complianceOverrideRate !== undefined
           ? { commissionOverrideReason: complianceState?.overrideReason ?? 'compliance_slab_override' }
           : {}),
@@ -336,11 +445,11 @@ export class RideFinancialService {
       } catch (error) {
         if (isDuplicateKey(error)) {
           if (session) throw new DuplicateRideFinancialError('duplicate ride financial');
-          await this.rollbackDailyPosition({ riderId, istDayKey: dayKey, paymentMode });
+          await this.rollbackDailyPosition({ riderId, istDayKey: dayKey, paymentMode, countsTowardSlab });
           throw new DuplicateRideFinancialError('duplicate ride financial');
         }
         if (!session) {
-          await this.rollbackDailyPosition({ riderId, istDayKey: dayKey, paymentMode });
+          await this.rollbackDailyPosition({ riderId, istDayKey: dayKey, paymentMode, countsTowardSlab });
         }
         throw error;
       }
@@ -352,6 +461,36 @@ export class RideFinancialService {
           env: input.env,
           ...(session ? { session } : {}),
         });
+      }
+      if (this.milestoneOutbox) {
+        try {
+          await this.milestoneOutbox.appendEvent({
+            eventId: deterministicOutboxEventId({
+              type: MILESTONE_OUTBOX_TYPES.tripCompleted,
+              companyId,
+              subjectKey: rideId,
+            }),
+            companyId,
+            type: MILESTONE_OUTBOX_TYPES.tripCompleted,
+            payload: {
+              rideId,
+              riderId,
+              ...(ride.customerId ? { customerId: String(ride.customerId) } : {}),
+              service: 'ride',
+              completedAt: completedAt.toISOString(),
+              rideNumberToday,
+              totalChargePaise: snapshot.totalChargePaise,
+              commissionBasePaise: snapshot.commissionBasePaise,
+              commissionPaise: snapshot.commissionPaise,
+            },
+            now: input.now ?? completedAt,
+            ...(session ? { session } : {}),
+          });
+        } catch (error) {
+          // Inside a transaction, abort so the ride/outbox stay atomic.
+          // Standalone writes are reconciled later from canonical collections.
+          if (session) throw error;
+        }
       }
       return { financial: created, replayed: false, counter };
     };
@@ -385,6 +524,46 @@ export class RideFinancialService {
             paymentStatus: outcome.financial.paymentStatus,
           },
         });
+        try {
+          await this.rewardsRealtime?.publishCaptain(
+            companyId,
+            riderId,
+            'commission.slab_changed',
+            {
+              rideId,
+              service: 'ride',
+              tripNumber: outcome.financial.rideNumberToday,
+              slabNumber: outcome.financial.slabNumber,
+              rateBps: outcome.financial.rateBps,
+              baseRateBps: outcome.financial.commissionSlab?.baseRateBps ?? outcome.financial.rateBps,
+              freeDayActive: outcome.financial.commissionFreeDayApplied === true,
+              ...(outcome.financial.commissionConfigVersion !== undefined
+                ? { configVersion: outcome.financial.commissionConfigVersion }
+                : {}),
+              commissionPaise: outcome.financial.commissionPaise,
+              asOf: completedAt.toISOString(),
+            },
+            input.now ?? completedAt,
+          );
+        } catch {
+          /* realtime hints are best-effort */
+        }
+        const tripNumberToday = Number(outcome.financial.rideNumberToday ?? 0);
+        if (this.engagementPush && (tripNumberToday === 8 || tripNumberToday === 9)) {
+          try {
+            await this.engagementPush.dispatchEngagement({
+              companyId,
+              subjectType: 'captain',
+              subjectId: riderId,
+              templateId: 'captain.slab_nudge',
+              variables: { tripsToNextSlab: Math.max(1, 10 - tripNumberToday) },
+              now: input.now ?? completedAt,
+              env: input.env,
+            });
+          } catch {
+            /* engagement push is additive; financial completion stays committed */
+          }
+        }
       }
       return outcome;
     } catch (error) {
@@ -552,6 +731,78 @@ export class RideFinancialService {
           financialRideId: rideId,
         },
       });
+    }
+    if (String(result.ride?.status) === 'completed' && !result.replayed && this.ridePush) {
+      const seq =
+        Number((result as any).transition?.event?.seq ?? result.ride?.eventSequence ?? 0) || 1;
+      try {
+        await this.ridePush.dispatchRideStateChange({
+          companyId,
+          rideId,
+          seq,
+          toStatus: 'completed',
+          audience: 'customer',
+          now,
+          env: input.env,
+        });
+      } catch {
+        /* ride.completed push is best-effort; completion remains authoritative */
+      }
+      try {
+        const paymentReference =
+          String(
+            (result.financial as any)?.paymentReference ??
+              (result.financial as any)?.paymentId ??
+              (result.ride as any)?.payment?.paymentReference ??
+              (result.ride as any)?.paymentReference ??
+              '',
+          ).trim() || undefined;
+        await this.ridePush.dispatchPaymentCollected({
+          companyId,
+          rideId,
+          paymentReference,
+          now,
+          env: input.env,
+        });
+      } catch {
+        /* payment.collected push is best-effort */
+      }
+      const completedCustomerId = String(result.ride?.customerId ?? '').trim();
+      if (completedCustomerId) {
+        await dispatchNotificationBestEffort(this.notifications, {
+          companyId,
+          audience: 'customer',
+          principalId: completedCustomerId,
+          event: 'payment.receipt_ready',
+          data: { rideId },
+          dedupeKey: `payment:${rideId}:receipt_ready`,
+          now,
+          env: input.env,
+        });
+        await dispatchNotificationBestEffort(this.notifications, {
+          companyId,
+          audience: 'customer',
+          principalId: completedCustomerId,
+          event: 'rating.requested',
+          data: { rideId },
+          dedupeKey: `rating:${rideId}:requested`,
+          now,
+          env: input.env,
+        });
+      }
+      const completedRiderId = String(result.ride?.assignment?.riderId ?? '').trim();
+      if (completedRiderId) {
+        await dispatchNotificationBestEffort(this.notifications, {
+          companyId,
+          audience: 'captain',
+          principalId: completedRiderId,
+          event: 'rating.requested',
+          data: { rideId },
+          dedupeKey: `rating:${rideId}:captain_requested`,
+          now,
+          env: input.env,
+        });
+      }
     }
     return result;
   }

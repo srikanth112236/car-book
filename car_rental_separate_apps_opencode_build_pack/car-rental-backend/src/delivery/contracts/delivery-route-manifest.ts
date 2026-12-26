@@ -4,13 +4,14 @@ export type DeliveryHttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 export type DeliveryRouteTag =
   | 'delivery-public'
+  | 'delivery-customer'
   | 'delivery-rider-auth'
   | 'delivery-rider'
   | 'delivery-admin'
   | 'delivery-seller'
   | 'delivery-webhook';
 
-export type DeliveryRouteAuth = 'public' | 'riderBearer' | 'bearerAuth' | 'webhookSignature';
+export type DeliveryRouteAuth = 'public' | 'riderBearer' | 'bearerAuth' | 'webhookSignature' | 'customerBearer';
 
 export interface DeliveryRouteContract {
   method: DeliveryHttpMethod;
@@ -33,6 +34,8 @@ export interface DeliveryRouteContract {
 }
 
 const PUB = `${DELIVERY_API_PREFIX}/public/marketplace/delivery`;
+const PORTAL_AUTH = `${DELIVERY_API_PREFIX}/portal/auth`;
+const PORTAL_CUSTOMER = `${DELIVERY_API_PREFIX}/portal/marketplace/delivery`;
 const RIDER_AUTH = `${DELIVERY_API_PREFIX}/rider/auth`;
 const RIDER = `${DELIVERY_API_PREFIX}/rider`;
 const ADMIN_DELIVERY = `${DELIVERY_API_PREFIX}/admin/delivery`;
@@ -60,14 +63,51 @@ export const DELIVERY_ROUTES: DeliveryRouteContract[] = [
     requestDto: 'DeliveryQuoteRequestDto', responseDto: 'DeliveryQuoteResponseDto', successStatus: 200, idempotency: 'none',
   },
   {
-    method: 'POST', path: `${PUB}/book`, tag: 'delivery-public', auth: 'public',
-    operationId: 'deliveryPublicBook', summary: 'Create delivery booking from a signed quote token',
-    requestDto: 'DeliveryBookRequestDto', responseDto: 'DeliveryBookingResponseDto', successStatus: 201, idempotency: 'required',
+    method: 'POST', path: `${PUB}/bookings/lookup`, tag: 'delivery-public', auth: 'public',
+    operationId: 'deliveryPublicLookup', summary: 'Legacy guest lookup of a delivery booking by reference + phone',
+    requestDto: 'DeliveryBookingLookupDto', responseDto: 'DeliveryBookingResponseDto', successStatus: 200, idempotency: 'none',
+  },
+  // -------------------------------------------------------------------------
+  // Customer portal auth + authenticated delivery booking (Phase 2 login-to-book)
+  // -------------------------------------------------------------------------
+  {
+    method: 'POST', path: `${PORTAL_AUTH}/register`, tag: 'delivery-customer', auth: 'public',
+    operationId: 'customerAuthRegister', summary: 'Self-serve customer signup (email verification required before login)',
+    requestDto: 'CustomerRegisterDto', responseDto: 'CustomerRegisterAckDto', successStatus: 201, idempotency: 'none',
+    rateLimit: '10/min',
   },
   {
-    method: 'POST', path: `${PUB}/bookings/lookup`, tag: 'delivery-public', auth: 'public',
-    operationId: 'deliveryPublicLookup', summary: 'Look up a guest booking by reference + phone',
-    requestDto: 'DeliveryBookingLookupDto', responseDto: 'DeliveryBookingResponseDto', successStatus: 200, idempotency: 'none',
+    method: 'POST', path: `${PORTAL_AUTH}/resend-verification`, tag: 'delivery-customer', auth: 'public',
+    operationId: 'customerAuthResendVerification', summary: 'Resend customer email verification link (generic response)',
+    requestDto: 'CustomerResendVerificationDto', responseDto: 'CustomerRegisterAckDto', successStatus: 200, idempotency: 'none',
+    rateLimit: '5/min',
+  },
+  {
+    method: 'GET', path: `${PORTAL_AUTH}/dev/verification`, tag: 'delivery-customer', auth: 'public',
+    operationId: 'customerAuthDevVerification', summary: 'Dev/test-only outbox reader for customer verification email (404 in production)',
+    responseDto: 'CustomerDevVerificationDto', successStatus: 200, idempotency: 'none',
+    notes: 'Non-production only. Reads the dev outbox row written when no email provider is configured; production always returns 404.',
+  },
+  {
+    method: 'GET', path: `${PORTAL_CUSTOMER}/me`, tag: 'delivery-customer', auth: 'customerBearer',
+    operationId: 'deliveryCustomerMe', summary: 'Authenticated customer profile for delivery booking/contact prefill',
+    responseDto: 'DeliveryCustomerProfileDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'POST', path: `${PORTAL_CUSTOMER}/book`, tag: 'delivery-customer', auth: 'customerBearer',
+    operationId: 'deliveryCustomerBook', summary: 'Create a delivery booking linked to the authenticated customer account',
+    requestDto: 'DeliveryBookRequestDto', responseDto: 'DeliveryBookingResponseDto', successStatus: 201, idempotency: 'required',
+    rateLimit: '20/min',
+  },
+  {
+    method: 'GET', path: `${PORTAL_CUSTOMER}/bookings`, tag: 'delivery-customer', auth: 'customerBearer',
+    operationId: 'deliveryCustomerBookingsList', summary: 'List the authenticated customer\u2019s own delivery bookings',
+    queryDto: 'PageQueryDto', responseDto: 'DeliveryCustomerBookingListDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'GET', path: `${PORTAL_CUSTOMER}/bookings/{id}`, tag: 'delivery-customer', auth: 'customerBearer',
+    operationId: 'deliveryCustomerBookingDetail', summary: 'Get one own delivery booking with safe timeline (404 for other customers)',
+    responseDto: 'DeliveryCustomerBookingDto', successStatus: 200, idempotency: 'none',
   },
   {
     method: 'POST', path: `${PUB}/bookings/{id}/cancel`, tag: 'delivery-public', auth: 'public',
@@ -175,6 +215,11 @@ export const DELIVERY_ROUTES: DeliveryRouteContract[] = [
     operationId: 'riderVehiclesList', summary: 'List rider vehicles',
     responseDto: 'RiderVehicleDto[]', successStatus: 200, idempotency: 'none',
   },
+  {
+    method: 'PATCH', path: `${RIDER}/vehicles/{vehicleId}`, tag: 'delivery-rider', auth: 'riderBearer',
+    operationId: 'riderVehiclesUpdate', summary: 'Update vehicle weight/volume capacity (CBM) and details',
+    requestDto: 'RiderVehicleUpdateDto', responseDto: 'RiderVehicleDto', successStatus: 200, idempotency: 'required',
+  },
 
   // -------------------------------------------------------------------------
   // Rider availability / location / shift / selfie
@@ -227,6 +272,21 @@ export const DELIVERY_ROUTES: DeliveryRouteContract[] = [
     method: 'GET', path: `${RIDER}/jobs/active`, tag: 'delivery-rider', auth: 'riderBearer',
     operationId: 'riderActiveJobGet', summary: 'Get the single active job and lease state',
     responseDto: 'RiderJobDetailDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'GET', path: `${RIDER}/jobs`, tag: 'delivery-rider', auth: 'riderBearer',
+    operationId: 'riderJobHistoryList', summary: 'List rider delivery job history (newest first)',
+    queryDto: 'PageQueryDto', responseDto: 'RiderJobHistoryItemDto[]', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'POST', path: `${RIDER}/documents/upload`, tag: 'delivery-rider', auth: 'riderBearer',
+    operationId: 'riderDocumentFileUpload', summary: 'Upload a rider KYC document file (multipart)',
+    responseDto: 'RiderDocumentFileUploadDto', successStatus: 201, idempotency: 'none',
+  },
+  {
+    method: 'POST', path: `${RIDER}/dev/kyc-approve`, tag: 'delivery-rider', auth: 'riderBearer',
+    operationId: 'riderDevKycApprove', summary: 'Dev/test-only KYC auto-approval (404 in production)',
+    responseDto: 'RiderMeDto', successStatus: 200, idempotency: 'none',
   },
   {
     method: 'GET', path: `${RIDER}/jobs/{id}`, tag: 'delivery-rider', auth: 'riderBearer',
@@ -380,6 +440,41 @@ export const DELIVERY_ROUTES: DeliveryRouteContract[] = [
     method: 'GET', path: `${RIDER}/earnings/summary`, tag: 'delivery-rider', auth: 'riderBearer',
     operationId: 'riderEarningsSummary', summary: 'Today/week/month earnings, jobs, rating, plan and doc reminders',
     responseDto: 'RiderEarningsSummaryDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'GET', path: `${RIDER}/milestones`, tag: 'delivery-rider', auth: 'riderBearer',
+    operationId: 'riderMilestonesGet', summary: 'Real rider milestone progress and achieved badges from actual delivery counters',
+    responseDto: 'RiderMilestonesDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'GET', path: `${RIDER}/rewards`, tag: 'delivery-rider', auth: 'riderBearer',
+    operationId: 'riderRewardsGet', summary: 'Pilot rewards snapshot: commission slab, rule progress, next targets, free days, recent grants and totals',
+    responseDto: 'RiderRewardsSnapshotDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'GET', path: `${RIDER}/rewards/history`, tag: 'delivery-rider', auth: 'riderBearer',
+    operationId: 'riderRewardsHistoryList', summary: 'Paginated pilot reward grant history (bonuses and free-day credits)',
+    queryDto: 'PageQueryDto', responseDto: 'RewardGrantListDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'GET', path: `${RIDER}/rewards/free-days`, tag: 'delivery-rider', auth: 'riderBearer',
+    operationId: 'riderRewardsFreeDaysGet', summary: 'Commission-free day credit wallet, active day, history and total savings',
+    responseDto: 'FreeDayWalletDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'POST', path: `${RIDER}/rewards/free-day/activate`, tag: 'delivery-rider', auth: 'riderBearer',
+    operationId: 'riderRewardsFreeDayActivate', summary: 'Activate one commission-free day credit for today IST (same-day retro refunds)',
+    responseDto: 'FreeDayActivationResultDto', successStatus: 200, idempotency: 'required',
+  },
+  {
+    method: 'GET', path: `${RIDER}/commission/current`, tag: 'delivery-rider', auth: 'riderBearer',
+    operationId: 'riderCommissionCurrentGet', summary: 'Today IST qualifying trip count, current slab/rate, next threshold and free-day state',
+    responseDto: 'RiderCommissionCurrentDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'GET', path: `${RIDER}/incentives`, tag: 'delivery-rider', auth: 'riderBearer',
+    operationId: 'riderIncentivesList', summary: 'List real admin-credited incentive ledger entries for the rider (paginated)',
+    queryDto: 'PageQueryDto', responseDto: 'RiderLedgerEntryDto[]', successStatus: 200, idempotency: 'none',
   },
   {
     method: 'GET', path: `${RIDER}/ledger`, tag: 'delivery-rider', auth: 'riderBearer',
@@ -687,6 +782,75 @@ export const DELIVERY_ROUTES: DeliveryRouteContract[] = [
     method: 'GET', path: `${ADMIN}/rider-payouts/{id}/csv`, tag: 'delivery-admin', auth: 'bearerAuth',
     operationId: 'adminRiderPayoutsCsv', summary: 'Export a rider payout batch as CSV',
     responseDto: 'RiderPayoutCsvDto', successStatus: 200, idempotency: 'none',
+  },
+
+  // -------------------------------------------------------------------------
+  // Rewards program configuration (Phase 1: captain slabs + rules + cashback)
+  // -------------------------------------------------------------------------
+  {
+    method: 'GET', path: `${ADMIN}/rewards/programs`, tag: 'delivery-admin', auth: 'bearerAuth',
+    operationId: 'adminRewardsProgramsList', summary: 'List reward programs for the tenant',
+    responseDto: 'RewardProgramDto[]', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'POST', path: `${ADMIN}/rewards/programs`, tag: 'delivery-admin', auth: 'bearerAuth',
+    operationId: 'adminRewardsProgramsCreate', summary: 'Create a reward program',
+    requestDto: 'RewardProgramUpsertDto', responseDto: 'RewardProgramDto', successStatus: 201, idempotency: 'required',
+  },
+  {
+    method: 'PATCH', path: `${ADMIN}/rewards/programs/{id}`, tag: 'delivery-admin', auth: 'bearerAuth',
+    operationId: 'adminRewardsProgramsUpdate', summary: 'Update reward program status, schedule and budget cap',
+    requestDto: 'RewardProgramUpsertDto', responseDto: 'RewardProgramDto', successStatus: 200, idempotency: 'required',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/rewards/programs/{id}/rules`, tag: 'delivery-admin', auth: 'bearerAuth',
+    operationId: 'adminRewardsRulesList', summary: 'List captain/customer reward rules for a program',
+    responseDto: 'RewardRuleDto[]', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'POST', path: `${ADMIN}/rewards/programs/{id}/rules`, tag: 'delivery-admin', auth: 'bearerAuth',
+    operationId: 'adminRewardsRulesCreate', summary: 'Create a reward rule',
+    requestDto: 'RewardRuleUpsertDto', responseDto: 'RewardRuleDto', successStatus: 201, idempotency: 'required',
+  },
+  {
+    method: 'PATCH', path: `${ADMIN}/rewards/programs/{id}/rules/{ruleId}`, tag: 'delivery-admin', auth: 'bearerAuth',
+    operationId: 'adminRewardsRulesUpdate', summary: 'Update a reward rule',
+    requestDto: 'RewardRuleUpsertDto', responseDto: 'RewardRuleDto', successStatus: 200, idempotency: 'required',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/rewards/commission-slabs`, tag: 'delivery-admin', auth: 'bearerAuth',
+    operationId: 'adminRewardsCommissionSlabsList', summary: 'List versioned commission slab configs for the tenant',
+    responseDto: 'CommissionSlabConfigDto[]', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'POST', path: `${ADMIN}/rewards/commission-slabs`, tag: 'delivery-admin', auth: 'bearerAuth',
+    operationId: 'adminRewardsCommissionSlabsPublish', summary: 'Publish a new versioned commission slab config',
+    requestDto: 'CommissionSlabConfigCreateDto', responseDto: 'CommissionSlabConfigDto', successStatus: 201, idempotency: 'required',
+  },
+  {
+    method: 'PATCH', path: `${ADMIN}/rewards/commission-slabs/{id}`, tag: 'delivery-admin', auth: 'bearerAuth',
+    operationId: 'adminRewardsCommissionSlabsUpdate', summary: 'Update commission slab config status/effectiveTo/notes',
+    requestDto: 'CommissionSlabConfigPatchDto', responseDto: 'CommissionSlabConfigDto', successStatus: 200, idempotency: 'required',
+  },
+  {
+    method: 'POST', path: `${ADMIN}/rewards/simulate`, tag: 'delivery-admin', auth: 'bearerAuth',
+    operationId: 'adminRewardsSimulate', summary: 'Simulate pilot rewards or customer cashback for sample metrics',
+    requestDto: 'RewardSimulateDto', responseDto: 'RewardSimulationDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/rewards/budget`, tag: 'delivery-admin', auth: 'bearerAuth',
+    operationId: 'adminRewardsBudgetGet', summary: 'Monthly reward budget usage for the tenant',
+    queryDto: 'RewardBudgetQueryDto', responseDto: 'RewardBudgetDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'GET', path: `${ADMIN}/rewards/grants`, tag: 'delivery-admin', auth: 'bearerAuth',
+    operationId: 'adminRewardsGrantsList', summary: 'List reward grants for the tenant',
+    queryDto: 'RewardGrantsQueryDto', responseDto: 'RewardGrantListDto', successStatus: 200, idempotency: 'none',
+  },
+  {
+    method: 'POST', path: `${ADMIN}/rewards/grants/{id}/revoke`, tag: 'delivery-admin', auth: 'bearerAuth',
+    operationId: 'adminRewardsGrantRevoke', summary: 'Revoke a pending/credited/issued reward grant with audit reason',
+    requestDto: 'RewardRevokeGrantDto', responseDto: 'RewardGrantDto', successStatus: 200, idempotency: 'required',
   },
 
   // -------------------------------------------------------------------------

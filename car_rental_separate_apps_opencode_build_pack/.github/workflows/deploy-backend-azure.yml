@@ -1,0 +1,90 @@
+name: Deploy Backend to Azure Container Apps
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'car-rental-backend/**'
+      - '.github/workflows/deploy-backend-azure.yml'
+  workflow_dispatch:
+    inputs:
+      deploy_target:
+        description: 'Container apps to update'
+        required: false
+        default: 'all'
+        type: choice
+        options: [all, api, ws, worker]
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: azure-backend-prod
+  cancel-in-progress: false
+
+env:
+  AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'rg-wheelhouse-prod' }}
+  ACR_NAME: ${{ vars.ACR_NAME || 'acrwhvedasynkprod' }}
+  ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER || 'acrwhvedasynkprod.azurecr.io' }}
+  IMAGE_NAME: car-rental-backend
+  ACA_API_APP: ${{ vars.ACA_API_APP || 'ca-wh-api' }}
+  ACA_WS_APP: ${{ vars.ACA_WS_APP || 'ca-wh-ws' }}
+  ACA_WORKER_APP: ${{ vars.ACA_WORKER_APP || 'ca-wh-worker' }}
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure Login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Login to ACR
+        run: az acr login --name "${{ env.ACR_NAME }}"
+
+      - name: Build and push backend image
+        run: |
+          IMAGE="${{ env.ACR_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:${{ github.sha }}"
+          LATEST="${{ env.ACR_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:latest"
+          docker build -t "$IMAGE" -t "$LATEST" ./car-rental-backend
+          docker push "$IMAGE"
+          docker push "$LATEST"
+
+      - name: Update Azure Container Apps
+        run: |
+          IMAGE="${{ env.ACR_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:${{ github.sha }}"
+          TARGET="${{ inputs.deploy_target || 'all' }}"
+          update_app() {
+            local app="$1"
+            echo "Updating $app -> $IMAGE"
+            az containerapp update \
+              --name "$app" \
+              --resource-group "${{ env.AZURE_RESOURCE_GROUP }}" \
+              --image "$IMAGE" \
+              --output none
+          }
+          if [ "$TARGET" = "all" ] || [ "$TARGET" = "api" ]; then update_app "${{ env.ACA_API_APP }}"; fi
+          if [ "$TARGET" = "all" ] || [ "$TARGET" = "ws" ]; then update_app "${{ env.ACA_WS_APP }}"; fi
+          if [ "$TARGET" = "all" ] || [ "$TARGET" = "worker" ]; then update_app "${{ env.ACA_WORKER_APP }}"; fi
+
+      - name: Health check API
+        if: inputs.deploy_target == '' || inputs.deploy_target == 'all' || inputs.deploy_target == 'api'
+        timeout-minutes: 3
+        run: |
+          for i in $(seq 1 12); do
+            if curl -sf --max-time 10 "https://kwiqdo-api.vedasynk.com/api/v1/health"; then
+              echo ""
+              echo "API healthy"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Health check failed after 120s"
+          exit 1

@@ -184,6 +184,7 @@ function makeHarness(fetchImpl?: (token: string, lastSeq: number) => Promise<Del
   const envelopes: DeliveryRealtimeEnvelope[] = [];
   const statuses: string[] = [];
   const errors: string[] = [];
+  const truncated: Array<{ fromSeq: number; latestSeq?: number }> = [];
   const timers = new ManualTimers();
   const fetchEvents = vi.fn(
     fetchImpl ??
@@ -215,8 +216,9 @@ function makeHarness(fetchImpl?: (token: string, lastSeq: number) => Promise<Del
     onEnvelope: (entry) => envelopes.push(entry),
     onStatus: (status) => statuses.push(status),
     onError: (message) => errors.push(message),
+    onResumeTruncated: (info) => truncated.push(info),
   });
-  return { client, sockets, sources, envelopes, statuses, errors, timers, fetchEvents };
+  return { client, sockets, sources, envelopes, statuses, errors, truncated, timers, fetchEvents };
 }
 
 function goLive(h: ReturnType<typeof makeHarness>, lastSeq = 0) {
@@ -263,6 +265,23 @@ describe('delivery tracking realtime client (Chunk 4.2)', () => {
     socket.fireAny('rider:location_update', envelope(2, { type: 'rider:location_update' }));
     expect(h.envelopes.map((entry) => entry.seq)).toEqual([1, 2]);
     expect(h.client.getCursor()).toBe(2);
+  });
+
+  it('reports truncated resume on room:joined so the page refreshes its verified snapshot', () => {
+    const h = makeHarness();
+    h.client.start(3);
+    const socket = h.sockets[0];
+    socket.trigger('realtime:ready', { ok: true, role: 'tracking' });
+    socket.trigger('room:joined', {
+      ok: true,
+      room: 'job:job_1',
+      jobId: 'job_1',
+      hasGap: true,
+      fromSeq: 3,
+      latestSeq: 42,
+    });
+    expect(h.truncated).toEqual([{ fromSeq: 3, latestSeq: 42 }]);
+    expect(h.client.getStatus()).toBe('live');
   });
 
   it('falls back to SSE after socket loss, replays from lastSeq, then reconnects with exponential backoff', () => {

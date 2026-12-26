@@ -23,7 +23,7 @@ export function PublicNav() {
   const [open, setOpen] = useState(false);
   const location = useLocation();
   const { storefront, slug } = useStorefront();
-  const brandName = storefront?.name || 'WheelHouse';
+  const brandName = storefront?.name || 'Kwiqdo';
   const brandSub = storefront ? 'Verified marketplace' : 'Mobility';
   const brandHome = storefront && slug ? `/t/${encodeURIComponent(slug)}/marketplace` : '/';
   const brandLogo = storefront?.logoUrl ? (
@@ -54,7 +54,7 @@ export function PublicNav() {
     <>
       <header className={`pub-nav ${scrolled || open ? 'pub-nav-scrolled' : ''}`}>
         <div className="pub-container pub-nav-inner">
-          <Link to={brandHome} className="pub-logo" aria-label={storefront ? `${brandName} home` : 'WheelHouse home'}>
+          <Link to={brandHome} className="pub-logo" aria-label={storefront ? `${brandName} home` : 'Kwiqdo home'}>
             <span className="pub-logo-mark">
               {brandLogo}
             </span>
@@ -111,7 +111,7 @@ export function PublicNav() {
             transition={{ duration: 0.24 }}
           >
             <div className="flex items-center justify-between">
-              <Link to={brandHome} onClick={() => setOpen(false)} className="pub-logo" aria-label={storefront ? `${brandName} home` : 'WheelHouse home'}>
+              <Link to={brandHome} onClick={() => setOpen(false)} className="pub-logo" aria-label={storefront ? `${brandName} home` : 'Kwiqdo home'}>
                 <span className="pub-logo-mark">
                   {brandLogo}
                 </span>
@@ -179,7 +179,7 @@ export function PublicFooter() {
                 <PubIcon name="car" size={20} />
               </span>
               <span>
-                WheelHouse
+                Kwiqdo
                 <span className="block text-[10px] font-semibold uppercase tracking-[0.22em] text-[var(--pub-ink-mute)]">
                   Mobility
                 </span>
@@ -266,7 +266,7 @@ export function PublicFooter() {
         </div>
 
         <div className="pub-footer-bottom">
-          <p>© {new Date().getFullYear()} WheelHouse Mobility. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} Kwiqdo Mobility. All rights reserved.</p>
           <div className="flex flex-wrap gap-5">
             <Link to="/privacy-policy">Privacy</Link>
             <Link to="/terms-and-conditions">Terms</Link>

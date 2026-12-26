@@ -31,14 +31,41 @@ export class Ride {
   @Prop({ required: true }) zoneId: string;
   @Prop({ required: true, enum: RIDE_VEHICLE_CLASSES }) vehicleClass: string;
   @Prop({ enum: RIDE_PAYMENT_MODES }) paymentMode?: string;
+  /** Booking payment structure: split_70_30 (default new bookings) or online_100. */
+  @Prop({ enum: ['split_70_30', 'online_100'] }) bookingPaymentMode?: string;
+  /** Locked booking split snapshot (company/direct/wallet credit share). */
+  @Prop({ type: Object }) splitSnapshot?: Record<string, any>;
   @Prop({ required: true, enum: RIDE_STATUSES, default: 'searching_driver' }) status: string;
   @Prop({ enum: RIDE_PAYMENT_STATUSES, default: 'pending' }) paymentStatus: string;
+  /** Phase 7 v2: test/simulation rides are excluded from customer cashback qualification. */
+  @Prop({ default: false }) isTest: boolean;
+  /** Zero-subscription rule: every Nth ride per pilot enforces platform online only (no Cash). */
+  @Prop({ default: false }) mandatoryPlatformPay: boolean;
   @Prop() quoteId?: string;
 
   // Route + immutable fare snapshot from the consumed quote
   @Prop({ type: Object, default: {} }) pickup: Record<string, any>;
   @Prop({ type: Object, default: {} }) drop: Record<string, any>;
+  @Prop({ type: [Object], default: [] }) stops: Record<string, any>[];
+  @Prop({ type: Number, default: 0, min: 0 }) currentStopIndex: number;
+  @Prop({ type: [Object], default: [] }) stopEvents: Record<string, any>[];
+  @Prop({ enum: ['standard', 'rental'], default: 'standard' }) rideType: string;
+  @Prop() rentalPackageCode?: string;
+  @Prop({ type: Object }) rentalSnapshot?: Record<string, any>;
+  @Prop({ enum: ['owner_delivers', 'customer_pickup'] }) handoverMode?: string;
+  @Prop({ type: Object }) odometer?: Record<string, any>;
+  @Prop({ type: Object }) rentalTimer?: Record<string, any>;
+  @Prop({ default: false }) poolEnabled?: boolean;
+  @Prop() poolParentRideId?: string;
+  @Prop({ type: Object }) poolConsent?: Record<string, any>;
+  @Prop({ type: [Object], default: [] }) poolCoRiders?: Record<string, any>[];
   @Prop({ type: Date }) pickupAt?: Date;
+  /** P1.3 scheduled rides: requested pickup time; status `scheduled` until promotion. */
+  @Prop({ type: Date }) scheduledAt?: Date;
+  @Prop({ type: Object, default: {} }) scheduling: Record<string, any>;
+  /** P2.2 combined Ride + Parcel summary snapshot (captain/customer indicator; no raw contact PII). */
+  @Prop({ type: Object, default: {} }) combined: Record<string, any>;
+  @Prop() combinedId?: string;
   @Prop({ min: 0 }) distanceKm?: number;
   @Prop({ min: 0 }) durationMin?: number;
   @Prop({ default: false }) approximate: boolean;
@@ -47,10 +74,24 @@ export class Ride {
   @Prop({ min: 1 }) rateCardVersion?: number;
   @Prop({ type: Object, default: {} }) rateCardSnapshot: Record<string, any>;
   @Prop({ type: Object, default: {} }) fareSnapshot: Record<string, any>;
+  /** Tuned Kwiqdo transparent fare/slab/milestone/fee breakdown. */
+  @Prop({ type: Object }) fareBreakdown?: Record<string, any>;
   @Prop({ type: Object, default: {} }) appliedSnapshot: Record<string, any>;
   @Prop({ min: 0 }) commissionBasePaise?: number;
   @Prop({ default: false }) passApplied: boolean;
   @Prop({ default: false }) platformFeeWaived: boolean;
+  /** Phase 4: pass active on the ride date (stored snapshot for cashback tiers). */
+  @Prop({ default: false }) passActive: boolean;
+  /** Phase 4: server-applied monthly cashback installment on this ride. */
+  @Prop({ default: 0, min: 0 }) cashbackAppliedPaise: number;
+  /** v3: instant customer ride discount applied to this ride. */
+  @Prop({ default: 0, min: 0 }) discountAppliedPaise: number;
+  @Prop() discountId?: string;
+  @Prop() discountRuleLabel?: string;
+  @Prop({ min: 0 }) discountMonthlyCapPaise?: number;
+  @Prop({ min: 0 }) discountMonthlyUsedPaise?: number;
+  @Prop({ min: 0 }) discountMonthlyRemainingPaise?: number;
+  @Prop({ type: [Object], default: [] }) savingsLines: Record<string, any>[];
   @Prop({ type: [String], default: [] }) allowedPaymentModes: string[];
   @Prop({ type: Object, default: {} }) cancellationPolicy: Record<string, any>;
 
@@ -81,6 +122,10 @@ export class Ride {
   @Prop({ type: Object, default: {} }) pickupCompensation: Record<string, any>;
   @Prop({ type: Object, default: {} }) fareFinalization: Record<string, any>;
   @Prop({ type: Object, default: {} }) tracking: Record<string, any>;
+
+  // Anti-fraud flags recorded by ride/trip integrity checks (Phase 8; hashed evidence only)
+  @Prop({ type: [String], default: [] }) fraudFlags: string[];
+  @Prop({ default: false }) fraudSuspected: boolean;
 
   // Cancellation / refund / dispute / rating / safety feedback (Phase 6.5)
   @Prop({ type: Object, default: {} }) cancellation: Record<string, any>;
@@ -129,4 +174,8 @@ RideSchema.index({ companyId: 1, status: 1, createdAt: -1 }, { name: 'ix_rides_c
 RideSchema.index({ companyId: 1, customerId: 1, createdAt: -1 }, { name: 'ix_rides_company_customer_created' });
 RideSchema.index({ zoneId: 1, status: 1 }, { name: 'ix_rides_zone_status' });
 RideSchema.index({ 'assignment.riderId': 1, status: 1 }, { name: 'ix_rides_assigned_rider_status' });
+RideSchema.index(
+  { companyId: 1, status: 1, scheduledAt: 1 },
+  { name: 'ix_rides_company_status_scheduled' },
+);
 RideSchema.index({ companyId: 1, createdAt: -1 }, { name: 'ix_rides_company_created' });

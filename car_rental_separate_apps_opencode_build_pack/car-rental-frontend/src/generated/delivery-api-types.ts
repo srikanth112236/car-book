@@ -38,23 +38,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/public/marketplace/delivery/book": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Create delivery booking from a signed quote token */
-        post: operations["deliveryPublicBook"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/public/marketplace/delivery/bookings/lookup": {
         parameters: {
             query?: never;
@@ -64,8 +47,130 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Look up a guest booking by reference + phone */
+        /** Legacy guest lookup of a delivery booking by reference + phone */
         post: operations["deliveryPublicLookup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/auth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Self-serve customer signup (email verification required before login) */
+        post: operations["customerAuthRegister"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/auth/resend-verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resend customer email verification link (generic response) */
+        post: operations["customerAuthResendVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/auth/dev/verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dev/test-only outbox reader for customer verification email (404 in production)
+         * @description Non-production only. Reads the dev outbox row written when no email provider is configured; production always returns 404.
+         */
+        get: operations["customerAuthDevVerification"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/marketplace/delivery/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Authenticated customer profile for delivery booking/contact prefill */
+        get: operations["deliveryCustomerMe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/marketplace/delivery/book": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a delivery booking linked to the authenticated customer account */
+        post: operations["deliveryCustomerBook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/marketplace/delivery/bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the authenticated customer’s own delivery bookings */
+        get: operations["deliveryCustomerBookingsList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/marketplace/delivery/bookings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one own delivery booking with safe timeline (404 for other customers) */
+        get: operations["deliveryCustomerBookingDetail"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -350,6 +455,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rider/vehicles/{vehicleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update vehicle weight/volume capacity (CBM) and details */
+        patch: operations["riderVehiclesUpdate"];
+        trace?: never;
+    };
     "/api/v1/rider/availability/online": {
         parameters: {
             query?: never;
@@ -497,6 +619,57 @@ export interface paths {
         get: operations["riderActiveJobGet"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rider/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List rider delivery job history (newest first) */
+        get: operations["riderJobHistoryList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rider/documents/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload a rider KYC document file (multipart) */
+        post: operations["riderDocumentFileUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rider/dev/kyc-approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dev/test-only KYC auto-approval (404 in production) */
+        post: operations["riderDevKycApprove"];
         delete?: never;
         options?: never;
         head?: never;
@@ -956,6 +1129,125 @@ export interface paths {
         };
         /** Today/week/month earnings, jobs, rating, plan and doc reminders */
         get: operations["riderEarningsSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rider/milestones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Real rider milestone progress and achieved badges from actual delivery counters */
+        get: operations["riderMilestonesGet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rider/rewards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Captain rewards snapshot: commission slab, rule progress, next targets, free days, recent grants and totals */
+        get: operations["riderRewardsGet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rider/rewards/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Paginated captain reward grant history (bonuses and free-day credits) */
+        get: operations["riderRewardsHistoryList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rider/rewards/free-days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Commission-free day credit wallet, active day, history and total savings */
+        get: operations["riderRewardsFreeDaysGet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rider/rewards/free-day/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate one commission-free day credit for today IST (same-day retro refunds) */
+        post: operations["riderRewardsFreeDayActivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rider/commission/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Today IST qualifying trip count, current slab/rate, next threshold and free-day state */
+        get: operations["riderCommissionCurrentGet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rider/incentives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List real admin-credited incentive ledger entries for the rider (paginated) */
+        get: operations["riderIncentivesList"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1791,6 +2083,179 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/rewards/programs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List reward programs for the tenant */
+        get: operations["adminRewardsProgramsList"];
+        put?: never;
+        /** Create a reward program */
+        post: operations["adminRewardsProgramsCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/rewards/programs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update reward program status, schedule and budget cap */
+        patch: operations["adminRewardsProgramsUpdate"];
+        trace?: never;
+    };
+    "/api/v1/admin/rewards/programs/{id}/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List captain/customer reward rules for a program */
+        get: operations["adminRewardsRulesList"];
+        put?: never;
+        /** Create a reward rule */
+        post: operations["adminRewardsRulesCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/rewards/programs/{id}/rules/{ruleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update a reward rule */
+        patch: operations["adminRewardsRulesUpdate"];
+        trace?: never;
+    };
+    "/api/v1/admin/rewards/commission-slabs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List versioned commission slab configs for the tenant */
+        get: operations["adminRewardsCommissionSlabsList"];
+        put?: never;
+        /** Publish a new versioned commission slab config */
+        post: operations["adminRewardsCommissionSlabsPublish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/rewards/commission-slabs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update commission slab config status/effectiveTo/notes */
+        patch: operations["adminRewardsCommissionSlabsUpdate"];
+        trace?: never;
+    };
+    "/api/v1/admin/rewards/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Simulate captain rewards or customer cashback for sample metrics */
+        post: operations["adminRewardsSimulate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/rewards/budget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Monthly reward budget usage for the tenant */
+        get: operations["adminRewardsBudgetGet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/rewards/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List reward grants for the tenant */
+        get: operations["adminRewardsGrantsList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/rewards/grants/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke a pending/credited/issued reward grant with audit reason */
+        post: operations["adminRewardsGrantRevoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/seller/delivery/jobs": {
         parameters: {
             query?: never;
@@ -1871,6 +2336,7 @@ export interface components {
             category: "documents" | "small_parcel" | "medium_parcel" | "large_parcel" | "food_safe" | "fragile" | "cold_chain" | "other";
             description?: string;
             weightKg: number;
+            quantity?: number;
             dimensionsCm: components["schemas"]["ParcelDimensionsDto"];
             declaredValue?: number;
             fragile?: boolean;
@@ -2089,6 +2555,15 @@ export interface components {
             proofOfPickup?: components["schemas"]["DeliveryTrackProofStageDto"];
             proofOfDrop?: components["schemas"]["DeliveryTrackProofStageDto"];
             receipt?: components["schemas"]["DeliveryTrackReceiptDto"];
+            rating?: number;
+            /** Format: date-time */
+            ratedAt?: string;
+            cancellation?: {
+                [key: string]: unknown;
+            };
+            dispute?: {
+                [key: string]: unknown;
+            };
         };
         DeliveryTrackResumeQueryDto: {
             lastSeq?: number;
@@ -2158,6 +2633,65 @@ export interface components {
             /** Format: date-time */
             collectedAt?: string;
         };
+        CustomerRegisterDto: {
+            fullName: string;
+            email: string;
+            phone: string;
+            password: string;
+            /** @enum {number} */
+            termsAccepted: true;
+            companySlug?: string;
+        };
+        CustomerResendVerificationDto: {
+            email: string;
+            companySlug?: string;
+        };
+        CustomerRegisterAckDto: {
+            success: boolean;
+            verificationRequired: boolean;
+            message: string;
+        };
+        CustomerDevVerificationDto: {
+            email: string;
+            token: string;
+            verificationUrl: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        DeliveryCustomerProfileDto: {
+            customerId: string;
+            name: string;
+            email?: string;
+            phone: string;
+            companyId: string;
+        };
+        DeliveryCustomerBookingDto: {
+            jobId: string;
+            jobNumber: string;
+            status: string;
+            vehicleClass: string;
+            total: number;
+            paymentStatus: string;
+            /** Format: date-time */
+            createdAt: string;
+            pickup: {
+                [key: string]: unknown;
+            };
+            drop: {
+                [key: string]: unknown;
+            };
+            trackingToken?: string;
+            trackingUrl?: string;
+            timeline?: {
+                [key: string]: unknown;
+            }[];
+        };
+        DeliveryCustomerBookingListDto: {
+            items: components["schemas"]["DeliveryCustomerBookingDto"][];
+            page: number;
+            limit: number;
+            total: number;
+        };
         RiderOtpRequestDto: {
             phone: string;
             deviceId: string;
@@ -2179,6 +2713,29 @@ export interface components {
             refreshToken?: string;
             allDevices?: boolean;
         };
+        RiderPasswordRegisterDto: {
+            fullName: string;
+            phone: string;
+            email?: string;
+            password: string;
+            city?: string;
+            deviceId: string;
+            companyId?: string;
+        };
+        RiderPasswordLoginDto: {
+            emailOrPhone: string;
+            password: string;
+            deviceId: string;
+            companyId?: string;
+        };
+        RiderForgotPasswordDto: {
+            email: string;
+            companyId?: string;
+        };
+        RiderResetPasswordDto: {
+            token: string;
+            newPassword: string;
+        };
         RiderEmergencyContactDto: {
             name: string;
             phone: string;
@@ -2196,6 +2753,8 @@ export interface components {
             email?: string;
             emergencyContact?: components["schemas"]["RiderEmergencyContactDto"];
             city?: string;
+            /** @enum {string} */
+            preferredLanguage?: "en" | "hi" | "te" | "kn" | "ta";
             zoneIds?: string[];
             payoutDestination?: components["schemas"]["RiderPayoutDestinationDto"];
         };
@@ -2210,13 +2769,24 @@ export interface components {
         };
         RiderVehicleCreateDto: {
             /** @enum {string} */
-            vehicleClass: "2W" | "3W" | "TEMPO" | "MINI_TRUCK" | "TRUCK";
+            vehicleClass: "2W" | "3W" | "TEMPO" | "MINI_TRUCK" | "TRUCK" | "SCOOTY" | "BIKE_LITE" | "BIKE" | "E_AUTO" | "AUTO" | "CAB_ECONOMY" | "CAB_MINI" | "CAB_PRIME" | "CAB_SUV";
             registrationNumber: string;
-            capacityKg: number;
+            capacityKg?: number;
             capacityCbm?: number;
+            seats?: number;
+            isAC?: boolean;
             make?: string;
             model?: string;
             documentIds?: string[];
+        };
+        RiderVehicleUpdateDto: {
+            capacityKg?: number;
+            capacityCbm?: number;
+            seats?: number;
+            isAC?: boolean;
+            make?: string;
+            model?: string;
+            active?: boolean;
         };
         RiderAvailabilityActionDto: {
             geo?: components["schemas"]["GeoPointDto"];
@@ -2366,6 +2936,12 @@ export interface components {
         RiderChatMessageDto: {
             text: string;
             quickReply?: string;
+            messageId?: string;
+            jobId?: string;
+            /** @enum {string} */
+            senderRole?: "rider" | "customer" | "support" | "system";
+            /** Format: date-time */
+            createdAt?: string;
         };
         RiderCallSessionDto: {
             /** @enum {string} */
@@ -2560,7 +3136,7 @@ export interface components {
         };
         RiderIncentiveCreateDto: {
             /** @enum {string} */
-            type: "zone" | "streak" | "peak" | "goodwill" | "other";
+            type: "zone" | "streak" | "peak" | "goodwill" | "other" | "milestone_weekly" | "milestone_rating" | "milestone_monthly" | "milestone_streak" | "milestone_other";
             amount: number;
             reason: string;
             referenceId?: string;
@@ -2633,6 +3209,22 @@ export interface components {
             isNewRider: boolean;
             onboardingStatus: string;
         };
+        RiderOnboardingSummaryDto: {
+            profileComplete: boolean;
+            vehicleComplete: boolean;
+            documentsComplete: boolean;
+            kycComplete: boolean;
+            completedSteps: number;
+            totalSteps: number;
+            blockers?: string[];
+        };
+        RiderZoneOptionDto: {
+            zoneId: string;
+            name: string;
+            city?: string;
+            pincodes?: string[];
+            vehicleClasses?: string[];
+        };
         RiderMeDto: {
             riderId: string;
             fullName?: string;
@@ -2644,7 +3236,10 @@ export interface components {
             canGoOnline?: boolean;
             blockingReasons?: string[];
             city?: string;
+            /** @enum {string} */
+            preferredLanguage?: "en" | "hi" | "te" | "kn" | "ta";
             zoneIds?: string[];
+            availableZones?: components["schemas"]["RiderZoneOptionDto"][];
             vehicleClasses?: string[];
             emergencyContactName?: string;
             emergencyContactPhoneMasked?: string;
@@ -2662,12 +3257,16 @@ export interface components {
             payoutMethod?: string;
             payoutDestinationMasked?: string;
             payoutDestinationOnboarded?: boolean;
+            onboarding?: {
+                [key: string]: unknown;
+            };
         };
         RiderDocumentDto: {
             documentId: string;
             /** @enum {string} */
             type: "aadhaar" | "pan" | "driving_licence" | "rc" | "insurance" | "puc" | "permit" | "selfie" | "bank_proof";
             status: string;
+            required: boolean;
             /** Format: date-time */
             expiresAt?: string;
             numberMasked?: string;
@@ -2680,14 +3279,22 @@ export interface components {
             /** Format: date-time */
             uploadedAt?: string;
             manualReview?: boolean;
+            verificationProvider?: string;
         };
         RiderVehicleDto: {
             vehicleId: string;
             /** @enum {string} */
-            vehicleClass: "2W" | "3W" | "TEMPO" | "MINI_TRUCK" | "TRUCK";
+            vehicleClass: "2W" | "3W" | "TEMPO" | "MINI_TRUCK" | "TRUCK" | "SCOOTY" | "BIKE_LITE" | "BIKE" | "E_AUTO" | "AUTO" | "CAB_ECONOMY" | "CAB_MINI" | "CAB_PRIME" | "CAB_SUV";
             registrationNumber: string;
-            capacityKg: number;
+            capacityKg?: number;
             capacityCbm?: number;
+            seats?: number;
+            isAC?: boolean;
+            documentsVerified?: boolean;
+            /** Format: date-time */
+            documentsExpireAt?: string;
+            /** Format: date-time */
+            verifiedAt?: string;
             status: string;
         };
         RiderAvailabilityStateDto: {
@@ -2801,6 +3408,20 @@ export interface components {
             pickupPhotos?: string[];
             dropPhotos?: string[];
         };
+        RiderJobHistoryItemDto: {
+            jobId: string;
+            status: string;
+            packageSize?: string;
+            payoutPaise?: number;
+            /** Format: date-time */
+            completedAt?: string;
+        };
+        RiderDocumentFileUploadDto: {
+            fileReference: string;
+            fileName: string;
+            mimeType: string;
+            sizeBytes: number;
+        };
         RiderChatThreadDto: {
             messages: {
                 [key: string]: unknown;
@@ -2812,6 +3433,10 @@ export interface components {
             maskedNumber: string;
             /** Format: date-time */
             expiresAt: string;
+            /** @enum {string} */
+            purpose?: "pickup" | "drop" | "support";
+            provider?: string;
+            devMode?: boolean;
         };
         RiderNotificationDto: {
             notificationId: string;
@@ -2941,6 +3566,37 @@ export interface components {
             snapshot?: {
                 [key: string]: unknown;
             };
+        };
+        RiderMilestoneDto: {
+            id: string;
+            category: string;
+            title: string;
+            description: string;
+            metric: string;
+            unit: string;
+            current: number;
+            target: number;
+            progressPct: number;
+            achieved: boolean;
+            badge: string;
+            currentRating?: number;
+            ratingCount?: number;
+            ratingsRequired?: number;
+        };
+        RiderMilestonesSummaryDto: {
+            total: number;
+            achieved: number;
+            completedJobs: number;
+            weeklyJobs: number;
+            rating?: number;
+            ratingCount: number;
+            nextMilestoneId?: string;
+            nextMilestoneTitle?: string;
+        };
+        RiderMilestonesDto: {
+            /** Format: date-time */
+            generatedAt: string;
+            timezone: string;
         };
         RiderPayoutDto: {
             payoutId: string;
@@ -3676,6 +4332,9 @@ export interface components {
             outbox: {
                 [key: string]: unknown;
             };
+            rewards?: {
+                [key: string]: unknown;
+            };
             notifications: {
                 [key: string]: unknown;
             };
@@ -3683,6 +4342,597 @@ export interface components {
             thresholds: {
                 [key: string]: unknown;
             };
+        };
+        CommissionSlabTierDto: {
+            fromRide: number;
+            toRide?: number;
+            rateBps: number;
+        };
+        RewardProgramUpsertDto: {
+            code?: string;
+            name?: string;
+            description?: string;
+            /** @enum {string} */
+            audience?: "captain" | "customer" | "both";
+            /** @enum {string} */
+            status?: "draft" | "active" | "paused" | "archived";
+            /** Format: date-time */
+            effectiveFrom?: string;
+            /** Format: date-time */
+            effectiveTo?: string;
+            monthlyBudgetCapPaise?: number;
+            monthlyCashbackBudgetCapPaise?: number;
+            parcelMinValuePaise?: number;
+            settleRemainderAtMonthEnd?: boolean;
+            creditExpiryDays?: number;
+            customerDiscountNoPassBps?: number;
+            customerDiscountPassBps?: number;
+            customerDiscountNoPassRideOrdinals?: number[];
+            customerDiscountPassAllRides?: boolean;
+            customerDiscountNoPassPerRideCapPaise?: number;
+            customerDiscountNoPassMonthlyCapPaise?: number;
+            customerDiscountPassPerRideCapPaise?: number;
+            customerDiscountPassMonthlyCapPaise?: number;
+            /** @enum {string} */
+            customerDiscountFunding?: "platform";
+            /** @enum {string} */
+            customerDiscountBase?: "fare_before_tax";
+            active?: boolean;
+        };
+        SuperadminRewardProgramUpsertDto: {
+            companyId: string;
+            code?: string;
+            name?: string;
+            description?: string;
+            /** @enum {string} */
+            audience?: "captain" | "customer" | "both";
+            /** @enum {string} */
+            status?: "draft" | "active" | "paused" | "archived";
+            /** Format: date-time */
+            effectiveFrom?: string;
+            /** Format: date-time */
+            effectiveTo?: string;
+            monthlyBudgetCapPaise?: number;
+            monthlyCashbackBudgetCapPaise?: number;
+            parcelMinValuePaise?: number;
+            settleRemainderAtMonthEnd?: boolean;
+            creditExpiryDays?: number;
+            customerDiscountNoPassBps?: number;
+            customerDiscountPassBps?: number;
+            customerDiscountNoPassRideOrdinals?: number[];
+            customerDiscountPassAllRides?: boolean;
+            customerDiscountNoPassPerRideCapPaise?: number;
+            customerDiscountNoPassMonthlyCapPaise?: number;
+            customerDiscountPassPerRideCapPaise?: number;
+            customerDiscountPassMonthlyCapPaise?: number;
+            /** @enum {string} */
+            customerDiscountFunding?: "platform";
+            /** @enum {string} */
+            customerDiscountBase?: "fare_before_tax";
+            active?: boolean;
+        };
+        RewardRuleUpsertDto: {
+            code?: string;
+            title?: string;
+            description?: string;
+            /** @enum {string} */
+            audience?: "captain" | "customer";
+            /** @enum {string} */
+            metric?: "completed_trips" | "rated_trips" | "rating_avg" | "active_days" | "streak_days" | "completed_rides" | "value_rides";
+            /** @enum {string} */
+            serviceScope?: "all" | "rides" | "delivery";
+            /** @enum {string} */
+            periodType?: "day" | "week" | "month" | "quarter" | "half_year" | "year";
+            threshold?: number;
+            minSample?: number;
+            minRideFarePaise?: number;
+            /** @enum {string} */
+            rewardType?: "bonus_paise" | "commission_free_day" | "cashback_paise";
+            rewardValuePaise?: number;
+            rewardDays?: number;
+            maxRides?: number;
+            requiresPass?: boolean;
+            minAcceptanceRateBps?: number;
+            maxCancelRateBps?: number;
+            creditExpiryDays?: number;
+            maxPerPeriod?: number;
+            stackable?: boolean;
+            active?: boolean;
+            /** Format: date-time */
+            effectiveFrom?: string;
+            /** Format: date-time */
+            effectiveTo?: string;
+            displayOrder?: number;
+        };
+        CommissionSlabConfigCreateDto: {
+            /** @enum {string} */
+            mode?: "marginal_per_ride" | "whole_day_retroactive";
+            slabs: components["schemas"]["CommissionSlabTierDto"][];
+            /** Format: date-time */
+            effectiveFrom?: string;
+            /** Format: date-time */
+            effectiveTo?: string;
+            notes?: string;
+            active?: boolean;
+        };
+        SuperadminCommissionSlabConfigCreateDto: {
+            companyId: string;
+            /** @enum {string} */
+            mode?: "marginal_per_ride" | "whole_day_retroactive";
+            slabs: components["schemas"]["CommissionSlabTierDto"][];
+            /** Format: date-time */
+            effectiveFrom?: string;
+            /** Format: date-time */
+            effectiveTo?: string;
+            notes?: string;
+            active?: boolean;
+        };
+        CommissionSlabConfigPatchDto: {
+            active?: boolean;
+            /** Format: date-time */
+            effectiveTo?: string;
+            notes?: string;
+        };
+        RewardSimulateDto: {
+            programId?: string;
+            companyId?: string;
+            /** @enum {string} */
+            audience: "captain" | "customer";
+            completedRides?: number;
+            completedJobs?: number;
+            grossMonthlyCommissionPaise?: number;
+            acceptanceRateBps?: number;
+            cancelRateBps?: number;
+            parcelValuesPaise?: number[];
+            ratedTrips?: number;
+            ratingAvg?: number;
+            activeDays?: number;
+            streakDays?: number;
+            valueRides?: number;
+            passActive?: boolean;
+            tripNumber?: number;
+            commissionBasePaise?: number;
+            freeDayActive?: boolean;
+            rideOrdinal?: number;
+            rideFarePaise?: number;
+            monthlyDiscountUsedPaise?: number;
+            /** Format: date-time */
+            now?: string;
+        };
+        RewardGrantsQueryDto: {
+            page?: number;
+            limit?: number;
+            /** @enum {string} */
+            audience?: "captain" | "customer";
+            status?: string;
+            monthKey?: string;
+            programId?: string;
+        };
+        RewardBudgetQueryDto: {
+            monthKey?: string;
+        };
+        SuperadminRewardsQueryDto: {
+            companyId?: string;
+            monthKey?: string;
+        };
+        RewardRevokeGrantDto: {
+            reason: string;
+        };
+        RewardProgramDto: {
+            programId: string;
+            companyId: string;
+            code: string;
+            name: string;
+            description?: string;
+            audience: string;
+            status: string;
+            currency: string;
+            /** Format: date-time */
+            effectiveFrom?: string;
+            /** Format: date-time */
+            effectiveTo?: string;
+            monthlyBudgetCapPaise: number;
+            monthlyCashbackBudgetCapPaise: number;
+            parcelMinValuePaise: number;
+            settleRemainderAtMonthEnd: boolean;
+            creditExpiryDays: number;
+            customerDiscountNoPassBps: number;
+            customerDiscountPassBps: number;
+            customerDiscountNoPassRideOrdinals: number[];
+            customerDiscountPassAllRides: boolean;
+            customerDiscountNoPassPerRideCapPaise: number;
+            customerDiscountNoPassMonthlyCapPaise: number;
+            customerDiscountPassPerRideCapPaise: number;
+            customerDiscountPassMonthlyCapPaise: number;
+            customerDiscountFunding: string;
+            customerDiscountBase: string;
+            active: boolean;
+            version: number;
+            ruleCount?: number;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        RewardRuleDto: {
+            ruleId: string;
+            companyId: string;
+            programId: string;
+            code: string;
+            title: string;
+            description?: string;
+            audience: string;
+            metric: string;
+            serviceScope: string;
+            periodType: string;
+            threshold: number;
+            minSample?: number;
+            minRideFarePaise?: number;
+            rewardType: string;
+            rewardValuePaise?: number;
+            rewardDays?: number;
+            maxRides?: number;
+            requiresPass?: boolean;
+            minAcceptanceRateBps?: number;
+            maxCancelRateBps?: number;
+            creditExpiryDays?: number;
+            maxPerPeriod: number;
+            stackable: boolean;
+            active: boolean;
+            /** Format: date-time */
+            effectiveFrom?: string;
+            /** Format: date-time */
+            effectiveTo?: string;
+            displayOrder: number;
+            version: number;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        CommissionSlabConfigDto: {
+            configId: string;
+            companyId: string;
+            version: number;
+            mode: string;
+            slabs: components["schemas"]["CommissionSlabTierDto"][];
+            /** Format: date-time */
+            effectiveFrom: string;
+            /** Format: date-time */
+            effectiveTo?: string;
+            active: boolean;
+            notes?: string;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        RewardSimulationRuleDto: {
+            ruleId?: string;
+            code: string;
+            title: string;
+            audience: string;
+            metric: string;
+            periodType: string;
+            periodKey: string;
+            current: number;
+            target: number;
+            minSample?: number;
+            sampleMet: boolean;
+            progressPct: number;
+            achieved: boolean;
+            rewardType: string;
+            rewardValuePaise?: number;
+            rewardDays?: number;
+            maxRides?: number;
+            requiresPass?: boolean;
+            minAcceptanceRateBps?: number;
+            maxCancelRateBps?: number;
+            acceptanceRateBps?: number;
+            cancelRateBps?: number;
+            gateMet?: boolean;
+            gateFailureReason?: string;
+            estimatedPayoutPaise: number;
+            estimatedFreeDayCredits: number;
+        };
+        RewardSimulationSlabDto: {
+            tripNumber: number;
+            rateBps: number;
+            slab?: {
+                [key: string]: unknown;
+            };
+            mode: string;
+            configVersion?: number;
+            freeDayActive: boolean;
+            overrideReason?: string;
+            estimatedCommissionPaise?: number;
+        };
+        RewardSimulationCashbackDto: {
+            passActive: boolean;
+            rideCount: number;
+            valueRideCount: number;
+            eligibleTierCode?: string;
+            totalCashbackPaise: number;
+            installmentsPaise: number[];
+            unlockAfterRides?: number;
+            redemptionWindowStartRide?: number;
+            redemptionWindowEndRide?: number;
+            monthlyCashbackBudgetCapPaise?: number;
+        };
+        RewardSimulationDiscountDto: {
+            passActive: boolean;
+            rideOrdinal: number;
+            farePaise: number;
+            eligible: boolean;
+            rateBps: number;
+            perRideCapPaise: number;
+            monthlyCapPaise: number;
+            monthlyUsedPaise: number;
+            monthlyReservedPaise: number;
+            monthlyRemainingPaise: number;
+            appliedPaise: number;
+            monthlyRemainingAfterPaise: number;
+            ruleLabel: string;
+            funding: string;
+            base: string;
+        };
+        RewardSimulationDto: {
+            /** Format: date-time */
+            generatedAt: string;
+            audience: string;
+            programId?: string;
+            programCode?: string;
+            timezone: string;
+            rules: components["schemas"]["RewardSimulationRuleDto"][];
+            metrics: {
+                [key: string]: unknown;
+            };
+            summary: {
+                [key: string]: unknown;
+            };
+            slab?: {
+                [key: string]: unknown;
+            };
+            cashback?: {
+                [key: string]: unknown;
+            };
+            discount?: {
+                [key: string]: unknown;
+            };
+            budget: {
+                [key: string]: unknown;
+            };
+        };
+        RewardGrantDto: {
+            grantId: string;
+            companyId: string;
+            audience: string;
+            subjectId: string;
+            ruleId: string;
+            ruleCode: string;
+            programId?: string;
+            periodType?: string;
+            periodKey: string;
+            monthKey: string;
+            rewardType: string;
+            rewardValuePaise?: number;
+            rewardDays?: number;
+            maxRides?: number;
+            status: string;
+            note?: string;
+            ledgerEntryId?: string;
+            voucherId?: string;
+            creditIds?: string[];
+            /** Format: date-time */
+            grantedAt?: string;
+            /** Format: date-time */
+            revokedAt?: string;
+            revokedBy?: string;
+            revokeReason?: string;
+            version: number;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        RewardGrantListDto: {
+            items: components["schemas"]["RewardGrantDto"][];
+            total: number;
+            page: number;
+            limit: number;
+        };
+        RewardBudgetDto: {
+            companyId: string;
+            monthKey: string;
+            capPaise: number;
+            grantedPaise: number;
+            pendingPaise: number;
+            remainingPaise: number;
+            usedPct: number;
+            withinCap: boolean;
+            grantsCount: number;
+            grossCommissionPaise?: number;
+            captainRewardsPaise?: number;
+            captainRewardsPct?: number;
+            /** @enum {string} */
+            captainRewardsAlert?: "ok" | "yellow" | "red";
+            /** Format: date-time */
+            generatedAt: string;
+        };
+        SuperadminRewardBudgetCompanyDto: {
+            companyId: string;
+            programCode?: string;
+            capPaise: number;
+            grantedPaise: number;
+            remainingPaise: number;
+            usedPct: number;
+            grantsCount: number;
+            grossCommissionPaise?: number;
+            captainRewardsPaise?: number;
+            captainRewardsPct?: number;
+            /** @enum {string} */
+            captainRewardsAlert?: "ok" | "yellow" | "red";
+        };
+        SuperadminRewardBudgetOverviewDto: {
+            monthKey: string;
+            /** Format: date-time */
+            generatedAt: string;
+            companies: components["schemas"]["SuperadminRewardBudgetCompanyDto"][];
+        };
+        FreeDayCreditDto: {
+            creditId: string;
+            companyId: string;
+            riderId: string;
+            sourceRuleId?: string;
+            sourcePeriodKey?: string;
+            status: string;
+            usedIstDate?: string;
+            commissionSavedPaise?: number;
+            /** Format: date-time */
+            grantedAt: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: date-time */
+            usedAt?: string;
+            version: number;
+        };
+        FreeDayActivationDto: {
+            activationId: string;
+            companyId: string;
+            riderId: string;
+            istDate: string;
+            creditId: string;
+            status: string;
+            /** Format: date-time */
+            activatedAt: string;
+            /** Format: date-time */
+            closedAt?: string;
+            commissionSavedPaise: number;
+            coveredRideIds?: string[];
+            coveredJobIds?: string[];
+            version: number;
+        };
+        FreeDayWalletDto: {
+            companyId: string;
+            riderId: string;
+            istDate: string;
+            availableCount: number;
+            availableCredits: components["schemas"]["FreeDayCreditDto"][];
+            activeToday?: {
+                [key: string]: unknown;
+            };
+            activations: components["schemas"]["FreeDayActivationDto"][];
+            history: components["schemas"]["FreeDayCreditDto"][];
+            totalCommissionSavedPaise: number;
+            /** Format: date-time */
+            generatedAt: string;
+        };
+        FreeDayActivationResultDto: {
+            ok: boolean;
+            replayed: boolean;
+            activation: {
+                [key: string]: unknown;
+            };
+            credit: {
+                [key: string]: unknown;
+            };
+            retroRefundPaise: number;
+            wallet: {
+                [key: string]: unknown;
+            };
+        };
+        RiderCommissionSlabTierDto: {
+            slab: number;
+            fromRide: number;
+            toRide?: number;
+            rateBps: number;
+            ratePercent: number;
+            current: boolean;
+        };
+        RiderCommissionCurrentDto: {
+            companyId: string;
+            riderId: string;
+            istDate: string;
+            todayCount: number;
+            todayRideCount: number;
+            todayQualifyingJobCount: number;
+            nextTripNumber: number;
+            rateBps: number;
+            baseRateBps: number;
+            slabNumber: number;
+            slab: {
+                [key: string]: unknown;
+            };
+            mode: string;
+            configVersion?: number;
+            freeDayActive: boolean;
+            overrideReason?: string;
+            activationId?: string;
+            freeDayCreditsAvailable: number;
+            slabs: components["schemas"]["RiderCommissionSlabTierDto"][];
+            nextSlabFromRide?: number;
+            ridesToNextSlab?: number;
+            /** Format: date-time */
+            generatedAt: string;
+        };
+        RiderRewardRuleProgressDto: {
+            ruleId: string;
+            code: string;
+            title: string;
+            description?: string;
+            metric: string;
+            serviceScope: string;
+            periodType: string;
+            periodKey: string;
+            /** Format: date-time */
+            periodStart: string;
+            /** Format: date-time */
+            periodEnd: string;
+            /** Format: date-time */
+            resetsAt: string;
+            countdownSeconds: number;
+            current: number;
+            target: number;
+            minSample?: number;
+            sampleMet: boolean;
+            progressPct: number;
+            achieved: boolean;
+            rewardType: string;
+            rewardValuePaise?: number;
+            rewardDays?: number;
+            maxRides?: number;
+            requiresPass?: boolean;
+            estimatedPayoutPaise: number;
+            estimatedFreeDayCredits: number;
+            grantId?: string;
+            grantStatus?: string;
+            minAcceptanceRateBps?: number;
+            maxCancelRateBps?: number;
+            acceptanceRateBps?: number;
+            cancelRateBps?: number;
+            gateMet?: boolean;
+            gateFailureReason?: string;
+            creditExpiryDays?: number;
+        };
+        RiderRewardsSnapshotDto: {
+            companyId: string;
+            riderId: string;
+            /** Format: date-time */
+            asOf: string;
+            timezone: string;
+            programId?: string;
+            programCode?: string;
+            programVersion: number;
+            ruleVersion: number;
+            rules: components["schemas"]["RiderRewardRuleProgressDto"][];
+            nextTargets: components["schemas"]["RiderRewardRuleProgressDto"][];
+            recentGrants: components["schemas"]["RewardGrantDto"][];
+            bonusEarnedPaise: number;
+            commissionSavedPaise: number;
+            totalEarnedPaise: number;
+            freeDayActive: boolean;
+            /** Format: date-time */
+            nextResetAt?: string;
         };
         ApiError: {
             statusCode: number;
@@ -3866,7 +5116,409 @@ export interface operations {
             };
         };
     };
-    deliveryPublicBook: {
+    deliveryPublicLookup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryBookingLookupDto"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryBookingResponseDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    customerAuthRegister: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerRegisterDto"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerRegisterAckDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    customerAuthResendVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerResendVerificationDto"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerRegisterAckDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    customerAuthDevVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerDevVerificationDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    deliveryCustomerMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryCustomerProfileDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    deliveryCustomerBook: {
         parameters: {
             query?: never;
             header: {
@@ -3951,18 +5603,17 @@ export interface operations {
             };
         };
     };
-    deliveryPublicLookup: {
+    deliveryCustomerBookingsList: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DeliveryBookingLookupDto"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Success */
             200: {
@@ -3974,7 +5625,87 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DeliveryBookingResponseDto"];
+                    "application/json": components["schemas"]["DeliveryCustomerBookingListDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    deliveryCustomerBookingDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryCustomerBookingDto"];
                 };
             };
             /** @description Validation error / invalid state */
@@ -5616,6 +7347,93 @@ export interface operations {
             };
         };
     };
+    riderVehiclesUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Idempotency key (required=true, TTL 24h) */
+                "Idempotency-Key": string;
+            };
+            path: {
+                vehicleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiderVehicleUpdateDto"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderVehicleDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     riderAvailabilityOnline: {
         parameters: {
             query?: never;
@@ -6306,6 +8124,243 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RiderJobDetailDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    riderJobHistoryList: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderJobHistoryItemDto"][];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    riderDocumentFileUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderDocumentFileUploadDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    riderDevKycApprove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderMeDto"];
                 };
             };
             /** @description Validation error / invalid state */
@@ -8746,6 +10801,561 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RiderEarningsSummaryDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    riderMilestonesGet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderMilestonesDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    riderRewardsGet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderRewardsSnapshotDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    riderRewardsHistoryList: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewardGrantListDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    riderRewardsFreeDaysGet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreeDayWalletDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    riderRewardsFreeDayActivate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Idempotency key (required=true, TTL 24h) */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreeDayActivationResultDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    riderCommissionCurrentGet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderCommissionCurrentDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    riderIncentivesList: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderLedgerEntryDto"][];
                 };
             };
             /** @description Validation error / invalid state */
@@ -13707,6 +16317,1095 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RiderPayoutCsvDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    adminRewardsProgramsList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewardProgramDto"][];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    adminRewardsProgramsCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Idempotency key (required=true, TTL 24h) */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RewardProgramUpsertDto"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewardProgramDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    adminRewardsProgramsUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Idempotency key (required=true, TTL 24h) */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RewardProgramUpsertDto"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewardProgramDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    adminRewardsRulesList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewardRuleDto"][];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    adminRewardsRulesCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Idempotency key (required=true, TTL 24h) */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RewardRuleUpsertDto"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewardRuleDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    adminRewardsRulesUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Idempotency key (required=true, TTL 24h) */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+                ruleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RewardRuleUpsertDto"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewardRuleDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    adminRewardsCommissionSlabsList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommissionSlabConfigDto"][];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    adminRewardsCommissionSlabsPublish: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Idempotency key (required=true, TTL 24h) */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommissionSlabConfigCreateDto"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommissionSlabConfigDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    adminRewardsCommissionSlabsUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Idempotency key (required=true, TTL 24h) */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommissionSlabConfigPatchDto"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommissionSlabConfigDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    adminRewardsSimulate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RewardSimulateDto"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewardSimulationDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    adminRewardsBudgetGet: {
+        parameters: {
+            query?: {
+                monthKey?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewardBudgetDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    adminRewardsGrantsList: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+                audience?: "captain" | "customer";
+                status?: string;
+                monthKey?: string;
+                programId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewardGrantListDto"];
+                };
+            };
+            /** @description Validation error / invalid state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden / wrong tenant or capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (already taken / invalid transition / duplicate) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Policy rejection (serviceability, fare, quota, subscription) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    adminRewardsGrantRevoke: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Idempotency key (required=true, TTL 24h) */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RewardRevokeGrantDto"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Contract major version echoed on every response */
+                    "X-API-Version"?: "1";
+                    /** @description Correlation id for support/audit tracing */
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewardGrantDto"];
                 };
             };
             /** @description Validation error / invalid state */

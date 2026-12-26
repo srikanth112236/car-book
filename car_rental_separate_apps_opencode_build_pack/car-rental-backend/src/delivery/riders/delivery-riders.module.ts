@@ -40,8 +40,10 @@ import {
   RiderSubscriptionSchema,
 } from './schemas/rider-subscription.schema';
 import { RiderPenalty, RiderPenaltySchema } from '../finance/schemas/rider-penalty.schema';
+import { ServiceZone, ServiceZoneSchema } from '../admin/schemas/service-zone.schema';
 import { RiderEligibilityGateService } from './rider-eligibility.service';
 import { RidesPresenceModule } from '../../rides/presence/rides-presence.module';
+import { CaptainKycModule } from '../../captain-kyc/captain-kyc.module';
 
 @Module({
   imports: [
@@ -52,6 +54,7 @@ import { RidesPresenceModule } from '../../rides/presence/rides-presence.module'
     DeliveryProvidersModule,
     DeliveryFraudModule,
     RidesPresenceModule,
+    CaptainKycModule,
     MongooseModule.forFeature([
       { name: Rider.name, schema: RiderSchema },
       { name: RiderAvailability.name, schema: RiderAvailabilitySchema },
@@ -64,6 +67,7 @@ import { RidesPresenceModule } from '../../rides/presence/rides-presence.module'
       { name: RiderSubscription.name, schema: RiderSubscriptionSchema },
       { name: RiderDevice.name, schema: RiderDeviceSchema },
       { name: RiderPenalty.name, schema: RiderPenaltySchema },
+      { name: ServiceZone.name, schema: ServiceZoneSchema },
     ]),
   ],
   controllers: [

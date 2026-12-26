@@ -55,7 +55,7 @@ function offerDoc(overrides: Record<string, any> = {}) {
 }
 
 function buildHarness(
-  options: { withAvailability?: boolean; distance?: any; presence?: any } = {},
+  options: { withAvailability?: boolean; distance?: any; presence?: any; notifications?: any } = {},
 ) {
   const offers = createInMemoryModel({ name: 'ride_offers', unique: [{ fields: ['offerId'] }] });
   const assignments = createInMemoryModel({
@@ -91,6 +91,9 @@ function buildHarness(
     undefined,
     options.distance,
     presence as any,
+    undefined,
+    undefined,
+    options.notifications as any,
   );
   return {
     service,
@@ -633,5 +636,56 @@ describe('RideAcceptService atomic accept (Phase 2.3)', () => {
     ).rejects.toMatchObject({
       response: { reasonCode: 'ASSIGNMENT_LEASE_INVALID', leaseReason: 'EXPIRED' },
     });
+  });
+
+  it('notifies the customer of assignment and cancels sibling captain offers through the dispatcher', async () => {
+    const notifications = {
+      dispatchRideStateChange: jest.fn(async () => ({})),
+      dispatchRideScheduledAssigned: jest.fn(async () => ({})),
+      dispatchOfferCancelled: jest.fn(async () => ({})),
+    };
+    const harness = buildHarness({ notifications });
+    await seedBasic(harness, { scheduledAt: NOW });
+    await harness.offers.model.create(
+      offerDoc({ offerId: 'ro_sibling', riderId: 'rider_2', wave: 1 }),
+    );
+    const accepted = await harness.service.acceptOffer({
+      companyId: 'comp_a',
+      riderId: 'rider_1',
+      offerId: 'ro_1',
+      now: NOW,
+      env: {},
+    });
+    expect(accepted.accepted).toBe(true);
+    expect(notifications.dispatchRideStateChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        companyId: 'comp_a',
+        rideId: 'rd_1',
+        seq: 2,
+        toStatus: 'driver_assigned',
+        audience: 'customer',
+        now: NOW,
+        env: {},
+      }),
+    );
+    expect(notifications.dispatchOfferCancelled).toHaveBeenCalledWith(
+      expect.objectContaining({
+        companyId: 'comp_a',
+        rideId: 'rd_1',
+        offerId: 'ro_sibling',
+        riderId: 'rider_2',
+        now: NOW,
+        env: {},
+      }),
+    );
+    expect(notifications.dispatchRideScheduledAssigned).toHaveBeenCalledWith(
+      expect.objectContaining({
+        companyId: 'comp_a',
+        rideId: 'rd_1',
+        seq: 2,
+        now: NOW,
+        env: {},
+      }),
+    );
   });
 });

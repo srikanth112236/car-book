@@ -45,6 +45,10 @@ export class DeliveryProvidersService {
     return this.bundle.geocoding;
   }
 
+  get maskedCall() {
+    return this.bundle.maskedCall;
+  }
+
   get flags(): DeliveryFeatureFlags {
     return this.bundle.flags;
   }

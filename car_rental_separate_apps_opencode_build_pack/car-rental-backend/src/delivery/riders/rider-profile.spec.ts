@@ -22,6 +22,7 @@ import { RiderProfileController } from './rider-profile.controller';
 import {
   documentExpiryState,
   evaluateRiderOnboardingReadiness,
+  isRequiredRiderDocument,
   maskDocumentNumber,
   maskRiderPhone,
   resolveDocumentExpiryWarnDays,
@@ -249,6 +250,7 @@ function makeHarness(
     availability?: any[];
     documents?: any[];
     vehicles?: any[];
+    zones?: any[];
     kyc?: jest.Mock;
   } = {},
 ) {
@@ -267,6 +269,19 @@ function makeHarness(
     options.documents === undefined ? documentRows() : options.documents,
   );
   const vehicles = new FakeModel(options.vehicles === undefined ? [vehicleRow()] : options.vehicles);
+  const zones = new FakeModel(
+    options.zones ?? [
+      {
+        zoneId: 'zone_blr_pilot',
+        companyId: 'comp_a',
+        name: 'Bengaluru Urban (pilot)',
+        city: 'Bengaluru',
+        pincodes: ['560001'],
+        vehicleClasses: ['2W', '3W'],
+        active: true,
+      },
+    ],
+  );
   const kycVerifyDocument = options.kyc ?? makeKycMock();
   const providers: any = {
     kyc: { name: 'dev-kyc', live: false, devMode: true, verifyDocument: kycVerifyDocument },
@@ -279,9 +294,21 @@ function makeHarness(
     vehicles as any,
     providers,
     audit as any,
+    zones as any,
   );
   const actor = { companyId: 'comp_a', riderId: 'rider_1' };
-  return { riders, availability, documents, vehicles, kycVerifyDocument, providers, audit, service, actor };
+  return {
+    riders,
+    availability,
+    documents,
+    vehicles,
+    zones,
+    kycVerifyDocument,
+    providers,
+    audit,
+    service,
+    actor,
+  };
 }
 
 function baseOfferCandidate(overrides: Record<string, any> = {}) {
@@ -372,7 +399,24 @@ describe('rider profile masking + readiness (Chunk 5.2)', () => {
       documentsVerified: true,
       activeVehicleId: 'veh_1',
       shiftSelfieVerified: true,
+      onboarding: {
+        profileComplete: true,
+        vehicleComplete: true,
+        documentsComplete: true,
+        kycComplete: true,
+        completedSteps: 4,
+        totalSteps: 4,
+      },
     });
+    expect(me.availableZones).toEqual([
+      {
+        zoneId: 'zone_blr_pilot',
+        name: 'Bengaluru Urban (pilot)',
+        city: 'Bengaluru',
+        pincodes: ['560001'],
+        vehicleClasses: ['2W', '3W'],
+      },
+    ]);
     const serialized = JSON.stringify(me);
     expect(serialized).not.toContain('9876543210');
     expect(serialized).not.toContain('9000000000');
@@ -385,6 +429,11 @@ describe('rider profile masking + readiness (Chunk 5.2)', () => {
     expect(missingMe.canGoOnline).toBe(false);
     expect(missingMe.blockingReasons).toContain('DOCUMENT_MISSING');
     expect(missingMe.documentsVerified).toBe(false);
+    expect(missingMe.onboarding).toMatchObject({
+      documentsComplete: false,
+      totalSteps: 4,
+    });
+    expect(missingMe.onboarding?.completedSteps).toBeLessThan(4);
 
     // Expired approved document blocks online even if the stored snapshot says verified.
     const expired = makeHarness({
@@ -420,6 +469,11 @@ describe('rider profile masking + readiness (Chunk 5.2)', () => {
     expect(incompleteMe.blockingReasons).toEqual(
       expect.arrayContaining(['PROFILE_INCOMPLETE', 'ZONE_NOT_SELECTED', 'VEHICLE_MISSING']),
     );
+    expect(incompleteMe.onboarding).toMatchObject({
+      profileComplete: false,
+      vehicleComplete: false,
+      totalSteps: 4,
+    });
 
     const inactiveVehicle = makeHarness({
       vehicles: [vehicleRow({ status: 'inactive' })],
@@ -430,6 +484,14 @@ describe('rider profile masking + readiness (Chunk 5.2)', () => {
     });
     expect(inactiveMe.canGoOnline).toBe(false);
     expect(inactiveMe.blockingReasons).toContain('VEHICLE_INACTIVE');
+
+    // Legacy vehicle missing volume capacity (CBM) blocks online readiness with an explicit reason.
+    const legacyVehicle = vehicleRow({ capacityCbm: undefined });
+    delete (legacyVehicle as any).capacityCbm;
+    const legacy = makeHarness({ vehicles: [legacyVehicle] });
+    const legacyMe = await legacy.service.getMe(legacy.actor, { now: NOW, env: ENV });
+    expect(legacyMe.canGoOnline).toBe(false);
+    expect(legacyMe.blockingReasons).toContain('VEHICLE_CAPACITY_VOLUME_MISSING');
 
     // Missing rider is a 404, not fabricated profile data.
     await expect(
@@ -447,6 +509,9 @@ describe('rider profile masking + readiness (Chunk 5.2)', () => {
     expect(maskDocumentNumber('ABCDE1234F')).not.toContain('ABCDE');
 
     expect(documentExpiryState(undefined, NOW)).toEqual({ expiryState: 'not_applicable' });
+    expect(isRequiredRiderDocument('driving_licence')).toBe(true);
+    expect(isRequiredRiderDocument('puc')).toBe(true);
+    expect(isRequiredRiderDocument('permit')).toBe(false);
     expect(documentExpiryState(new Date(NOW.getTime() - 1), NOW).expiryState).toBe('expired');
     expect(documentExpiryState(new Date(NOW.getTime() + 10 * 86_400_000), NOW)).toEqual({
       expiryState: 'expiring_soon',
@@ -497,6 +562,7 @@ describe('rider profile masking + readiness (Chunk 5.2)', () => {
         fullName: '  Ravi Kumar  ',
         email: '  RAVI.NEW@Example.TEST ',
         city: '  Bengaluru Urban ',
+        preferredLanguage: 'TE',
         zoneIds: [' zone_blr ', 'zone_blr', 'zone_whitefield'],
         emergencyContact: { name: ' Meera ', phone: '9111111111' },
       },
@@ -506,6 +572,7 @@ describe('rider profile masking + readiness (Chunk 5.2)', () => {
       fullName: 'Ravi Kumar',
       email: 'ravi.new@example.test',
       city: 'Bengaluru Urban',
+      preferredLanguage: 'te',
       zoneIds: ['zone_blr', 'zone_whitefield'],
       emergencyContactName: 'Meera',
       emergencyContactPhoneMasked: '91******11',
@@ -539,6 +606,9 @@ describe('rider profile masking + readiness (Chunk 5.2)', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
       h.service.updateMe(h.actor, { fullName: 'A' }, { now: NOW, env: ENV }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      h.service.updateMe(h.actor, { preferredLanguage: 'fr' }, { now: NOW, env: ENV }),
     ).rejects.toBeInstanceOf(BadRequestException);
 
     const blocked = makeHarness({ riders: [riderRow({ status: 'blocked' })] });
@@ -622,6 +692,54 @@ describe('rider profile masking + readiness (Chunk 5.2)', () => {
 });
 
 describe('rider documents + vehicles onboarding APIs (Chunk 5.2)', () => {
+  it('returns structured validation errors for document uploads', async () => {
+    const h = makeHarness();
+    await expect(
+      h.service.saveUploadedDocumentFile(h.actor, {
+        mimetype: 'image/jpeg',
+        buffer: Buffer.alloc(0),
+      }),
+    ).rejects.toMatchObject({ response: { code: 'DOCUMENT_FILE_EMPTY' } });
+    await expect(
+      h.service.saveUploadedDocumentFile(h.actor, {
+        mimetype: 'image/jpeg',
+        buffer: Buffer.from('x'),
+        size: 11 * 1024 * 1024,
+      }),
+    ).rejects.toMatchObject({ response: { code: 'DOCUMENT_FILE_TOO_LARGE' } });
+    await expect(
+      h.service.saveUploadedDocumentFile(h.actor, {
+        mimetype: 'application/zip',
+        buffer: Buffer.from('x'),
+      }),
+    ).rejects.toMatchObject({ response: { code: 'DOCUMENT_FILE_TYPE_UNSUPPORTED' } });
+    await expect(
+      h.service.submitDocument(h.actor, {
+        type: 'passport' as any,
+        fileReference: 'ref://passport',
+      }),
+    ).rejects.toMatchObject({ response: { code: 'DOCUMENT_TYPE_UNSUPPORTED' } });
+    await expect(
+      h.service.submitDocument(h.actor, {
+        type: 'pan',
+        number: 'ABCDE1234F',
+        fileReference: '',
+      }),
+    ).rejects.toMatchObject({ response: { code: 'DOCUMENT_FILE_REFERENCE_INVALID' } });
+    await expect(
+      h.service.submitDocument(
+        h.actor,
+        {
+          type: 'pan',
+          number: 'ABCDE1234F',
+          fileReference: 'ref://pan',
+          expiresAt: 'not-a-date',
+        },
+        { now: NOW, env: ENV },
+      ),
+    ).rejects.toMatchObject({ response: { code: 'DOCUMENT_EXPIRY_INVALID' } });
+  });
+
   it('verifies documents through the provider, stores only masked numbers, and handles verified/manual/rejected/expired/outage', async () => {
     const h = makeHarness({
       riders: [
@@ -685,14 +803,14 @@ describe('rider documents + vehicles onboarding APIs (Chunk 5.2)', () => {
 
     const manual = await h.service.submitDocument(
       h.actor,
-      { type: 'aadhaar', number: '1234567890', fileReference: 's3://rider-docs/aadhaar.jpg' },
+      { type: 'aadhaar', number: '123456789010', fileReference: 's3://rider-docs/aadhaar.jpg' },
       { now: NOW, env: ENV },
     );
     expect(manual).toMatchObject({
       type: 'aadhaar',
       status: 'pending',
       manualReview: true,
-      numberMasked: '******7890',
+      numberMasked: '********9010',
       expiryState: 'not_applicable',
     });
     const storedManual = h.documents.rows.find((row) => row.documentId === manual.documentId)!;
@@ -704,7 +822,7 @@ describe('rider documents + vehicles onboarding APIs (Chunk 5.2)', () => {
 
     const rejected = await h.service.submitDocument(
       h.actor,
-      { type: 'driving_licence', number: 'FAIL-0001', fileReference: 's3://rider-docs/dl.jpg' },
+      { type: 'driving_licence', number: 'KA01FAIL0001', fileReference: 's3://rider-docs/dl.jpg' },
       { now: NOW, env: ENV },
     );
     expect(rejected).toMatchObject({
@@ -748,7 +866,7 @@ describe('rider documents + vehicles onboarding APIs (Chunk 5.2)', () => {
     await expect(
       crossVehicle.service.submitDocument(
         crossVehicle.actor,
-        { type: 'rc', fileReference: 's3://rider-docs/rc.jpg', vehicleId: 'veh_other' },
+        { type: 'rc', number: 'KA01AB1234', fileReference: 's3://rider-docs/rc.jpg', vehicleId: 'veh_other' },
         { now: NOW, env: ENV },
       ),
     ).rejects.toBeInstanceOf(NotFoundException);
@@ -806,10 +924,12 @@ describe('rider documents + vehicles onboarding APIs (Chunk 5.2)', () => {
     expect(list.find((doc) => doc.type === 'driving_licence')).toMatchObject({
       status: 'verified',
       expiryState: 'valid',
+      required: true,
     });
     expect(list.find((doc) => doc.type === 'aadhaar')).toMatchObject({
       status: 'verified',
       expiryState: 'not_applicable',
+      required: true,
     });
   });
 
@@ -886,30 +1006,46 @@ describe('rider documents + vehicles onboarding APIs (Chunk 5.2)', () => {
           vehicleClass: '3W',
           registrationNumber: 'ka01ab1234',
           capacityKg: 100,
+          capacityCbm: 0.5,
         },
         { now: NOW, env: ENV },
       ),
     ).rejects.toBeInstanceOf(ConflictException);
 
-    // Validation: class, capacity, registration, foreign documentIds.
+    // Validation: class, weight/volume capacity, registration, foreign documentIds.
     await expect(
       h.service.createVehicle(
         h.actor,
-        { vehicleClass: 'JCB' as any, registrationNumber: 'KA02XY9999', capacityKg: 100 },
+        {
+          vehicleClass: 'JCB' as any,
+          registrationNumber: 'KA02XY9999',
+          capacityKg: 100,
+          capacityCbm: 0.5,
+        },
         { now: NOW, env: ENV },
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
       h.service.createVehicle(
         h.actor,
-        { vehicleClass: '3W', registrationNumber: 'KA02XY9999', capacityKg: 0 },
+        {
+          vehicleClass: '3W',
+          registrationNumber: 'KA02XY9999',
+          capacityKg: 0,
+          capacityCbm: 0.5,
+        },
         { now: NOW, env: ENV },
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
       h.service.createVehicle(
         h.actor,
-        { vehicleClass: '3W', registrationNumber: '!!', capacityKg: 100 },
+        {
+          vehicleClass: '3W',
+          registrationNumber: '!!',
+          capacityKg: 100,
+          capacityCbm: 0.5,
+        },
         { now: NOW, env: ENV },
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
@@ -920,6 +1056,7 @@ describe('rider documents + vehicles onboarding APIs (Chunk 5.2)', () => {
           vehicleClass: '3W',
           registrationNumber: 'KA02XY9999',
           capacityKg: 100,
+          capacityCbm: 0.5,
           documentIds: ['d_rc', 'missing_doc'],
         },
         { now: NOW, env: ENV },
@@ -929,11 +1066,131 @@ describe('rider documents + vehicles onboarding APIs (Chunk 5.2)', () => {
       response: expect.objectContaining({ code: 'DOCUMENT_NOT_FOUND' }),
     });
 
+    // New vehicle submissions must include a positive volume capacity (CBM).
+    for (const badCbm of [undefined, null, 0, -0.1, 'abc', 100.1]) {
+      await expect(
+        h.service.createVehicle(
+          h.actor,
+          {
+            vehicleClass: '3W',
+            registrationNumber: 'KA05CBM001',
+            capacityKg: 100,
+            ...(badCbm === undefined ? {} : { capacityCbm: badCbm as any }),
+          } as any,
+          { now: NOW, env: ENV },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    }
+
     const blocked = makeHarness({ riders: [riderRow({ status: 'blocked' })], vehicles: [] });
     await expect(
       blocked.service.createVehicle(
         blocked.actor,
-        { vehicleClass: '2W', registrationNumber: 'KA03ZZ1111', capacityKg: 25 },
+        { vehicleClass: '2W', registrationNumber: 'KA03ZZ1111', capacityKg: 25, capacityCbm: 0.2 },
+        { now: NOW, env: ENV },
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('updates owned vehicle capacity (CBM/kg) with validation, tenant scoping and audit', async () => {
+    const legacyVehicle = vehicleRow({ capacityCbm: undefined });
+    delete (legacyVehicle as any).capacityCbm;
+    const h = makeHarness({ vehicles: [legacyVehicle] });
+
+    // Before update, missing CBM blocks online readiness (legacy vehicle).
+    const before = await h.service.getMe(h.actor, { now: NOW, env: ENV });
+    expect(before.canGoOnline).toBe(false);
+    expect(before.blockingReasons).toContain('VEHICLE_CAPACITY_VOLUME_MISSING');
+
+    const updated = await h.service.updateVehicle(
+      h.actor,
+      'veh_1',
+      { capacityCbm: 0.35 },
+      { now: NOW, env: ENV },
+    );
+    expect(updated).toEqual({
+      vehicleId: 'veh_1',
+      vehicleClass: '2W',
+      registrationNumber: 'KA01AB1234',
+      capacityKg: 25,
+      capacityCbm: 0.35,
+      status: 'active',
+    });
+    expect(h.vehicles.rows[0]).toMatchObject({ capacityCbm: 0.35 });
+    expect(h.audit.write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'delivery.rider.vehicle_updated',
+        entityId: 'veh_1',
+      }),
+    );
+
+    const after = await h.service.getMe(h.actor, { now: NOW, env: ENV });
+    expect(after.canGoOnline).toBe(true);
+    expect(after.blockingReasons).toEqual([]);
+
+    // Weight/make/model updates are also recorded.
+    const both = await h.service.updateVehicle(
+      h.actor,
+      'veh_1',
+      { capacityKg: 30, make: 'Hero', model: 'Splendor' },
+      { now: NOW, env: ENV },
+    );
+    expect(both).toMatchObject({ capacityKg: 30, capacityCbm: 0.35 });
+
+    // Ownership / tenant scoping: another rider or company cannot update it.
+    const otherRider = makeHarness({
+      riders: [riderRow(), riderRow({ riderId: 'rider_2', phone: '9876543211' })],
+      vehicles: [vehicleRow()],
+    });
+    await expect(
+      otherRider.service.updateVehicle(
+        { companyId: 'comp_a', riderId: 'rider_2' },
+        'veh_1',
+        { capacityCbm: 0.5 },
+        { now: NOW, env: ENV },
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    const otherCompany = makeHarness({
+      riders: [riderRow({ companyId: 'comp_b' })],
+      vehicles: [vehicleRow({ companyId: 'comp_b' })],
+      availability: [{ riderId: 'rider_1', companyId: 'comp_b', status: 'ONLINE', acceptingJobs: true }],
+    });
+    await expect(
+      otherCompany.service.updateVehicle(
+        { companyId: 'comp_a', riderId: 'rider_1' },
+        'veh_1',
+        { capacityCbm: 0.5 },
+        { now: NOW, env: ENV },
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    // Validation: empty body, bad ids, invalid capacity values, blocked rider.
+    await expect(
+      h.service.updateVehicle(h.actor, 'veh_1', {}, { now: NOW, env: ENV }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      h.service.updateVehicle(h.actor, '  ', { capacityCbm: 0.2 }, { now: NOW, env: ENV }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    for (const badCbm of [0, -1, 100.5, 'nope', null]) {
+      await expect(
+        h.service.updateVehicle(
+          h.actor,
+          'veh_1',
+          { capacityCbm: badCbm as any },
+          { now: NOW, env: ENV },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    }
+    await expect(
+      h.service.updateVehicle(h.actor, 'veh_1', { capacityKg: 0 }, { now: NOW, env: ENV }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    const blocked = makeHarness({ riders: [riderRow({ status: 'blocked' })], vehicles: [vehicleRow()] });
+    await expect(
+      blocked.service.updateVehicle(
+        blocked.actor,
+        'veh_1',
+        { capacityCbm: 0.4 },
         { now: NOW, env: ENV },
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
@@ -951,11 +1208,16 @@ describe('rider documents + vehicles onboarding APIs (Chunk 5.2)', () => {
     expect(Reflect.getMetadata(PATH_METADATA, proto.createVehicle)).toBe('vehicles');
     expect(Reflect.getMetadata(HTTP_CODE_METADATA, proto.createVehicle)).toBe(201);
     expect(Reflect.getMetadata(PATH_METADATA, proto.listVehicles)).toBe('vehicles');
+    expect(Reflect.getMetadata(PATH_METADATA, proto.updateVehicle)).toBe('vehicles/:vehicleId');
+    expect(Reflect.getMetadata(METHOD_METADATA, proto.updateVehicle)).toBe(RequestMethod.PATCH);
 
     expect(Reflect.getMetadata(INTERCEPTORS_METADATA, proto.uploadDocument) ?? []).toContain(
       DeliveryIdempotencyInterceptor,
     );
     expect(Reflect.getMetadata(INTERCEPTORS_METADATA, proto.createVehicle) ?? []).toContain(
+      DeliveryIdempotencyInterceptor,
+    );
+    expect(Reflect.getMetadata(INTERCEPTORS_METADATA, proto.updateVehicle) ?? []).toContain(
       DeliveryIdempotencyInterceptor,
     );
     expect(Reflect.getMetadata(INTERCEPTORS_METADATA, proto.getMe) ?? []).not.toContain(

@@ -50,6 +50,14 @@ import {
   RideZoneDto,
   RiderLedgerAdjustmentDto,
   RiderLinkedAccountOnboardDto,
+  RideAdvanceCreateOfferRequestDto,
+  RideAdvanceAcceptRequestDto,
+  RideAdvanceRepayRequestDto,
+  RideSupportCreateTicketRequestDto,
+  RideSupportMessageRequestDto,
+  RideSupportUpdateTicketRequestDto,
+  RideSupportEscalateRequestDto,
+  RideSupportAdminQueueQueryDto,
 } from './index';
 import { RIDE_DTO_REGISTRY, resolveRideDtoClass } from './dto-registry';
 import { RIDE_ROUTES } from './ride-route-manifest';
@@ -837,5 +845,143 @@ describe('local rides DTO catalogue (Phase 0.3)', () => {
         unknown: true,
       }).sort(),
     ).toEqual(['unknown', 'upiId'].sort());
+  });
+
+  it('validates captain advance inputs and exposes advance OpenAPI schemas (P2.3)', () => {
+    expect(propertyErrors(RideAdvanceCreateOfferRequestDto, {})).toEqual([]);
+    expect(propertyErrors(RideAdvanceCreateOfferRequestDto, { amountPaise: 50_000 })).toEqual([]);
+    expect(propertyErrors(RideAdvanceCreateOfferRequestDto, { amountPaise: 0 })).toContain('amountPaise');
+    expect(propertyErrors(RideAdvanceCreateOfferRequestDto, { amountPaise: 1.5 })).toContain('amountPaise');
+    expect(propertyErrors(RideAdvanceCreateOfferRequestDto, { unknown: 1 })).toContain('unknown');
+
+    expect(propertyErrors(RideAdvanceAcceptRequestDto, {})).toEqual([]);
+    expect(
+      propertyErrors(RideAdvanceAcceptRequestDto, {
+        consentGranted: true,
+        disclosureVersion: '2026-12-v1',
+        repaymentMethod: 'upi_mandate',
+      }),
+    ).toEqual([]);
+    expect(
+      propertyErrors(RideAdvanceAcceptRequestDto, {
+        consentGranted: 'yes',
+        repaymentMethod: 'cash',
+      }).sort(),
+    ).toEqual(['consentGranted', 'repaymentMethod'].sort());
+
+    expect(propertyErrors(RideAdvanceRepayRequestDto, {})).toEqual([]);
+    expect(
+      propertyErrors(RideAdvanceRepayRequestDto, {
+        installmentId: 'adv_1:i1',
+        rail: 'payout_deduction',
+      }),
+    ).toEqual([]);
+    expect(propertyErrors(RideAdvanceRepayRequestDto, { rail: 'manual' })).toContain('rail');
+
+    const doc = buildRidesOpenApiDocument();
+    for (const schema of [
+      'RideAdvanceCreateOfferRequestDto',
+      'RideAdvanceAcceptRequestDto',
+      'RideAdvanceRepayRequestDto',
+      'RideAdvanceDisclosureDto',
+      'RideAdvanceInstallmentDto',
+      'RideAdvanceRepaymentDto',
+      'RideAdvanceQuoteDto',
+      'RideAdvanceProviderInfoDto',
+      'RideAdvanceDto',
+      'RideAdvanceOverviewDto',
+    ]) {
+      expect(doc.components.schemas[schema]).toBeTruthy();
+    }
+    const overview = doc.components.schemas.RideAdvanceOverviewDto as any;
+    expect((doc.components.schemas.RideAdvanceDto as any).properties.quote).toBeTruthy();
+    expect(overview.properties.previewQuote).toBeTruthy();
+    expect(overview.properties.advances.type).toBe('array');
+  });
+
+  it('validates support ticket inputs and exposes support OpenAPI schemas (P2.4)', () => {
+    const validTicket = {
+      subject: 'Ride delay',
+      description: 'Captain arrived late',
+      category: 'ride',
+      priority: 'high',
+      rideId: 'rd_1',
+      attachments: [{ fileName: 'proof.png', mimeType: 'image/png', dataBase64: 'aGVsbG8=' }],
+    };
+    expect(propertyErrors(RideSupportCreateTicketRequestDto, validTicket)).toEqual([]);
+    expect(propertyErrors(RideSupportCreateTicketRequestDto, { ...validTicket, subject: 'no' })).toContain('subject');
+    expect(propertyErrors(RideSupportCreateTicketRequestDto, { ...validTicket, category: 'nope' })).toContain('category');
+    expect(propertyErrors(RideSupportCreateTicketRequestDto, { ...validTicket, priority: 'critical' })).toContain('priority');
+    expect(propertyErrors(RideSupportCreateTicketRequestDto, { ...validTicket, unknown: 1 })).toContain('unknown');
+    expect(
+      propertyErrors(RideSupportCreateTicketRequestDto, {
+        ...validTicket,
+        attachments: [{ fileName: 'proof.png', mimeType: 'image/gif', dataBase64: '' }],
+      }).sort(),
+    ).toEqual(
+      expect.arrayContaining(['attachments.0.dataBase64', 'attachments.0.mimeType']),
+    );
+
+    expect(propertyErrors(RideSupportMessageRequestDto, { text: 'hello' })).toEqual([]);
+    expect(propertyErrors(RideSupportMessageRequestDto, { text: 'hello', requestCustomerInfo: true })).toEqual([]);
+    expect(propertyErrors(RideSupportMessageRequestDto, { requestCustomerInfo: 'yes' })).toContain('requestCustomerInfo');
+    expect(propertyErrors(RideSupportUpdateTicketRequestDto, { status: 'in_progress', priority: 'urgent', assignee: null })).toEqual([]);
+    expect(propertyErrors(RideSupportUpdateTicketRequestDto, { status: 'bogus' })).toContain('status');
+    expect(propertyErrors(RideSupportEscalateRequestDto, { reason: 'no' })).toContain('reason');
+    expect(propertyErrors(RideSupportEscalateRequestDto, { reason: 'Customer impact' })).toEqual([]);
+    expect(propertyErrors(RideSupportAdminQueueQueryDto, { status: 'open', assignee: 'unassigned', breached: 'true', page: 1, limit: 50 })).toEqual([]);
+    expect(propertyErrors(RideSupportAdminQueueQueryDto, { breached: 'maybe' })).toContain('breached');
+
+    const doc = buildRidesOpenApiDocument();
+    for (const schema of [
+      'RideSupportAttachmentUploadDto',
+      'RideSupportCreateTicketRequestDto',
+      'RideSupportMessageRequestDto',
+      'RideSupportUpdateTicketRequestDto',
+      'RideSupportEscalateRequestDto',
+      'RideSupportListQueryDto',
+      'RideSupportAdminQueueQueryDto',
+      'RideSupportAttachmentDto',
+      'RideSupportMessageDto',
+      'RideSupportEventDto',
+      'RideSupportSlaDto',
+      'RideSupportTicketSummaryDto',
+      'RideSupportTicketDto',
+      'RideSupportMetricsTotalsDto',
+      'RideSupportCategoryMetricDto',
+      'RideSupportTenantMetricDto',
+      'RideSupportMetricsDto',
+    ]) {
+      expect(doc.components.schemas[schema]).toBeTruthy();
+    }
+    const ticket = doc.components.schemas.RideSupportTicketDto as any;
+    expect(ticket.properties.messages.type).toBe('array');
+    expect(ticket.properties.events.type).toBe('array');
+    expect(ticket.properties.ticketId).toBeTruthy();
+    expect((doc.components.schemas.RideSupportMetricsDto as any).properties.byCategory.type).toBe('array');
+  });
+
+  it('exposes loyalty streak/tier/perks OpenAPI schemas (P2.5)', () => {
+    const doc = buildRidesOpenApiDocument();
+    for (const schema of [
+      'RideLoyaltyPerkDto',
+      'RideLoyaltyTierDto',
+      'RideLoyaltyTierProgressDto',
+      'RideLoyaltyWeeklyStreakDto',
+      'RideLoyaltyMonthlyStreakDto',
+      'RideLoyaltyDailyStreakDto',
+      'RideLoyaltyStreaksDto',
+      'RideLoyaltyBadgeDto',
+      'RideLoyaltyGrantDto',
+      'RideLoyaltySnapshotDto',
+    ]) {
+      expect(doc.components.schemas[schema]).toBeTruthy();
+    }
+    const snapshot = doc.components.schemas.RideLoyaltySnapshotDto as any;
+    expect(snapshot.properties.tier).toBeTruthy();
+    expect(snapshot.properties.tierProgress).toBeTruthy();
+    expect(snapshot.properties.perks.type).toBe('array');
+    expect(snapshot.properties.badges.type).toBe('array');
+    expect(snapshot.properties.streaks).toBeTruthy();
   });
 });

@@ -829,6 +829,79 @@ describe('delivery realtime sequence + pubsub multi-instance simulation (Chunk 4
     await expect(hA.gateway.publishToJob('job_1', '', {})).rejects.toThrow();
   });
 
+  it('fans out by room index at scale: 1000 sockets / 100 jobs receive only their own events', async () => {
+    const jobs = Array.from({ length: 100 }, (_, index) => ({
+      jobId: `job_scale_${index}`,
+      jobNumber: `DEL-SCALE-${index}`,
+      companyId: 'comp_a',
+      status: 'en_route_pickup',
+      assignment: { assignmentId: `asg_scale_${index}`, riderId: 'rider_1' },
+      customerId: 'cust_1',
+    }));
+    const h = makeHarness({ jobs });
+    await h.gateway.onModuleInit();
+    const adminToken = tokenFor('admin');
+    const sockets: FakeSocket[] = [];
+    const startedAt = Date.now();
+    const perJob = 10;
+    for (let jobIndex = 0; jobIndex < 100; jobIndex += 1) {
+      for (let member = 0; member < perJob; member += 1) {
+        const socket = authSocket(`s_scale_${jobIndex}_${member}`, adminToken);
+        sockets.push(socket);
+        await h.gateway.handleConnection(socket as any);
+        await h.gateway.handleJobSubscribe(socket as any, { jobId: `job_scale_${jobIndex}` });
+      }
+    }
+    expect(h.gateway.getRoomMemberCount('job:job_scale_0')).toBe(perJob);
+    expect(h.gateway.getRoomMemberCount('job:job_scale_99')).toBe(perJob);
+    expect(h.gateway.getLocalSocketIds()).toHaveLength(1000);
+
+    const publishStartedAt = Date.now();
+    for (let jobIndex = 0; jobIndex < 100; jobIndex += 1) {
+      await h.gateway.publishToJob(`job_scale_${jobIndex}`, 'tracking:updated', {
+        jobId: `job_scale_${jobIndex}`,
+        status: 'en_route_pickup',
+        tracking: { status: 'en_route_pickup' },
+      });
+    }
+    const publishMs = Date.now() - publishStartedAt;
+    // In-process fake emit is cheap; bound is a regression guard against
+    // accidental O(all-sockets) scans or quadratic fan-out.
+    expect(publishMs).toBeLessThan(5_000);
+    for (let jobIndex = 0; jobIndex < 100; jobIndex += 1) {
+      for (let member = 0; member < perJob; member += 1) {
+        const socket = sockets[jobIndex * perJob + member];
+        const events = socket.events('tracking:updated');
+        expect(events).toHaveLength(1);
+        expect(events[0].data.jobId).toBe(`job_scale_${jobIndex}`);
+        expect(events[0].seq).toBe(1);
+      }
+    }
+
+    // Unsubscribe/disconnect remove room-index entries so later events skip them.
+    const leaving = sockets[0];
+    await h.gateway.handleJobUnsubscribe(leaving as any, { jobId: 'job_scale_0' });
+    expect(h.gateway.getRoomMemberCount('job:job_scale_0')).toBe(perJob - 1);
+    const disconnected = sockets[1];
+    await h.gateway.handleDisconnect(disconnected as any);
+    expect(h.gateway.getRoomMemberCount('job:job_scale_0')).toBe(perJob - 2);
+    await h.gateway.publishToJob('job_scale_0', 'tracking:updated', { jobId: 'job_scale_0' });
+    expect(leaving.events('tracking:updated')).toHaveLength(1);
+    expect(disconnected.events('tracking:updated')).toHaveLength(1);
+    expect(sockets[2].events('tracking:updated')).toHaveLength(2);
+    expect(Date.now() - startedAt).toBeLessThan(30_000);
+  });
+
+  it('bounds in-memory sequence streams while preserving monotonic counters for retained streams', async () => {
+    const memory = new DeliveryRealtimeSequenceService(undefined);
+    for (let index = 0; index < 10_005; index += 1) {
+      await memory.next('job', `job_seq_${index}`);
+    }
+    expect(memory.peekMemory('job', 'job_seq_0')).toBe(0);
+    expect(memory.peekMemory('job', 'job_seq_10004')).toBe(1);
+    expect(await memory.next('job', 'job_seq_10004')).toBe(2);
+  });
+
   it('supports pubsub subscribe/unsubscribe semantics on the shared channel', async () => {
     const pubsubA = new DeliveryRealtimePubSubService(undefined);
     const pubsubB = new DeliveryRealtimePubSubService(undefined);

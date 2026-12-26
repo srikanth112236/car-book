@@ -91,6 +91,8 @@ export class DeliveryRealtimeGateway implements OnModuleInit, OnModuleDestroy, O
   @WebSocketServer() server: any;
   private readonly logger = new Logger(DeliveryRealtimeGateway.name);
   private readonly localSockets = new Map<string, Socket>();
+  /** room -> local socket ids. Keeps fan-out O(room members), not O(all sockets). */
+  private readonly roomSockets = new Map<string, Set<string>>();
   private readonly timing: DeliveryRealtimeTiming;
   private unsubscribePubSub?: () => Promise<void>;
   private heartbeatTimer?: ReturnType<typeof setInterval>;
@@ -157,6 +159,27 @@ export class DeliveryRealtimeGateway implements OnModuleInit, OnModuleDestroy, O
     return ((client?.data as any)?.deliveryPrincipal as DeliveryRealtimePrincipal) ?? null;
   }
 
+  private indexRoom(socketId: string, room: string): void {
+    if (!socketId || !room) return;
+    let members = this.roomSockets.get(room);
+    if (!members) {
+      members = new Set<string>();
+      this.roomSockets.set(room, members);
+    }
+    members.add(socketId);
+  }
+
+  private unindexRoom(socketId: string, room: string): void {
+    const members = this.roomSockets.get(room);
+    if (!members) return;
+    members.delete(socketId);
+    if (members.size === 0) this.roomSockets.delete(room);
+  }
+
+  private unindexSocketRooms(socketId: string, rooms: Iterable<string>): void {
+    for (const room of rooms) this.unindexRoom(socketId, room);
+  }
+
   private failConnection(client: any, code: string, message: string): void {
     try {
       client?.emit?.(DELIVERY_REALTIME_EVENTS.error, {
@@ -207,6 +230,7 @@ export class DeliveryRealtimeGateway implements OnModuleInit, OnModuleDestroy, O
     this.localSockets.set(client.id, client);
     const now = new Date();
     this.presence.register({ socketId: client.id, principal, rooms: autoRooms, now });
+    for (const room of autoRooms) this.indexRoom(client.id, room);
     this.attachEventHandlers(client);
     this.deliveryMetrics?.inc('delivery_ws_connections_total', { event: 'connected' });
 
@@ -339,6 +363,7 @@ export class DeliveryRealtimeGateway implements OnModuleInit, OnModuleDestroy, O
     const room = jobRoom(jobId);
     if (typeof (client as any).join === 'function') await (client as any).join(room);
     this.presence.addRoom(client.id, room);
+    this.indexRoom(client.id, room);
     const ackPayload: Record<string, any> = { ok: true, room, jobId };
     if (resumeRequested) {
       const replay = await this.buffer.resume('job', jobId, resumeCursor);
@@ -373,6 +398,7 @@ export class DeliveryRealtimeGateway implements OnModuleInit, OnModuleDestroy, O
     const room = jobRoom(jobId);
     if (typeof (client as any).leave === 'function') await (client as any).leave(room);
     this.presence.removeRoom(client.id, room);
+    this.unindexRoom(client.id, room);
     return this.respond(client, ack, DELIVERY_REALTIME_EVENTS.roomLeft, { ok: true, room, jobId });
   }
 
@@ -402,6 +428,7 @@ export class DeliveryRealtimeGateway implements OnModuleInit, OnModuleDestroy, O
     const room = zoneRoom(zoneId);
     if (typeof (client as any).join === 'function') await (client as any).join(room);
     this.presence.addRoom(client.id, room);
+    this.indexRoom(client.id, room);
     return this.respond(client, ack, DELIVERY_REALTIME_EVENTS.roomJoined, {
       ok: true,
       room,
@@ -424,6 +451,7 @@ export class DeliveryRealtimeGateway implements OnModuleInit, OnModuleDestroy, O
     const room = zoneRoom(zoneId);
     if (typeof (client as any).leave === 'function') await (client as any).leave(room);
     this.presence.removeRoom(client.id, room);
+    this.unindexRoom(client.id, room);
     return this.respond(client, ack, DELIVERY_REALTIME_EVENTS.roomLeft, { ok: true, room, zoneId });
   }
 
@@ -486,6 +514,7 @@ export class DeliveryRealtimeGateway implements OnModuleInit, OnModuleDestroy, O
     if (!id) return;
     this.localSockets.delete(id);
     const record = this.presence.remove(id);
+    if (record) this.unindexSocketRooms(id, record.rooms);
     if (!record) return;
     this.deliveryMetrics?.inc('delivery_ws_connections_total', { event: 'disconnected' });
     await this.notifyPresenceOffline(record, 'disconnect');
@@ -494,6 +523,7 @@ export class DeliveryRealtimeGateway implements OnModuleInit, OnModuleDestroy, O
   async sweepStalePresence(now: Date = new Date()): Promise<DeliveryPresenceRecord[]> {
     const stale = this.presence.sweepStale(now, this.timing.presenceTimeoutMs);
     for (const record of stale) {
+      this.unindexSocketRooms(record.socketId, record.rooms);
       const socket = this.localSockets.get(record.socketId);
       if (socket) {
         try {
@@ -531,6 +561,22 @@ export class DeliveryRealtimeGateway implements OnModuleInit, OnModuleDestroy, O
   }
 
   private deliverLocal(room: string, event: string, envelope: DeliveryRealtimeEnvelope): void {
+    const memberIds = this.roomSockets.get(room);
+    if (memberIds) {
+      for (const socketId of memberIds) {
+        const socket = this.localSockets.get(socketId);
+        if (!socket || (socket as any).connected === false) continue;
+        try {
+          socket.emit(event, envelope);
+        } catch {
+          /* isolate socket emit failures */
+        }
+      }
+      return;
+    }
+    // Compatibility fallback for sockets joined outside gateway handlers
+    // (custom transports/tests): membership is known only via socket.rooms
+    // or presence, so scan local sockets once for this room.
     for (const socket of this.localSockets.values()) {
       if ((socket as any).connected === false) continue;
       let inRoom = false;
@@ -611,6 +657,19 @@ export class DeliveryRealtimeGateway implements OnModuleInit, OnModuleDestroy, O
 
   getLocalSocketIds(): string[] {
     return [...this.localSockets.keys()];
+  }
+
+  /** Diagnostics/test seam: local socket ids currently indexed in a room. */
+  getRoomSocketIds(room: string): string[] {
+    return [...(this.roomSockets.get(String(room || '').trim()) ?? [])].sort();
+  }
+
+  getRoomMemberCount(room: string): number {
+    return this.roomSockets.get(String(room || '').trim())?.size ?? 0;
+  }
+
+  getRoomIndexSize(): number {
+    return this.roomSockets.size;
   }
 
   getTiming(): DeliveryRealtimeTiming {

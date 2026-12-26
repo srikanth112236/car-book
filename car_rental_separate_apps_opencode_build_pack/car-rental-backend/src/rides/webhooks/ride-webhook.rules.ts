@@ -62,6 +62,11 @@ export const RIDE_WEBHOOK_EVENT_KINDS = [
   'captured',
   'failed',
   'refunded',
+  'autopay_authorized',
+  'autopay_charged',
+  'autopay_failed',
+  'autopay_cancelled',
+  'autopay_revoked',
   'ignored',
   ...RIDE_WEBHOOK_TRANSFER_EVENT_KINDS,
 ] as const;
@@ -106,6 +111,32 @@ export const RIDE_WEBHOOK_REFUNDED_TYPES = new Set([
 export function classifyRidePaymentWebhookEvent(type: unknown): RideWebhookEventKind {
   const value = String(type ?? '').trim().toLowerCase();
   if (!value) return 'ignored';
+  // P1.5: Pass autopay mandate / subscription events are classified before
+  // transfer/paid/refund substring rules (`subscription.charged` is an
+  // autopay charge, `subscription.cancelled` is not a payment refund).
+  if (value.includes('subscription') || value.includes('mandate') || value.includes('autopay')) {
+    if (value.includes('cancel')) return 'autopay_cancelled';
+    if (value.includes('revoke')) return 'autopay_revoked';
+    if (
+      value.includes('fail') ||
+      value.includes('halt') ||
+      value.includes('declin') ||
+      value.includes('expire')
+    ) {
+      return 'autopay_failed';
+    }
+    if (value.includes('charged') || value.includes('charge')) return 'autopay_charged';
+    if (
+      value.includes('authenticated') ||
+      value.includes('activated') ||
+      value.includes('authorized') ||
+      value.includes('confirmed') ||
+      value.includes('active')
+    ) {
+      return 'autopay_authorized';
+    }
+    return 'ignored';
+  }
   // Phase 5.3: Route/settlement transfer events must be classified before the
   // payment substring rules (e.g. `transfer.processed` is not a payment
   // capture and `transfer.reversed` is not a customer payment refund).
@@ -467,6 +498,10 @@ export interface NormalizedRidePaymentWebhook {
   passId: string;
   customerId: string;
   planId: string;
+  autopayId: string;
+  providerSubscriptionId: string;
+  splitId: string;
+  splitInviteId: string;
   providerOrderId: string;
   paymentId: string;
   providerPaymentId: string;
@@ -500,6 +535,8 @@ export function normalizeRidePaymentWebhook(
   const qrEntity = objectOf(objectOf(body.qr_code).entity || objectOf(body.qr).entity);
   const transferEntity = objectOf(objectOf(body.transfer).entity);
   const settlementEntity = objectOf(objectOf(body.settlement).entity);
+  const subscriptionEntity = objectOf(objectOf(body.subscription).entity);
+  const mandateEntity = objectOf(objectOf(body.mandate).entity || objectOf(body.token).entity);
   const notes = {
     ...objectOf(orderEntity.notes),
     ...objectOf(paymentEntity.notes),
@@ -507,6 +544,8 @@ export function normalizeRidePaymentWebhook(
     ...objectOf(qrEntity.notes),
     ...objectOf(transferEntity.notes),
     ...objectOf(settlementEntity.notes),
+    ...objectOf(subscriptionEntity.notes),
+    ...objectOf(mandateEntity.notes),
     ...objectOf(root.notes),
   };
   const eventType = firstText(root.event, root.type, root.eventType, root.event_type).toLowerCase();
@@ -541,6 +580,43 @@ export function normalizeRidePaymentWebhook(
     body.customer_id,
   );
   const planId = firstText(root.planId, root.plan_id, notes.planId, notes.plan_id, body.planId, body.plan_id);
+  const autopayId = firstText(
+    root.autopayId,
+    root.autopay_id,
+    notes.autopayId,
+    notes.autopay_id,
+    body.autopayId,
+    body.autopay_id,
+  );
+  const splitId = firstText(
+    root.splitId,
+    root.split_id,
+    notes.splitId,
+    notes.split_id,
+    body.splitId,
+    body.split_id,
+  );
+  const splitInviteId = firstText(
+    root.splitInviteId,
+    root.split_invite_id,
+    root.inviteId,
+    root.invite_id,
+    notes.splitInviteId,
+    notes.split_invite_id,
+    notes.inviteId,
+    notes.invite_id,
+    body.splitInviteId,
+    body.inviteId,
+  );
+  const providerSubscriptionId = firstText(
+    subscriptionEntity.id,
+    paymentEntity.subscription_id,
+    mandateEntity.id,
+    root.providerSubscriptionId,
+    root.provider_subscription_id,
+    notes.providerSubscriptionId,
+    notes.provider_subscription_id,
+  );
   const providerOrderId = firstText(
     paymentEntity.order_id,
     refundEntity.order_id,
@@ -646,6 +722,7 @@ export function normalizeRidePaymentWebhook(
     objectOf(transferEntity.error).reason,
     objectOf(paymentEntity.error).description,
     objectOf(paymentEntity.error).reason,
+    objectOf(subscriptionEntity.error).description,
   ).slice(0, 300);
   const mode = firstText(root.mode, notes.mode).toLowerCase();
   const providerPaymentStatus = firstText(
@@ -666,6 +743,10 @@ export function normalizeRidePaymentWebhook(
     passId,
     customerId,
     planId,
+    autopayId,
+    providerSubscriptionId,
+    splitId,
+    splitInviteId,
     providerOrderId,
     paymentId,
     providerPaymentId,
@@ -717,6 +798,12 @@ const RIDE_WEBHOOK_DEFER_REASON_CODES = new Set([
   'PASS_NOT_FOUND',
   'PASS_PAYMENT_NOT_CAPTURED',
   'PASS_CHANGED',
+  'AUTOPAY_NOT_FOUND',
+  'AUTOPAY_NOT_AUTHORIZED',
+  'AUTOPAY_CHANGED',
+  'SPLIT_NOT_FOUND',
+  'SPLIT_CHANGED',
+  'SPLIT_PAYMENT_NOT_FOUND',
 ]);
 
 export interface RideWebhookErrorClassification {

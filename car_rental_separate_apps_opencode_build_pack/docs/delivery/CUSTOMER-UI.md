@@ -1,7 +1,7 @@
 # Delivery Customer UI (Chunk 2.9)
 
-Date: 19 Dec 2026
-Status: **Track 2 / Chunk 2.9 complete - delivery desk form, serviceability result, vehicle class cards, quote breakdown, confirm/booking, tracking link, lookup, skeleton/overlay/error states, mobile e2e**
+Date: 19 Dec 2026 (Phase 2 login-to-book update: 21 Dec 2026)
+Status: **Track 2 / Chunk 2.9 complete — updated by Phase 2:** `/delivery` now shows a customer sign-in gate until a verified customer session is restored; booking requires the authenticated `POST /portal/marketplace/delivery/book` route (see `CUSTOMER-LOGIN-BOOKING.md`). New `/customer/register`, `/customer/login?redirect=`, `/verify-email?next=`, and `/customer/deliveries` (My delivery bookings) routes were added. The delivery form/quote/confirmation/tracking behaviour below still applies after login.
 
 Sources of truth:
 - Page: `car-rental-frontend/src/features/public/pages/DeliveryBookingPage.tsx` (route `/delivery`, `/t/:slug/delivery`)
@@ -20,7 +20,9 @@ Sources of truth:
 
 | Route | Page | Notes |
 |---|---|---|
-| `/delivery` | `DeliveryBookingPage` | Public delivery desk; accepts optional query prefill `pickupPincode`, `dropPincode`, `weightKg`, `itemType`; `?tab=track` scrolls to lookup. |
+| `/delivery` | `DeliveryBookingPage` | Customer delivery desk; requires a verified customer sign-in session (shows `delivery-booking-auth-gate` otherwise); accepts optional query prefill `pickupPincode`, `dropPincode`, `weightKg`, `itemType`; `?tab=track` scrolls to legacy lookup. |
+| `/customer/register` | `CustomerRegisterPage` | Self-serve customer signup (email verification required before login); separate from workspace `/register`. |
+| `/customer/deliveries` | `PortalDeliveriesPage` (PortalGuard) | Signed-in customer's own delivery bookings with status/total and tracking link when valid. |
 | `/t/:slug/delivery` | `DeliveryBookingPage` | Tenant storefront variant using the storefront in `PublicLayout`. |
 | `/delivery/track/:token` | `DeliveryTrackingPage` | Verified customer tracking page (Chunks 4.2/4.4/4.5/4.6): status, ETA, live route map with interpolated rider marker, 8-stage status stepper, handover proof, receipt, masked contact, push status, cancel/dispute/rate hooks, WS→SSE→polling fallback. |
 
@@ -53,7 +55,7 @@ Sources of truth:
    - tracking link anchor (`data-testid="delivery-tracking-link"`, `href=trackingUrl`), copy button, `Open tracking page` internal link, token summary;
    - `Check status / track booking` runs `POST /bookings/lookup` with reference+phone and renders `delivery-lookup-result`; `Book another delivery` resets flow.
 8. **Lookup / track card** (`#delivery-track`): always available in the sidebar — booking reference (jobNumber or jobId, 4-40) + phone (10-digit) → `POST /public/marketplace/delivery/bookings/lookup`; 404 (same for wrong pair) shows clear `delivery-lookup-error`; result card shows status/total/payment disclosure/tracking link. `?tab=track` scrolls here.
-9. **Tracking page** (`/delivery/track/:token`): verified server read model + realtime/fallback updates; shows ETA, live map, status stepper, timeline, proof, receipt, masked contact and honest action hooks; invalid/expired links show an error with no fabricated data (details in `docs/delivery/TRACKING-PAGE-STEPPER.md`).
+9. **Tracking page** (`/delivery/track/:token`): verified server read model + realtime/fallback updates; shows ETA, live map, status stepper, timeline, proof, receipt, masked contact and wired cancel/dispute/rate actions with inline forms, token scoping, Idempotency-Key, success/error states and verified read-model refresh; invalid/expired links show an error with no fabricated data (details in `docs/delivery/TRACKING-PAGE-STEPPER.md`).
 
 ## 3. API client (`deliveryApi.ts`)
 
@@ -87,4 +89,4 @@ Constraints check: `MarketplacePage.tsx` raw line count unchanged (2317 ≤ 2357
 
 ## 5. Follow-ups
 - Track 4 delivered the tracking read model, realtime/fallback client, map, push/notification abstraction and tracking page/stepper.
-- Track 6 will wire cancel/dispute/rate actions, full proof upload/signature pipeline and masked chat/call sessions (hooks are present and honest placeholders today).
+- Track 6 delivered the backend cancel/dispute/rate action APIs; the customer tracking UI wiring landed 20 Dec 2026 (live forms, token scoping, Idempotency-Key, verified refresh). Full proof upload/signature pipeline exists in the backend; customer-side public proof upload / contact-session chat-call routes remain future work (masked rider chat/call is implemented).

@@ -1,0 +1,59 @@
+name: Deploy Frontend to Azure Static Web Apps
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'car-rental-frontend/**'
+      - '.github/workflows/deploy-frontend-azure.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: azure-frontend-prod
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: car-rental-frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: car-rental-frontend
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: car-rental-frontend
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://kwiqdo-api.vedasynk.com/api/v1' }}
+          VITE_API_URL: ${{ vars.VITE_API_URL || 'https://kwiqdo-api.vedasynk.com/api/v1' }}
+          VITE_SOCKET_URL: ${{ vars.VITE_SOCKET_URL || 'https://kwiqdo-ws.vedasynk.com' }}
+          VITE_PUBLIC_API_KEY: ${{ secrets.VITE_PUBLIC_API_KEY }}
+          VITE_LEAD_COMPANY_ID: ${{ vars.VITE_LEAD_COMPANY_ID }}
+          VITE_TURNSTILE_SITEKEY: ${{ vars.VITE_TURNSTILE_SITEKEY }}
+          VITE_WEB_PUSH_VAPID_PUBLIC_KEY: ${{ vars.VITE_WEB_PUSH_VAPID_PUBLIC_KEY }}
+          VITE_MAPS_PROVIDER: ${{ vars.VITE_MAPS_PROVIDER || 'google' }}
+        run: npm run build
+
+      - name: Copy SWA config into dist
+        run: cp car-rental-frontend/staticwebapp.config.json car-rental-frontend/dist/staticwebapp.config.json
+
+      - name: Deploy to Azure Static Web Apps
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          action: 'upload'
+          app_location: 'car-rental-frontend/dist'
+          skip_app_build: true

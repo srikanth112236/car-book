@@ -74,7 +74,7 @@ const PASS_CONFIG = {
   ridesEnabled: true,
   plan: {
     planId: 'wheelhouse_pass_monthly',
-    planName: 'WheelHouse Pass',
+    planName: 'Kwiqdo Pass',
     pricePaise: 9900,
     currency: 'INR',
     billingPeriodMonths: 1,
@@ -90,7 +90,7 @@ const PASS_CONFIG = {
   },
   defaults: {
     planId: 'wheelhouse_pass_monthly',
-    planName: 'WheelHouse Pass',
+    planName: 'Kwiqdo Pass',
     pricePaise: 9900,
     currency: 'INR',
     billingPeriodMonths: 1,

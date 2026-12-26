@@ -28,7 +28,7 @@ export function BlogPostPage() {
   useEffect(() => {
     if (!post) return;
     const timer = window.setTimeout(() => {
-      document.title = `${post.seoTitle || post.title} | WheelHouse Mobility`;
+      document.title = `${post.seoTitle || post.title} | Kwiqdo Mobility`;
       const description = document.querySelector('meta[name="description"]');
       if (description) {
         description.setAttribute('content', post.seoDescription || post.excerpt || '');

@@ -80,7 +80,7 @@ function matches(doc: Record<string, any>, filter: Record<string, any>): boolean
   });
 }
 
-function buildHarness(options: { cards?: any[]; zone?: any | null; route?: any } = {}) {
+function buildHarness(options: { cards?: any[]; zone?: any | null; route?: any; cashback?: any; passes?: any; discount?: any } = {}) {
   const quotes: any[] = [];
   const cards = (options.cards ?? [card()]).map((row) => ({ ...row }));
   const quotesModel: any = {
@@ -118,7 +118,15 @@ function buildHarness(options: { cards?: any[]; zone?: any | null; route?: any }
   const distanceStub: any = {
     route: jest.fn(async () => route),
   };
-  const service = new RideQuotesService(quotesModel, cardsModel, zonesStub, distanceStub);
+  const service = new RideQuotesService(
+    quotesModel,
+    cardsModel,
+    zonesStub,
+    distanceStub,
+    options.passes as any,
+    options.cashback as any,
+    options.discount as any,
+  );
   return { service, quotes, quotesModel, cardsModel, zonesStub, distanceStub };
 }
 
@@ -157,6 +165,9 @@ describe('RideQuotesService (Phase 1.4)', () => {
       rateCardId: 'rc_zone_a',
       rateCardVersion: 1,
       passApplied: false,
+      passAvailable: false,
+      passPricePaise: 9900,
+      passMonthlyCapRides: 40,
       allowedPaymentModes: ['online', 'cash'],
       cancellationPolicy: ZONE.cancellationPolicy,
       contractVersion: '2026-12-20',
@@ -409,5 +420,236 @@ describe('RideQuotesService (Phase 1.4)', () => {
     await expect(
       h.service.verifyQuoteToken('bad', { now: NOW, env: {} }),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('previews the next monthly cashback installment for an authenticated customer quote', async () => {
+    const cashback = {
+      previewForRide: jest.fn(async () => ({
+        cashbackAppliedPaise: 1_000,
+        savingsLines: [
+          {
+            code: 'MONTHLY_CASHBACK',
+            label: 'Monthly cashback installment (2026-12)',
+            amountPaise: 1_000,
+            source: 'customer_cashback_wallet',
+            walletId: 'ccw_1',
+            monthKey: '2026-12',
+            installmentIndex: 0,
+          },
+        ],
+        walletId: 'ccw_1',
+        monthKey: '2026-12',
+        installmentIndex: 0,
+      })),
+    };
+    const h = buildHarness({ cashback });
+    const res = await h.service.createQuote(REQUEST, {
+      companyId: 'comp_a',
+      now: NOW,
+      env: {},
+      customer: { companyId: 'comp_a', customerId: 'cust_1' },
+    });
+    expect(cashback.previewForRide).toHaveBeenCalledWith({
+      companyId: 'comp_a',
+      customerId: 'cust_1',
+      farePaise: 6900,
+      now: NOW,
+    });
+    expect(res).toMatchObject({
+      quoteId: expect.stringMatching(/^rq_/),
+      passApplied: false,
+      cashbackAppliedPaise: 1_000,
+      cashbackWalletId: 'ccw_1',
+      payableTotalPaise: 5900,
+      savingsLines: [
+        expect.objectContaining({
+          code: 'MONTHLY_CASHBACK',
+          amountPaise: 1_000,
+          walletId: 'ccw_1',
+        }),
+      ],
+    });
+    expect(h.quotes[0]).toMatchObject({
+      cashbackAppliedPaise: 1_000,
+      savingsLines: [expect.objectContaining({ amountPaise: 1_000 })],
+      fareSnapshot: expect.objectContaining({ totalChargePaise: 6900 }),
+    });
+  });
+
+  it('stacks the pass platform-fee waiver with monthly cashback on the same quote', async () => {
+    const passes = {
+      evaluateBenefit: jest.fn(async () => ({
+        evaluation: { allowed: true, passId: 'ps_1', istMonthKey: '2026-12' },
+      })),
+    };
+    const cashback = {
+      previewForRide: jest.fn(async () => ({
+        cashbackAppliedPaise: 1_000,
+        savingsLines: [
+          {
+            code: 'MONTHLY_CASHBACK',
+            label: 'Monthly cashback installment (2026-12)',
+            amountPaise: 1_000,
+            walletId: 'ccw_1',
+            monthKey: '2026-12',
+            installmentIndex: 0,
+          },
+        ],
+        walletId: 'ccw_1',
+      })),
+    };
+    const h = buildHarness({ passes, cashback });
+    const res = await h.service.createQuote(REQUEST, {
+      companyId: 'comp_a',
+      now: NOW,
+      env: { RIDES_PASS_ENABLED: 'true' },
+      customer: { companyId: 'comp_a', customerId: 'cust_1' },
+    });
+    expect(cashback.previewForRide).toHaveBeenCalledWith({
+      companyId: 'comp_a',
+      customerId: 'cust_1',
+      farePaise: 6_600,
+      now: NOW,
+    });
+    expect(res).toMatchObject({
+      passApplied: true,
+      passAvailable: true,
+      passPricePaise: 9900,
+      passMonthlyCapRides: 40,
+      cashbackAppliedPaise: 1_000,
+      payableTotalPaise: 5_600,
+      fare: expect.objectContaining({
+        platformFeeChargePaise: 0,
+        totalChargePaise: 6_600,
+      }),
+      savingsLines: [expect.objectContaining({ code: 'MONTHLY_CASHBACK', amountPaise: 1_000 })],
+    });
+  });
+
+  it('exposes server-driven Pass hint metadata on quotes', async () => {
+    const h = buildHarness();
+    const enabled = await h.service.createQuote(REQUEST, {
+      companyId: 'comp_a',
+      now: NOW,
+      env: {
+        RIDES_PASS_ENABLED: 'true',
+        RIDE_PASS_PRICE_PAISE: '12345',
+        RIDE_PASS_FEE_WAIVED_RIDES_PER_MONTH: '25',
+      },
+    });
+    expect(enabled).toMatchObject({
+      passAvailable: true,
+      passPricePaise: 12345,
+      passMonthlyCapRides: 25,
+    });
+    const disabled = await h.service.createQuote(REQUEST, {
+      companyId: 'comp_a',
+      now: NOW,
+      env: { RIDES_PASS_ENABLED: 'false' },
+    });
+    expect(disabled).toMatchObject({
+      passAvailable: false,
+      passPricePaise: 9900,
+      passMonthlyCapRides: 40,
+    });
+  });
+
+  it('uses the v3 instant ride discount engine when enabled', async () => {
+    const previous = process.env.REWARDS_CUSTOMER_DISCOUNT_ENABLED;
+    process.env.REWARDS_CUSTOMER_DISCOUNT_ENABLED = 'true';
+    try {
+      const discount = {
+        previewForRide: jest.fn(async () => ({
+          discountAppliedPaise: 750,
+          passActive: false,
+          rideOrdinal: 1,
+          rateBps: 500,
+          perRideCapPaise: 3000,
+          ruleLabel: '5% off on rides 1, 3, 5 (up to ₹30/ride, ₹199/month)',
+          monthlyCapPaise: 20000,
+          monthlyUsedPaise: 0,
+          monthlyReservedPaise: 0,
+          monthlyRemainingPaise: 19150,
+          eligible: true,
+          savingsLines: [
+            {
+              code: 'RIDE_DISCOUNT',
+              label: 'Ride discount · 5% off on rides 1, 3, 5 (up to ₹30/ride, ₹199/month)',
+              amountPaise: 750,
+              source: 'customer_ride_discount',
+              monthKey: '2026-12',
+              rideOrdinal: 1,
+              ruleLabel: '5% off on rides 1, 3, 5 (up to ₹30/ride, ₹199/month)',
+            },
+          ],
+        })),
+      };
+      const cashback = { previewForRide: jest.fn() };
+      const h = buildHarness({ discount, cashback });
+      const res = await h.service.createQuote(REQUEST, {
+        companyId: 'comp_a',
+        now: NOW,
+        env: {},
+        customer: { companyId: 'comp_a', customerId: 'cust_1' },
+      });
+      expect(discount.previewForRide).toHaveBeenCalledWith({
+        companyId: 'comp_a',
+        customerId: 'cust_1',
+        farePaise: 6900,
+        now: NOW,
+      });
+      expect(cashback.previewForRide).not.toHaveBeenCalled();
+      expect(res).toMatchObject({
+        quoteId: expect.stringMatching(/^rq_/),
+        discountAppliedPaise: 750,
+        discountRuleLabel: '5% off on rides 1, 3, 5 (up to ₹30/ride, ₹199/month)',
+        discountMonthlyCapPaise: 20000,
+        discountMonthlyUsedPaise: 0,
+        discountMonthlyRemainingPaise: 19150,
+        payableTotalPaise: 6150,
+        savingsLines: [expect.objectContaining({ code: 'RIDE_DISCOUNT', amountPaise: 750 })],
+      });
+      expect(res.cashbackAppliedPaise).toBeUndefined();
+      expect(h.quotes[0]).toMatchObject({
+        discountAppliedPaise: 750,
+        discountRuleLabel: '5% off on rides 1, 3, 5 (up to ₹30/ride, ₹199/month)',
+        cashbackAppliedPaise: 0,
+      });
+    } finally {
+      if (previous === undefined) delete process.env.REWARDS_CUSTOMER_DISCOUNT_ENABLED;
+      else process.env.REWARDS_CUSTOMER_DISCOUNT_ENABLED = previous;
+    }
+  });
+});
+
+describe('RideQuotesService scheduled rides (P1.3)', () => {
+  const SCHEDULED_ENV = { RIDES_SCHEDULED_ENABLED: 'true' } as NodeJS.ProcessEnv;
+  const in2h = new Date(NOW.getTime() + 2 * 3600_000).toISOString();
+
+  it('issues scheduled quotes with disclosure and persists scheduledAt', async () => {
+    const { service, quotes } = buildHarness();
+    const res = await service.createQuote(
+      { ...REQUEST, scheduledAt: in2h },
+      { companyId: 'comp_a', now: NOW, env: SCHEDULED_ENV },
+    );
+    expect(res.scheduledAt).toBe(in2h);
+    expect(res.cancellationDisclosure).toContain('15 minutes before scheduled pickup');
+    expect(quotes[0].scheduledAt).toBeDefined();
+    const verified = await service.verifyQuoteToken(res.quoteToken, { now: NOW, env: SCHEDULED_ENV });
+    expect(verified.scheduledAt).toBe(in2h);
+  });
+
+  it('fails closed when scheduled rides are disabled or the time is too soon', async () => {
+    const { service } = buildHarness();
+    await expect(
+      service.createQuote({ ...REQUEST, scheduledAt: in2h }, { companyId: 'comp_a', now: NOW, env: {} }),
+    ).rejects.toMatchObject({ response: expect.objectContaining({ code: 'RIDE_SCHEDULED_DISABLED' }) });
+    const tooSoon = new Date(NOW.getTime() + 5 * 60_000).toISOString();
+    await expect(
+      service.createQuote(
+        { ...REQUEST, scheduledAt: tooSoon },
+        { companyId: 'comp_a', now: NOW, env: SCHEDULED_ENV },
+      ),
+    ).rejects.toMatchObject({ response: expect.objectContaining({ reasonCode: 'SCHEDULE_TOO_SOON' }) });
   });
 });

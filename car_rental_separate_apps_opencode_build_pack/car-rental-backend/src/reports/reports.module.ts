@@ -6,7 +6,7 @@ import { Customer, CustomerSchema } from '../crm/schemas/customer.schema';
 import { FollowUp, FollowUpSchema } from '../crm/schemas/followup.schema';
 import { Vehicle, VehicleSchema } from '../fleet/schemas/vehicle.schema';
 import { Driver, DriverSchema } from '../fleet/schemas/driver.schema';
-import { Ride, RideSchema } from '../fleet/schemas/ride.schema';
+import { FLEET_RIDE_MODEL, Ride, RideSchema } from '../fleet/schemas/ride.schema';
 import { Payment, PaymentSchema } from '../finance/schemas/payment.schema';
 import { Invoice, InvoiceSchema } from '../finance/schemas/invoice.schema';
 import { Expense, ExpenseSchema } from '../finance/schemas/expense.schema';
@@ -31,7 +31,7 @@ import { ReportsController } from './reports.controller';
       { name: FollowUp.name, schema: FollowUpSchema },
       { name: Vehicle.name, schema: VehicleSchema },
       { name: Driver.name, schema: DriverSchema },
-      { name: Ride.name, schema: RideSchema },
+      { name: FLEET_RIDE_MODEL, schema: RideSchema },
       { name: Payment.name, schema: PaymentSchema },
       { name: Invoice.name, schema: InvoiceSchema },
       { name: Expense.name, schema: ExpenseSchema },

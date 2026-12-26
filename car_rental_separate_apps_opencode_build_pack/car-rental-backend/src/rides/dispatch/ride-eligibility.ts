@@ -25,16 +25,24 @@ import type {
  */
 
 export const RIDE_CLASS_MIN_SEATS: Record<RideVehicleClass, number> = {
+  SCOOTY: 1,
+  BIKE_LITE: 1,
   BIKE: 1,
+  E_AUTO: 3,
   AUTO: 3,
+  CAB_ECONOMY: 4,
   CAB_MINI: 4,
   CAB_PRIME: 4,
   CAB_SUV: 6,
 };
 
 export const RIDE_CLASS_PERMIT_KEYS: Record<RideVehicleClass, string> = {
+  SCOOTY: 'bikeTaxi',
+  BIKE_LITE: 'bikeTaxi',
   BIKE: 'bikeTaxi',
+  E_AUTO: 'auto',
   AUTO: 'auto',
+  CAB_ECONOMY: 'cab',
   CAB_MINI: 'cab',
   CAB_PRIME: 'cab',
   CAB_SUV: 'cab',

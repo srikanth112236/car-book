@@ -5,6 +5,7 @@ import {
   HttpCode,
   Param,
   Post,
+  Query,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
@@ -12,7 +13,10 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Public } from '../../common/decorators/auth.decorators';
 import { DeliveryContractHeadersInterceptor } from '../admin/delivery-contract-headers.interceptor';
-import type {
+import { PageQueryDto } from '../contracts/common.dto';
+import {
+  RiderCallSessionDto,
+  RiderChatMessageDto,
   RiderDeliverVerifyDto,
   RiderFailJobDto,
   RiderHandoverOtpResendDto,
@@ -26,6 +30,7 @@ import {
   type DeliveryRiderPrincipal,
   RiderBearerGuard,
 } from '../riders/rider-bearer.guard';
+import { RiderCommunicationService } from './rider-communication.service';
 import { RiderJobFlowService } from './rider-job-flow.service';
 
 /**
@@ -40,6 +45,9 @@ import { RiderJobFlowService } from './rider-job-flow.service';
  * POST /api/v1/rider/jobs/:id/deliver-verify
  * POST /api/v1/rider/jobs/:id/fail
  * POST /api/v1/rider/jobs/:id/rto
+ * GET  /api/v1/rider/jobs/:id/chat
+ * POST /api/v1/rider/jobs/:id/chat
+ * POST /api/v1/rider/jobs/:id/call-session
  *
  * Rider-namespace bearer only; all offer/job mutations require Idempotency-Key.
  */
@@ -50,7 +58,10 @@ import { RiderJobFlowService } from './rider-job-flow.service';
 @UseInterceptors(DeliveryContractHeadersInterceptor)
 @Controller('rider')
 export class RiderJobFlowController {
-  constructor(private readonly flow: RiderJobFlowService) {}
+  constructor(
+    private readonly flow: RiderJobFlowService,
+    private readonly communication: RiderCommunicationService,
+  ) {}
 
   @Get('offers')
   @Throttle({ default: { limit: 120, ttl: 60000 } })
@@ -85,6 +96,15 @@ export class RiderJobFlowController {
   @Throttle({ default: { limit: 120, ttl: 60000 } })
   async activeJob(@CurrentDeliveryRider() rider: DeliveryRiderPrincipal) {
     return this.flow.getActiveJob(rider);
+  }
+
+  @Get('jobs')
+  @Throttle({ default: { limit: 120, ttl: 60000 } })
+  async listJobs(
+    @CurrentDeliveryRider() rider: DeliveryRiderPrincipal,
+    @Query() query: PageQueryDto,
+  ) {
+    return this.flow.listJobHistory(rider, query);
   }
 
   @Get('jobs/:id')
@@ -154,5 +174,38 @@ export class RiderJobFlowController {
     @Body() dto: RiderRtoDto,
   ) {
     return this.flow.submitRto(rider, id, dto);
+  }
+
+  @Get('jobs/:id/chat')
+  @Throttle({ default: { limit: 120, ttl: 60000 } })
+  async getJobChat(
+    @CurrentDeliveryRider() rider: DeliveryRiderPrincipal,
+    @Param('id') id: string,
+  ) {
+    return this.communication.getChatThread(rider, id);
+  }
+
+  @Post('jobs/:id/chat')
+  @HttpCode(201)
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @UseInterceptors(DeliveryIdempotencyInterceptor)
+  async sendJobChatMessage(
+    @CurrentDeliveryRider() rider: DeliveryRiderPrincipal,
+    @Param('id') id: string,
+    @Body() dto: RiderChatMessageDto,
+  ) {
+    return this.communication.sendChatMessage(rider, id, dto);
+  }
+
+  @Post('jobs/:id/call-session')
+  @HttpCode(201)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @UseInterceptors(DeliveryIdempotencyInterceptor)
+  async createJobCallSession(
+    @CurrentDeliveryRider() rider: DeliveryRiderPrincipal,
+    @Param('id') id: string,
+    @Body() dto: RiderCallSessionDto,
+  ) {
+    return this.communication.createCallSession(rider, id, dto);
   }
 }

@@ -47,13 +47,13 @@ describe('rides money lock - paise helpers', () => {
 });
 
 describe('rides commission slabs (marginal, per IST day)', () => {
-  it('maps ride numbers 1-10 / 11-20 / 21+ to 15% / 12% / 10%', () => {
+  it('maps ride numbers 1-10 / 11-15 / 16+ to 15% / 12% / 10%', () => {
     expect(RIDE_COMMISSION_SLABS.map((s) => s.rateBps)).toEqual([1500, 1200, 1000]);
     expect(commissionRateBpsForRideNumber(1)).toBe(1500);
     expect(commissionRateBpsForRideNumber(10)).toBe(1500);
     expect(commissionRateBpsForRideNumber(11)).toBe(1200);
-    expect(commissionRateBpsForRideNumber(20)).toBe(1200);
-    expect(commissionRateBpsForRideNumber(21)).toBe(1000);
+    expect(commissionRateBpsForRideNumber(15)).toBe(1200);
+    expect(commissionRateBpsForRideNumber(16)).toBe(1000);
     expect(commissionRateBpsForRideNumber(500)).toBe(1000);
     expect(commissionSlabForRideNumber(15).slab).toBe(2);
   });
@@ -141,7 +141,7 @@ describe('customer charge lock (platform fee is additive, never taken from rider
 });
 
 describe('worked examples from the strategy spec (locked reconciliation)', () => {
-  it('21 rides at Rs 100: Rs 280 commission + Rs 63 fees = Rs 343 platform; rider net Rs 1,820', () => {
+  it('21 rides at Rs 100: Rs 270 commission + Rs 63 fees = Rs 333 platform; rider net Rs 1,830', () => {
     let commissionTotal = 0;
     let feeTotal = 0;
     let riderNetTotal = 0;
@@ -151,11 +151,11 @@ describe('worked examples from the strategy spec (locked reconciliation)', () =>
       feeTotal += RIDE_PLATFORM_FEE_PAISE;
       riderNetTotal += result.riderFareNetPaise;
     }
-    // slabs: 10 * 1500 + 10 * 1200 + 1 * 1000 = 28000 paise (Rs 280)
-    expect(commissionTotal).toBe(28000);
+    // v3 slabs: 10 * 1500 + 5 * 1200 + 6 * 1000 = 27000 paise (Rs 270)
+    expect(commissionTotal).toBe(27000);
     expect(feeTotal).toBe(6300);
-    expect(commissionTotal + feeTotal).toBe(34300); // Rs 343 platform revenue
-    expect(riderNetTotal).toBe(182000); // Rs 1,820 = Rs 2,100 fares - Rs 280 commission
+    expect(commissionTotal + feeTotal).toBe(33300); // Rs 333 platform revenue
+    expect(riderNetTotal).toBe(183000); // Rs 1,830 = Rs 2,100 fares - Rs 270 commission
     expect(riderNetTotal + commissionTotal + feeTotal).toBe(21 * 10300); // customer pays Rs 103/ride = Rs 2,163
   });
 
@@ -164,12 +164,12 @@ describe('worked examples from the strategy spec (locked reconciliation)', () =>
     // Cash 6 rides: fares 60000 + fees 1800 = 61800 collected by rider.
     const onlineCustomerPaid = 15 * (toPaise(100) + RIDE_PLATFORM_FEE_PAISE);
     const cashCollected = 6 * (toPaise(100) + RIDE_PLATFORM_FEE_PAISE);
-    const totalPlatformRevenue = 34300;
-    const totalRiderNet = 182000;
+    const totalPlatformRevenue = 33300;
+    const totalRiderNet = 183000;
 
     // Platform retains full revenue (incl. cash-ride dues) from online settlement.
     const riderGatewayTransfer = onlineCustomerPaid - totalPlatformRevenue;
-    expect(riderGatewayTransfer).toBe(120200); // Rs 1,202
+    expect(riderGatewayTransfer).toBe(121200); // Rs 1,212
     // Rider keeps cash collected in pocket and owes nothing more after offset.
     expect(riderGatewayTransfer + cashCollected).toBe(totalRiderNet);
     expect(onlineCustomerPaid + cashCollected).toBe(totalRiderNet + totalPlatformRevenue);
@@ -184,16 +184,17 @@ describe('worked examples from the strategy spec (locked reconciliation)', () =>
       riderNet += result.riderFareNetPaise;
     }
     const fees = 30 * RIDE_PLATFORM_FEE_PAISE;
-    expect(commission).toBe(27750); // Rs 277.50
+    // v3 slabs: 10 * 1125 + 5 * 900 + 15 * 750 = 27000 paise (Rs 270)
+    expect(commission).toBe(27000); // Rs 270
     expect(fees).toBe(9000); // Rs 90
-    expect(commission + fees).toBe(36750); // Rs 367.50 owed to platform
-    expect(riderNet).toBe(197250); // Rs 1,972.50
+    expect(commission + fees).toBe(36000); // Rs 360 owed to platform
+    expect(riderNet).toBe(198000); // Rs 1,980
 
     // 12 online (40%) / 18 cash: online pool = 12 * Rs 78 = Rs 936.
     const onlinePool = 12 * (toPaise(75) + RIDE_PLATFORM_FEE_PAISE);
     const cashInHand = 18 * (toPaise(75) + RIDE_PLATFORM_FEE_PAISE);
     expect(onlinePool).toBe(93600);
-    expect(onlinePool - (commission + fees)).toBe(56850); // Rs 568.50 bank transfer
+    expect(onlinePool - (commission + fees)).toBe(57600); // Rs 576 bank transfer
     expect(cashInHand).toBe(140400);
     expect(cashInHand + (onlinePool - (commission + fees))).toBe(riderNet);
   });

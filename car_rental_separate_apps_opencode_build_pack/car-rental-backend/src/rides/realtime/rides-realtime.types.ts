@@ -61,7 +61,28 @@ export const RIDE_REALTIME_EVENTS = {
   zoneSubscribe: 'zone:subscribe',
   zoneUnsubscribe: 'zone:unsubscribe',
   zoneEvent: 'zone:event',
+  subjectSubscribe: 'subject:subscribe',
+  subjectUnsubscribe: 'subject:unsubscribe',
+  realtimeAck: 'realtime:ack',
 } as const;
+
+/** Reward/realtime hint events (hints only; REST snapshot remains authoritative). */
+export const RIDE_REWARDS_REALTIME_EVENTS = [
+  'milestone.progress',
+  'milestone.unlocked',
+  'commission.slab_changed',
+  'commission.free_day_activated',
+  'savings.progress',
+  'savings.unlocked',
+  'savings.cashback_applied',
+  'savings.discount_applied',
+  'inbox.updated',
+] as const;
+export type RideRewardsRealtimeEvent = (typeof RIDE_REWARDS_REALTIME_EVENTS)[number];
+
+export function isRideRewardsRealtimeEvent(value: unknown): value is RideRewardsRealtimeEvent {
+  return (RIDE_REWARDS_REALTIME_EVENTS as readonly string[]).includes(String(value ?? '').trim());
+}
 
 function requireRoomId(value: unknown, label: string): string {
   const id = typeof value === 'string' ? value.trim() : '';
@@ -76,6 +97,33 @@ function requireRoomId(value: unknown, label: string): string {
 
 export function rideRoom(rideId: string): string {
   return `ride:${requireRoomId(rideId, 'rideId')}`;
+}
+
+/** Authenticated subject room for a captain (rider token subject). */
+export function captainRoom(riderId: string): string {
+  return `captain:${requireRoomId(riderId, 'riderId')}`;
+}
+
+/** Authenticated subject room for a customer (customer token subject). */
+export function customerRoom(customerId: string): string {
+  return `customer:${requireRoomId(customerId, 'customerId')}`;
+}
+
+export function parseRideSubjectRoom(
+  room: unknown,
+): { type: 'captain' | 'customer'; id: string } | null {
+  const value = typeof room === 'string' ? room.trim() : '';
+  if (value.startsWith('captain:')) {
+    const id = value.slice('captain:'.length).trim();
+    if (!id || id.length > 160) return null;
+    return { type: 'captain', id };
+  }
+  if (value.startsWith('customer:')) {
+    const id = value.slice('customer:'.length).trim();
+    if (!id || id.length > 160) return null;
+    return { type: 'customer', id };
+  }
+  return null;
 }
 
 export function parseRideRealtimeRoom(room: unknown): { type: 'ride'; id: string } | null {

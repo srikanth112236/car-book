@@ -79,3 +79,36 @@ These cannot be completed by code alone; **do not mark 8.4 DONE or claim real pu
 - [ ] Real device/sandbox delivery evidence: PWA Web Push via installed service worker (real endpoint + VAPID), Android FCM and iOS APNs pushes for offer/state/SOS events, invalid-token pruning with real provider responses, MSG91/Twilio OTP delivery on real Indian numbers for SMS and WhatsApp, fallback SMS/WhatsApp dispatch and delivery receipts/status callbacks.
 - [ ] Twilio account/API key format and MSG91 flow mapping validated against real vendor APIs (adapters implement the documented generic/vendor contracts; provider-specific field changes may require mapping); FCM legacy server key migration to HTTP v1 if required by project policy.
 - [ ] Real staging/production rate-limit/quota/cost monitoring and fallback-policy drill (OTP/SMS fallback channels active on push outage, DLQ replay after provider recovery), reviewed by Ops/Finance; legal/DPDP/consent/retention approval for SMS/WhatsApp/push metadata remains part of Track 8.6.
+
+---
+
+## 7. Browser Web Push / VAPID local implementation + OTP dev mode (20 Dec 2026)
+
+### 7.1 Browser Web Push implementation (local/dev tested; Firebase/FCM blocked)
+
+- Frontend `src/features/rider/lib/rider-push.ts`: requests Notification permission, registers/uses `/sw.js` service
+  worker, ensures a `PushManager` subscription with `VITE_WEB_PUSH_VAPID_PUBLIC_KEY` (converted from base64url to
+  `Uint8Array`), returns compact subscription JSON `{ endpoint, expirationTime, keys:{p256dh,auth} }`; honest errors when
+  unsupported/denied/unconfigured.
+- `RiderShiftPage.tsx`: register-device action enrolls browser push and sends `pushSubscription` with device POST to
+  `/rider/devices`; shows `rider-push-disclosure` and `rider-push-status[data-push-status]`; notice when push enabled.
+- Backend: `wave-dispatch.service.ts` dispatches `delivery.offer.received` via `DeliveryNotificationService` after
+  offers are created (non-fatal if notification dispatch fails); service persists rider inbox notification + sends push
+  to active push devices. Fixed Mongo upsert `updatedAt` path conflict in notification inbox persistence (timestamps
+  are schema-managed) so durable inbox rows are written.
+- Local config: backend `DELIVERY_PUSH_PROVIDER=webpush` + dev VAPID keys in backend `.env` (private key never in
+  frontend); frontend public `VITE_WEB_PUSH_VAPID_PUBLIC_KEY` in `.env` (placeholder empty in `.env.example`).
+- Real browser E2E `e2e/delivery-realtime-push.spec.ts` passes: real notification permission + SW `showNotification` /
+  `getNotifications` pipeline, real `/rider/devices` POST, admin rider detail shows active push device, real offer
+  dispatch creates durable inbox row and rider inbox UI shows "New delivery offer". `PushManager.subscribe` is mocked
+  in automation because real Chromium in this environment rejects automated `PushManager.subscribe` with
+  `AbortError: Registration failed - permission denied` even when notifications are granted. **Firebase/FCM project
+  creation is blocked on Google account login/credentials; no real external push delivery is claimed.**
+
+### 7.2 OTP dev mode (existing, verified locally; live OTP blocked)
+
+- Non-production `DELIVERY_OTP_PROVIDER=dev` uses fixed dev codes `DELIVERY_DEV_OTP_CODE=123456` /
+  `DELIVERY_DEV_JOB_OTP_CODE=123456` for local/E2E only; production rejects dev OTP and readiness exits non-zero until
+  live MSG91/Twilio credentials + registered DLT/WhatsApp templates + approval refs exist.
+- Handover OTPs are hashed at rest, single-use, expiry/attempt/lockout/resend-limited and never logged raw; verified by
+  `handover-otp.spec.ts` and real browser realtime E2E. No real SMS/WhatsApp delivery or DLT approval is claimed.

@@ -30,6 +30,9 @@ import { RIDE_DRIVER_NO_SHOW_REASON_CODE } from '../penalties/ride-penalty.rules
 import { buildRideDriverMovementEvidence } from './ride-charge-evidence.rules';
 import { RideRefundService } from '../finance/ride-refund.service';
 import { RideSettlementTransferService } from '../finance/ride-settlement-transfer.service';
+import { CustomerCashbackService } from '../../delivery/rewards/customer-cashback.service';
+import { CustomerDiscountService } from '../../delivery/rewards/customer-discount.service';
+import { isCustomerDiscountEnabled } from '../../delivery/rewards/rewards-feature-flags';
 import { RidesPaymentProviderService } from '../finance/ride-payment-provider.service';
 import { isRidePaymentProduction } from '../finance/ride-payment.rules';
 import {
@@ -42,6 +45,7 @@ import { Ride, type RideDocument } from './schemas/ride.schema';
 import { RideAssignment, type RideAssignmentDocument } from '../dispatch/schemas/ride-assignment.schema';
 import { RideOffer, type RideOfferDocument } from '../dispatch/schemas/ride-offer.schema';
 import {
+  findManyLean,
   findOneLean,
   normalizeNow,
   toPlain,
@@ -50,6 +54,9 @@ import {
 import { toRideCancellationResultDto, toRideDto } from './ride-view';
 import { RideDispatchService } from '../dispatch/ride-dispatch.service';
 import { resolveRideRematchOnDriverCancel } from '../dispatch/ride-lifecycle.rules';
+import { RidePushDispatcherService } from '../notifications/ride-push-dispatcher.service';
+import { NotificationDispatchService } from '../../push/notification-dispatch.service';
+import { dispatchNotificationBestEffort } from '../../push/notification-dispatch.helper';
 
 export interface RideCancelOptions {
   now?: Date;
@@ -99,6 +106,10 @@ export class RideCancelService {
     @Optional() private readonly passes?: RidePassEntitlementService,
     @Optional() private readonly penalties?: RidePenaltyService,
     @Optional() private readonly presence?: RidesPresenceService,
+    @Optional() private readonly cashback?: CustomerCashbackService,
+    @Optional() private readonly discount?: CustomerDiscountService,
+    @Optional() private readonly notifications?: RidePushDispatcherService,
+    @Optional() private readonly eventNotifications?: NotificationDispatchService,
   ) {}
 
   async cancelByCustomer(
@@ -503,6 +514,11 @@ export class RideCancelService {
     }
 
     // Release active assignment + revoke lease, cancel open offers, free availability.
+    const openOffersBeforeCancel = await findManyLean(this.offers, {
+      companyId,
+      rideId: ride.rideId,
+      status: 'sent',
+    });
     const assignmentId = String(ride.assignment?.assignmentId || '').trim() || undefined;
     await updateManySafe(
       this.assignments,
@@ -526,6 +542,37 @@ export class RideCancelService {
         $inc: { version: 1 },
       },
     );
+    if (this.notifications) {
+      const notifiedRideId = String(ride.rideId ?? '');
+      const seq = Number(planned.event?.seq ?? planned.ride?.eventSequence ?? 0) || 1;
+      try {
+        await this.notifications.dispatchRideTransition({
+          companyId,
+          rideId: notifiedRideId,
+          seq,
+          toStatus: String(planned.ride?.status ?? evaluation.toStatus),
+          now,
+          env,
+        });
+      } catch {
+        /* push notifications are best-effort; cancellation remains authoritative */
+      }
+      for (const offer of openOffersBeforeCancel) {
+        if (!offer?.riderId) continue;
+        try {
+          await this.notifications.dispatchOfferCancelled({
+            companyId,
+            rideId: notifiedRideId,
+            offerId: String(offer.offerId ?? ''),
+            riderId: String(offer.riderId),
+            now,
+            env,
+          });
+        } catch {
+          /* offer cancelled inbox notice is best-effort */
+        }
+      }
+    }
     if (this.availabilities && ride.assignment?.riderId) {
       const riderId = String(ride.assignment.riderId);
       const released = await updateManySafe(
@@ -598,6 +645,37 @@ export class RideCancelService {
             },
           },
         );
+      }
+    }
+
+    const refundCustomerId = String(ride.customerId ?? '').trim();
+    if (refundSnapshot.amountPaise > 0 && refundCustomerId) {
+      const cancelRideId = String(ride.rideId ?? '');
+      await dispatchNotificationBestEffort(this.eventNotifications, {
+        companyId,
+        audience: 'customer',
+        principalId: refundCustomerId,
+        event: 'payment.refund_initiated',
+        data: {
+          rideId: cancelRideId,
+          refundId: refundSnapshot.refundId,
+          amountPaise: refundSnapshot.amountPaise,
+        },
+        dedupeKey: `payment:${cancelRideId}:refund_initiated:${refundSnapshot.refundId}`,
+        now,
+        env,
+      });
+      if (refundSnapshot.status === 'provider_refund_processed') {
+        await dispatchNotificationBestEffort(this.eventNotifications, {
+          companyId,
+          audience: 'customer',
+          principalId: refundCustomerId,
+          event: 'ride.refund_processed',
+          data: { rideId: cancelRideId, refundId: refundSnapshot.refundId },
+          dedupeKey: `ride:${cancelRideId}:refund_processed`,
+          now,
+          env,
+        });
       }
     }
 
@@ -714,6 +792,30 @@ export class RideCancelService {
         });
       } catch {
         /* audit best-effort in unit harness */
+      }
+    }
+
+    if ((this.cashback || this.discount) && ride.customerId) {
+      try {
+        if (isCustomerDiscountEnabled() && this.discount) {
+          await this.discount.reverseRideDiscount({
+            companyId,
+            customerId: String(ride.customerId),
+            rideId: String(ride.rideId),
+            reason: `cancel:${reasonCode}`,
+            now,
+          });
+        } else if (this.cashback) {
+          await this.cashback.reverseRideCashback({
+            companyId,
+            customerId: String(ride.customerId),
+            rideId: String(ride.rideId),
+            reason: `cancel:${reasonCode}`,
+            now,
+          });
+        }
+      } catch {
+        /* reward reversal never blocks cancellation */
       }
     }
 

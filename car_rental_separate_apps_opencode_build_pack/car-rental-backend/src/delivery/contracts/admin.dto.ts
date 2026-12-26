@@ -246,9 +246,43 @@ export class RiderPenaltyResolveDto {
 }
 
 export class RiderIncentiveCreateDto {
-  @ApiProperty({ enum: ['zone', 'streak', 'peak', 'goodwill', 'other'] })
-  @IsIn(['zone', 'streak', 'peak', 'goodwill', 'other'])
-  type: 'zone' | 'streak' | 'peak' | 'goodwill' | 'other';
+  @ApiProperty({
+    enum: [
+      'zone',
+      'streak',
+      'peak',
+      'goodwill',
+      'other',
+      'milestone_weekly',
+      'milestone_rating',
+      'milestone_monthly',
+      'milestone_streak',
+      'milestone_other',
+    ],
+  })
+  @IsIn([
+    'zone',
+    'streak',
+    'peak',
+    'goodwill',
+    'other',
+    'milestone_weekly',
+    'milestone_rating',
+    'milestone_monthly',
+    'milestone_streak',
+    'milestone_other',
+  ])
+  type:
+    | 'zone'
+    | 'streak'
+    | 'peak'
+    | 'goodwill'
+    | 'other'
+    | 'milestone_weekly'
+    | 'milestone_rating'
+    | 'milestone_monthly'
+    | 'milestone_streak'
+    | 'milestone_other';
   @ApiProperty({ minimum: 0.01, maximum: 100000 })
   @Type(() => Number) @IsNumber() @Min(0.01) @Max(100000) amount: number;
   @ApiProperty() @IsString() @Length(3, 500) reason: string;

@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { RidesBackboneService } from './rides-backbone.service';
+import { RIDE_STATE_EVENT_TYPES } from '../rides/ride-state';
 import {
   RIDE_BACKBONE_KEYS,
   buildRideBackboneStreamEvent,
@@ -133,9 +134,67 @@ export class RidesBackboneWorkerService implements OnApplicationBootstrap, OnMod
     }
   }
 
+  private resolveRidePushDispatcher(): any | null {
+    if (!this.moduleRef) return null;
+    try {
+      // Phase 2: persisted ride lifecycle events drive inbox + FCM v1 push
+      // notifications through RidePushDispatcherService (lazy to avoid cycles).
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { RidePushDispatcherService } = require('../notifications/ride-push-dispatcher.service');
+      return this.moduleRef.get(RidePushDispatcherService, { strict: false }) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async dispatchRideEventNotifications(input: {
+    companyId: string;
+    rideId: string;
+    type: string;
+    payload: any;
+    now: Date;
+    env: NodeJS.ProcessEnv;
+    notifications?: any;
+  }): Promise<void> {
+    const notifications = input.notifications ?? this.resolveRidePushDispatcher();
+    if (!notifications) return;
+    const data =
+      input.payload?.data && typeof input.payload.data === 'object'
+        ? input.payload.data
+        : {};
+    const seq = Math.max(0, Math.trunc(Number(input.payload?.seq ?? 0) || 0));
+    if (input.type === RIDE_STATE_EVENT_TYPES.created) {
+      if (typeof notifications.dispatchRideLifecycleCreated === 'function') {
+        await notifications.dispatchRideLifecycleCreated({
+          companyId: input.companyId,
+          rideId: input.rideId,
+          seq: seq || 1,
+          status: String(data.status ?? '').trim(),
+          now: input.now,
+          env: input.env,
+        });
+      }
+      return;
+    }
+    if (input.type === RIDE_STATE_EVENT_TYPES.stateChanged) {
+      const toStatus = String(data.to ?? data.status ?? '').trim();
+      if (!toStatus) return;
+      if (typeof notifications.dispatchRideTransition === 'function') {
+        await notifications.dispatchRideTransition({
+          companyId: input.companyId,
+          rideId: input.rideId,
+          seq,
+          toStatus,
+          now: input.now,
+          env: input.env,
+        });
+      }
+    }
+  }
+
   private async processDelayedOrOutboxEvent(
     entry: { id: string; fields: Record<string, string> },
-    options: { now?: Date; env?: NodeJS.ProcessEnv; dispatch?: any; pubsub?: any } = {},
+    options: { now?: Date; env?: NodeJS.ProcessEnv; dispatch?: any; pubsub?: any; notifications?: any } = {},
   ): Promise<{ handled: string; detail?: Record<string, any> }> {
     const fields = entry.fields ?? {};
     const kind = String(fields.kind ?? '').trim();
@@ -153,13 +212,18 @@ export class RidesBackboneWorkerService implements OnApplicationBootstrap, OnMod
         ? options.now
         : new Date();
     if (kind === 'ride_event') {
-      // Publish the persisted ride event to gateway pods (best-effort: the
-      // persisted event log and polling fallback remain authoritative).
+      let payload: any = null;
       try {
-        const payload =
+        payload =
           typeof fields.payload === 'string' && fields.payload.trim()
             ? JSON.parse(fields.payload)
             : null;
+      } catch {
+        payload = null;
+      }
+      // Publish the persisted ride event to gateway pods (best-effort: the
+      // persisted event log and polling fallback remain authoritative).
+      try {
         const pubsub = options.pubsub ?? this.resolveRealtimePubSub();
         if (payload && pubsub && typeof pubsub.publishRideEvent === 'function') {
           await pubsub.publishRideEvent({
@@ -178,6 +242,24 @@ export class RidesBackboneWorkerService implements OnApplicationBootstrap, OnMod
       } catch (error: any) {
         this.logger.warn(
           `Rides realtime publish skipped for ${rideId}: ${error?.message || error}`,
+        );
+      }
+      // Phase 2: ride lifecycle transitions + creation also fan out to the
+      // unified inbox/FCM v1 pipeline (best-effort, deterministic ids make
+      // direct-hook + outbox replay idempotent).
+      try {
+        await this.dispatchRideEventNotifications({
+          companyId,
+          rideId,
+          type,
+          payload,
+          now,
+          env,
+          notifications: options.notifications,
+        });
+      } catch (error: any) {
+        this.logger.warn(
+          `Ride notification dispatch skipped for ${rideId}: ${error?.message || error}`,
         );
       }
       return { handled: 'outbox_event', detail: { rideId, type } };
@@ -261,6 +343,7 @@ export class RidesBackboneWorkerService implements OnApplicationBootstrap, OnMod
       env?: NodeJS.ProcessEnv;
       dispatch?: any;
       pubsub?: any;
+      notifications?: any;
       group?: string;
     } = {},
   ): Promise<RideBackboneEntryOutcome> {
@@ -280,6 +363,7 @@ export class RidesBackboneWorkerService implements OnApplicationBootstrap, OnMod
         env,
         dispatch: options.dispatch,
         pubsub: options.pubsub,
+        notifications: options.notifications,
       });
       if (backbone) {
         const acked = await backbone.ackEntry(partition, group, entry.id);
@@ -388,6 +472,7 @@ export class RidesBackboneWorkerService implements OnApplicationBootstrap, OnMod
       env?: NodeJS.ProcessEnv;
       dispatch?: any;
       pubsub?: any;
+      notifications?: any;
       group?: string;
       count?: number;
     } = {},
@@ -435,6 +520,7 @@ export class RidesBackboneWorkerService implements OnApplicationBootstrap, OnMod
         env,
         dispatch: options.dispatch,
         pubsub: options.pubsub,
+        notifications: options.notifications,
         group,
       });
       if (outcome.outcome === 'ok') out.ok += 1;
@@ -451,6 +537,7 @@ export class RidesBackboneWorkerService implements OnApplicationBootstrap, OnMod
       env?: NodeJS.ProcessEnv;
       dispatch?: any;
       pubsub?: any;
+      notifications?: any;
       group?: string;
       count?: number;
       partition?: string;
@@ -486,6 +573,7 @@ export class RidesBackboneWorkerService implements OnApplicationBootstrap, OnMod
       env?: NodeJS.ProcessEnv;
       dispatch?: any;
       pubsub?: any;
+      notifications?: any;
       skipRelay?: boolean;
       skipPromote?: boolean;
       partition?: string;
@@ -532,6 +620,7 @@ export class RidesBackboneWorkerService implements OnApplicationBootstrap, OnMod
         env,
         dispatch: options.dispatch,
         pubsub: options.pubsub,
+        notifications: options.notifications,
         partition: options.partition,
       });
       summary.partitions = drained.partitions;

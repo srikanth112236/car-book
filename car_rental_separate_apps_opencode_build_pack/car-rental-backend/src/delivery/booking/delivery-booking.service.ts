@@ -24,14 +24,20 @@ import { DeliveryTrackingTokenService } from '../tracking/delivery-tracking-toke
 import { DeliveryCodService } from '../cod/delivery-cod.service';
 import { DELIVERY_COD_DISCLOSURE, isDeliveryCodEnabled } from '../cod/cod.rules';
 import { FraudAbuseService } from '../fraud/fraud-abuse.service';
+import { WaveDispatchService } from '../dispatch/wave-dispatch.service';
 
 export interface BookDeliveryOptions {
   companyId?: string;
   idempotencyKey?: string;
+  /** CRM customer id (linked to the authenticated customer account). */
   actorId?: string;
+  /** Authenticated customer portal user id (JWT subject). */
+  actorUserId?: string;
   now?: Date;
   env?: NodeJS.ProcessEnv;
   lockOptions?: { ttlMs?: number; waitMs?: number; pollMs?: number };
+  /** P2.2: combined Ride + Parcel binds the parcel job to the ride captain instead of wave dispatch. */
+  skipAutoDispatch?: boolean;
 }
 
 export interface LookupDeliveryOptions {
@@ -92,6 +98,7 @@ export class DeliveryBookingService {
     private readonly tracking: DeliveryTrackingTokenService,
     @Optional() private readonly cod?: DeliveryCodService,
     @Optional() private readonly fraud?: FraudAbuseService,
+    @Optional() private readonly waveDispatch?: WaveDispatchService,
   ) {}
 
   private jobIdFor(now: Date): string {
@@ -343,6 +350,10 @@ export class DeliveryBookingService {
               jobId,
               jobNumber,
               companyId: consumed.companyId,
+              ...(options.actorId !== undefined ? { customerId: String(options.actorId) } : {}),
+              ...(options.actorUserId !== undefined
+                ? { customerUserId: String(options.actorUserId) }
+                : {}),
               quoteId: consumed.quoteId,
               status: 'booked',
               pickup: consumed.pickup,
@@ -400,6 +411,27 @@ export class DeliveryBookingService {
             );
           }
           throw err;
+        }
+        // Auto-start dispatch right after booking commits so eligible captains
+        // receive the live parcel offer immediately (best-effort; never fails booking).
+        if (
+          !options.skipAutoDispatch &&
+          this.waveDispatch &&
+          String(createdJob?.status ?? 'booked') === 'booked'
+        ) {
+          try {
+            const dispatched = await this.waveDispatch.startDispatch({
+              companyId,
+              jobId: String(createdJob.jobId ?? jobId),
+              now,
+              env: options.env ?? process.env,
+            });
+            if (dispatched?.status) {
+              createdJob = { ...createdJob, status: dispatched.status };
+            }
+          } catch {
+            /* keep booked job persisted; ops/redispatch can retry if no riders are online */
+          }
         }
         return this.buildBookingResponse(
           createdJob,

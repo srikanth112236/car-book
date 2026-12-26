@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -19,6 +19,7 @@ import { apiUrl } from '@/lib/api-client';
 import { deliveryApi } from '../api/deliveryApi';
 import { DeliveryReconnectBanner } from '../components/delivery/DeliveryReconnectBanner';
 import { DeliveryStatusStepper } from '../components/delivery/DeliveryStatusStepper';
+import { DeliveryTrackingActions } from '../components/delivery/DeliveryTrackingActions';
 import { DeliveryTrackingMap } from '../components/delivery/DeliveryTrackingMap';
 import {
   DeliveryPushClient,
@@ -32,10 +33,10 @@ import {
   DeliveryTrackingRealtime,
   type DeliveryTrackingTransport,
 } from '../lib/delivery-tracking-realtime';
+import { applyTrackingEnvelope } from '../lib/delivery-tracking-realtime-state';
 import { formatDeliveryMoney, summarizeTrackingToken } from '../lib/delivery-booking';
 import type {
   DeliveryRealtimeEnvelope,
-  DeliveryTrackingLocation,
   DeliveryTrackingProofStage,
   DeliveryTrackingResult,
   DeliveryTrackingTimelineEntry,
@@ -87,15 +88,6 @@ const TRANSPORT_CLASSES: Record<DeliveryTrackingTransport, string> = {
   offline: 'border-[#e6c9c4] bg-[#fbeeeb] text-[#8a2f25]',
 };
 
-function appendTimeline(
-  previous: DeliveryTrackingTimelineEntry[],
-  entry: DeliveryTrackingTimelineEntry,
-): DeliveryTrackingTimelineEntry[] {
-  const last = previous[previous.length - 1];
-  if (last && last.status === entry.status && last.at === entry.at) return previous;
-  return [...previous, entry].slice(-40);
-}
-
 function formatTime(value: string | undefined): string {
   if (!value) return '';
   const date = new Date(value);
@@ -108,29 +100,6 @@ function formatTime(value: string | undefined): string {
   });
 }
 
-function locationFromEnvelope(
-  data: Record<string, any>,
-  fallbackUpdatedAt: string,
-): DeliveryTrackingLocation | null {
-  const lat = Number(data?.lat);
-  const lng = Number(data?.lng);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
-  const headingRaw = data?.heading;
-  const heading = headingRaw === null || headingRaw === undefined || headingRaw === '' ? NaN : Number(headingRaw);
-  const accuracyRaw = data?.accuracyM ?? data?.accuracy;
-  const accuracy =
-    accuracyRaw === null || accuracyRaw === undefined || accuracyRaw === '' ? NaN : Number(accuracyRaw);
-  const updatedAt = typeof data?.ts === 'string' && data.ts ? data.ts : fallbackUpdatedAt;
-  return {
-    lat,
-    lng,
-    ...(Number.isFinite(heading) ? { heading } : {}),
-    ...(Number.isFinite(accuracy) ? { accuracyM: accuracy } : {}),
-    updatedAt,
-    stale: false,
-  };
-}
 
 /**
  * Customer tracking page (Chunk 2.9 landing + Chunk 4.2 realtime fallback).
@@ -152,10 +121,74 @@ export function DeliveryTrackingPage() {
   const [pushLatest, setPushLatest] = useState<DeliveryPushPayload | null>(null);
   const [pushAccepted, setPushAccepted] = useState(0);
   const [pushDropped, setPushDropped] = useState(0);
-  const [actionNote, setActionNote] = useState<string | null>(null);
+  const trackingRef = useRef<DeliveryTrackingResult | null>(null);
+  const timelineRef = useRef<DeliveryTrackingTimelineEntry[]>([]);
+  const lastEventAtMsRef = useRef(0);
+  const snapshotRefreshInFlightRef = useRef(false);
+  const lastSnapshotRefreshRef = useRef<{ at: number; signature: string } | null>(null);
   const [online, setOnline] = useState(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine !== false,
   );
+
+  useEffect(() => {
+    trackingRef.current = tracking;
+  }, [tracking]);
+
+  useEffect(() => {
+    timelineRef.current = timeline;
+  }, [timeline]);
+
+  const refreshSnapshot = useCallback(
+    async (signature: string) => {
+      if (!value || snapshotRefreshInFlightRef.current) return;
+      const nowMs = Date.now();
+      const last = lastSnapshotRefreshRef.current;
+      if (last && last.signature === signature && nowMs - last.at < 10_000) return;
+      snapshotRefreshInFlightRef.current = true;
+      lastSnapshotRefreshRef.current = { at: nowMs, signature };
+      try {
+        const fresh = await deliveryApi.getTracking(value);
+        if (!fresh || !fresh.jobId || !fresh.status) return;
+        const current = trackingRef.current;
+        // Once a realtime envelope has been applied, the read model may be
+        // older than the live state. Never regress live status/timeline; only
+        // fill fields the live patch does not have yet (rider, receipt, proof,
+        // action state) from the verified snapshot.
+        if (current && lastEventAtMsRef.current > 0) {
+          const merged: DeliveryTrackingResult = {
+            ...fresh,
+            status: current.status,
+            ...(current.etaSec !== undefined ? { etaSec: current.etaSec } : {}),
+            ...(current.rider ? { rider: current.rider } : {}),
+            ...(current.riderLocation ? { riderLocation: current.riderLocation } : {}),
+            ...(current.proofOfPickup ? { proofOfPickup: current.proofOfPickup } : {}),
+            ...(current.proofOfDrop ? { proofOfDrop: current.proofOfDrop } : {}),
+            ...(current.receipt ? { receipt: current.receipt } : {}),
+            ...(current.rating !== undefined ? { rating: current.rating } : {}),
+            ...(current.ratedAt ? { ratedAt: current.ratedAt } : {}),
+            ...(current.cancellation ? { cancellation: current.cancellation } : {}),
+            ...(current.dispute ? { dispute: current.dispute } : {}),
+          };
+          trackingRef.current = merged;
+          setTracking(merged);
+          return;
+        }
+        trackingRef.current = fresh;
+        if (Array.isArray(fresh.timeline)) {
+          timelineRef.current = fresh.timeline;
+          setTimeline(fresh.timeline);
+        }
+        setTracking(fresh);
+      } catch {
+        /* keep last verified realtime state */
+      } finally {
+        snapshotRefreshInFlightRef.current = false;
+      }
+    },
+    [value],
+  );
+  const refreshSnapshotRef = useRef(refreshSnapshot);
+  refreshSnapshotRef.current = refreshSnapshot;
 
   useEffect(() => {
     const goOnline = () => setOnline(true);
@@ -190,13 +223,14 @@ export function DeliveryTrackingPage() {
   useEffect(() => {
     let cancelled = false;
     let client: DeliveryTrackingRealtime | null = null;
+    trackingRef.current = null;
+    timelineRef.current = [];
     setTracking(null);
     setTimeline([]);
     setTransport('connecting');
     setLastSeq(0);
     setLastEventAt(null);
     setLiveNote(null);
-    setActionNote(null);
     setError(null);
 
     if (!value) {
@@ -214,7 +248,9 @@ export function DeliveryTrackingPage() {
           throw new Error('Tracking link did not return a valid delivery status.');
         }
         setTracking(result);
+        trackingRef.current = result;
         setTimeline(Array.isArray(result.timeline) ? result.timeline : []);
+        timelineRef.current = Array.isArray(result.timeline) ? result.timeline : [];
         setLoading(false);
 
         client = new DeliveryTrackingRealtime({
@@ -225,50 +261,7 @@ export function DeliveryTrackingPage() {
             if (cancelled) return;
             setLastSeq(envelope.seq);
             setLastEventAt(envelope.ts);
-            setLiveNote(null);
             const data = (envelope.data ?? {}) as Record<string, any>;
-
-            if (envelope.type === 'job:state_changed') {
-              const nextState = String(data.nextState ?? data.status ?? '').trim();
-              const eventEta = Number(data.etaSec);
-              const etaSec =
-                data.etaSec !== undefined &&
-                data.etaSec !== null &&
-                data.etaSec !== '' &&
-                Number.isFinite(eventEta) &&
-                eventEta >= 0
-                  ? eventEta
-                  : undefined;
-              if (nextState) {
-                setTracking((previous) =>
-                  previous
-                    ? {
-                        ...previous,
-                        status: nextState,
-                        ...(etaSec !== undefined ? { etaSec } : {}),
-                      }
-                    : previous,
-                );
-                setTimeline((previous) =>
-                  appendTimeline(previous, {
-                    status: nextState,
-                    at: envelope.ts,
-                    ...(data.note ? { note: String(data.note) } : {}),
-                  }),
-                );
-              }
-              return;
-            }
-
-            if (envelope.type === 'rider:location_update') {
-              const location = locationFromEnvelope(data, envelope.ts);
-              if (location) {
-                setTracking((previous) =>
-                  previous ? { ...previous, riderLocation: location } : previous,
-                );
-              }
-              return;
-            }
 
             if (envelope.type === 'rider:presence') {
               const presence = String(data.status ?? '').trim();
@@ -278,6 +271,35 @@ export function DeliveryTrackingPage() {
 
             if (envelope.type === 'presence:offline') {
               setLiveNote('Rider presence is offline (heartbeat lost).');
+              return;
+            }
+
+            const previous = trackingRef.current;
+            if (!previous) return;
+            lastEventAtMsRef.current = Date.now();
+            setLiveNote(null);
+            const applied = applyTrackingEnvelope(previous, timelineRef.current, envelope);
+            trackingRef.current = applied.tracking;
+            timelineRef.current = applied.timeline;
+            setTracking(applied.tracking);
+            setTimeline(applied.timeline);
+
+            const assignedStatuses = [
+              'rider_assigned',
+              'en_route_pickup',
+              'arrived_pickup',
+              'picked_up',
+              'in_transit',
+              'arrived_drop',
+            ];
+            const needsRiderSnapshot =
+              applied.statusChanged &&
+              assignedStatuses.includes(applied.tracking.status) &&
+              !applied.tracking.rider;
+            const needsReceipt =
+              ['delivered', 'closed'].includes(applied.tracking.status) && !applied.tracking.receipt;
+            if (needsRiderSnapshot || needsReceipt) {
+              void refreshSnapshotRef.current(`status:${applied.tracking.status}`);
             }
           },
           onStatus: (next) => {
@@ -288,6 +310,9 @@ export function DeliveryTrackingPage() {
           },
           fetchEvents: (trackingToken, lastSeqValue) =>
             deliveryApi.getTrackingEvents(trackingToken, lastSeqValue),
+          onResumeTruncated: () => {
+            void refreshSnapshotRef.current('resume-truncated');
+          },
         });
         client.start(0);
       })
@@ -347,16 +372,20 @@ export function DeliveryTrackingPage() {
         ]
       : [];
 
-  const runTrackingAction = (action: 'cancel' | 'dispute' | 'rate') => {
-    const labels = {
-      cancel: 'Cancel booking',
-      dispute: 'Report an issue',
-      rate: 'Rate delivery',
-    } as const;
-    setActionNote(
-      `${labels[action]} is not wired to the public tracking link yet; no request was sent. Use the booking desk or support with reference ${tracking?.jobNumber ?? ''}.`,
-    );
-  };
+  const refreshTrackingAfterAction = useCallback(
+    async (patch: Partial<DeliveryTrackingResult>) => {
+      setTracking((previous) => (previous ? { ...previous, ...patch } : previous));
+      try {
+        const fresh = await deliveryApi.getTracking(value);
+        if (!fresh || !fresh.jobId || !fresh.status) return;
+        setTracking(fresh);
+        if (Array.isArray(fresh.timeline)) setTimeline(fresh.timeline);
+      } catch {
+        /* keep the optimistic patch from the successful action response */
+      }
+    },
+    [value],
+  );
 
   return (
     <div className="min-h-screen bg-[#f7f4ee]">
@@ -775,53 +804,12 @@ export function DeliveryTrackingPage() {
                   )}
                 </div>
 
-                <div
-                  data-testid="delivery-tracking-actions"
-                  className="rounded-2xl border border-[#eee8dc] bg-[#fbf9f4] p-4"
-                >
-                  <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[#6b746f]">
-                    <ShieldCheck size={12} aria-hidden className="text-[#0f5e4f]" /> Booking actions
-                  </div>
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-[#6b746f]">
-                    Cancel, dispute and rating controls are exposed here as hooks for the booking
-                    action APIs. They do not send a request from this read-only tracking link yet.
-                  </p>
-                  <div className="mt-2.5 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      data-testid="delivery-action-cancel"
-                      onClick={() => runTrackingAction('cancel')}
-                      className="mk-tap inline-flex min-h-[36px] items-center rounded-full border border-[#ddd6c8] bg-white px-3 py-1.5 text-[11px] font-bold text-[#3d4944]"
-                    >
-                      Cancel booking
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="delivery-action-dispute"
-                      onClick={() => runTrackingAction('dispute')}
-                      className="mk-tap inline-flex min-h-[36px] items-center rounded-full border border-[#ddd6c8] bg-white px-3 py-1.5 text-[11px] font-bold text-[#3d4944]"
-                    >
-                      Report an issue
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="delivery-action-rate"
-                      onClick={() => runTrackingAction('rate')}
-                      className="mk-tap inline-flex min-h-[36px] items-center rounded-full border border-[#ddd6c8] bg-white px-3 py-1.5 text-[11px] font-bold text-[#3d4944]"
-                    >
-                      Rate delivery
-                    </button>
-                  </div>
-                  {actionNote && (
-                    <div
-                      role="status"
-                      data-testid="delivery-tracking-action-note"
-                      className="mt-2.5 rounded-xl border border-[#f0d9a6] bg-[#fbf3e1] px-3 py-2 text-[11px] leading-relaxed text-[#7a5714]"
-                    >
-                      {actionNote}
-                    </div>
-                  )}
-                </div>
+                <DeliveryTrackingActions
+                  key={tracking.jobId}
+                  tracking={tracking}
+                  trackingToken={value}
+                  onUpdated={refreshTrackingAfterAction}
+                />
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="rounded-2xl border border-[#eee8dc] bg-[#fbf9f4] p-3.5">

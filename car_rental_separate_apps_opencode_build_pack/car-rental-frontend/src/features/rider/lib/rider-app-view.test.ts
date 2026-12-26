@@ -16,6 +16,7 @@ import {
   isValidRiderOtp,
   isValidRiderPhone,
   ledgerTypeLabel,
+  milestoneCategoryLabel,
   notificationDeepLink,
   notificationTypeLabel,
   penaltyStatusLabel,
@@ -30,6 +31,7 @@ import {
   saveRiderSession,
   validateAppealForm,
   validateDocumentForm,
+  validateVehicleCbm,
   validateVehicleForm,
 } from './rider-app-view';
 
@@ -97,10 +99,17 @@ describe('rider PWA view helpers (Chunk 5.10)', () => {
     expect(notificationDeepLink({ deepLink: '/admin/delivery' })).toBeUndefined();
     expect(notificationDeepLink(null)).toBeUndefined();
 
+    expect(ledgerTypeLabel('incentive')).toBe('Incentive');
+    expect(milestoneCategoryLabel('lifetime')).toBe('Lifetime deliveries');
+    expect(milestoneCategoryLabel('weekly')).toBe('This week');
+    expect(milestoneCategoryLabel('quality')).toBe('Quality');
+    expect(milestoneCategoryLabel('other')).toBe('Milestone');
+
     expect(riderAppNavItems().map((item) => item.to)).toEqual([
       '/rider',
       '/rider/jobs',
       '/rider/earnings',
+      '/rider/milestones',
       '/rider/plan',
       '/rider/shift',
       '/rider/documents',
@@ -118,18 +127,168 @@ describe('rider PWA view helpers (Chunk 5.10)', () => {
     expect(isValidRiderOtp('123')).toBe(false);
     expect(isValidRiderOtp('12ab')).toBe(false);
 
-    expect(validateDocumentForm({ type: 'aadhaar', fileReference: 'upload:a.jpg' })).toBeNull();
-    expect(validateDocumentForm({ type: 'aadhaar', fileReference: 'upload:a.jpg', expiresAt: '2099-12-31' })).toBeNull();
+    expect(
+      validateDocumentForm({
+        type: 'aadhaar',
+        number: '1234 5678 9012',
+        fileReference: 'upload:a.jpg',
+      }),
+    ).toBeNull();
+    expect(
+      validateDocumentForm({
+        type: 'aadhaar',
+        number: '123456789012',
+        fileReference: 'upload:a.jpg',
+        expiresAt: '2099-12-31',
+      }),
+    ).toBeNull();
+    expect(validateDocumentForm({ type: 'aadhaar', fileReference: 'upload:a.jpg' })).toContain('required');
+    expect(
+      validateDocumentForm({ type: 'aadhaar', number: '12345', fileReference: 'upload:a.jpg' }),
+    ).toContain('12 digits');
+    expect(
+      validateDocumentForm({ type: 'pan', number: 'ABCDE1234F', fileReference: 'upload:a.jpg' }),
+    ).toBeNull();
+    expect(
+      validateDocumentForm({ type: 'pan', number: 'BADPAN', fileReference: 'upload:a.jpg' }),
+    ).toContain('PAN must be');
+    expect(
+      validateDocumentForm({
+        type: 'driving_licence',
+        number: 'ka-01-20110001234',
+        fileReference: 'upload:a.jpg',
+      }),
+    ).toBeNull();
+    expect(
+      validateDocumentForm({ type: 'rc', number: '22BH1234AA', fileReference: 'upload:a.jpg' }),
+    ).toBeNull();
+    expect(
+      validateDocumentForm({ type: 'rc', number: '123', fileReference: 'upload:a.jpg' }),
+    ).toContain('Registration number');
     expect(validateDocumentForm({ type: 'bad', fileReference: 'upload:a.jpg' })).toContain('document type');
-    expect(validateDocumentForm({ type: 'pan', fileReference: '' })).toContain('reference');
-    expect(validateDocumentForm({ type: 'pan', fileReference: 'upload:a.jpg', expiresAt: 'nope' })).toContain('Expiry');
-    expect(validateDocumentForm({ type: 'pan', fileReference: 'upload:a.jpg', expiresAt: '2000-01-01' })).toContain('future');
+    expect(
+      validateDocumentForm({ type: 'pan', number: 'ABCDE1234F', fileReference: '' }),
+    ).toContain('reference');
+    expect(
+      validateDocumentForm({
+        type: 'pan',
+        number: 'ABCDE1234F',
+        fileReference: 'upload:a.jpg',
+        expiresAt: 'nope',
+      }),
+    ).toContain('Expiry');
+    expect(
+      validateDocumentForm({
+        type: 'pan',
+        number: 'ABCDE1234F',
+        fileReference: 'upload:a.jpg',
+        expiresAt: '2000-01-01',
+      }),
+    ).toContain('future');
 
-    expect(validateVehicleForm({ vehicleClass: '2W', registrationNumber: 'ka01ab1234', capacityKg: '25' })).toBeNull();
-    expect(validateVehicleForm({ vehicleClass: 'JCB', registrationNumber: 'KA01AB1234', capacityKg: '25' })).toContain('vehicle class');
-    expect(validateVehicleForm({ vehicleClass: '2W', registrationNumber: 'AB', capacityKg: '25' })).toContain('Registration');
-    expect(validateVehicleForm({ vehicleClass: '2W', registrationNumber: 'KA01AB1234', capacityKg: '0' })).toContain('Capacity');
-    expect(validateVehicleForm({ vehicleClass: '2W', registrationNumber: 'KA01AB1234', capacityKg: '5000' })).toContain('Capacity');
+    expect(
+      validateVehicleForm({
+        vehicleClass: '2W',
+        registrationNumber: 'ka01ab1234',
+        capacityKg: '25',
+        capacityCbm: '0.25',
+      }),
+    ).toBeNull();
+    expect(
+      validateVehicleForm({
+        vehicleClass: '2W',
+        registrationNumber: '22 bh 1234 aa',
+        capacityKg: '25',
+        capacityCbm: '0.12',
+      }),
+    ).toBeNull();
+    expect(
+      validateVehicleForm({
+        vehicleClass: 'JCB',
+        registrationNumber: 'KA01AB1234',
+        capacityKg: '25',
+        capacityCbm: '0.25',
+      }),
+    ).toContain('vehicle class');
+    expect(
+      validateVehicleForm({
+        vehicleClass: '2W',
+        registrationNumber: 'AB',
+        capacityKg: '25',
+        capacityCbm: '0.25',
+      }),
+    ).toContain('Registration');
+    expect(
+      validateVehicleForm({
+        vehicleClass: '2W',
+        registrationNumber: 'KA01AB123',
+        capacityKg: '25',
+        capacityCbm: '0.25',
+      }),
+    ).toContain('Registration');
+    expect(
+      validateVehicleForm({
+        vehicleClass: '2W',
+        registrationNumber: 'KA01AB1234',
+        capacityKg: '0',
+        capacityCbm: '0.25',
+      }),
+    ).toContain('Capacity');
+    expect(
+      validateVehicleForm({
+        vehicleClass: '2W',
+        registrationNumber: 'KA01AB1234',
+        capacityKg: '5000',
+        capacityCbm: '0.25',
+      }),
+    ).toContain('Capacity');
+    // Volume capacity is mandatory for new vehicle submissions.
+    expect(
+      validateVehicleForm({
+        vehicleClass: '2W',
+        registrationNumber: 'KA01AB1234',
+        capacityKg: '25',
+      }),
+    ).toContain('Volume capacity');
+    expect(
+      validateVehicleForm({
+        vehicleClass: '2W',
+        registrationNumber: 'KA01AB1234',
+        capacityKg: '25',
+        capacityCbm: '',
+      }),
+    ).toContain('Volume capacity');
+    expect(
+      validateVehicleForm({
+        vehicleClass: '2W',
+        registrationNumber: 'KA01AB1234',
+        capacityKg: '25',
+        capacityCbm: '0',
+      }),
+    ).toContain('Volume capacity');
+    expect(
+      validateVehicleForm({
+        vehicleClass: '2W',
+        registrationNumber: 'KA01AB1234',
+        capacityKg: '25',
+        capacityCbm: '100.5',
+      }),
+    ).toContain('Volume capacity');
+    expect(
+      validateVehicleForm({
+        vehicleClass: '2W',
+        registrationNumber: 'KA01AB1234',
+        capacityKg: '25',
+        capacityCbm: 'abc',
+      }),
+    ).toContain('Volume capacity');
+    expect(validateVehicleCbm('0.12')).toBeNull();
+    expect(validateVehicleCbm('0.001')).toBeNull();
+    expect(validateVehicleCbm('100')).toBeNull();
+    expect(validateVehicleCbm('')).toContain('required');
+    expect(validateVehicleCbm('0')).toContain('greater than 0');
+    expect(validateVehicleCbm('-0.1')).toContain('greater than 0');
+    expect(validateVehicleCbm('101')).toContain('at most 100');
 
     expect(validateAppealForm({ reason: 'Customer changed address after I arrived' })).toBeNull();
     expect(validateAppealForm({ reason: 'too short' })).toContain('10 characters');

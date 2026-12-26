@@ -572,6 +572,54 @@ export class MobilityLedgerService {
     return findManyLean(this.entries, { companyId, rideId }, undefined, { sort: { occurredAt: 1 } });
   }
 
+  /** Sum positive credits of selected types within a time window (advance eligibility lookback). */
+  async sumPositiveCreditsInWindow(
+    companyIdInput: string,
+    riderIdInput: string,
+    options: { from: Date; to?: Date; types?: string[] },
+  ): Promise<number> {
+    const companyId = clean(companyIdInput, 'companyId');
+    const riderId = clean(riderIdInput, 'riderId');
+    const from = options?.from instanceof Date && Number.isFinite(options.from.getTime())
+      ? options.from
+      : new Date(0);
+    const filter: Record<string, any> = {
+      companyId,
+      riderId,
+      amountPaise: { $gt: 0 },
+      occurredAt: {
+        $gte: from,
+        ...(options?.to instanceof Date && Number.isFinite(options.to.getTime()) ? { $lte: options.to } : {}),
+      },
+    };
+    const types = Array.isArray(options?.types)
+      ? options.types.map((type) => clean(type, 'types[]')).filter(Boolean)
+      : [];
+    if (types.length) filter.type = { $in: types };
+    const rows = await findManyLean(this.entries, filter, undefined, { limit: 100_000 });
+    return rows.reduce((sum: number, row: any) => {
+      const amount = Number(row?.amountPaise) || 0;
+      return amount > 0 ? sum + amount : sum;
+    }, 0);
+  }
+
+  /** All ledger entries for one reference type (e.g. `advance`) oldest-first for reconciliation. */
+  async listEntriesByReferenceType(
+    companyIdInput: string,
+    riderIdInput: string,
+    referenceTypeInput: string,
+  ): Promise<any[]> {
+    const companyId = clean(companyIdInput, 'companyId');
+    const riderId = clean(riderIdInput, 'riderId');
+    const referenceType = clean(referenceTypeInput, 'referenceType');
+    return findManyLean(
+      this.entries,
+      { companyId, riderId, referenceType },
+      undefined,
+      { sort: { occurredAt: 1 } },
+    );
+  }
+
   /** Compare materialized balances against the sum of append-only entries. */
   async reconcileRiderBalance(
     companyIdInput: string,

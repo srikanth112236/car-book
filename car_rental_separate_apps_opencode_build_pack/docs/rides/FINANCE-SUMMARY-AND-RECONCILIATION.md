@@ -58,7 +58,7 @@ Connects via `MONGODB_URI` (fallback `.env` then local default), aggregates `mob
 
 - `src/rides/finance/ride-finance-summary.service.spec.ts` (6 tests):
   - zero defaults/new rider identity + caps/instant payout/slabs/online policy defaults;
-  - today IST aggregation (ignores yesterday, sums net/commission/count, materialized balance), slab boundaries 2/10/20/21+, compliance slab override 1500 + ONLINE_ONLY, env online policy overrides;
+  - today IST aggregation (ignores yesterday, sums net/commission/count, materialized balance), slab boundaries 2/10/15/16+, compliance slab override 1500 + ONLINE_ONLY, env online policy overrides;
   - online ratio/policy derived from recent financials when no evaluated state exists;
   - ledger feed newest-first running `balanceAfterPaise` + pagination/identity;
   - admin incentive/penalty/signed adjustment append + idempotent reference replay + audit payload + validation/404/403;

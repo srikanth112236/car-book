@@ -57,6 +57,9 @@ import { RidePenalty, type RidePenaltyDocument } from './schemas/ride-penalty.sc
  *   cooldown (never edits or deletes ledger entries).
  */
 
+import { NotificationDispatchService } from '../../push/notification-dispatch.service';
+import { dispatchNotificationBestEffort } from '../../push/notification-dispatch.helper';
+
 function clean(value: unknown, label: string, maxLength = 120): string {
   const text = typeof value === 'string' ? value.trim() : '';
   if (!text) throw new BadRequestException(`${label} is required`);
@@ -155,6 +158,7 @@ export class RidePenaltyService {
     private readonly states: Model<any>,
     private readonly ledger: MobilityLedgerService,
     @Optional() private readonly audit?: AuditLogService,
+    @Optional() private readonly notifications?: NotificationDispatchService,
   ) {}
 
   private async writeAudit(entry: any): Promise<void> {
@@ -383,6 +387,22 @@ export class RidePenaltyService {
         appealDeadlineAt: appealDeadlineAt.toISOString(),
         ...(input.reasonCode ? { reasonCode: String(input.reasonCode).slice(0, 64) } : {}),
       },
+    });
+    await dispatchNotificationBestEffort(this.notifications, {
+      companyId,
+      audience: 'captain',
+      principalId: riderId,
+      event: 'earnings.penalty',
+      data: {
+        penaltyId,
+        entryId: String(ledgerPosted.entry.entryId),
+        rideId,
+        penaltyType: type,
+        amountPaise: evaluation.amountPaise,
+      },
+      dedupeKey: `earnings:penalty:${penaltyId}`,
+      now,
+      env: process.env,
     });
     return { applied: true, replayed: false, evaluation, penalty: dto };
   }

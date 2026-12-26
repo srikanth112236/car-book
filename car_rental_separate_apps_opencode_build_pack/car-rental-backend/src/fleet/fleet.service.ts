@@ -22,7 +22,7 @@ import { MaintenancePlan, MaintenancePlanDocument } from './schemas/maintenance-
 import { Part, PartDocument } from './schemas/part.schema';
 import { Expense, ExpenseDocument } from '../finance/schemas/expense.schema';
 import { BranchConfigService } from '../settings/branch-config.service';
-import { Ride, RideDocument } from './schemas/ride.schema';
+import { FLEET_RIDE_MODEL, Ride, RideDocument } from './schemas/ride.schema';
 import { Booking, BookingDocument } from '../bookings/schemas/booking.schema';
 import { Customer, CustomerDocument } from '../crm/schemas/customer.schema';
 import { VehicleIncident, VehicleIncidentDocument, INCIDENT_TYPES } from './schemas/vehicle-incident.schema';
@@ -71,7 +71,7 @@ export class FleetService {
     @InjectModel(MaintenancePlan.name) private maintenancePlans: Model<MaintenancePlanDocument>,
     @InjectModel(Part.name) private parts: Model<PartDocument>,
     @InjectModel(Expense.name) private expenses: Model<ExpenseDocument>,
-    @InjectModel(Ride.name) private rides: Model<RideDocument>,
+    @InjectModel(FLEET_RIDE_MODEL) private rides: Model<RideDocument>,
     @InjectModel(Booking.name) private bookings: Model<BookingDocument>,
     @InjectModel(Customer.name) private customers: Model<CustomerDocument>,
     @InjectModel(VehicleIncident.name) private incidents: Model<VehicleIncidentDocument>,

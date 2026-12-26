@@ -3,7 +3,9 @@ import { HydratedDocument } from 'mongoose';
 
 export type RideDocument = HydratedDocument<Ride>;
 
-@Schema({ timestamps: true })
+export const FLEET_RIDE_MODEL = 'FleetRide';
+
+@Schema({ timestamps: true, collection: 'rides' })
 export class Ride {
   @Prop({ required: true }) rideNumber: string;
   @Prop({ required: true, index: true }) companyId: string;

@@ -179,10 +179,10 @@ test.describe('Phase 11 — mobile/PWA hardening', () => {
           new CustomEvent('wh:sw-update', { detail: { registration: { waiting } } }),
         );
       });
-      await expect(page.getByText('A new version of WheelHouse is available.')).toBeVisible();
+      await expect(page.getByText('A new version of Kwiqdo is available.')).toBeVisible();
       await page.getByRole('button', { name: 'Update now' }).click();
       expect(await page.evaluate(() => (window as any).__swSkipMessage)).toBe('WH_SKIP_WAITING');
-      await expect(page.getByText('A new version of WheelHouse is available.')).toHaveCount(0);
+      await expect(page.getByText('A new version of Kwiqdo is available.')).toHaveCount(0);
 
       // Mobile navigation drawer works at phone width.
       const overflowBefore = await page.evaluate(

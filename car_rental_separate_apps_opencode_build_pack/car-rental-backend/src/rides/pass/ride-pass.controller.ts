@@ -23,12 +23,15 @@ import {
 import { RidePassService } from './ride-pass.service';
 
 /**
- * Local Rides customer WheelHouse Pass endpoints (Phase 6.1).
+ * Local Rides customer Kwiqdo Pass endpoints (Phase 6.1).
  *
  * GET  /api/v1/portal/pass           - status, plan config, IST-month usage/entitlements, pending order
  * GET  /api/v1/portal/pass/receipts  - deterministic receipts from verified payments
- * POST /api/v1/portal/pass/subscribe - purchase/renew via gateway (RIDES_PASS_ENABLED, idempotent 201)
+ * POST /api/v1/portal/pass/subscribe - purchase/renew (plan monthly|trial) via gateway (RIDES_PASS_ENABLED, idempotent 201)
  * POST /api/v1/portal/pass/cancel    - cancel auto-renew at period end (idempotent 200)
+ * GET  /api/v1/portal/pass/autopay          - P1.5 UPI autopay status (mandate, retry/grace, charges)
+ * POST /api/v1/portal/pass/autopay/start    - P1.5 start autopay mandate (RIDES_PASS_AUTOPAY_ENABLED, idempotent 201)
+ * POST /api/v1/portal/pass/autopay/cancel   - P1.5 cancel autopay at period end (idempotent 200)
  *
  * Customer bearer only; tenant/customer scoped from JWT principal.
  */
@@ -69,5 +72,28 @@ export class RidePassController {
   @UseInterceptors(RideIdempotencyInterceptor)
   cancel(@CurrentRideCustomer() customer: RideCustomerPrincipal) {
     return this.passService.cancel(customer);
+  }
+
+  /** P1.5: UPI autopay mandate status, verified charge history and disclosure. */
+  @Get('autopay')
+  autopayStatus(@CurrentRideCustomer() customer: RideCustomerPrincipal) {
+    return this.passService.getAutopayStatus(customer);
+  }
+
+  /** P1.5: create a pending autopay mandate (activates only on verified webhook). */
+  @Post('autopay/start')
+  @HttpCode(201)
+  @RequireRideFlag(RIDES_FEATURE_FLAGS.passAutopay)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  autopayStart(@CurrentRideCustomer() customer: RideCustomerPrincipal) {
+    return this.passService.startAutopay(customer);
+  }
+
+  /** P1.5: cancel autopay; benefits continue until period end, no further charges. */
+  @Post('autopay/cancel')
+  @HttpCode(200)
+  @UseInterceptors(RideIdempotencyInterceptor)
+  autopayCancel(@CurrentRideCustomer() customer: RideCustomerPrincipal) {
+    return this.passService.cancelAutopay(customer);
   }
 }

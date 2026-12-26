@@ -9,7 +9,7 @@ describe('QueueService Web Push worker', () => {
 
     const queued = await service.enqueueWebPush('comp_test', 'user_1', {
       title: 'Saved handover needs attention',
-      body: 'Open WheelHouse to sync.',
+      body: 'Open Kwiqdo to sync.',
       deepLink: '/admin/offline-queue',
     });
 

@@ -2,6 +2,7 @@ import { Printer, ReceiptText, ShieldCheck } from 'lucide-react';
 import { Badge } from '@/shared/components/ui/Badge';
 import { Button } from '@/shared/components/ui/Button';
 import {
+  effectiveDiscountPaise,
   formatPaise,
   formatRideDateTime,
   paymentModeLabel,
@@ -22,6 +23,11 @@ export interface RideReceiptPanelProps {
 export function RideReceiptPanel({ receipt }: RideReceiptPanelProps) {
   const lines = receiptFareLines(receipt);
   const paid = String(receipt.paymentStatus ?? '').toLowerCase() === 'paid';
+  const discountPaise = effectiveDiscountPaise(receipt);
+  const totalAfterDiscount =
+    discountPaise > 0
+      ? Math.max(0, Math.round(Number(receipt.totalChargePaise) || 0) - discountPaise)
+      : receipt.totalChargePaise;
   return (
     <section
       data-testid="ride-receipt-card"
@@ -57,9 +63,11 @@ export function RideReceiptPanel({ receipt }: RideReceiptPanelProps) {
 
       <dl className="mt-4 grid gap-2 sm:grid-cols-3">
         <div className="rounded-xl border border-line/70 bg-brand-50/40 p-3">
-          <dt className="text-[10px] font-bold uppercase tracking-[0.1em] text-ink-mute">Total charge</dt>
+          <dt className="text-[10px] font-bold uppercase tracking-[0.1em] text-ink-mute">
+            {discountPaise > 0 ? 'Total after discount' : 'Total charge'}
+          </dt>
           <dd className="mt-1 text-lg font-extrabold tabular-nums text-ink">
-            {formatPaise(receipt.totalChargePaise)}
+            {formatPaise(totalAfterDiscount)}
           </dd>
         </div>
         <div className="rounded-xl border border-line/70 bg-white/70 p-3">
@@ -78,7 +86,11 @@ export function RideReceiptPanel({ receipt }: RideReceiptPanelProps) {
             <li
               key={line.key}
               className={`flex items-start justify-between gap-3 py-2 text-xs ${
-                line.key === 'total' ? 'font-bold text-ink' : 'text-ink-soft'
+                line.key === 'total'
+                  ? 'font-bold text-ink'
+                  : line.key === 'ride_discount'
+                    ? 'font-semibold text-emerald-700'
+                    : 'text-ink-soft'
               }`}
             >
               <span className="min-w-0">
