@@ -3,7 +3,7 @@
     "name": "Kwiqdo Pilot",
     "slug": "car-rental-captain",
     "scheme": "wheelhouse-captain",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -27,7 +27,7 @@
     },
     "android": {
       "package": "com.kwiqdo.captain",
-      "versionCode": 3,
+      "versionCode": 4,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#001311",

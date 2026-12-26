@@ -27,6 +27,7 @@ import {
 import { NotificationPreferencesService } from './notification-preferences.service';
 import { PushDevicesService } from './push-devices.service';
 import { FirebasePushProvider, type FirebasePushPriority } from './firebase-push.provider';
+import { buildFcmRichMessage } from '../notifications/fcm-rich-payload';
 import { NotificationDelivery } from './schemas/notification-delivery.schema';
 
 /**
@@ -577,6 +578,20 @@ export class NotificationDispatchService {
           pushResult.deduped += 1;
           continue;
         }
+        const richData =
+          process.env.PUSH_RICH_ENABLED === 'true'
+            ? buildFcmRichMessage({
+                eventKey: event,
+                title,
+                body: body ?? '',
+                deepLink,
+                platform,
+                pushConfig: (input.data as any)?.pushConfig,
+                clientPushEngine: 'notifee_v2',
+                meta: input.data,
+                richEnabled: true,
+              }).data
+            : input.data;
         const result = await this.firebase.sendToDevice({
           token,
           platform,
@@ -585,7 +600,7 @@ export class NotificationDispatchService {
           title,
           body,
           deepLink,
-          data: input.data,
+          data: richData,
           priority,
           silentUpdate: def?.silentUpdate === true || priority === 'silent',
           ttlSec: def?.ttlSec ?? 3600,
