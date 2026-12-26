@@ -77,7 +77,8 @@ function stringData(data: Record<string, unknown> | undefined): Record<string, s
     if (value === undefined || value === null) continue;
     const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
     if (!text) continue;
-    out[String(key).slice(0, 60)] = text.slice(0, 500);
+    const maxLen = key === 'richPayload' ? 3000 : 500;
+    out[String(key).slice(0, 60)] = text.slice(0, maxLen);
   }
   return out;
 }

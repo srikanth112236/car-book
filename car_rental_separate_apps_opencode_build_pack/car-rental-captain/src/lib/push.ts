@@ -19,6 +19,7 @@ import {
   syncNotificationPreferences,
 } from './notificationPrefs';
 import { showForegroundPushBanner } from '../components/notifications/ForegroundPushBanner';
+import { renderRichNotification } from './richPushRenderer';
 import {
   pushEventName,
   resolveNotificationRoute,
@@ -135,6 +136,10 @@ export function registerBackgroundPushHandler(): void {
       if (!shouldDisplayForEvent(pushEventName(data))) return;
       // Only manually schedule if payload is data-only (OS handles notification+data itself)
       if (remoteMessage.notification?.title || remoteMessage.notification?.body) return;
+      if (data.pushEngine === 'notifee_v2' || typeof data.richPayload === 'string') {
+        const rendered = await renderRichNotification(data).catch(() => null);
+        if (rendered) return;
+      }
       await ensureCaptainAlertChannel();
       const title = String(data.title ?? 'Kwiqdo Pilot Request');
       const body = String(data.body ?? 'Tap to view incoming trip details.');
@@ -412,6 +417,9 @@ export function setupNotificationObservers(
       }
       if (!shouldDisplayForEvent(pushEventName(data))) return;
       // Android FCM payloads are data-only; read data.title/data.body first.
+      if (data.pushEngine === 'notifee_v2' || typeof data.richPayload === 'string') {
+        void renderRichNotification(data).catch(() => undefined);
+      }
       const title = String(data.title || message.notification?.title || 'Kwiqdo Pilot');
       const body = String(data.body || message.notification?.body || '');
       // App is open in foreground: show rich in-app banner only (no OS push duplicate).
