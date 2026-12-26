@@ -25,6 +25,10 @@ import {
   localizedBuiltInTitle,
   normalizeNotificationLocale,
 } from './notification-i18n';
+import {
+  validateRichPushConfig,
+  type RichPushConfig,
+} from '../../../wheelhouse-shared/notifications/rich-push';
 import { AuditLogService } from '../common/audit/audit-log.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 
@@ -326,6 +330,7 @@ export interface TemplateFields {
   dltTemplateId?: string;
   whatsappTemplateName?: string;
   whatsappLanguage?: string;
+  pushConfig?: RichPushConfig;
 }
 
 export function builtInTemplate(
@@ -535,6 +540,17 @@ export class NotificationTemplateService implements OnModuleInit {
       }
     }
     if (whatsappTemplateName && !whatsappLanguage) whatsappLanguage = 'en_US';
+    let pushConfig: RichPushConfig | undefined;
+    if (input?.pushConfig !== undefined && input.pushConfig !== null) {
+      if (channel !== 'push') {
+        throw new BadRequestException('pushConfig is only supported for push templates');
+      }
+      const checked = validateRichPushConfig(input.pushConfig);
+      if (!checked.ok || !checked.value) {
+        throw new BadRequestException(`Invalid pushConfig: ${checked.errors.join('; ')}`);
+      }
+      pushConfig = checked.value;
+    }
     for (const text of [title, body, htmlBody, deepLink]) {
       if (text) extractTemplateVariables(text);
     }
@@ -562,6 +578,7 @@ export class NotificationTemplateService implements OnModuleInit {
       ...(dltTemplateId !== undefined ? { dltTemplateId } : {}),
       ...(whatsappTemplateName !== undefined ? { whatsappTemplateName } : {}),
       ...(whatsappLanguage !== undefined ? { whatsappLanguage } : {}),
+      ...(pushConfig !== undefined ? { pushConfig } : {}),
     };
   }
 

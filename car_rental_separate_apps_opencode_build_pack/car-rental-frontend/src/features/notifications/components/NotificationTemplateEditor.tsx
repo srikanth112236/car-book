@@ -11,6 +11,11 @@ import type {
   TemplatePreview,
   TemplateVersionRow,
 } from '../api/templates.api';
+import {
+  DEFAULT_RICH_PUSH_DRAFT,
+  RichPushDesigner,
+  type RichPushDraft,
+} from './RichPushDesigner';
 
 interface Props {
   templateKey: string;
@@ -67,6 +72,10 @@ export function NotificationTemplateEditor({
     initial.whatsappTemplateName || '',
   );
   const [whatsappLanguage, setWhatsappLanguage] = useState(initial.whatsappLanguage || '');
+  const [pushConfig, setPushConfig] = useState<RichPushDraft>(() => ({
+    ...DEFAULT_RICH_PUSH_DRAFT,
+    ...(initial.pushConfig || {}),
+  }));
   const [preview, setPreview] = useState<TemplatePreview | null>(null);
   const [previewError, setPreviewError] = useState('');
   const [versions, setVersions] = useState<TemplateVersionRow[] | null>(null);
@@ -80,6 +89,7 @@ export function NotificationTemplateEditor({
     deepLink,
     ...(channel === 'sms' ? { dltTemplateId } : {}),
     ...(channel === 'whatsapp' ? { whatsappTemplateName, whatsappLanguage } : {}),
+    ...(channel === 'push' ? { pushConfig } : {}),
   });
 
   const runPreview = async () => {
@@ -280,6 +290,15 @@ export function NotificationTemplateEditor({
               />
             </div>
           </div>
+        )}
+        {channel === 'push' && (
+          <RichPushDesigner
+            value={pushConfig}
+            title={title}
+            body={body}
+            disabled={readOnly}
+            onChange={setPushConfig}
+          />
         )}
         <div>
           <label htmlFor="tpl-deeplink" className="field-label">

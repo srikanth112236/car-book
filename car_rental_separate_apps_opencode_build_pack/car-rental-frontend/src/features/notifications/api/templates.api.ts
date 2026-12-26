@@ -10,6 +10,7 @@ export interface TemplateFieldsInput {
   dltTemplateId?: string;
   whatsappTemplateName?: string;
   whatsappLanguage?: string;
+  pushConfig?: Record<string, any>;
 }
 
 export interface TemplateVersionRow {

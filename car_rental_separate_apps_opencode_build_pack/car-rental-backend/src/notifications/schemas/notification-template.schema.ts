@@ -32,6 +32,9 @@ export class NotificationTemplate {
   whatsappTemplateName?: string;
   @Prop()
   whatsappLanguage?: string;
+  /** Optional Notifee rich push UI configuration (style, image, actions, per-platform overrides). */
+  @Prop({ type: Object, default: undefined })
+  pushConfig?: Record<string, any>;
   @Prop({ default: 'published', enum: ['draft', 'published', 'archived'], index: true })
   status: string;
   @Prop({ default: true, index: true })
