@@ -353,6 +353,10 @@ export default function CaptainNotificationSettingsScreen() {
 
         {msg ? <Text style={styles.okText}>{msg}</Text> : null}
         {err ? <Text style={styles.errorText}>{err}</Text> : null}
+        <PrimaryButton
+          label="Open Notifee Style Lab"
+          onPress={() => router.push('/settings/notifee-lab' as never)}
+        />
         <AlertSoundPicker />
       </ScrollView>
     </SafeAreaView>

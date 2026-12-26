@@ -28,6 +28,10 @@ import { NotificationPreferencesService } from './notification-preferences.servi
 import { PushDevicesService } from './push-devices.service';
 import { FirebasePushProvider, type FirebasePushPriority } from './firebase-push.provider';
 import { buildFcmRichMessage } from '../notifications/fcm-rich-payload';
+import {
+  getDefaultEventStyleRule,
+  getDefaultRichPushConfig,
+} from '../../../wheelhouse-shared/notifications/event-style-map';
 import { NotificationDelivery } from './schemas/notification-delivery.schema';
 
 /**
@@ -578,6 +582,9 @@ export class NotificationDispatchService {
           pushResult.deduped += 1;
           continue;
         }
+        const defaultRule = getDefaultEventStyleRule(event, audience);
+        const resolvedPushConfig =
+          (input.data as any)?.pushConfig ?? getDefaultRichPushConfig(event, audience);
         const richData =
           process.env.PUSH_RICH_ENABLED === 'true'
             ? buildFcmRichMessage({
@@ -586,9 +593,12 @@ export class NotificationDispatchService {
                 body: body ?? '',
                 deepLink,
                 platform,
-                pushConfig: (input.data as any)?.pushConfig,
+                pushConfig: resolvedPushConfig,
                 clientPushEngine: 'notifee_v2',
-                meta: input.data,
+                meta: {
+                  ...(defaultRule?.meta ?? {}),
+                  ...(input.data ?? {}),
+                },
                 richEnabled: true,
               }).data
             : input.data;

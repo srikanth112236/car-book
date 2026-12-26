@@ -30,6 +30,11 @@ import {
   registerBackgroundPushHandler,
   setupNotificationObservers,
 } from '../lib/push';
+import {
+  ensureRichPushChannels,
+  registerRichPushBackgroundHandler,
+  registerRichPushEventHandler,
+} from '../lib/richPushRenderer';
 import { loadLanguage } from '../lib/i18n';
 import {
   loadNotificationPreferences,
@@ -44,6 +49,8 @@ initSentry();
 void loadNotificationPreferences();
 void loadLanguage();
 registerBackgroundPushHandler();
+registerRichPushBackgroundHandler();
+void ensureRichPushChannels();
 
 Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
@@ -70,30 +77,34 @@ Notifications.setNotificationHandler({
 
 function NotificationRouter() {
   const queryClient = useQueryClient();
-  useEffect(
-    () =>
-      setupNotificationObservers(
-        (route) => {
-          try {
-            router.push(route as never);
-          } catch {
-            /* navigation not ready; ignore */
+  useEffect(() => {
+    const safeNavigate = (route: string) => {
+      try {
+        router.push(route as never);
+      } catch {
+        /* navigation not ready; ignore */
+      }
+    };
+    const unsubPush = setupNotificationObservers(
+      safeNavigate,
+      (data) => {
+        const event = pushEventName(data);
+        const keys = rewardQueryKeysForEvent(event, 'customer');
+        if (keys.length > 0) {
+          for (const key of keys) {
+            void queryClient.invalidateQueries({ queryKey: key as any });
           }
-        },
-        (data) => {
-          const event = pushEventName(data);
-          const keys = rewardQueryKeysForEvent(event, 'customer');
-          if (keys.length > 0) {
-            for (const key of keys) {
-              void queryClient.invalidateQueries({ queryKey: key as any });
-            }
-          } else if (event) {
-            void queryClient.invalidateQueries();
-          }
-        },
-      ),
-    [queryClient],
-  );
+        } else if (event) {
+          void queryClient.invalidateQueries();
+        }
+      },
+    );
+    const unsubNotifee = registerRichPushEventHandler(safeNavigate);
+    return () => {
+      unsubPush();
+      unsubNotifee();
+    };
+  }, [queryClient]);
   return null;
 }
 

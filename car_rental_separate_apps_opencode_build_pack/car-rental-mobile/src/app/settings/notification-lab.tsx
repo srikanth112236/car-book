@@ -21,13 +21,14 @@ import { ScreenHeader } from '../../components/ScreenHeader';
 import { showToast, type ToastTone } from '../../components/ui/FloatingToast';
 import { NotificationStyleGallery } from '../../components/notifications/NotificationStyleGallery';
 import { NotificationCatalogExplorer } from '../../components/notifications/NotificationCatalogExplorer';
+import { NotifeeStyleLab } from '../../components/notifications/NotifeeStyleLab';
 import { useUiStore, type UiBanner } from '../../store/uiStore';
 import { colors, elevation, fonts, radii, spacing } from '../../theme/tokens';
 import { useI18n } from '../../lib/i18n';
 
 const p = colors.light;
 
-type LabTab = 'catalog' | 'gallery' | 'toast' | 'banner' | 'push';
+type LabTab = 'catalog' | 'gallery' | 'notifee' | 'toast' | 'banner' | 'push';
 
 const TOAST_SAMPLES: {
   label: string;
@@ -259,6 +260,7 @@ export default function NotificationLabScreen() {
               [
                 { key: 'catalog', label: '84 Lab' },
                 { key: 'gallery', label: 'Styles' },
+                { key: 'notifee', label: 'Notifee' },
                 { key: 'toast', label: 'Toasts' },
                 { key: 'push', label: 'Push' },
               ] as const
@@ -295,6 +297,7 @@ export default function NotificationLabScreen() {
       ) : (
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {activeTab === 'gallery' ? <NotificationStyleGallery /> : null}
+        {activeTab === 'notifee' ? <NotifeeStyleLab /> : null}
         {activeTab === 'toast' ? (
           <View style={styles.stack}>
             {TOAST_SAMPLES.map((sample) => {

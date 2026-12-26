@@ -1,4 +1,6 @@
-const { withAndroidManifest } = require('expo/config-plugins');
+const { withAndroidManifest, withDangerousMod } = require('expo/config-plugins');
+const fs = require('fs');
+const path = require('path');
 
 /**
  * Expo Config Plugin: Kwiqdo Ride Alerts (Phase 3)
@@ -21,7 +23,34 @@ const REQUIRED_PERMISSIONS = [
   'android.permission.VIBRATE',
 ];
 
+function withSoundFiles(config) {
+  return withDangerousMod(config, [
+    'android',
+    (cfg) => {
+      const srcDir = path.join(cfg.modRequest.projectRoot, 'assets', 'sounds');
+      const dstDir = path.join(
+        cfg.modRequest.platformProjectRoot,
+        'app',
+        'src',
+        'main',
+        'res',
+        'raw',
+      );
+      if (fs.existsSync(srcDir)) {
+        fs.mkdirSync(dstDir, { recursive: true });
+        for (const file of fs.readdirSync(srcDir)) {
+          if (file.endsWith('.wav') || file.endsWith('.mp3') || file.endsWith('.ogg')) {
+            fs.copyFileSync(path.join(srcDir, file), path.join(dstDir, file));
+          }
+        }
+      }
+      return cfg;
+    },
+  ]);
+}
+
 function withRideAlerts(config) {
+  config = withSoundFiles(config);
   return withAndroidManifest(config, (cfg) => {
     const manifest = cfg.modResults.manifest;
     manifest['uses-permission'] = manifest['uses-permission'] || [];
