@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Post, Query, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Query, UseGuards, UseInterceptors } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Public } from '../../common/decorators/auth.decorators';
@@ -7,6 +7,7 @@ import { RideServiceabilityRequestDto } from '../contracts/ride.dto';
 import { RideContractHeadersInterceptor } from '../contracts/ride-contract-headers.interceptor';
 import { RequireRideFlag, RidesFeatureGuard } from '../security/rides-feature-flags';
 import { RideServiceabilityService } from './ride-serviceability.service';
+import { RideZonesService } from './ride-zones.service';
 
 /**
  * Public route/zone serviceability endpoint (Phase 1.5).
@@ -21,7 +22,29 @@ import { RideServiceabilityService } from './ride-serviceability.service';
 @UseInterceptors(RideContractHeadersInterceptor)
 @Controller('public/rides')
 export class RideServiceabilityController {
-  constructor(private readonly serviceability: RideServiceabilityService) {}
+  constructor(
+    private readonly serviceability: RideServiceabilityService,
+    private readonly zones: RideZonesService,
+  ) {}
+
+  @Public()
+  @Throttle({ auth: { limit: 60, ttl: 60000 } })
+  @Get('serviceability')
+  checkPoint(
+    @Query('companyId') companyId?: string,
+    @Query('lat') lat?: string,
+    @Query('lng') lng?: string,
+    @Query('pincode') pincode?: string,
+  ) {
+    const parsedLat = lat !== undefined && lat !== '' ? Number(lat) : undefined;
+    const parsedLng = lng !== undefined && lng !== '' ? Number(lng) : undefined;
+    return this.zones.checkPublicServiceability({
+      companyId: companyId || undefined,
+      lat: parsedLat !== undefined && Number.isFinite(parsedLat) ? parsedLat : undefined,
+      lng: parsedLng !== undefined && Number.isFinite(parsedLng) ? parsedLng : undefined,
+      pincode: pincode || undefined,
+    });
+  }
 
   @Public()
   @Throttle({ auth: { limit: 60, ttl: 60000 } })

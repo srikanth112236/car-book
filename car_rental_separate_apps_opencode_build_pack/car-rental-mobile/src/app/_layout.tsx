@@ -104,6 +104,10 @@ function NotificationRouter() {
       safeNavigate,
       (data) => {
         const event = pushEventName(data);
+        if (event.startsWith('zone.')) {
+          void queryClient.invalidateQueries({ queryKey: ['ride-serviceability'] });
+          return;
+        }
         const keys = rewardQueryKeysForEvent(event, 'customer');
         if (keys.length > 0) {
           for (const key of keys) {

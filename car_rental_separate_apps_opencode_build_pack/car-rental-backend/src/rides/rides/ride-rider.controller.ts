@@ -5,6 +5,7 @@ import {
   Get,
   Headers,
   HttpCode,
+  Optional,
   Param,
   Patch,
   Post,
@@ -50,6 +51,7 @@ import {
 } from '../security/ride-rider-auth';
 import { RideAcceptService } from '../dispatch/ride-accept.service';
 import { RideRiderService } from '../dispatch/ride-rider.service';
+import { RideZonesService } from '../zones/ride-zones.service';
 import { RideCancelService } from './ride-cancel.service';
 import { toRideAssignmentDto } from './ride-view';
 
@@ -128,7 +130,25 @@ export class RideRiderController {
     private readonly payoutRequestService: RidePayoutRequestService,
     private readonly statementService: RideStatementService,
     private readonly shiftService: RideShiftService,
+    @Optional() private readonly zonesService?: RideZonesService,
   ) {}
+
+  @Get('nearby-demand')
+  nearbyDemand(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Query('lat') lat?: string,
+    @Query('lng') lng?: string,
+  ) {
+    if (!this.zonesService) {
+      return { zones: [] };
+    }
+    const parsedLat = lat !== undefined && lat !== '' ? Number(lat) : undefined;
+    const parsedLng = lng !== undefined && lng !== '' ? Number(lng) : undefined;
+    return this.zonesService.getNearbyDemandForRider(rider.companyId, {
+      lat: parsedLat !== undefined && Number.isFinite(parsedLat) ? parsedLat : undefined,
+      lng: parsedLng !== undefined && Number.isFinite(parsedLng) ? parsedLng : undefined,
+    });
+  }
 
   @Get('offers')
   listOffers(@CurrentRideRider() rider: RideRiderPrincipal) {

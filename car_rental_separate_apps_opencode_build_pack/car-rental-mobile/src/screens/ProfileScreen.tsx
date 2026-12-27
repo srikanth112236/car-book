@@ -158,6 +158,12 @@ export function ProfileScreen() {
       onPress: () => router.push('/places/saved'),
     },
     {
+      label: 'Home screen layout',
+      sub: 'Preview, toggle & reorder dashboard sections',
+      Icon: Bookmark,
+      onPress: () => router.push('/settings/home-layout' as never),
+    },
+    {
       label: t('notificationsAlerts'),
       sub: t('notificationsAlertsSub'),
       Icon: Bell,

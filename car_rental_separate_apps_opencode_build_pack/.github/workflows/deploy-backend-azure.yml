@@ -53,7 +53,7 @@ jobs:
         run: |
           IMAGE="${{ env.ACR_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:${{ github.sha }}"
           LATEST="${{ env.ACR_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:latest"
-          docker build -t "$IMAGE" -t "$LATEST" ./car-rental-backend
+          docker build -f ./car-rental-backend/Dockerfile -t "$IMAGE" -t "$LATEST" .
           docker push "$IMAGE"
           docker push "$LATEST"
 
@@ -68,6 +68,7 @@ jobs:
               --name "$app" \
               --resource-group "${{ env.AZURE_RESOURCE_GROUP }}" \
               --image "$IMAGE" \
+              --set-env-vars PUSH_RICH_ENABLED=true \
               --output none
           }
           if [ "$TARGET" = "all" ] || [ "$TARGET" = "api" ]; then update_app "${{ env.ACA_API_APP }}"; fi

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { ChevronRight, Gift, Ticket } from 'lucide-react-native';
+import { ChevronRight, Ticket } from 'lucide-react-native';
 import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatInrPaise } from '../../../../wheelhouse-shared';
@@ -16,11 +16,12 @@ import {
   walletSummary,
   type CustomerRewardsView,
 } from '../../lib/savings-view';
-import { colors, fonts, radii, semantic, spacing } from '../../theme/tokens';
+import { colors, fonts, radii } from '../../theme/tokens';
 import { CardSkeleton } from '../Skeleton';
 import { DiscountStampRow } from '../engagement/DiscountStampRow';
 
 const p = colors.light;
+const OBSIDIAN = '#062318';
 const dateFmt = new Intl.DateTimeFormat('en-IN');
 
 function formatPeriodEnd(value?: string): string {
@@ -92,26 +93,26 @@ export const HomeLoyaltyCard = memo(function HomeLoyaltyCard() {
   const passTrialEligible = passTrial?.eligible === true && !passActive;
 
   const passTitle = passIsTrial
-    ? 'Kwiqdo Pass · Trial active'
+    ? 'Kwiqdo Pass · Trial'
     : passActive
       ? 'Kwiqdo Pass · Active'
       : passTrialEligible
-        ? `Try Pass: ${passTrial?.trialDays ?? 7} days for ${formatInrPaise(passTrial?.pricePaise ?? 100)}`
+        ? `Pass · ${passTrial?.trialDays ?? 7}d for ${formatInrPaise(passTrial?.pricePaise ?? 100)}`
         : `Kwiqdo Pass · ${formatInrPaise(passMonthlyPricePaise)}/mo`;
 
   const passSub = passIsTrial
     ? `Until ${formatPeriodEnd(passTrial?.periodEnd)} · 5%–10% off`
     : passActive
-      ? `Until ${formatPeriodEnd(passData?.periodEnd)} · ${passFeeRides} fee-waived rides`
-      : `5%–10% off every ride + ${passFeeRides} fee-waived rides`;
+      ? `Until ${formatPeriodEnd(passData?.periodEnd)} · ${passFeeRides} fee-free`
+      : `5%–10% off + ${passFeeRides} fee-waived rides`;
 
   const handleOpenRewards = () => {
-    void Haptics.selectionAsync();
+    void Haptics.selectionAsync().catch(() => undefined);
     router.push('/rewards');
   };
 
   const handleOpenPass = () => {
-    void Haptics.selectionAsync();
+    void Haptics.selectionAsync().catch(() => undefined);
     router.push('/pass');
   };
 
@@ -125,6 +126,18 @@ export const HomeLoyaltyCard = memo(function HomeLoyaltyCard() {
     return null;
   }
 
+  const chipText = discount
+    ? discountView.nextRideEligible
+      ? `Next: ${nextDiscountPct}`
+      : discountView.nextEligibleRideOrdinal
+        ? `Ride #${discountView.nextEligibleRideOrdinal}`
+        : `${formatSavingsAmount(discountView.monthlyRemainingPaise)} left`
+    : rewards?.nextRideCashbackPaise
+      ? `−${formatSavingsAmount(rewards.nextRideCashbackPaise)}`
+      : rewards?.wallet && walletView.ridesRemaining > 0
+        ? `${walletView.ridesRemaining} left`
+        : null;
+
   return (
     <View style={styles.card}>
       {rewards ? (
@@ -132,26 +145,23 @@ export const HomeLoyaltyCard = memo(function HomeLoyaltyCard() {
           accessibilityRole="button"
           accessibilityLabel="Open savings and ride discounts"
           onPress={handleOpenRewards}
-          style={({ pressed }) => [styles.sectionBtn, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.topSection, pressed && styles.pressed]}
         >
-          <View style={styles.row}>
-            <View style={styles.iconBox}>
-              <Gift color={p.primary} size={16} strokeWidth={2.2} />
-            </View>
-            <View style={styles.titleWrap}>
+          <View style={styles.headerRow}>
+            <View style={styles.headerLeft}>
               <Text style={styles.eyebrow}>YOUR SAVINGS</Text>
-              <Text style={styles.heroValue} numberOfLines={1}>
-                {formatSavingsAmount(savedThisMonth)}
-                <Text style={styles.heroSub}>
-                  {' '}
-                  · {Number((discount ? discountView.completedRides : rewards.ridesCount) ?? 0)}{' '}
-                  rides
+              <View style={styles.amountRow}>
+                <Text style={styles.amount} numberOfLines={1}>
+                  {formatSavingsAmount(savedThisMonth)}
                 </Text>
-              </Text>
+                <Text style={styles.ridesCount}>
+                  {Number((discount ? discountView.completedRides : rewards.ridesCount) ?? 0)} rides
+                </Text>
+              </View>
             </View>
-            <View style={styles.linkPill}>
-              <Text style={styles.linkText}>Rewards</Text>
-              <ChevronRight color={p.primary} size={13} strokeWidth={2.5} />
+            <View style={styles.rewardsLink}>
+              <Text style={styles.rewardsLinkText}>Rewards</Text>
+              <ChevronRight color={p.primary} size={13} strokeWidth={2.6} />
             </View>
           </View>
 
@@ -163,39 +173,17 @@ export const HomeLoyaltyCard = memo(function HomeLoyaltyCard() {
             <View
               style={[
                 styles.fill,
-                { width: `${savingsProgress.pct}%` },
+                { width: `${Math.max(savingsProgress.pct > 0 ? 4 : 0, savingsProgress.pct)}%` },
                 savingsProgress.pct >= 100 && styles.fillComplete,
               ]}
             />
           </View>
 
-          <View style={styles.footRow}>
-            <Text style={styles.meta} numberOfLines={1}>
+          <View style={styles.metaRow}>
+            <Text style={styles.metaText} numberOfLines={1}>
               {savingsProgress.headline}
             </Text>
-            {discount ? (
-              <View style={styles.chip}>
-                <Text style={styles.chipText}>
-                  {discountView.nextRideEligible
-                    ? `Next: ${nextDiscountPct}`
-                    : discountView.nextEligibleRideOrdinal
-                      ? `Ride #${discountView.nextEligibleRideOrdinal}`
-                      : `${formatSavingsAmount(discountView.monthlyRemainingPaise)} left`}
-                </Text>
-              </View>
-            ) : rewards.nextRideCashbackPaise ? (
-              <View style={styles.chip}>
-                <Text style={styles.chipText}>
-                  −{formatSavingsAmount(rewards.nextRideCashbackPaise)}
-                </Text>
-              </View>
-            ) : rewards.wallet && walletView.ridesRemaining > 0 ? (
-              <View style={styles.chip}>
-                <Text style={styles.chipText}>
-                  {walletView.ridesRemaining} left
-                </Text>
-              </View>
-            ) : null}
+            {chipText ? <Text style={styles.metaBadge}>{chipText}</Text> : null}
           </View>
 
           {discount && discountView.completedRides > 0 ? (
@@ -210,32 +198,43 @@ export const HomeLoyaltyCard = memo(function HomeLoyaltyCard() {
       ) : null}
 
       {showPassRow ? (
-      <Pressable
-        accessibilityRole="button"
-        onPress={handleOpenPass}
-        style={({ pressed }) => [
-          styles.passRow,
-          passTrialEligible && styles.passRowHighlight,
-          pressed && styles.pressed,
-        ]}
-      >
-        <View style={[styles.passIconBox, passTrialEligible && styles.passIconBoxHighlight]}>
-          <Ticket color={passTrialEligible ? p.primary : p.onPrimary} size={15} strokeWidth={2.2} />
-        </View>
-        <View style={styles.titleWrap}>
-          <Text style={[styles.passTitle, passTrialEligible && styles.passTitleHighlight]} numberOfLines={1}>
-            {passTitle}
-          </Text>
-          <Text style={[styles.passSub, passTrialEligible && styles.passSubHighlight]} numberOfLines={1}>
-            {passSub}
-          </Text>
-        </View>
-        <ChevronRight
-          color={passTrialEligible ? p.onPrimary : p.primary}
-          size={16}
-          strokeWidth={2.4}
-        />
-      </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={passTitle}
+          onPress={handleOpenPass}
+          style={({ pressed }) => [
+            styles.passBar,
+            passTrialEligible ? styles.passBarDark : styles.passBarLight,
+            pressed && styles.pressed,
+          ]}
+        >
+          <View style={[styles.passIcon, passTrialEligible && styles.passIconDark]}>
+            <Ticket
+              color={passTrialEligible ? '#34D399' : p.primary}
+              size={14}
+              strokeWidth={2.4}
+            />
+          </View>
+          <View style={styles.passCopy}>
+            <Text
+              style={[styles.passTitle, passTrialEligible && styles.passTitleLight]}
+              numberOfLines={1}
+            >
+              {passTitle}
+            </Text>
+            <Text
+              style={[styles.passSub, passTrialEligible && styles.passSubLight]}
+              numberOfLines={1}
+            >
+              {passSub}
+            </Text>
+          </View>
+          <ChevronRight
+            color={passTrialEligible ? '#34D399' : '#64748B'}
+            size={16}
+            strokeWidth={2.4}
+          />
+        </Pressable>
       ) : null}
     </View>
   );
@@ -243,123 +242,133 @@ export const HomeLoyaltyCard = memo(function HomeLoyaltyCard() {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: p.surfaceContainerLowest,
-    borderRadius: radii.lg,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: p.outlineVariant,
-    padding: 12,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+  },
+  topSection: {
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 11,
+    gap: 8,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
     gap: 10,
   },
-  sectionBtn: { gap: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  skeletonCol: { flex: 1, gap: 6 },
-  iconBox: {
-    width: 30,
-    height: 30,
-    borderRadius: 9,
-    backgroundColor: semantic.brand.bg,
-    borderWidth: 1,
-    borderColor: semantic.brand.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  titleWrap: { flex: 1, gap: 1 },
+  headerLeft: { flex: 1, gap: 1 },
   eyebrow: {
-    fontFamily: fonts.bold,
-    fontSize: 11,
-    letterSpacing: 0.8,
-    color: p.onSurfaceVariant,
-  },
-  heroValue: {
     fontFamily: fonts.extrabold,
-    fontSize: 15.5,
-    color: p.onBackground,
+    fontSize: 10,
+    letterSpacing: 1.2,
+    color: '#64748B',
+  },
+  amountRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 7,
+  },
+  amount: {
+    fontFamily: fonts.extrabold,
+    fontSize: 22,
+    letterSpacing: -0.5,
+    color: OBSIDIAN,
     fontVariant: ['tabular-nums'],
-    letterSpacing: -0.2,
   },
-  heroSub: {
-    fontFamily: fonts.medium,
-    fontSize: 12.5,
-    color: p.onSurfaceVariant,
+  ridesCount: {
+    fontFamily: fonts.semibold,
+    fontSize: 12,
+    color: '#64748B',
+    fontVariant: ['tabular-nums'],
   },
-  linkPill: {
-    minHeight: 38,
+  rewardsLink: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
-    paddingHorizontal: 11,
-    borderRadius: radii.full,
-    backgroundColor: semantic.brand.bg,
-    borderWidth: 1,
-    borderColor: semantic.brand.border,
-  },
-  linkText: { fontFamily: fonts.bold, fontSize: 12, color: p.primary },
-  track: {
-    height: 5,
-    borderRadius: radii.full,
-    backgroundColor: p.surfaceContainerHigh,
-    overflow: 'hidden',
-  },
-  fill: { height: '100%', borderRadius: radii.full, backgroundColor: p.primary },
-  fillComplete: { backgroundColor: p.primaryContainer },
-  footRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  meta: {
-    flex: 1,
-    fontFamily: fonts.medium,
-    fontSize: 12,
-    color: p.onSurfaceVariant,
-  },
-  chip: {
-    backgroundColor: semantic.brand.bg,
-    borderWidth: 1,
-    borderColor: semantic.brand.border,
-    borderRadius: radii.full,
     paddingHorizontal: 9,
-    paddingVertical: 3,
+    paddingVertical: 5,
+    borderRadius: radii.full,
+    backgroundColor: '#ECFDF5',
   },
-  chipText: {
+  rewardsLinkText: {
     fontFamily: fonts.bold,
     fontSize: 11.5,
     color: p.primary,
-    fontVariant: ['tabular-nums'],
   },
-  stampWrap: {
-    paddingTop: 6,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: p.outlineVariant,
+  track: {
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: '#E2E8F0',
+    overflow: 'hidden',
   },
-  passRow: {
+  fill: {
+    height: '100%',
+    borderRadius: 3,
+    backgroundColor: '#10B981',
+  },
+  fillComplete: {
+    backgroundColor: p.primary,
+  },
+  metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
-    borderRadius: radii.md,
-    backgroundColor: p.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: p.outlineVariant,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    justifyContent: 'space-between',
+    gap: 8,
   },
-  passRowHighlight: {
-    backgroundColor: p.primary,
-    borderColor: p.primary,
+  metaText: {
+    flex: 1,
+    fontFamily: fonts.medium,
+    fontSize: 11.5,
+    color: '#475569',
   },
-  passIconBox: {
+  metaBadge: {
+    fontFamily: fonts.bold,
+    fontSize: 11,
+    color: '#065F46',
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radii.full,
+    overflow: 'hidden',
+  },
+  stampWrap: { marginTop: 2 },
+  passBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 50,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  passBarLight: { backgroundColor: '#F8FAFC' },
+  passBarDark: { backgroundColor: OBSIDIAN, borderTopColor: OBSIDIAN },
+  passIcon: {
     width: 30,
     height: 30,
     borderRadius: 9,
-    backgroundColor: p.primary,
+    backgroundColor: '#ECFDF5',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  passIconBoxHighlight: { backgroundColor: p.surfaceContainerLowest },
-  passTitle: { fontFamily: fonts.bold, fontSize: 13.5, color: p.onSurface },
-  passTitleHighlight: { color: p.onPrimary },
-  passSub: { fontFamily: fonts.medium, fontSize: 12, color: p.onSurfaceVariant },
-  passSubHighlight: { color: p.onPrimaryContainer },
-  pressed: { opacity: 0.85, transform: [{ scale: 0.985 }] },
+  passIconDark: { backgroundColor: 'rgba(16, 185, 129, 0.16)' },
+  passCopy: { flex: 1, gap: 1 },
+  passTitle: {
+    fontFamily: fonts.bold,
+    fontSize: 13,
+    color: '#0F172A',
+  },
+  passTitleLight: { color: '#FFFFFF' },
+  passSub: {
+    fontFamily: fonts.medium,
+    fontSize: 11,
+    color: '#64748B',
+  },
+  passSubLight: { color: 'rgba(226, 232, 240, 0.8)' },
+  pressed: { opacity: 0.84 },
 });

@@ -22,6 +22,7 @@ export const SUPERADMIN_NAV: NavItem[] = [
   { label: 'FX & Currency Desk', to: '/superadmin/fx', icon: 'finance' },
   { label: 'SaaS Plans & Feature Matrix', to: '/superadmin/plans', icon: 'finance' },
   { label: 'Unified Catalogue', to: '/superadmin/catalogue', icon: 'finance' },
+  { label: 'Ride Zones & Pincodes', to: '/superadmin/rides/zones', icon: 'fleet' },
   { label: 'Cost governance', to: '/superadmin/cost-governance', icon: 'finance' },
   { label: 'Enterprise SLA Contracts', to: '/superadmin/enterprise-contracts', icon: 'booking' },
   { label: 'Support Desk Tickets', to: '/superadmin/support-tickets', icon: 'reports' },

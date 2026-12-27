@@ -45,6 +45,8 @@ export const ALLOWED_EVENT_PREFIXES = [
   'shift.',
   'system.',
   'inbox.',
+  'promo.',
+  'zone.',
 ] as const;
 
 function asRecord(data: unknown): Record<string, unknown> {

@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   Param,
   Patch,
   Post,
@@ -37,26 +38,90 @@ import { RideZonesService, type RideZoneListQuery } from './ride-zones.service';
 export class RideZonesAdminController {
   constructor(private readonly zones: RideZonesService) {}
 
+  private pickCompanyId(queryCompanyId?: string, headerCompanyId?: string): string | undefined {
+    const raw = String(queryCompanyId ?? headerCompanyId ?? '').trim();
+    return raw || undefined;
+  }
+
+  @Get('tenants')
+  listTenants(@CurrentUser() user: AuthUser) {
+    return this.zones.listZoneTenants(user);
+  }
+
+  @Get('demand-requests')
+  listDemandRequests(
+    @CurrentUser() user: AuthUser,
+    @Query('companyId') companyId?: string,
+    @Headers('x-company-id') headerCompanyId?: string,
+  ) {
+    return this.zones.listZoneDemandRequests(user, this.pickCompanyId(companyId, headerCompanyId));
+  }
+
   @Get()
-  listZones(@CurrentUser() user: AuthUser, @Query() query: RideZoneListQuery) {
-    return this.zones.listZones(user, query);
+  listZones(
+    @CurrentUser() user: AuthUser,
+    @Query() query: RideZoneListQuery & { companyId?: string },
+    @Headers('x-company-id') headerCompanyId?: string,
+  ) {
+    return this.zones.listZones(user, query, this.pickCompanyId(query?.companyId, headerCompanyId));
+  }
+
+  @Get('pincodes/lookup')
+  lookupPincodes(@CurrentUser() _user: AuthUser, @Query('q') q?: string) {
+    return this.zones.lookupPincodes(q ?? '');
+  }
+
+  @Get('pincodes/directory')
+  listPincodeDirectory(
+    @CurrentUser() user: AuthUser,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('companyId') companyId?: string,
+    @Headers('x-company-id') headerCompanyId?: string,
+  ) {
+    return this.zones.listPincodeDirectory(
+      user,
+      {
+        q: q ?? '',
+        page: page ? Number(page) : 1,
+        limit: limit ? Number(limit) : 40,
+      },
+      this.pickCompanyId(companyId, headerCompanyId),
+    );
   }
 
   @Post()
   @UseInterceptors(RideIdempotencyInterceptor)
-  createZone(@CurrentUser() user: AuthUser, @Body() dto: RideZoneUpsertDto) {
-    return this.zones.createZone(user, dto);
+  createZone(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: RideZoneUpsertDto,
+    @Query('companyId') companyId?: string,
+    @Headers('x-company-id') headerCompanyId?: string,
+  ) {
+    return this.zones.createZone(user, dto, this.pickCompanyId(companyId, headerCompanyId));
   }
 
   @Get(':id')
-  getZone(@CurrentUser() user: AuthUser, @Param('id') id: string) {
-    return this.zones.getZone(user, id);
+  getZone(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Query('companyId') companyId?: string,
+    @Headers('x-company-id') headerCompanyId?: string,
+  ) {
+    return this.zones.getZone(user, id, this.pickCompanyId(companyId, headerCompanyId));
   }
 
   @Patch(':id')
   @UseInterceptors(RideIdempotencyInterceptor)
-  updateZone(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: RideZoneUpsertDto) {
-    return this.zones.updateZone(user, id, dto);
+  updateZone(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: RideZoneUpsertDto,
+    @Query('companyId') companyId?: string,
+    @Headers('x-company-id') headerCompanyId?: string,
+  ) {
+    return this.zones.updateZone(user, id, dto, this.pickCompanyId(companyId, headerCompanyId));
   }
 
   @Post(':id/pincodes/bulk')
@@ -72,7 +137,14 @@ export class RideZonesAdminController {
       onConflict?: 'skip' | 'block';
       allowEmpty?: boolean;
     },
+    @Query('companyId') companyId?: string,
+    @Headers('x-company-id') headerCompanyId?: string,
   ) {
-    return this.zones.bulkUpdatePincodes(user, id, dto);
+    return this.zones.bulkUpdatePincodes(
+      user,
+      id,
+      dto,
+      this.pickCompanyId(companyId, headerCompanyId),
+    );
   }
 }

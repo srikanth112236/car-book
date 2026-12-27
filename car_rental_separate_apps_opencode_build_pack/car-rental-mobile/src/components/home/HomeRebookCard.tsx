@@ -7,9 +7,11 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatInrPaise } from '../../../../wheelhouse-shared';
 import { fetchLastRoute } from '../../lib/engagement';
 import { buildRebookSummary } from '../../lib/engagement-view';
-import { colors, fonts, radii, semantic, spacing } from '../../theme/tokens';
+import { colors, fonts, radii } from '../../theme/tokens';
+import { CardSkeleton } from '../Skeleton';
 
 const p = colors.light;
+const OBSIDIAN = '#062318';
 
 export const HomeRebookCard = memo(function HomeRebookCard() {
   const lastRouteQuery = useQuery({
@@ -24,43 +26,44 @@ export const HomeRebookCard = memo(function HomeRebookCard() {
     [lastRouteQuery.data],
   );
 
+  if (lastRouteQuery.isLoading && !lastRouteQuery.data) {
+    return <CardSkeleton lines={2} />;
+  }
+
   if (!rebookSummary) return null;
 
   const handleRebook = () => {
-    void Haptics.selectionAsync();
+    void Haptics.selectionAsync().catch(() => undefined);
     router.push({ pathname: '/book', params: { repeat: 'last' } });
   };
 
   const handleReturn = () => {
-    void Haptics.selectionAsync();
+    void Haptics.selectionAsync().catch(() => undefined);
     router.push({ pathname: '/book', params: { repeat: 'reverse' } });
   };
 
   return (
     <View style={styles.card} testID="home-rebook-card">
       <View style={styles.topRow}>
-        <View style={styles.iconBox}>
-          <RotateCcw color={p.primary} size={17} strokeWidth={2.3} />
-        </View>
-        <View style={styles.body}>
-          <Text style={styles.title}>Repeat last ride</Text>
+        <View style={styles.routeWrap}>
+          <Text style={styles.eyebrow}>REPEAT LAST RIDE</Text>
           <View style={styles.routeLine}>
-            <View style={styles.routeDotStart} />
+            <View style={styles.dotStart} />
             <Text style={styles.routeText} numberOfLines={1}>
               {rebookSummary.pickupLabel}
             </Text>
-            <View style={styles.routeConnector} />
-            <View style={styles.routeDotEnd} />
+            <View style={styles.dash} />
+            <View style={styles.dotEnd} />
             <Text style={styles.routeText} numberOfLines={1}>
               {rebookSummary.dropLabel}
             </Text>
           </View>
         </View>
-        <View style={styles.meta}>
-          <Text style={styles.vehicle}>{rebookSummary.vehicleLabel}</Text>
+        <View style={styles.fareWrap}>
           {typeof rebookSummary.estimatedFarePaise === 'number' ? (
             <Text style={styles.fare}>{formatInrPaise(rebookSummary.estimatedFarePaise)}</Text>
           ) : null}
+          <Text style={styles.vehicle}>{rebookSummary.vehicleLabel}</Text>
         </View>
       </View>
 
@@ -71,16 +74,17 @@ export const HomeRebookCard = memo(function HomeRebookCard() {
           onPress={handleRebook}
           style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
         >
+          <RotateCcw color="#FFFFFF" size={14} strokeWidth={2.5} />
           <Text style={styles.primaryText}>Rebook</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Book return trip"
           onPress={handleReturn}
-          style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.returnBtn, pressed && styles.pressed]}
         >
-          <ArrowLeftRight color={p.primary} size={15} strokeWidth={2.3} />
-          <Text style={styles.secondaryText}>Return</Text>
+          <ArrowLeftRight color={OBSIDIAN} size={14} strokeWidth={2.4} />
+          <Text style={styles.returnText}>Return</Text>
         </Pressable>
       </View>
     </View>
@@ -89,101 +93,106 @@ export const HomeRebookCard = memo(function HomeRebookCard() {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: p.surfaceContainerLowest,
-    borderRadius: radii.lg,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: p.outlineVariant,
-    padding: 10,
-    gap: 8,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 10,
   },
-  topRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  iconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
-    backgroundColor: semantic.brand.bg,
+  topRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
   },
-  body: { flex: 1, gap: 2 },
-  title: {
-    fontFamily: fonts.bold,
-    fontSize: 13.5,
-    color: p.onSurface,
+  routeWrap: { flex: 1, gap: 4 },
+  eyebrow: {
+    fontFamily: fonts.extrabold,
+    fontSize: 10,
+    letterSpacing: 1.2,
+    color: p.primary,
   },
   routeLine: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
   },
-  routeDotStart: {
+  dotStart: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: p.primary,
+    backgroundColor: '#10B981',
   },
-  routeConnector: {
-    width: 12,
+  dash: {
+    width: 14,
     height: 1.5,
+    backgroundColor: '#CBD5E1',
     borderRadius: 1,
-    backgroundColor: p.outlineVariant,
   },
-  routeDotEnd: {
+  dotEnd: {
     width: 6,
     height: 6,
     borderRadius: 1.5,
-    backgroundColor: p.onBackground,
+    backgroundColor: OBSIDIAN,
   },
   routeText: {
     flexShrink: 1,
-    fontFamily: fonts.medium,
-    fontSize: 11.5,
-    color: p.onSurfaceVariant,
-  },
-  meta: { alignItems: 'flex-end', gap: 1 },
-  vehicle: {
     fontFamily: fonts.bold,
-    fontSize: 10,
-    color: p.onSurfaceVariant,
-    textTransform: 'uppercase',
+    fontSize: 13,
+    color: '#0F172A',
   },
+  fareWrap: { alignItems: 'flex-end', gap: 1 },
   fare: {
     fontFamily: fonts.extrabold,
-    fontSize: 13,
-    color: p.primary,
+    fontSize: 16,
+    letterSpacing: -0.3,
+    color: OBSIDIAN,
     fontVariant: ['tabular-nums'],
   },
-  actions: { flexDirection: 'row', gap: spacing.sm },
+  vehicle: {
+    fontFamily: fonts.bold,
+    fontSize: 9.5,
+    letterSpacing: 0.6,
+    color: '#64748B',
+    textTransform: 'uppercase',
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
   primaryBtn: {
-    flex: 1,
-    minHeight: 38,
+    flex: 1.4,
+    minHeight: 40,
     borderRadius: radii.full,
-    backgroundColor: p.primary,
+    backgroundColor: OBSIDIAN,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
   },
   primaryText: {
     fontFamily: fonts.bold,
-    color: p.onPrimary,
-    fontSize: 12.5,
+    fontSize: 13,
+    color: '#FFFFFF',
   },
-  secondaryBtn: {
-    minWidth: 96,
-    minHeight: 38,
-    paddingHorizontal: 14,
+  returnBtn: {
+    flex: 1,
+    minHeight: 40,
     borderRadius: radii.full,
-    backgroundColor: semantic.brand.bg,
+    backgroundColor: '#F1F5F9',
     borderWidth: 1,
-    borderColor: semantic.brand.border,
+    borderColor: '#E2E8F0',
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    flexDirection: 'row',
     gap: 5,
   },
-  secondaryText: {
+  returnText: {
     fontFamily: fonts.bold,
-    color: p.primary,
-    fontSize: 12.5,
+    fontSize: 13,
+    color: OBSIDIAN,
   },
-  pressed: { opacity: 0.84, transform: [{ scale: 0.98 }] },
+  pressed: { opacity: 0.84, transform: [{ scale: 0.985 }] },
 });

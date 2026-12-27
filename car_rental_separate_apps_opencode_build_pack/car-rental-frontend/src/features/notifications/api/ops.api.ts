@@ -141,3 +141,129 @@ export const notificationOpsApi = {
       ),
   },
 };
+
+export interface RetentionConfig {
+  enabled: boolean;
+  dryRun: boolean;
+  rolloutPct: number;
+  weeklyBudgetCapRs: number;
+  weeklyPromoSpentRs: number;
+  quietStart: string;
+  quietEnd: string;
+  cronIntervalMinutes: number;
+  lastRunAt?: string | null;
+  lastSummary?: Record<string, any> | null;
+}
+
+export interface RetentionFunnel {
+  eligible: number;
+  sent: number;
+  delivered: number;
+  opened: number;
+  booked: number;
+  revenueRs: number;
+  promoCostRs: number;
+  deliveryRate: number;
+  openRate: number;
+  bookingRate: number;
+  netRoiRs: number;
+  roiPct: number;
+}
+
+export interface RetentionLogRow {
+  _id: string;
+  companyId: string;
+  userId: string;
+  audience: 'customer' | 'captain';
+  segment: string;
+  rfmScore: number;
+  churnRisk: string;
+  bestHour: number;
+  armId: string;
+  trigger: string;
+  channel: string;
+  action: string;
+  incentiveRs: number;
+  fatigueScore: number;
+  title: string;
+  body: string;
+  dryRun: boolean;
+  dispatched: boolean;
+  outcome: string;
+  createdAt?: string;
+}
+
+export interface RetentionOverview {
+  success: boolean;
+  config: RetentionConfig;
+  funnel: RetentionFunnel;
+  segments: Record<string, number>;
+  recentLogs: RetentionLogRow[];
+}
+
+export interface RetentionSimulateInput {
+  audience: 'customer' | 'captain';
+  accountAgeDays: number;
+  daysSinceLastActivity: number;
+  tripsLast30Days: number;
+  valueLast30Days: number;
+  online?: boolean;
+  inActiveRide?: boolean;
+  idleMinutes?: number;
+  dailyTargetRs?: number;
+  earnedTodayRs?: number;
+  zeroCancelStreakDays?: number;
+  priceSensitive?: boolean;
+  ignoredLast7Days?: number;
+  dismissedLast7Days?: number;
+  appNotificationsMuted?: boolean;
+  promoChannelMuted?: boolean;
+  requestedIncentiveRs?: number;
+  weeklyPromoSpentRs?: number;
+  weeklyBudgetCapRs?: number;
+  appForeground?: boolean;
+  socketConnected?: boolean;
+  whatsappOptedIn?: boolean;
+  localHour?: number;
+}
+
+export interface RetentionSimulateResult {
+  success: boolean;
+  phases: {
+    r1Lifecycle: { segment: string; rfmScore: number; churnRisk: string; policy: Record<string, any> };
+    r2SendTime: { bestHour: number; confidence: string; totalSamples: number; inStoWindow: boolean };
+    r3Bandit: { armId: string; copyId: string; style: string; sound: string; incentiveRs: number } | null;
+    r4Waterfall: { channel: string; reason: string; escalated: boolean };
+    r5PilotLoops: Array<{ loop: string; title: string; body: string; priority: string }>;
+    r6MicroTriggers: Array<{ trigger: string; title: string; body: string; incentiveRs: number }>;
+    r7Guard: { action: string; allowedIncentiveRs: number; fatigueScore: number; reason: string };
+  };
+  summary: {
+    trigger: string;
+    title: string;
+    body: string;
+    action: string;
+    channel: string;
+    allowedIncentiveRs: number;
+    fatigueScore: number;
+  };
+}
+
+export const retentionEngineApi = {
+  overview: () => api<RetentionOverview>('/superadmin/notifications/retention/overview'),
+  updateConfig: (patch: Partial<RetentionConfig>) =>
+    api<{ success: boolean; config: RetentionConfig }>('/superadmin/notifications/retention/config', {
+      method: 'POST',
+      body: patch,
+    }),
+  runNow: (opts: { dryRun?: boolean; limit?: number } = {}) =>
+    api<{ success: boolean; summary?: Record<string, any>; message?: string }>(
+      '/superadmin/notifications/retention/run',
+      { method: 'POST', body: opts },
+    ),
+  simulate: (payload: RetentionSimulateInput) =>
+    api<RetentionSimulateResult>('/superadmin/notifications/retention/simulate', {
+      method: 'POST',
+      body: payload,
+    }),
+};

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { DeliveryAddressModule } from '../../delivery/address/delivery-address.module';
+import { PushModule } from '../../push/push.module';
 import { RideIdempotencyModule } from '../idempotency/ride-idempotency.module';
 import { RideZone, RideZoneSchema } from './schemas/ride-zone.schema';
 import { RideZonesService } from './ride-zones.service';
@@ -13,6 +14,7 @@ import { RidePlacesController } from './ride-places.controller';
   imports: [
     RideIdempotencyModule,
     DeliveryAddressModule,
+    PushModule,
     MongooseModule.forFeature([{ name: RideZone.name, schema: RideZoneSchema }]),
   ],
   controllers: [RideZonesAdminController, RideServiceabilityController, RidePlacesController],

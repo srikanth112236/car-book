@@ -101,6 +101,12 @@ export class RideZoneUpsertDto {
   @ApiPropertyOptional() @IsOptional() @IsString() commissionRuleRef?: string;
   @ApiPropertyOptional() @IsOptional() @IsObject() minimumSupply?: Record<string, any>;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() active?: boolean;
+  @ApiPropertyOptional({ description: 'Notify waiting customers & active pilots when activating (default true)' })
+  @IsOptional() @IsBoolean() notifyUsers?: boolean;
+  @ApiPropertyOptional({ description: 'Bypass 30-minute anti-spam cooldown when notifying on activation' })
+  @IsOptional() @IsBoolean() forceNotify?: boolean;
+  @ApiPropertyOptional({ description: 'Notify waiting customers & pilots when pausing/deactivating (default false)' })
+  @IsOptional() @IsBoolean() notifyPause?: boolean;
 }
 
 // ---------------------------------------------------------------------------

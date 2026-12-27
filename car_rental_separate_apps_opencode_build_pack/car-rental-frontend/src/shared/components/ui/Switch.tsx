@@ -32,7 +32,7 @@ export const Switch = forwardRef<HTMLButtonElement, SwitchProps>(function Switch
         <span
           aria-hidden="true"
           className={cn(
-            'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-xs transition-transform duration-200 ease-in-out',
+            'pointer-events-none absolute left-0 top-0.5 h-5 w-5 rounded-full bg-white shadow-xs transition-transform duration-200 ease-in-out',
             checked ? 'translate-x-5' : 'translate-x-0.5',
           )}
         />

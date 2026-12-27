@@ -698,6 +698,7 @@ export const router = createBrowserRouter(
       { path: 'support-tickets', element: <SuperadminSupportTicketsPage />, handle: { crumb: 'Support Desk Tickets' } },
       { path: 'knowledge-base', element: <SuperadminKnowledgeBasePage />, handle: { crumb: 'Support Knowledge Base' } },
       { path: 'catalogue', element: <CataloguePage />, handle: { crumb: 'Unified Catalogue' } },
+      { path: 'rides/zones', element: <RidesZonesPage />, handle: { crumb: 'Ride Zones & Pincodes' } },
       { path: 'governance', element: <SuperadminGovernancePage />, handle: { crumb: 'Governance Console' } },
       { path: 'billing-operations', element: <BillingOperationsPage />, handle: { crumb: 'Billing Operations' } },
       { path: 'tenants/:id/360', element: <SuperadminTenant360Page />, handle: { crumb: 'Tenant 360' } },

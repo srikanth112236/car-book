@@ -20,8 +20,15 @@ export interface RideZoneView {
   commissionRuleRef?: string;
   minimumSupply?: Record<string, any>;
   active: boolean;
+  rateCardCount?: number;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface RideZoneTenantSummary {
+  companyId: string;
+  zoneCount: number;
+  activeCount: number;
 }
 
 export interface RideZoneUpsertPayload {
@@ -42,6 +49,31 @@ export interface RideZoneUpsertPayload {
   commissionRuleRef?: string;
   minimumSupply?: Record<string, any>;
   active?: boolean;
+}
+
+export interface RideZoneBulkPincodesPayload {
+  pincodes: string[];
+  mode?: 'add' | 'remove';
+  dryRun?: boolean;
+  onConflict?: 'skip' | 'block';
+  allowEmpty?: boolean;
+}
+
+export interface RideZoneBulkPincodesResult {
+  zoneId: string;
+  zoneName: string;
+  mode: 'add' | 'remove';
+  dryRun: boolean;
+  onConflict: 'skip' | 'block';
+  added: string[];
+  removed: string[];
+  alreadyPresent: string[];
+  notPresent: string[];
+  invalid: string[];
+  conflicts: Array<{ pincode: string; zoneId: string; zoneName: string }>;
+  missingCentroid: string[];
+  warning: string | null;
+  totalPincodes: number;
 }
 
 export interface RideRateCardView {
@@ -147,32 +179,121 @@ export function validateRideZoneCreatePayload(
   return { ok: true };
 }
 
+function tenantHeaders(companyId?: string): Record<string, string> {
+  return companyId ? { 'x-company-id': companyId } : {};
+}
+
 export const ridesConfigApi = {
-  listZones: (query: { active?: string; tier?: string; city?: string; pincode?: string } = {}) =>
+  listZoneTenants: () =>
+    api<{ tenants: RideZoneTenantSummary[] }>('/admin/rides/zones/tenants'),
+
+  listZones: (
+    query: { active?: string; tier?: string; city?: string; pincode?: string; companyId?: string } = {},
+  ) =>
     api<RideZoneView[]>(
       withQuery('/admin/rides/zones', {
         active: query.active,
         tier: query.tier,
         city: query.city,
         pincode: query.pincode,
+        companyId: query.companyId,
       }),
+      { headers: tenantHeaders(query.companyId) },
     ),
 
-  getZone: (zoneId: string) =>
-    api<RideZoneView>(`/admin/rides/zones/${encodeURIComponent(zoneId)}`),
+  getZone: (zoneId: string, companyId?: string) =>
+    api<RideZoneView>(
+      withQuery(`/admin/rides/zones/${encodeURIComponent(zoneId)}`, { companyId }),
+      { headers: tenantHeaders(companyId) },
+    ),
 
-  createZone: (payload: RideZoneUpsertPayload, idempotencyKey: string) =>
-    api<RideZoneView>('/admin/rides/zones', {
+  createZone: (payload: RideZoneUpsertPayload, idempotencyKey: string, companyId?: string) =>
+    api<RideZoneView>(withQuery('/admin/rides/zones', { companyId }), {
       method: 'POST',
-      headers: { 'Idempotency-Key': idempotencyKey },
+      headers: { 'Idempotency-Key': idempotencyKey, ...tenantHeaders(companyId) },
       body: payload,
     }),
 
-  updateZone: (zoneId: string, payload: RideZoneUpsertPayload, idempotencyKey: string) =>
-    api<RideZoneView>(`/admin/rides/zones/${encodeURIComponent(zoneId)}`, {
-      method: 'PATCH',
-      headers: { 'Idempotency-Key': idempotencyKey },
-      body: payload,
+  updateZone: (
+    zoneId: string,
+    payload: RideZoneUpsertPayload,
+    idempotencyKey: string,
+    companyId?: string,
+  ) =>
+    api<RideZoneView>(
+      withQuery(`/admin/rides/zones/${encodeURIComponent(zoneId)}`, { companyId }),
+      {
+        method: 'PATCH',
+        headers: { 'Idempotency-Key': idempotencyKey, ...tenantHeaders(companyId) },
+        body: payload,
+      },
+    ),
+
+  bulkUpdateZonePincodes: (
+    zoneId: string,
+    payload: RideZoneBulkPincodesPayload,
+    idempotencyKey: string,
+    companyId?: string,
+  ) =>
+    api<RideZoneBulkPincodesResult>(
+      withQuery(`/admin/rides/zones/${encodeURIComponent(zoneId)}/pincodes/bulk`, { companyId }),
+      {
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey, ...tenantHeaders(companyId) },
+        body: payload,
+      },
+    ),
+
+  lookupPincodes: (q: string) =>
+    api<{
+      query: string;
+      total: number;
+      source: 'mongodb' | 'postalpincode' | 'none';
+      pincodes: Array<{ pincode: string; city?: string; district?: string; state?: string }>;
+    }>(withQuery('/admin/rides/zones/pincodes/lookup', { q })),
+
+  listPincodeDirectory: (query: { q?: string; page?: number; limit?: number; companyId?: string } = {}) =>
+    api<{
+      page: number;
+      limit: number;
+      total: number;
+      totalPages: number;
+      query: string;
+      suggestions: string[];
+      items: Array<{
+        pincode: string;
+        city: string;
+        district: string;
+        state: string;
+        lat: number;
+        lng: number;
+        precision: string;
+        zones: Array<{ zoneId: string; name: string; active: boolean }>;
+      }>;
+    }>(
+      withQuery('/admin/rides/zones/pincodes/directory', {
+        q: query.q || undefined,
+        page: String(query.page ?? 1),
+        limit: String(query.limit ?? 40),
+        companyId: query.companyId,
+      }),
+      { headers: tenantHeaders(query.companyId) },
+    ),
+
+  listZoneDemandRequests: (companyId?: string) =>
+    api<{
+      companyId: string;
+      total: number;
+      items: Array<{
+        pincode: string;
+        city?: string;
+        requestCount: number;
+        lastRequestedAt?: string;
+        lat?: number;
+        lng?: number;
+      }>;
+    }>(withQuery('/admin/rides/zones/demand-requests', { companyId }), {
+      headers: tenantHeaders(companyId),
     }),
 
   listRateCards: (

@@ -1,6 +1,6 @@
 import { resolveHeartbeatMaxAgeSeconds } from './rider-eligibility';
 
-export const DELIVERY_LOCATION_DEFAULT_MAX_ACCURACY_M = 50;
+export const DELIVERY_LOCATION_DEFAULT_MAX_ACCURACY_M = 150;
 export const DELIVERY_LOCATION_MIN_MAX_ACCURACY_M = 5;
 export const DELIVERY_LOCATION_MAX_MAX_ACCURACY_M = 500;
 

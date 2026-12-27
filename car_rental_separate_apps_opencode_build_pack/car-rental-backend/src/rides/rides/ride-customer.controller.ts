@@ -6,13 +6,14 @@ import {
   Get,
   Header,
   HttpCode,
+  Optional,
   Param,
   Post,
   Query,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { IsIn, IsOptional, IsString } from 'class-validator';
+import { IsIn, IsNumber, IsOptional, IsString } from 'class-validator';
 import { createHmac, randomBytes } from 'node:crypto';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -43,6 +44,7 @@ import { RideTrackingService } from '../trip/ride-tracking.service';
 import { RidePaymentService } from '../finance/ride-payment.service';
 import { RideTripService } from '../trip/ride-trip.service';
 import { RideDisputeService } from '../disputes/ride-dispute.service';
+import { RideZonesService } from '../zones/ride-zones.service';
 
 export class RidePoolConsentDto {
   @IsOptional()
@@ -64,6 +66,24 @@ class RideTestUpiDto {
   @IsOptional()
   @IsString()
   upiId?: string;
+}
+
+export class ZoneDemandRequestDto {
+  @IsOptional()
+  @IsString()
+  pincode?: string;
+
+  @IsOptional()
+  @IsString()
+  city?: string;
+
+  @IsOptional()
+  @IsNumber()
+  lat?: number;
+
+  @IsOptional()
+  @IsNumber()
+  lng?: number;
 }
 
 /**
@@ -90,7 +110,20 @@ export class RideCustomerController {
     private readonly paymentService: RidePaymentService,
     private readonly disputeService: RideDisputeService,
     private readonly tripService: RideTripService,
+    @Optional() private readonly zonesService?: RideZonesService,
   ) {}
+
+  @Post('zone-requests')
+  @HttpCode(200)
+  requestZoneDemand(
+    @CurrentRideCustomer() customer: RideCustomerPrincipal,
+    @Body() dto: ZoneDemandRequestDto,
+  ) {
+    if (!this.zonesService) {
+      throw new BadRequestException('Zone demand service unavailable');
+    }
+    return this.zonesService.recordZoneDemandRequest(customer, dto);
+  }
 
   @Post()
   @HttpCode(201)

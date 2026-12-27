@@ -1233,6 +1233,57 @@ export default function RideConfirmScreen() {
           )}
 
           {!showSkeleton && firstError && quoteByClass.size === 0 ? (
+            /out.?of.?zone|not serviceable|serviceable|maxroadkm|outside.{0,12}zone|maximum distance/i.test(
+              firstError.message,
+            ) ? (
+              <View style={styles.errorPrompt} accessibilityRole="summary">
+                <Text style={{ fontFamily: fonts.extrabold, fontSize: 14, color: p.onSurface, marginBottom: 4 }}>
+                  Outside our live city zone
+                </Text>
+                <Text style={{ fontFamily: fonts.regular, fontSize: 12.5, color: p.onSurfaceVariant, marginBottom: 10 }}>
+                  Instant rides are not available for this route yet. You can book a rental or schedule your trip instead.
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Try Rental or Outstation"
+                    onPress={() => router.push('/ride/rental-request' as never)}
+                    style={{
+                      flex: 1,
+                      minHeight: 48,
+                      borderRadius: radii.full,
+                      backgroundColor: p.primary,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      paddingHorizontal: 12,
+                    }}
+                  >
+                    <Text style={{ fontFamily: fonts.bold, fontSize: 13, color: p.onPrimary }}>
+                      Try Rental / Outstation
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Schedule Ride"
+                    onPress={() => router.push('/ride/scheduled' as never)}
+                    style={{
+                      minHeight: 48,
+                      borderRadius: radii.full,
+                      borderWidth: 1,
+                      borderColor: p.outlineVariant,
+                      backgroundColor: p.surfaceContainerLowest,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      paddingHorizontal: 14,
+                    }}
+                  >
+                    <Text style={{ fontFamily: fonts.bold, fontSize: 13, color: p.onSurface }}>
+                      Schedule Ride
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
             <Pressable
               accessibilityRole="button"
               onPress={() => setNotice(friendlyBookingError(firstError.message))}
@@ -1242,6 +1293,7 @@ export default function RideConfirmScreen() {
                 Fares unavailable for this route — tap for details
               </Text>
             </Pressable>
+            )
           ) : null}
         </ScrollView>
 

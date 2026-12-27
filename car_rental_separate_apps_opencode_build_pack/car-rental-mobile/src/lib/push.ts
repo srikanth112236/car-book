@@ -457,6 +457,13 @@ export function setupNotificationObservers(
         showForegroundPushBanner({ title, body, data });
       } else if (data.pushEngine === 'notifee_v2' || typeof data.richPayload === 'string') {
         void renderRichNotification(data).catch(() => undefined);
+      } else {
+        void ensureCustomerAlertChannel().then(() =>
+          Notifications.scheduleNotificationAsync({
+            content: buildCustomerNotifContent(title, body, data),
+            trigger: null,
+          }),
+        ).catch(() => undefined);
       }
     });
     cleanups.push(() => messageUnsub());

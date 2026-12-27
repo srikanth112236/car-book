@@ -14,6 +14,8 @@ interface ModalProps {
 export function Modal({ open, onClose, title, children, wide }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
@@ -21,7 +23,7 @@ export function Modal({ open, onClose, title, children, wide }: ModalProps) {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
       if (e.key === 'Tab' && panelRef.current) {
         const focusables = panelRef.current.querySelectorAll<HTMLElement>(
           'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
@@ -39,13 +41,17 @@ export function Modal({ open, onClose, title, children, wide }: ModalProps) {
       }
     };
     window.addEventListener('keydown', onKey);
-    panelRef.current?.querySelector<HTMLElement>('button, input, select, textarea')?.focus();
+    const preferredFocus =
+      panelRef.current?.querySelector<HTMLElement>('input, textarea, select') ??
+      panelRef.current?.querySelector<HTMLElement>('button:not([aria-label="Close dialog"])') ??
+      panelRef.current?.querySelector<HTMLElement>('button');
+    preferredFocus?.focus();
     return () => {
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = previousOverflow;
       previousFocusRef.current?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   return (
     <AnimatePresence>

@@ -13,6 +13,10 @@ import { formatInrPaise } from '../../../../wheelhouse-shared';
 import { api, newIdempotencyKey } from '../../api/client';
 import { getRentalPreference, setRentalPreference } from '../../api/rental';
 import { CaptainMapHeader, type LatLng } from '../../components/home/CaptainMapHeader';
+import {
+  DriveToDemandCard,
+  type NearbyDemandZone,
+} from '../../components/home/DriveToDemandCard';
 import { EarningsCommissionCard } from '../../components/home/EarningsCommissionCard';
 import { PilotFirstTimeGuide } from '../../components/onboarding/PilotFirstTimeGuide';
 import { CAPTAIN_KYC_STATUS_QUERY_KEY } from '../../hooks/useCaptainKycStatus';
@@ -27,6 +31,7 @@ import { PrimaryButton, StatusPill } from '../../components/ui/Primitives';
 import { ASSETS_3D } from '../../constants/assets3d';
 import { useRewardsSnapshotQuery } from '../../hooks/useRewardsSnapshotQuery';
 import { useRewardsSync } from '../../hooks/useRewardsSync';
+import { playAlert } from '../../lib/alertEngine';
 import { fetchInbox } from '../../lib/engagement';
 import {
   startCaptainBackgroundLocation,
@@ -82,6 +87,8 @@ export default function CaptainHomeScreen() {
   const [coords, setCoords] = useState<LatLng>(DEFAULT_COORDS);
   const [activeRideBanner, setActiveRideBanner] = useState<{ rideId: string; status: string } | null>(null);
   const hasRealGpsRef = useRef(false);
+  const enteredZoneRef = useRef<string | null>(null);
+  const wasOutsideZoneRef = useRef<boolean>(false);
 
   const { data: me } = useQuery({
     queryKey: ['captain-me'],
@@ -150,6 +157,45 @@ export default function CaptainHomeScreen() {
     },
   });
   const acceptsHourlyRentals = rentalPrefQuery.data?.acceptsHourlyRentals === true;
+
+  const nearbyDemandQuery = useQuery({
+    queryKey: [
+      'captain-nearby-demand',
+      Math.round(coords.latitude * 100) / 100,
+      Math.round(coords.longitude * 100) / 100,
+    ],
+    queryFn: () =>
+      api<{ zones: NearbyDemandZone[] }>(
+        `/rider/rides/nearby-demand?lat=${encodeURIComponent(coords.latitude)}&lng=${encodeURIComponent(coords.longitude)}`,
+      ).catch(() => ({ zones: [] as NearbyDemandZone[] })),
+    staleTime: 30_000,
+    refetchInterval: 45_000,
+  });
+  const nearbyZones = useMemo(
+    () => nearbyDemandQuery.data?.zones ?? [],
+    [nearbyDemandQuery.data?.zones],
+  );
+  const nearestZone = nearbyZones[0] ?? null;
+  const outsideActiveZone =
+    nearbyZones.length > 0 &&
+    nearbyZones.every((z) => typeof z.distanceKm === 'number' && z.distanceKm > 12);
+  const insideQuietZone =
+    !outsideActiveZone &&
+    nearbyZones.length > 0 &&
+    nearbyZones.every((z) => z.searchingRidesCount === 0);
+
+  useEffect(() => {
+    if (nearbyZones.length === 0) return;
+    if (outsideActiveZone) {
+      wasOutsideZoneRef.current = true;
+      return;
+    }
+    if (wasOutsideZoneRef.current && nearestZone && enteredZoneRef.current !== nearestZone.zoneId) {
+      enteredZoneRef.current = nearestZone.zoneId;
+      wasOutsideZoneRef.current = false;
+      void playAlert('peak_zone', { area: nearestZone.name });
+    }
+  }, [nearbyZones.length, outsideActiveZone, nearestZone]);
 
   const normalizedStatus = String(me?.availabilityStatus ?? 'OFFLINE').toUpperCase();
   const isOnline =
@@ -604,6 +650,14 @@ export default function CaptainHomeScreen() {
             onPrimaryShiftAction={handleToggleStatus}
             onGoOffline={handleGoOffline}
           />
+
+          {/* Out-of-zone / quiet-zone real-time demand guidance */}
+          {outsideActiveZone || (insideQuietZone && isOnline) ? (
+            <DriveToDemandCard
+              zones={nearbyZones}
+              outsideActiveZone={outsideActiveZone}
+            />
+          ) : null}
 
           {/* Active Trip Resume Banner (when backing out of /active-ride) */}
           {activeRideBanner ? (

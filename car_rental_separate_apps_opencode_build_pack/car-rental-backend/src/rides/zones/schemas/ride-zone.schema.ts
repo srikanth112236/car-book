@@ -39,6 +39,9 @@ export class RideZone {
   @Prop({ default: 'marginal_15_12_10_v1' }) commissionRuleRef: string;
   @Prop({ type: Object, default: {} }) minimumSupply: Record<string, any>;
   @Prop({ default: true }) active: boolean;
+  /** Incremented on every inactive -> active transition for versioned launch/reactivation alerts. */
+  @Prop({ default: 0 }) activationVersion?: number;
+  @Prop() lastDeactivatedAt?: Date;
   @Prop() createdBy?: string;
   @Prop() updatedBy?: string;
   createdAt?: Date;

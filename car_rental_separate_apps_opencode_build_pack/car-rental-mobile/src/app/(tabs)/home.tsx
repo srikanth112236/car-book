@@ -6,7 +6,7 @@ import * as Location from 'expo-location';
 import { router, useFocusEffect, useLocalSearchParams, usePathname } from 'expo-router';
 import { ArrowRight, Bookmark, Clock, Crosshair, LocateOff, MapPin, Search } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import type MapView from 'react-native-maps';
 import Animated, {
@@ -18,18 +18,21 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { resolveTimePhase } from '../../../../wheelhouse-shared';
-import { api } from '../../api/client';
+import { api, DEFAULT_COMPANY_ID } from '../../api/client';
+import { OutOfZoneCard, type NearbyLiveZone } from '../../components/ride/OutOfZoneCard';
 import { useSession } from '../../auth/SessionContext';
 import { ShimmerProvider } from '../../components/Skeleton';
 import { HomeBonusFooter } from '../../components/home/HomeBonusFooter';
 import { HomeExploreCarousel } from '../../components/home/HomeExploreCarousel';
 import { HomeLoyaltyCard } from '../../components/home/HomeLoyaltyCard';
 import { DEFAULT_HOME_REGION, HomeMapCanvas } from '../../components/home/HomeMapCanvas';
+import { HomePromoBanners } from '../../components/home/HomePromoBanners';
 import { HomeRebookCard } from '../../components/home/HomeRebookCard';
 import { type ActiveHomeRide, HomeTopOverlay } from '../../components/home/HomeTopOverlay';
 import { CUSTOMER_TAB_BAR_CLEARANCE } from '../../components/navigation/FloatingCustomerTabBar';
 import { SERVICE_3D_ASSETS, VEHICLE_3D_ASSETS } from '../../constants/assets3d';
 import { fetchLastRoute } from '../../lib/engagement';
+import { isSectionEnabled, useHomeDisplayPrefs } from '../../lib/homeDisplayPrefs';
 import { useI18n } from '../../lib/i18n';
 import {
   loadRecentPlaces,
@@ -65,6 +68,7 @@ export default function CustomerHomeScreen() {
   const { height: windowHeight } = useWindowDimensions();
   const { user } = useSession();
   const { t, lang } = useI18n();
+  const homePrefs = useHomeDisplayPrefs();
   const mapRef = useRef<MapView | null>(null);
   const sheetRef = useRef<BottomSheet>(null);
   const autoRedirectedRideRef = useRef<string | null>(null);
@@ -252,6 +256,29 @@ export default function CustomerHomeScreen() {
     [savedPlaces],
   );
 
+  const pickupPinMatch = /\b([1-9]\d{5})\b/.exec(pickup.subtitle ?? '');
+  const pickupPin = pickupPinMatch?.[1] ?? '';
+
+  const serviceabilityQuery = useQuery({
+    queryKey: ['ride-serviceability', DEFAULT_COMPANY_ID, pickupPin, pickup.lat.toFixed(3), pickup.lng.toFixed(3)],
+    enabled: Number.isFinite(pickup.lat) && Number.isFinite(pickup.lng),
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnReconnect: true,
+    refetchInterval: 15_000,
+    retry: 1,
+    queryFn: () =>
+      api<{
+        serviceable: boolean;
+        demandVoteCount?: number;
+        resolvedPincode?: string;
+        resolvedCity?: string;
+        nearestZones?: NearbyLiveZone[];
+      }>(
+        `/public/rides/serviceability?companyId=${encodeURIComponent(DEFAULT_COMPANY_ID)}&lat=${encodeURIComponent(String(pickup.lat))}&lng=${encodeURIComponent(String(pickup.lng))}${pickupPin ? `&pincode=${encodeURIComponent(pickupPin)}` : ''}`,
+      ).catch(() => null),
+  });
+
   // Batch A #3: Highest-probability 1-tap destination surfaced directly under Search.
   const topDestination = useMemo(() => {
     if (usableSavedPlaces.length > 0) {
@@ -372,6 +399,43 @@ export default function CustomerHomeScreen() {
     () => ({ paddingBottom: insets.bottom + CUSTOMER_TAB_BAR_CLEARANCE }),
     [insets.bottom],
   );
+
+  // Re-check zone serviceability every time Home gains focus so activating a
+  // zone unlocks Home immediately, and inactive zones always show Coming Soon first.
+  useFocusEffect(
+    useCallback(() => {
+      if (Number.isFinite(pickup.lat) && Number.isFinite(pickup.lng)) {
+        void serviceabilityQuery.refetch();
+      }
+    }, [pickup.lat, pickup.lng, serviceabilityQuery.refetch]),
+  );
+
+  // Block flashing the main Home screen while the initial serviceability check runs.
+  if (serviceabilityQuery.isLoading && !serviceabilityQuery.data) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: '#062318',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 12,
+        }}
+      >
+        <ActivityIndicator size="large" color="#34D399" />
+        <Text
+          style={{
+            fontFamily: fonts.medium,
+            fontSize: 13,
+            color: '#A7F3D0',
+            letterSpacing: 0.2,
+          }}
+        >
+          Checking Kwiqdo availability…
+        </Text>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -579,18 +643,32 @@ export default function CustomerHomeScreen() {
             </Pressable>
           ) : null}
 
-          <HomeRebookCard />
-
           <ShimmerProvider>
-            <HomeLoyaltyCard />
+            {homePrefs.order.map((sectionKey) => {
+              if (!isSectionEnabled(homePrefs, sectionKey)) return null;
+              if (sectionKey === 'promo_banners') {
+                return <HomePromoBanners key={sectionKey} />;
+              }
+              if (sectionKey === 'rebook') {
+                return <HomeRebookCard key={sectionKey} />;
+              }
+              if (sectionKey === 'savings') {
+                return <HomeLoyaltyCard key={sectionKey} />;
+              }
+              if (sectionKey === 'explore') {
+                return (
+                  <HomeExploreCarousel
+                    key={sectionKey}
+                    pickupLat={pickup.lat}
+                    pickupLng={pickup.lng}
+                    onSelectDestination={openDestination}
+                    onSearchQuery={(query) => openPicker('drop', query)}
+                  />
+                );
+              }
+              return null;
+            })}
           </ShimmerProvider>
-
-          <HomeExploreCarousel
-            pickupLat={pickup.lat}
-            pickupLng={pickup.lng}
-            onSelectDestination={openDestination}
-            onSearchQuery={(query) => openPicker('drop', query)}
-          />
 
           <HomeBonusFooter />
 
@@ -607,6 +685,27 @@ export default function CustomerHomeScreen() {
           ) : null}
         </BottomSheetScrollView>
       </BottomSheet>
+
+      {serviceabilityQuery.data?.serviceable === false ? (
+        <OutOfZoneCard
+          pincode={pickupPinMatch?.[1] || serviceabilityQuery.data.resolvedPincode}
+          city={serviceabilityQuery.data.resolvedCity || pickup.label}
+          lat={pickup.lat}
+          lng={pickup.lng}
+          initialVoteCount={serviceabilityQuery.data.demandVoteCount ?? 0}
+          nearestZones={serviceabilityQuery.data.nearestZones ?? []}
+          onSelectZone={(zone) => {
+            if (!zone.centroid) return;
+            setPickup({
+              lat: zone.centroid.lat,
+              lng: zone.centroid.lng,
+              label: zone.name,
+              subtitle: zone.city || `${zone.distanceKm.toFixed(1)} km away`,
+            });
+            setPickupReady(true);
+          }}
+        />
+      ) : null}
     </View>
   );
 }
@@ -657,68 +756,69 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    minHeight: 52,
-    borderRadius: radii.md,
-    backgroundColor: semantic.brand.bg,
+    minHeight: 48,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: semantic.brand.border,
+    borderColor: '#D1FAE5',
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 7,
   },
   topDestIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: p.surfaceContainerLowest,
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    backgroundColor: '#ECFDF5',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  topDestBody: { flex: 1, gap: 2 },
+  topDestBody: { flex: 1, gap: 1 },
   topDestTitle: {
     fontFamily: fonts.bold,
     fontSize: 13.5,
-    color: p.onSurface,
+    color: '#062318',
   },
   topDestSub: {
     fontFamily: fonts.medium,
-    fontSize: 12,
-    color: p.onSurfaceVariant,
+    fontSize: 11.5,
+    color: '#64748B',
   },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 54,
-    borderRadius: radii.full,
-    backgroundColor: p.surfaceContainerLow,
+    minHeight: 50,
+    borderRadius: 16,
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: p.outlineVariant,
-    paddingLeft: spacing.lg,
-    paddingRight: 7,
+    borderColor: '#E2E8F0',
+    paddingLeft: 14,
+    paddingRight: 6,
   },
   searchLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
     flex: 1,
-    minHeight: 48,
-    paddingVertical: 4,
+    minHeight: 44,
+    paddingVertical: 2,
   },
   searchText: {
     fontFamily: fonts.extrabold,
-    fontSize: 16.5,
-    color: p.onBackground,
+    fontSize: 15.5,
+    letterSpacing: -0.2,
+    color: '#062318',
   },
   pinBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: 40,
-    paddingHorizontal: 12,
-    borderRadius: radii.full,
-    backgroundColor: p.surfaceContainerLowest,
+    minHeight: 36,
+    paddingHorizontal: 10,
+    borderRadius: 11,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: p.outlineVariant,
+    borderColor: '#E2E8F0',
   },
   pinBtnText: {
     fontFamily: fonts.bold,
@@ -734,15 +834,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: 40,
-    paddingHorizontal: 11,
-    borderRadius: radii.full,
-    backgroundColor: p.surfaceContainerHigh,
+    minHeight: 36,
+    paddingHorizontal: 10,
+    borderRadius: 11,
+    backgroundColor: '#062318',
   },
   laterBtnText: {
     fontFamily: fonts.bold,
-    fontSize: 12,
-    color: p.onSurface,
+    fontSize: 11.5,
+    color: '#FFFFFF',
   },
   gpsBanner: {
     flexDirection: 'row',
@@ -768,59 +868,59 @@ const styles = StyleSheet.create({
   },
   sheetScroll: {
     paddingHorizontal: spacing.pageMargin,
-    gap: 10,
+    gap: 9,
   },
-  quickRow: { flexDirection: 'row', gap: 8 },
+  quickRow: { flexDirection: 'row', gap: 7 },
   serviceTileWrap: { flex: 1 },
   serviceTile: {
-    minHeight: 74,
-    borderRadius: radii.md,
-    backgroundColor: p.surfaceContainerLowest,
+    minHeight: 68,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: p.surfaceContainerHigh,
+    borderColor: '#E2E8F0',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
-    paddingVertical: 6,
+    gap: 3,
+    paddingVertical: 5,
   },
   serviceTileRecent: {
-    backgroundColor: semantic.brand.bg,
-    borderColor: semantic.brand.border,
-    borderWidth: 1.5,
+    backgroundColor: '#ECFDF5',
+    borderColor: '#6EE7B7',
+    borderWidth: 1.2,
   },
   tilePressed: { opacity: 0.88, transform: [{ scale: 0.95 }] },
   tileImg: {
-    width: 36,
-    height: 32,
+    width: 34,
+    height: 30,
   },
   quickLabel: {
-    fontFamily: fonts.semibold,
-    fontSize: 12.5,
-    color: p.onSurface,
+    fontFamily: fonts.bold,
+    fontSize: 12,
+    color: '#0F172A',
   },
   quickLabelRecent: {
-    fontFamily: fonts.bold,
-    color: p.primary,
+    fontFamily: fonts.extrabold,
+    color: '#065F46',
   },
-  savedRow: { gap: spacing.sm, paddingBottom: 2 },
+  savedRow: { gap: 6, paddingBottom: 2 },
   savedChip: {
     alignSelf: 'flex-start',
     maxWidth: 220,
-    minHeight: 44,
+    minHeight: 38,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: p.surfaceContainerLow,
+    gap: 5,
+    backgroundColor: '#F8FAFC',
     borderRadius: radii.full,
     borderWidth: 1,
-    borderColor: p.outlineVariant,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
   savedChipLabel: {
     fontFamily: fonts.bold,
-    fontSize: 12.5,
-    color: p.onSurface,
+    fontSize: 12,
+    color: '#0F172A',
   },
   devChip: {
     minHeight: 42,
