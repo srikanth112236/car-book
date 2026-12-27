@@ -189,23 +189,25 @@ export const ridesConfigApi = {
 
   listZones: (
     query: { active?: string; tier?: string; city?: string; pincode?: string; companyId?: string } = {},
-  ) =>
-    api<RideZoneView[]>(
-      withQuery('/admin/rides/zones', {
-        active: query.active,
-        tier: query.tier,
-        city: query.city,
-        pincode: query.pincode,
-        companyId: query.companyId,
-      }),
-      { headers: tenantHeaders(query.companyId) },
-    ),
+  ) => {
+    const url = withQuery('/admin/rides/zones', {
+      active: query.active,
+      tier: query.tier,
+      city: query.city,
+      pincode: query.pincode,
+      companyId: query.companyId,
+    });
+    return query.companyId
+      ? api<RideZoneView[]>(url, { headers: tenantHeaders(query.companyId) })
+      : api<RideZoneView[]>(url);
+  },
 
-  getZone: (zoneId: string, companyId?: string) =>
-    api<RideZoneView>(
-      withQuery(`/admin/rides/zones/${encodeURIComponent(zoneId)}`, { companyId }),
-      { headers: tenantHeaders(companyId) },
-    ),
+  getZone: (zoneId: string, companyId?: string) => {
+    const url = withQuery(`/admin/rides/zones/${encodeURIComponent(zoneId)}`, { companyId });
+    return companyId
+      ? api<RideZoneView>(url, { headers: tenantHeaders(companyId) })
+      : api<RideZoneView>(url);
+  },
 
   createZone: (payload: RideZoneUpsertPayload, idempotencyKey: string, companyId?: string) =>
     api<RideZoneView>(withQuery('/admin/rides/zones', { companyId }), {

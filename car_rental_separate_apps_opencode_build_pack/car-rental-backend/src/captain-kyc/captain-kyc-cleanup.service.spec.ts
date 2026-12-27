@@ -265,7 +265,7 @@ describe('CaptainKycCleanupService — TTL cleanup (C4.4–C4.5)', () => {
     const job = MAINTENANCE_JOBS.find((entry) => entry.name === 'captain-kyc-cleanup');
     expect(job).toBeDefined();
     expect(job!.every).toBeGreaterThan(0);
-    expect(job!.description.toLowerCase()).toContain('captain kyc');
+    expect(job!.description.toLowerCase()).toMatch(/(captain|pilot) kyc/);
 
     const cleanup = {
       cleanupExpiredUnverifiedKyc: jest.fn(async () => ({

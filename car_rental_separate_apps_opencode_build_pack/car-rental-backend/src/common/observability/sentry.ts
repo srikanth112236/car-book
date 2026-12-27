@@ -17,7 +17,7 @@ function scrubObject(input: unknown, depth = 0): unknown {
   if (depth > 3 || input === null || input === undefined) return input;
   if (typeof input === 'string') {
     return input
-      .replace(/Bearer\s+[A-Za-z0-9._\-]+/gi, 'Bearer [REDACTED]')
+      .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
       .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[EMAIL]');
   }
   if (Array.isArray(input)) return input.slice(0, 20).map((v) => scrubObject(v, depth + 1));

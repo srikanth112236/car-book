@@ -52,6 +52,7 @@ jobs:
   frontend:
     name: Build and deploy web
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: car_rental_separate_apps_opencode_build_pack/car-rental-frontend
