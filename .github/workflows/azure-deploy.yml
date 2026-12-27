@@ -38,7 +38,7 @@ jobs:
         run: |
           az acr login --name "${{ secrets.ACR_NAME }}"
           IMAGE="${{ secrets.ACR_NAME }}.azurecr.io/car-rental-api:${{ github.event.inputs.image_tag }}"
-          docker build -t "$IMAGE" .
+          docker build -f Dockerfile -t "$IMAGE" ..
           docker push "$IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
       - name: Deploy container app
@@ -46,7 +46,8 @@ jobs:
           az containerapp update \
             --name "${{ secrets.CONTAINER_APP_NAME }}" \
             --resource-group "${{ secrets.RESOURCE_GROUP }}" \
-            --image "$IMAGE"
+            --image "$IMAGE" \
+            --set-env-vars PUSH_RICH_ENABLED=true
 
   frontend:
     name: Build and deploy web
