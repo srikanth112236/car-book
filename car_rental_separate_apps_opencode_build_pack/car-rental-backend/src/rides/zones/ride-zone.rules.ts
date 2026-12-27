@@ -577,10 +577,37 @@ export type RideZoneResolutionReason =
 
 export const RIDE_SERVICEABILITY_REASONS = {
   ...RIDE_ZONE_RESOLUTION_REASONS,
+  outsideServiceHours: 'OUTSIDE_SERVICE_HOURS',
   vehicleClassNotEnabled: 'VEHICLE_CLASS_NOT_ENABLED',
   routingUnavailable: 'ROUTING_UNAVAILABLE',
   maxRoadKmExceeded: 'MAX_ROAD_KM_EXCEEDED',
 } as const;
+
+/**
+ * Evaluate whether a zone's configured `serviceHours` window is open at `now`.
+ * Uses fixed IST (UTC+05:30) for `Asia/Kolkata` and supports overnight wrap.
+ * Zones with missing schedule or `allDay: true` are always open.
+ */
+export function isRideZoneOpenAt(
+  serviceHours: Partial<RideZoneScheduleWindow> | Record<string, any> | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  if (!serviceHours || typeof serviceHours !== 'object') return true;
+  if (serviceHours.allDay !== false) return true;
+  const startText = String(serviceHours.start ?? '').trim();
+  const endText = String(serviceHours.end ?? '').trim();
+  if (!HHMM_RE.test(startText) || !HHMM_RE.test(endText)) return true;
+  const [sh, sm] = startText.split(':').map(Number);
+  const [eh, em] = endText.split(':').map(Number);
+  const startMin = sh * 60 + sm;
+  const endMin = eh * 60 + em;
+  if (startMin === endMin) return true;
+  const utcMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
+  const istMinutes = (utcMinutes + 330) % 1440;
+  return startMin < endMin
+    ? istMinutes >= startMin && istMinutes < endMin
+    : istMinutes >= startMin || istMinutes < endMin;
+}
 
 export interface RideZoneResolutionSuccess<T> {
   ok: true;

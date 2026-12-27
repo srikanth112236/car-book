@@ -7,6 +7,8 @@
  * commissions or eligibility.
  */
 
+import { formatInrPaise } from '../../../wheelhouse-shared';
+
 export type RewardPeriodType = 'day' | 'week' | 'month' | 'quarter' | 'half_year' | 'year' | string;
 
 export type RewardCategory = 'daily' | 'weekly' | 'monthly' | 'long_term' | 'other';
@@ -162,10 +164,9 @@ export function formatCommissionRate(rateBps: unknown): string {
   return `${pct}%`;
 }
 
-/** Format whole-rupee reward amounts (server paise) as Indian-grouped rupees. */
+/** Format reward amounts (server paise) as Indian-grouped rupees. */
 export function formatRewardRupees(paise: unknown): string {
-  const rupees = Math.round(Math.max(0, num(paise)) / 100);
-  return `₹${rupees.toLocaleString('en-IN')}`;
+  return formatInrPaise(Math.max(0, num(paise)));
 }
 
 export function formatRewardAmount(input: {

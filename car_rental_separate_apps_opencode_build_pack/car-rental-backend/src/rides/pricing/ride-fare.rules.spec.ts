@@ -200,18 +200,18 @@ describe('local rides pure fare engine (Phase 1.3)', () => {
     expect(result.fare).toMatchObject({
       baseFarePaise: 2000,
       distanceFarePaise: 2700,
-      timeFarePaise: 1200,
-      nightFarePaise: 1475,
+      timeFarePaise: 0,
+      nightFarePaise: 1175,
       waitingFarePaise: 200,
       pickupCompensationPaise: 450,
-      fareSubtotalPaise: 8025,
+      fareSubtotalPaise: 6525,
       platformFeeChargePaise: 300,
       taxPaise: 0,
-      totalChargePaise: 8325,
+      totalChargePaise: 6825,
     });
     const commission = computeRideCommission({ rideNumberToday: 1, commissionBasePaise: result.commissionBasePaise });
-    expect(commission.commissionPaise).toBe(1204);
-    expect(commission.riderFareNetPaise).toBe(6821);
+    expect(commission.commissionPaise).toBe(979);
+    expect(commission.riderFareNetPaise).toBe(5546);
   });
 
   it('rounds half-up to integer paise and rejects every invalid input', () => {

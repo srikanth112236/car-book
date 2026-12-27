@@ -72,7 +72,9 @@ export class RidesRealtimeClient {
     if (!this.socket) {
       this.socket = io(`${this.baseOrigin}/rides`, {
         transports: ['websocket'],
-        auth: { token },
+        // Resolve the token at each handshake/reconnect so refreshed tokens work.
+        auth: (cb: (data: Record<string, unknown>) => void) =>
+          cb({ token: this.getAccessToken() ?? '' }),
         reconnection: true,
         reconnectionDelay: 1000,
         reconnectionDelayMax: 15000,
@@ -123,7 +125,6 @@ export class RidesRealtimeClient {
     if (typeof event.seq === 'number' && Number.isFinite(event.seq)) {
       if (event.seq <= this.lastAppliedSeq) return;
       if (this.lastAppliedSeq > 0 && event.seq > this.lastAppliedSeq + 1) {
-        this.lastAppliedSeq = event.seq;
         this.callbacks.onGapDetected(event.rideId || this.activeRideId || '');
         return;
       }

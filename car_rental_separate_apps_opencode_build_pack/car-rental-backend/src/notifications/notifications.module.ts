@@ -17,6 +17,30 @@ import {
   NotificationTemplate,
   NotificationTemplateSchema,
 } from './schemas/notification-template.schema';
+import {
+  RetentionConfig,
+  RetentionConfigSchema,
+} from './schemas/retention-config.schema';
+import {
+  RetentionDecisionLog,
+  RetentionDecisionLogSchema,
+} from './schemas/retention-decision-log.schema';
+import { RetentionEngineService } from './retention-engine.service';
+import {
+  InAppPromoBroadcastLog,
+  InAppPromoBroadcastLogSchema,
+  InAppPromoClaim,
+  InAppPromoClaimSchema,
+  InAppPromoEvent,
+  InAppPromoEventSchema,
+  InAppPromoTemplate,
+  InAppPromoTemplateSchema,
+} from './schemas/in-app-promo.schema';
+import { InAppPromosService } from './in-app-promos.service';
+import {
+  PortalInAppPromosController,
+  SuperadminInAppPromosController,
+} from './in-app-promos.controller';
 import { NotificationTemplateService } from './notification-template.service';
 import { NotificationTemplatesController } from './notification-templates.controller';
 import { SuperadminNotificationTemplatesController } from './superadmin-notification-templates.controller';
@@ -51,6 +75,12 @@ import { EmailCredentialsService } from './email-credentials.service';
     MongooseModule.forFeature([
       { name: AppNotification.name, schema: AppNotificationSchema },
       { name: NotificationTemplate.name, schema: NotificationTemplateSchema },
+      { name: RetentionConfig.name, schema: RetentionConfigSchema },
+      { name: RetentionDecisionLog.name, schema: RetentionDecisionLogSchema },
+      { name: InAppPromoTemplate.name, schema: InAppPromoTemplateSchema },
+      { name: InAppPromoEvent.name, schema: InAppPromoEventSchema },
+      { name: InAppPromoClaim.name, schema: InAppPromoClaimSchema },
+      { name: InAppPromoBroadcastLog.name, schema: InAppPromoBroadcastLogSchema },
       { name: FollowUp.name, schema: FollowUpSchema },
       { name: Vehicle.name, schema: VehicleSchema },
       { name: Driver.name, schema: DriverSchema },
@@ -69,6 +99,8 @@ import { EmailCredentialsService } from './email-credentials.service';
     SuperAdminGuard,
     EmailCredentialsService,
     TasksService,
+    RetentionEngineService,
+    InAppPromosService,
     RealtimeGateway,
     InAppProvider,
     EmailProvider,
@@ -83,6 +115,8 @@ import { EmailCredentialsService } from './email-credentials.service';
     NotificationTemplatesController,
     SuperadminNotificationTemplatesController,
     SuperadminNotificationOpsController,
+    SuperadminInAppPromosController,
+    PortalInAppPromosController,
   ],
   exports: [
     NotificationsService,
@@ -90,6 +124,8 @@ import { EmailCredentialsService } from './email-credentials.service';
     EmailCredentialsService,
     RealtimeGateway,
     TasksService,
+    RetentionEngineService,
+    InAppPromosService,
   ],
 })
 export class NotificationsModule {}

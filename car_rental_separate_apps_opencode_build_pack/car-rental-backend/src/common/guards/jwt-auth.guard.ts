@@ -87,11 +87,10 @@ export class JwtAuthGuard implements CanActivate {
     const user = await this.userModel.findById(payload.sub).lean();
     if (!user || user.status !== 'active') throw new UnauthorizedException('User inactive');
 
-    // check token version for revocation (password change / logout-all)
+    // check token version for revocation (password change / logout-all); treat missing tv as 0
     if (
-      typeof payload.tv === 'number' &&
       typeof (user as any).tokenVersion === 'number' &&
-      payload.tv !== (user as any).tokenVersion
+      (typeof payload.tv === 'number' ? payload.tv : 0) !== (user as any).tokenVersion
     ) {
       throw new UnauthorizedException('Token revoked');
     }
@@ -138,7 +137,10 @@ export class JwtAuthGuard implements CanActivate {
       ...((membership?.roleIds?.length ? membership.roleIds : (user.roleIds ?? [])).map(String)),
       ...branchRoleIds,
     ])];
-    const activeBranchId = branchAllowed && requestedBranchId ? requestedBranchId : (user.activeBranchId ?? 'all');
+    const fallbackBranchId = effectiveAllBranches
+      ? (user.activeBranchId ?? 'all')
+      : (effectiveBranchIds[0] ?? '');
+    const activeBranchId = branchAllowed && requestedBranchId ? requestedBranchId : fallbackBranchId;
     const isWorkspaceOwner = Boolean(membership?.isOwner);
 
     const tenant = tenantCache.get(activeCompanyId) ??

@@ -1,5 +1,25 @@
 import { colors } from '../theme/tokens';
 
+/**
+ * Razorpay Checkout display config that prioritizes UPI apps first while
+ * keeping Card / Netbanking / Wallet available as fallback options.
+ * Helps lower payment-gateway fees on higher-ticket cab rides.
+ */
+export const UPI_FIRST_RAZORPAY_CONFIG = {
+  display: {
+    blocks: {
+      upi_first: {
+        name: 'Pay via UPI (Recommended)',
+        instruments: [{ method: 'upi' }],
+      },
+    },
+    sequence: ['block.upi_first'],
+    preferences: {
+      show_default_blocks: true,
+    },
+  },
+} as const;
+
 export type SplitCheckoutPayload = {
   provider?: string;
   keyId?: string;
@@ -30,6 +50,7 @@ export async function openSplitCheckout(
       name: 'Kwiqdo',
       description: 'Split fare share payment',
       order_id: checkout.orderId,
+      config: UPI_FIRST_RAZORPAY_CONFIG,
       theme: { color: colors.light.primary },
     });
     return 'opened';

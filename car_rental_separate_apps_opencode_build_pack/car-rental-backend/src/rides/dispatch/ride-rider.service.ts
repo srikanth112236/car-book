@@ -28,6 +28,7 @@ import { RideDispatchService } from './ride-dispatch.service';
 import { resolveRideRewaveOnDecline } from './ride-lifecycle.rules';
 import { RidesMetricsService } from '../observability/rides-metrics.service';
 import {
+  computeUnpaidCashCommissionPaise,
   countCompletedSinceLastPlatform,
   isNextRideMandatoryPlatform,
 } from '../finance/mandatory-platform-pay.rules';
@@ -107,7 +108,16 @@ export class RideRiderService {
       companyId,
       riderId,
     );
-    const nextIsMandatory = isNextRideMandatoryPlatform(completedSinceLastPlatform);
+    const unpaidCashCommissionPaise = await computeUnpaidCashCommissionPaise(
+      this.rides,
+      companyId,
+      riderId,
+    );
+    const nextIsMandatory = isNextRideMandatoryPlatform(
+      completedSinceLastPlatform,
+      process.env,
+      unpaidCashCommissionPaise,
+    );
     return open.map((offer) => ({
       ...toRideOfferDto(offer),
       mandatoryPlatformPay: nextIsMandatory,
@@ -249,6 +259,18 @@ export class RideRiderService {
    * returned — never customer ids or exact pickup coordinates. Results are
    * cached in-process for `RIDE_HEATMAP_CACHE_TTL_SECONDS` (default 180s).
    */
+  /** Clear cached demand heatmap entries (all or scoped to one companyId). */
+  invalidateHeatmapCache(companyId?: string): void {
+    if (!companyId) {
+      this.heatmapCache.clear();
+      return;
+    }
+    const prefix = `${companyId}:`;
+    for (const key of this.heatmapCache.keys()) {
+      if (key.startsWith(prefix)) this.heatmapCache.delete(key);
+    }
+  }
+
   async getDemandHeatmap(
     rider: RideRiderPrincipal,
     options: { now?: Date; windowMinutes?: number; env?: NodeJS.ProcessEnv } = {},
@@ -264,6 +286,9 @@ export class RideRiderService {
     }>;
     zoneSummaries: Array<{
       zoneId: string;
+      label?: string;
+      demandLevel: 'low' | 'medium' | 'high';
+      center?: { latitude: number; longitude: number };
       demandCount: number;
       completedCount: number;
       avgNetEarningsPaise: number;
@@ -274,12 +299,17 @@ export class RideRiderService {
   }> {
     const { companyId } = this.identity(rider);
     const now = normalizeNow(options.now);
+    const nowMs = now.getTime();
+    // Prune expired cache keys so in-process map stays bounded.
+    for (const [k, entry] of this.heatmapCache.entries()) {
+      if (entry.expiresAt <= nowMs) this.heatmapCache.delete(k);
+    }
     const env = options.env ?? process.env;
     const config = resolveRideSchedulingConfig(env);
     const windowMinutes = Math.max(15, Math.min(180, Math.floor(Number(options.windowMinutes) || 60)));
     const cacheKey = `${companyId}:${windowMinutes}`;
     const cached = this.heatmapCache.get(cacheKey);
-    if (cached && cached.expiresAt > now.getTime()) {
+    if (cached && cached.expiresAt > nowMs) {
       return cached.payload;
     }
     const from = new Date(now.getTime() - windowMinutes * 60_000);
@@ -324,41 +354,53 @@ export class RideRiderService {
     const rideCellKey = new Map<string, string>();
     const zoneBuckets = new Map<
       string,
-      { demand: number; completed: number; netSum: number }
+      { demand: number; completed: number; netSum: number; latSum: number; lngSum: number; geoCount: number }
     >();
     for (const row of rows) {
       const zoneId = String(row?.zoneId ?? '').trim() || 'unknown';
-      const zone = zoneBuckets.get(zoneId) ?? { demand: 0, completed: 0, netSum: 0 };
+      const zone = zoneBuckets.get(zoneId) ?? {
+        demand: 0,
+        completed: 0,
+        netSum: 0,
+        latSum: 0,
+        lngSum: 0,
+        geoCount: 0,
+      };
       zone.demand += 1;
       const net = row?.rideId ? netByRideId.get(String(row.rideId)) : undefined;
       if (net !== undefined) {
         zone.completed += 1;
         zone.netSum += net;
       }
-      zoneBuckets.set(zoneId, zone);
 
       const geo = readRideGeo(row?.pickup);
-      if (!geo) continue;
-      const lat = Math.floor(geo.lat / grid) * grid;
-      const lng = Math.floor(geo.lng / grid) * grid;
-      const key = `${lat.toFixed(2)},${lng.toFixed(2)}`;
-      if (row?.rideId) rideCellKey.set(String(row.rideId), key);
-      const current = buckets.get(key);
-      if (current) {
-        current.count += 1;
-        if (net !== undefined) {
-          current.completed += 1;
-          current.netSum += net;
+      if (geo) {
+        const lat = Math.floor(geo.lat / grid) * grid;
+        const lng = Math.floor(geo.lng / grid) * grid;
+        // Accumulate grid-snapped coordinates only (preserves ~1.1 km privacy).
+        zone.latSum += lat + grid / 2;
+        zone.lngSum += lng + grid / 2;
+        zone.geoCount += 1;
+        const key = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+        if (row?.rideId) rideCellKey.set(String(row.rideId), key);
+        const current = buckets.get(key);
+        if (current) {
+          current.count += 1;
+          if (net !== undefined) {
+            current.completed += 1;
+            current.netSum += net;
+          }
+        } else {
+          buckets.set(key, {
+            lat,
+            lng,
+            count: 1,
+            completed: net !== undefined ? 1 : 0,
+            netSum: net ?? 0,
+          });
         }
-      } else {
-        buckets.set(key, {
-          lat,
-          lng,
-          count: 1,
-          completed: net !== undefined ? 1 : 0,
-          netSum: net ?? 0,
-        });
       }
+      zoneBuckets.set(zoneId, zone);
     }
 
     const minCellCount = config.heatmapMinCellCount;
@@ -417,13 +459,43 @@ export class RideRiderService {
         };
       });
 
+    // Best-effort lookup of human-readable zone names from ride_zones (no DI break).
+    const zoneNames = new Map<string, string>();
+    const activeZoneIds = [...zoneBuckets.keys()].filter((id) => id && id !== 'unknown');
+    if (activeZoneIds.length > 0 && (this.rides as any)?.db?.collection) {
+      try {
+        const docs = await (this.rides as any).db
+          .collection('ride_zones')
+          .find({ companyId, zoneId: { $in: activeZoneIds } }, { projection: { zoneId: 1, name: 1 } })
+          .toArray();
+        for (const d of docs ?? []) {
+          if (d?.zoneId && d?.name) zoneNames.set(String(d.zoneId), String(d.name));
+        }
+      } catch {
+        /* non-fatal: fall back to zoneId */
+      }
+    }
+
     const zoneSummaries = [...zoneBuckets.entries()]
       .filter(([, zone]) => zone.demand >= minCellCount)
       .map(([zoneId, zone]) => {
         const avgNetEarningsPaise =
           zone.completed > 0 ? Math.round(zone.netSum / zone.completed) : overallAvgNet;
+        const demandLevel: 'low' | 'medium' | 'high' =
+          zone.demand >= 5 ? 'high' : zone.demand >= 2 ? 'medium' : 'low';
+        const center =
+          zone.geoCount > 0
+            ? {
+                latitude: Math.round((zone.latSum / zone.geoCount) * 1000) / 1000,
+                longitude: Math.round((zone.lngSum / zone.geoCount) * 1000) / 1000,
+              }
+            : undefined;
+        const label = zoneNames.get(zoneId);
         return {
           zoneId,
+          ...(label ? { label } : {}),
+          demandLevel,
+          ...(center ? { center } : {}),
           demandCount: zone.demand,
           completedCount: zone.completed,
           avgNetEarningsPaise,

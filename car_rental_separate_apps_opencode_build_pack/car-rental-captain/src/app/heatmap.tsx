@@ -1,13 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { ChevronLeft, Crosshair } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import MapView, { Polygon, type MapStyleElement } from 'react-native-maps';
 import { getMapTileUrlTemplate } from '../services/mapTiles';
-import { LeafletMapView } from '../components/maps/LeafletMapView';
+import { LeafletMapView, type LeafletMapRef } from '../components/maps/LeafletMapView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../api/client';
 import {
@@ -18,7 +18,6 @@ import {
 } from '../components/heatmap/HotspotSheet';
 import type {
   DemandLevel,
-  HeatmapCell,
   HeatmapResponse,
   HeatmapZoneSummary,
 } from '../components/heatmap/mockHotspots';
@@ -79,13 +78,23 @@ function haversineKm(a: { latitude: number; longitude: number }, b: { latitude: 
 export default function CaptainDemandHeatmapScreen() {
   const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView | null>(null);
+  const leafletRef = useRef<LeafletMapRef | null>(null);
+  const centeredOnGpsRef = useRef(false);
   const [filter, setFilter] = useState<DemandFilter>('all');
   const [sortBy, setSortBy] = useState<ZoneSort>('earnings');
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
+  const [isFocused, setIsFocused] = useState(true);
   const [userCoords, setUserCoords] = useState({
     latitude: DEFAULT_REGION.latitude,
     longitude: DEFAULT_REGION.longitude,
   });
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsFocused(true);
+      return () => setIsFocused(false);
+    }, []),
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -97,7 +106,14 @@ export default function CaptainDemandHeatmapScreen() {
           accuracy: Location.Accuracy.Balanced,
         });
         if (!cancelled && pos) {
-          setUserCoords({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+          const coords = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+          setUserCoords(coords);
+          if (!centeredOnGpsRef.current) {
+            centeredOnGpsRef.current = true;
+            const nextRegion = { ...coords, latitudeDelta: 0.085, longitudeDelta: 0.085 };
+            mapRef.current?.animateToRegion(nextRegion, 380);
+            leafletRef.current?.animateToRegion(nextRegion, 380);
+          }
         }
       } catch {
         /* fallback to DEFAULT_REGION */
@@ -108,18 +124,12 @@ export default function CaptainDemandHeatmapScreen() {
     };
   }, []);
 
-  const { data: liveData, refetch } = useQuery({
+  const { data: liveData, isError, refetch } = useQuery({
     queryKey: ['captain-demand-heatmap'],
-    refetchInterval: 60_000,
+    refetchInterval: isFocused ? 60_000 : false,
     staleTime: 60_000,
-    queryFn: () =>
-      api<HeatmapResponse>('/rider/rides/heatmap').catch(
-        (): HeatmapResponse => ({
-          ttlSec: 180,
-          cells: [],
-          zoneSummaries: [],
-        }),
-      ),
+    retry: 1,
+    queryFn: () => api<HeatmapResponse>('/rider/rides/heatmap'),
   });
 
   const activeData = liveData;
@@ -132,20 +142,14 @@ export default function CaptainDemandHeatmapScreen() {
 
   const rankedZones: EnrichedZone[] = useMemo(() => {
     const raw = activeData?.zoneSummaries ?? [];
-    const cellMap = new Map<string, HeatmapCell>();
-    for (const c of activeData?.cells ?? []) cellMap.set(c.cellId, c);
     return raw
       .map((z) => {
-        const cell = cellMap.get(z.zoneId);
-        const center = z.center ?? (cell ? polygonCenter(cell.polygon) : undefined);
-        const distanceKm = center ? haversineKm(userCoords, center) : undefined;
+        const distanceKm = z.center ? haversineKm(userCoords, z.center) : undefined;
         const etaMin =
           typeof distanceKm === 'number' ? Math.max(1, Math.round((distanceKm / 24) * 60)) : undefined;
         return {
           ...z,
-          label: z.label ?? cell?.label,
-          demandLevel: z.demandLevel ?? cell?.demandLevel ?? 'low',
-          center,
+          demandLevel: z.demandLevel ?? (z.demandCount >= 5 ? 'high' : z.demandCount >= 2 ? 'medium' : 'low'),
           distanceKm,
           etaMin,
         };
@@ -156,17 +160,16 @@ export default function CaptainDemandHeatmapScreen() {
           ? (a.distanceKm ?? 999) - (b.distanceKm ?? 999)
           : b.projectedEarningsPaise - a.projectedEarningsPaise,
       );
-  }, [activeData?.cells, activeData?.zoneSummaries, filter, sortBy, userCoords]);
+  }, [activeData?.zoneSummaries, filter, sortBy, userCoords]);
 
   const focusZone = useCallback(
     (zone: HeatmapZoneSummary) => {
       setSelectedZoneId(zone.zoneId);
       const target = zone.center;
       if (target) {
-        mapRef.current?.animateToRegion(
-          { ...target, latitudeDelta: 0.036, longitudeDelta: 0.036 },
-          380,
-        );
+        const nextRegion = { ...target, latitudeDelta: 0.036, longitudeDelta: 0.036 };
+        mapRef.current?.animateToRegion(nextRegion, 380);
+        leafletRef.current?.animateToRegion(nextRegion, 380);
       }
     },
     [],
@@ -176,24 +179,58 @@ export default function CaptainDemandHeatmapScreen() {
     void Haptics.selectionAsync().catch(() => {});
     const pts = visibleCells.flatMap((c) => c.polygon);
     if (pts.length >= 3) {
-      mapRef.current?.fitToCoordinates(pts, {
-        edgePadding: { top: 110, right: 44, bottom: 260, left: 44 },
-        animated: true,
-      });
+      const padding = { edgePadding: { top: 110, right: 44, bottom: 260, left: 44 }, animated: true };
+      mapRef.current?.fitToCoordinates(pts, padding);
+      leafletRef.current?.fitToCoordinates(pts, padding);
       return;
     }
-    mapRef.current?.animateToRegion(DEFAULT_REGION, 350);
-  }, [visibleCells]);
+    const nextRegion = { ...userCoords, latitudeDelta: 0.085, longitudeDelta: 0.085 };
+    mapRef.current?.animateToRegion(nextRegion, 350);
+    leafletRef.current?.animateToRegion(nextRegion, 350);
+  }, [userCoords, visibleCells]);
+
+  const tileUrl = useMemo(() => getMapTileUrlTemplate('osm-carto'), []);
+  const leafletCircles = useMemo(
+    () =>
+      visibleCells.map((cell) => {
+        const c = polygonCenter(cell.polygon);
+        return {
+          id: cell.cellId,
+          lat: c.latitude,
+          lng: c.longitude,
+          radius: 520,
+          fillColor: LEVEL_FILL[cell.demandLevel],
+          strokeColor: selectedZoneId === cell.cellId ? '#071A14' : LEVEL_STROKE[cell.demandLevel],
+          strokeWidth: selectedZoneId === cell.cellId ? 3 : 1.5,
+        };
+      }),
+    [selectedZoneId, visibleCells],
+  );
+  const leafletMarkers = useMemo(
+    () =>
+      rankedZones
+        .filter((z) => z.center)
+        .map((z) => ({
+          id: z.zoneId,
+          lat: z.center!.latitude,
+          lng: z.center!.longitude,
+          color: z.demandLevel === 'high' ? '#DC2626' : z.demandLevel === 'medium' ? '#D97706' : '#059669',
+        })),
+    [rankedZones],
+  );
 
   return (
     <View style={styles.container}>
-      {getMapTileUrlTemplate('osm-carto') ? (
+      {tileUrl ? (
         <LeafletMapView
+          ref={leafletRef}
           style={styles.map}
-          tileUrl={getMapTileUrlTemplate('osm-carto')!}
-          initialLat={DEFAULT_REGION.latitude}
-          initialLng={DEFAULT_REGION.longitude}
+          tileUrl={tileUrl}
+          initialLat={userCoords.latitude}
+          initialLng={userCoords.longitude}
           initialZoom={13}
+          circles={leafletCircles}
+          markers={leafletMarkers}
         />
       ) : (
       <MapView
@@ -262,6 +299,17 @@ export default function CaptainDemandHeatmapScreen() {
         <Crosshair color={p.onBackground} size={18} strokeWidth={2.2} />
       </Pressable>
 
+      {isError ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Retry loading demand heatmap"
+          onPress={() => void refetch()}
+          style={[styles.errorBanner, { top: insets.top + 64 }]}
+        >
+          <Text style={styles.errorBannerText}>Could not load live zones · Tap to retry</Text>
+        </Pressable>
+      ) : null}
+
       <HotspotSheet
         zones={rankedZones}
         selectedZoneId={selectedZoneId}
@@ -319,6 +367,23 @@ const styles = StyleSheet.create({
     fontFamily: fonts.extrabold,
     fontSize: 11,
     letterSpacing: 0.7,
+  },
+  errorBanner: {
+    position: 'absolute',
+    left: spacing.pageMargin,
+    right: 68,
+    minHeight: 44,
+    borderRadius: radii.full,
+    backgroundColor: '#7F1D1D',
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...elevation.floating,
+  },
+  errorBannerText: {
+    color: '#FEE2E2',
+    fontFamily: fonts.bold,
+    fontSize: 12,
   },
   spacer: { width: 44 },
   recenterBtn: {

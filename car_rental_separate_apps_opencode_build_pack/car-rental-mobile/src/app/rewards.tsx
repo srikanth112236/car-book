@@ -248,18 +248,16 @@ export default function CustomerRewardsScreen() {
   const legacyHistoryQuery = useQuery({
     queryKey: ['customer-rewards', 'cashback'],
     queryFn: () =>
-      api<{ items?: CustomerCashbackWalletView[] }>('/portal/rewards/cashback?page=1&limit=20').catch(
-        () => ({ items: [] }),
-      ),
+      api<{ items?: CustomerCashbackWalletView[] }>('/portal/rewards/cashback?page=1&limit=20'),
   });
   const passQuery = useQuery({
     queryKey: ['portal-pass'],
-    queryFn: () => api<PassStatus>('/portal/pass').catch(() => null),
+    queryFn: () => api<PassStatus>('/portal/pass'),
   });
   const referralsQuery = useQuery({
     queryKey: ['customer-referrals'],
     queryFn: () =>
-      api<CustomerReferralSummary>('/portal/rewards/referrals').catch(() => null),
+      api<CustomerReferralSummary>('/portal/rewards/referrals'),
   });
   const referrals = referralsQuery.data;
   const myJoiningEvent = referrals?.events.find((event) => event.relation === 'referee');

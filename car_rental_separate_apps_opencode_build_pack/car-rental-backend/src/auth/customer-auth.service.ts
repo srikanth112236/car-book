@@ -412,6 +412,11 @@ export class CustomerAuthService {
   }
 
   async requestPhoneOtp(rawPhone: string, companyId?: string, env: NodeJS.ProcessEnv = process.env) {
+    if (isProduction(env)) {
+      throw new ServiceUnavailableException(
+        'Phone OTP login is unavailable because no SMS or WhatsApp provider is configured. Please sign in with email and password.',
+      );
+    }
     const phone = normalizePhone(rawPhone);
     if (!/^[6-9][0-9]{9}$/.test(phone)) {
       throw new BadRequestException('Enter a valid 10-digit Indian mobile number.');
@@ -421,22 +426,26 @@ export class CustomerAuthService {
       phone: { $in: [phone, `+91${phone}`] },
       ...(cleanCompany ? { companyId: cleanCompany } : {}),
     });
-    if (!user) {
-      throw new UnauthorizedException('Account not found. Please register first, then sign in.');
+    if (!user || user.status !== 'active') {
+      // Uniform response avoids revealing whether a phone number is registered or active.
+      return {
+        success: true,
+        expiresInSec: 300,
+      };
     }
-    if (user.status !== 'active') {
-      throw new ForbiddenException('Account is not active. Contact support.');
-    }
+    const otpCompanyId = cleanCompany || String(user.companyId);
     const devCode = !isProduction(env) ? String(env?.DELIVERY_DEV_OTP_CODE || '').trim() : '';
     const otp = /^[0-9]{4,6}$/.test(devCode) ? devCode : String(crypto.randomInt(100000, 1000000));
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
     await this.users.db.collection('customer_otp_requests').updateOne(
-      { phone },
+      { companyId: otpCompanyId, phone },
       {
         $set: {
+          companyId: otpCompanyId,
           phone,
           userId: String(user._id),
           otpHash: sha256(otp),
+          attempts: 0,
           expiresAt,
           updatedAt: new Date(),
         },
@@ -453,31 +462,57 @@ export class CustomerAuthService {
   async verifyPhoneOtp(rawPhone: string, rawOtp: string, companyId?: string) {
     const phone = normalizePhone(rawPhone);
     const otp = String(rawOtp ?? '').trim();
+    const cleanCompany = String(companyId ?? '').trim();
+    if (!cleanCompany) {
+      throw new BadRequestException('companyId is required.');
+    }
     if (!/^[6-9][0-9]{9}$/.test(phone) || !/^[0-9]{4,6}$/.test(otp)) {
       throw new BadRequestException('Valid mobile number and OTP are required.');
     }
-    const record: any = await this.users.db
-      .collection('customer_otp_requests')
-      .findOne({ phone });
-    if (!record || record.otpHash !== sha256(otp)) {
+    const collection = this.users.db.collection('customer_otp_requests');
+    const record: any = await collection.findOne({ companyId: cleanCompany, phone });
+    if (!record) {
       throw new UnauthorizedException('Invalid OTP. Check the code and try again.');
     }
     const expiresAt = record.expiresAt instanceof Date ? record.expiresAt : new Date(record.expiresAt);
     if (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()) {
+      await collection.deleteOne({ companyId: cleanCompany, phone });
       throw new UnauthorizedException('OTP expired. Request a new code.');
     }
-    await this.users.db.collection('customer_otp_requests').deleteOne({ phone });
+    const MAX_OTP_ATTEMPTS = 5;
+    const attempts = Number(record.attempts ?? 0);
+    if (attempts >= MAX_OTP_ATTEMPTS) {
+      throw new UnauthorizedException('Too many invalid OTP attempts. Request a new code.');
+    }
+    const expectedHash = Buffer.from(String(record.otpHash ?? ''), 'hex');
+    const providedHash = Buffer.from(sha256(otp), 'hex');
+    const otpMatches =
+      expectedHash.length > 0 &&
+      expectedHash.length === providedHash.length &&
+      crypto.timingSafeEqual(expectedHash, providedHash);
+    if (!otpMatches) {
+      await collection.updateOne(
+        { companyId: cleanCompany, phone },
+        { $inc: { attempts: 1 }, $set: { updatedAt: new Date() } },
+      );
+      if (attempts + 1 >= MAX_OTP_ATTEMPTS) {
+        throw new UnauthorizedException('Too many invalid OTP attempts. Request a new code.');
+      }
+      throw new UnauthorizedException('Invalid OTP. Check the code and try again.');
+    }
+    await collection.deleteOne({ companyId: cleanCompany, phone });
 
-    const cleanCompany = String(companyId ?? '').trim();
     const user: any = await this.users.findOne({
       phone: { $in: [phone, `+91${phone}`] },
-      ...(cleanCompany ? { companyId: cleanCompany } : {}),
+      companyId: cleanCompany,
+      role: 'CUSTOMER',
+      status: 'active',
     });
     if (!user) {
       throw new UnauthorizedException('Account not found. Please register first, then sign in.');
     }
-    if (user.emailVerified === false) {
-      user.emailVerified = true;
+    if (user.phoneVerified !== true) {
+      user.phoneVerified = true;
       await user.save();
     }
     if (!this.auth) {

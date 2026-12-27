@@ -5,8 +5,16 @@ import * as Crypto from 'expo-crypto';
  * Hard runtime guard: forbids calling `/rider/rides/*` (driver-only namespace).
  * Supports single-flight 401 token refresh and UUID v4 Idempotency-Key headers.
  */
+const RAW_API_URL = process.env.EXPO_PUBLIC_API_URL?.trim();
 export const API_BASE =
-  process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4100/api/v1';
+  RAW_API_URL || (typeof __DEV__ !== 'undefined' && __DEV__ ? 'http://localhost:4100/api/v1' : '');
+
+function assertApiBaseConfigured(): string {
+  if (!API_BASE) {
+    throw new Error('Missing EXPO_PUBLIC_API_URL in production build.');
+  }
+  return API_BASE;
+}
 
 export const DEFAULT_COMPANY_ID =
   process.env.EXPO_PUBLIC_COMPANY_ID ?? 'company_default';
@@ -55,6 +63,25 @@ async function fetchWithTimeout(
   }
 }
 
+/** Structured API error preserving backend error `code`/`reasonCode` for UI mapping. */
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  reasonCode?: string;
+  payload?: any;
+
+  constructor(message: string, status: number, payload?: any) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.payload = payload ?? null;
+    const code = payload?.code ?? payload?.error?.code;
+    const reasonCode = payload?.reasonCode ?? payload?.error?.reasonCode;
+    if (typeof code === 'string' && code.trim()) this.code = code.trim();
+    if (typeof reasonCode === 'string' && reasonCode.trim()) this.reasonCode = reasonCode.trim();
+  }
+}
+
 const FORBIDDEN_NAMESPACE_RE = new RegExp(['\\/', 'rider', '\\/', 'rides'].join(''));
 
 function assertCustomerNamespace(path: string): void {
@@ -88,9 +115,10 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
         : {}),
   };
 
+  const base = assertApiBaseConfigured();
   const timeoutMs = init.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   let response = await fetchWithTimeout(
-    `${API_BASE}${path}`,
+    `${base}${path}`,
     {
       method,
       headers,
@@ -104,7 +132,7 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
     if (freshToken) {
       accessToken = freshToken;
       response = await fetchWithTimeout(
-        `${API_BASE}${path}`,
+        `${base}${path}`,
         {
           method,
           headers: { ...headers, Authorization: `Bearer ${freshToken}` },
@@ -120,7 +148,7 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
     const message = Array.isArray(payload?.message)
       ? payload.message.join(', ')
       : payload?.message || `Request failed (${response.status})`;
-    throw new Error(message);
+    throw new ApiError(message, response.status, payload);
   }
   return payload as T;
 }

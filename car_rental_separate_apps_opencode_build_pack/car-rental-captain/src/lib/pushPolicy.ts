@@ -96,7 +96,7 @@ function pickId(record: Record<string, unknown>, keys: string[]): string | null 
 }
 
 /**
- * Customer deep links (frozen `wheelhouse://…` scheme):
+ * Customer deep links (`kwiqdo://…`, legacy `wheelhouse://…` alias):
  *  - ride/{id}, ride/{id}/payment, ride/{id}/receipt, ride/{id}/chat
  *  - ride/sos/{id}, ride/scheduled
  *  - parcel/{id}, rewards, pass, invite?code=, inbox, support,
@@ -174,7 +174,7 @@ export function resolveNotificationRoute(
     deepLink.includes('savings');
 
   if (audience === 'captain') {
-    // Frozen deep links (`wheelhouse-captain://…`)
+    // Deep links (`kwiqdo-captain://…`, legacy `wheelhouse-captain://…` alias)
     if (deepLink.includes('://offer')) return '/offer';
     if (deepLink.includes('://advances')) return '/advances';
     if (deepLink.includes('://shift-planner') || deepLink.includes('://plan')) return '/shift-planner';
@@ -247,7 +247,7 @@ export function resolveNotificationRoute(
     return null;
   }
 
-  // Customer audience — frozen deep links (`wheelhouse://…`) first
+  // Customer audience — deep links (`kwiqdo://…`, legacy `wheelhouse://…` alias) first
   const deepLinkRoute = customerDeepLinkRoute(rawDeepLink, event);
   if (deepLinkRoute) return deepLinkRoute;
   if (

@@ -149,7 +149,16 @@ export class BookingStateService {
           status: { $in: ['Paid', 'Partially Refunded'] },
         },
       },
-      { $group: { _id: null, total: { $sum: '$amount' } } },
+      {
+        $group: {
+          _id: null,
+          total: {
+            $sum: {
+              $subtract: ['$amount', { $ifNull: ['$refundedAmount', 0] }],
+            },
+          },
+        },
+      },
     ]);
     const paid = Number(paidRows?.[0]?.total || 0);
     const balance = Math.max(0, round2(total - paid));
@@ -231,9 +240,10 @@ export class BookingStateService {
       { new: true },
     );
     if (!updated) {
-      throw new ConflictException(
-        'Booking changed while you were acting on it. Refresh and try again.',
-      );
+      throw new ConflictException({
+        code: 'BOOKING_VERSION_CONFLICT',
+        message: 'Booking changed while you were acting on it. Refresh and try again.',
+      });
     }
 
     // Keep the allocation ledger's status in step so derived vehicle status

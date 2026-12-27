@@ -51,6 +51,13 @@ const ACTIVE_STATUSES = new Set([
   'payment_pending',
 ]);
 
+const QUICK_SERVICES = [
+  { key: 'bike', labelKey: 'bike', a11y: 'Book Bike', source: VEHICLE_3D_ASSETS.BIKE, kind: 'vehicle' as const },
+  { key: 'auto', labelKey: 'auto', a11y: 'Book Auto', source: VEHICLE_3D_ASSETS.AUTO, kind: 'vehicle' as const },
+  { key: 'cab', labelKey: 'cab', a11y: 'Book Cab', source: VEHICLE_3D_ASSETS.CAB_PRIME, kind: 'vehicle' as const },
+  { key: 'parcel', labelKey: 'parcel', a11y: 'Send Parcel', source: SERVICE_3D_ASSETS.parcel, kind: 'parcel' as const },
+] as const;
+
 export default function CustomerHomeScreen() {
   const { allowHome } = useLocalSearchParams<{ allowHome?: string }>();
   const pathname = usePathname();
@@ -65,7 +72,7 @@ export default function CustomerHomeScreen() {
   const snapPoints = useMemo(() => ['40%', '72%', '92%'], []);
   const recenterBottomOffset = Math.round(windowHeight * 0.4 + 12);
   const sheetAnimatedIndex = useSharedValue(0);
-  const scrollY = useSharedValue(0);
+  const [isFocused, setIsFocused] = useState(true);
   const firstName = useMemo(() => {
     const raw = user?.name?.trim();
     if (!raw) return '';
@@ -104,12 +111,14 @@ export default function CustomerHomeScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      setIsFocused(true);
       let active = true;
       void loadSavedPlaces().then((rows) => {
         if (active) setSavedPlaces(rows);
       });
       return () => {
         active = false;
+        setIsFocused(false);
       };
     }, []),
   );
@@ -137,7 +146,7 @@ export default function CustomerHomeScreen() {
         const lng = lastKnown.coords.longitude;
         setPickup((prev) => ({ ...prev, lat, lng }));
         mapRef.current?.animateCamera(
-          { center: { latitude: lat, longitude: lng }, pitch: 52, heading: -14, zoom: 16.4 },
+          { center: { latitude: lat, longitude: lng }, pitch: 0, heading: 0, zoom: 16 },
           { duration: 360 },
         );
       }
@@ -152,7 +161,7 @@ export default function CustomerHomeScreen() {
       const lng = pos.coords.longitude;
       if (recenterCamera) {
         mapRef.current?.animateCamera(
-          { center: { latitude: lat, longitude: lng }, pitch: 52, heading: -14, zoom: 16.4 },
+          { center: { latitude: lat, longitude: lng }, pitch: 0, heading: 0, zoom: 16 },
           { duration: 420 },
         );
       }
@@ -193,9 +202,9 @@ export default function CustomerHomeScreen() {
 
   const { data: activeRide } = useQuery({
     queryKey: ['customer-active-ride'],
-    refetchInterval: 8_000,
+    refetchInterval: isFocused ? 8_000 : false,
     queryFn: async () => {
-      const raw = await api<any>('/portal/rides?limit=10').catch(() => []);
+      const raw = await api<any>('/portal/rides?limit=10');
       const rows: ActiveHomeRide[] = Array.isArray(raw)
         ? raw
         : Array.isArray(raw?.rows)
@@ -382,6 +391,7 @@ export default function CustomerHomeScreen() {
         pickupReady={pickupReady}
         onPressPickup={() => openPicker('pickup')}
         activeRide={activeRide ?? null}
+        isFocused={isFocused}
       />
 
       <BottomSheet
@@ -433,7 +443,7 @@ export default function CustomerHomeScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Schedule a ride for later"
-                hitSlop={6}
+                hitSlop={8}
                 onPress={() => openPicker('drop', undefined, undefined, true)}
                 style={({ pressed }) => [styles.laterBtn, pressed && styles.pressed]}
               >
@@ -443,7 +453,7 @@ export default function CustomerHomeScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Pin drop location on map"
-                hitSlop={6}
+                hitSlop={8}
                 onPress={openPinPicker}
                 style={({ pressed }) => [styles.pinBtn, pressed && styles.pressed]}
               >
@@ -452,7 +462,52 @@ export default function CustomerHomeScreen() {
               </Pressable>
             </View>
           </View>
+        </View>
 
+        <BottomSheetScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[styles.sheetScroll, scrollPaddingStyle]}
+        >
+          {/* 4-slot 3D Vehicle Service Tiles (hoisted config + staggered entrance + last-used highlight) */}
+          <View style={styles.quickRow}>
+            {QUICK_SERVICES.map((tile, idx) => {
+              const isRecent = lastVehicleClass.length > 0 && lastVehicleClass.includes(tile.key);
+              const handleTilePress =
+                tile.kind === 'parcel'
+                  ? openParcel
+                  : () => openPicker('drop', undefined, tile.key);
+              return (
+                <Animated.View
+                  key={tile.key}
+                  entering={FadeInDown.delay(idx * 40).duration(240)}
+                  style={styles.serviceTileWrap}
+                >
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={tile.a11y}
+                    onPress={handleTilePress}
+                    style={({ pressed }) => [
+                      styles.serviceTile,
+                      isRecent && styles.serviceTileRecent,
+                      pressed && styles.tilePressed,
+                    ]}
+                  >
+                    <Image
+                      source={tile.source}
+                      style={styles.tileImg}
+                      contentFit="contain"
+                      cachePolicy="memory-disk"
+                    />
+                    <Text style={[styles.quickLabel, isRecent && styles.quickLabelRecent]}>
+                      {t(tile.labelKey)}
+                    </Text>
+                  </Pressable>
+                </Animated.View>
+              );
+            })}
+          </View>
+
+          {/* Top 1-tap destination surfaced cleanly inside scroll area */}
           {topDestination ? (
             <Pressable
               accessibilityRole="button"
@@ -469,9 +524,9 @@ export default function CustomerHomeScreen() {
             >
               <View style={styles.topDestIcon}>
                 {topDestination.kind === 'saved' ? (
-                  <Bookmark color={p.primary} size={14} strokeWidth={2.4} />
+                  <Bookmark color={p.primary} size={16} strokeWidth={2.3} />
                 ) : (
-                  <MapPin color={p.primary} size={14} strokeWidth={2.4} />
+                  <MapPin color={p.primary} size={16} strokeWidth={2.3} />
                 )}
               </View>
               <View style={styles.topDestBody}>
@@ -482,59 +537,11 @@ export default function CustomerHomeScreen() {
                   {topDestination.subtitle}
                 </Text>
               </View>
-              <ArrowRight color={p.primary} size={16} strokeWidth={2.4} />
+              <ArrowRight color={p.primary} size={18} strokeWidth={2.4} />
             </Pressable>
           ) : null}
-        </View>
 
-        <BottomSheetScrollView
-          showsVerticalScrollIndicator={false}
-          onScroll={(e) => {
-            scrollY.value = e.nativeEvent.contentOffset.y;
-          }}
-          contentContainerStyle={[styles.sheetScroll, scrollPaddingStyle]}
-        >
-          {/* 4-slot 3D Vehicle Service Tiles (staggered entrance + last-used highlight) */}
-          <View style={styles.quickRow}>
-            {[
-              { key: 'bike', label: t('bike'), a11y: 'Book Bike', source: VEHICLE_3D_ASSETS.BIKE, onPress: () => openPicker('drop', undefined, 'bike') },
-              { key: 'auto', label: t('auto'), a11y: 'Book Auto', source: VEHICLE_3D_ASSETS.AUTO, onPress: () => openPicker('drop', undefined, 'auto') },
-              { key: 'cab', label: t('cab'), a11y: 'Book Cab', source: VEHICLE_3D_ASSETS.CAB_PRIME, onPress: () => openPicker('drop', undefined, 'cab') },
-              { key: 'parcel', label: t('parcel'), a11y: 'Send Parcel', source: SERVICE_3D_ASSETS.parcel, onPress: openParcel },
-            ].map((tile, idx) => {
-              const isRecent = lastVehicleClass.length > 0 && lastVehicleClass.includes(tile.key);
-              return (
-                <Animated.View
-                  key={tile.key}
-                  entering={FadeInDown.delay(idx * 40).duration(240)}
-                  style={styles.serviceTileWrap}
-                >
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={tile.a11y}
-                    onPress={tile.onPress}
-                    style={({ pressed }) => [
-                      styles.serviceTile,
-                      isRecent && styles.serviceTileRecent,
-                      pressed && styles.tilePressed,
-                    ]}
-                  >
-                    <Image
-                      source={tile.source}
-                      style={styles.tileImg}
-                      contentFit="contain"
-                      cachePolicy="memory-disk"
-                    />
-                    <Text style={[styles.quickLabel, isRecent && styles.quickLabelRecent]}>
-                      {tile.label}
-                    </Text>
-                  </Pressable>
-                </Animated.View>
-              );
-            })}
-          </View>
-
-          {/* Secondary saved places only (top place is already surfaced under Search) */}
+          {/* Secondary saved places only (top place is already surfaced above) */}
           {usableSavedPlaces.length > 1 ? (
             <ScrollView
               horizontal
@@ -585,7 +592,7 @@ export default function CustomerHomeScreen() {
             onSearchQuery={(query) => openPicker('drop', query)}
           />
 
-          <HomeBonusFooter scrollY={scrollY} />
+          <HomeBonusFooter />
 
           {__DEV__ ? (
             <Pressable
@@ -621,9 +628,9 @@ const styles = StyleSheet.create({
   },
   searchWrap: {
     paddingHorizontal: spacing.pageMargin,
-    paddingTop: 0,
-    paddingBottom: 4,
-    gap: 5,
+    paddingTop: 2,
+    paddingBottom: 10,
+    gap: 8,
   },
   greetingBlock: {
     flexDirection: 'row',
@@ -634,14 +641,14 @@ const styles = StyleSheet.create({
   },
   sheetGreeting: {
     fontFamily: fonts.extrabold,
-    fontSize: 13.5,
+    fontSize: 16,
     color: p.onBackground,
-    letterSpacing: -0.2,
+    letterSpacing: -0.25,
     flexShrink: 0,
   },
   sheetGreetingSub: {
     fontFamily: fonts.medium,
-    fontSize: 10.5,
+    fontSize: 12,
     color: p.onSurfaceVariant,
     flexShrink: 1,
     textAlign: 'right',
@@ -649,66 +656,64 @@ const styles = StyleSheet.create({
   topDestRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    minHeight: 36,
+    gap: 10,
+    minHeight: 52,
     borderRadius: radii.md,
     backgroundColor: semantic.brand.bg,
     borderWidth: 1,
     borderColor: semantic.brand.border,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
   topDestIcon: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: p.surfaceContainerLowest,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  topDestBody: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  topDestBody: { flex: 1, gap: 2 },
   topDestTitle: {
     fontFamily: fonts.bold,
-    fontSize: 12,
+    fontSize: 13.5,
     color: p.onSurface,
-    flexShrink: 0,
   },
   topDestSub: {
-    flex: 1,
     fontFamily: fonts.medium,
-    fontSize: 11,
+    fontSize: 12,
     color: p.onSurfaceVariant,
   },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 50,
+    minHeight: 54,
     borderRadius: radii.full,
     backgroundColor: p.surfaceContainerLow,
     borderWidth: 1,
     borderColor: p.outlineVariant,
     paddingLeft: spacing.lg,
-    paddingRight: 6,
+    paddingRight: 7,
   },
   searchLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
     flex: 1,
-    minHeight: 44,
+    minHeight: 48,
     paddingVertical: 4,
   },
   searchText: {
     fontFamily: fonts.extrabold,
-    fontSize: 16,
+    fontSize: 16.5,
     color: p.onBackground,
   },
   pinBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: 36,
+    minHeight: 40,
     paddingHorizontal: 12,
     borderRadius: radii.full,
     backgroundColor: p.surfaceContainerLowest,
@@ -717,66 +722,66 @@ const styles = StyleSheet.create({
   },
   pinBtnText: {
     fontFamily: fonts.bold,
-    fontSize: 11.5,
+    fontSize: 12,
     color: p.primary,
   },
   searchActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
   },
   laterBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: 34,
-    paddingHorizontal: 10,
+    minHeight: 40,
+    paddingHorizontal: 11,
     borderRadius: radii.full,
     backgroundColor: p.surfaceContainerHigh,
   },
   laterBtnText: {
     fontFamily: fonts.bold,
-    fontSize: 11,
+    fontSize: 12,
     color: p.onSurface,
   },
   gpsBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    minHeight: 36,
+    minHeight: 44,
     borderRadius: radii.md,
     backgroundColor: semantic.warning.bg,
     borderWidth: 1,
     borderColor: semantic.warning.border,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
   },
   gpsBannerText: {
     flex: 1,
     fontFamily: fonts.semibold,
-    fontSize: 11.5,
+    fontSize: 12.5,
     color: semantic.warning.fg,
   },
   gpsBannerAction: {
     fontFamily: fonts.extrabold,
-    fontSize: 11.5,
+    fontSize: 12.5,
     color: semantic.warning.fg,
   },
   sheetScroll: {
     paddingHorizontal: spacing.pageMargin,
-    gap: 8,
+    gap: 10,
   },
-  quickRow: { flexDirection: 'row', gap: 6 },
+  quickRow: { flexDirection: 'row', gap: 8 },
   serviceTileWrap: { flex: 1 },
   serviceTile: {
-    minHeight: 66,
+    minHeight: 74,
     borderRadius: radii.md,
     backgroundColor: p.surfaceContainerLowest,
     borderWidth: 1,
     borderColor: p.surfaceContainerHigh,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
-    paddingVertical: 4,
+    gap: 4,
+    paddingVertical: 6,
   },
   serviceTileRecent: {
     backgroundColor: semantic.brand.bg,
@@ -785,12 +790,12 @@ const styles = StyleSheet.create({
   },
   tilePressed: { opacity: 0.88, transform: [{ scale: 0.95 }] },
   tileImg: {
-    width: 34,
-    height: 30,
+    width: 36,
+    height: 32,
   },
   quickLabel: {
     fontFamily: fonts.semibold,
-    fontSize: 11,
+    fontSize: 12.5,
     color: p.onSurface,
   },
   quickLabelRecent: {
@@ -800,7 +805,8 @@ const styles = StyleSheet.create({
   savedRow: { gap: spacing.sm, paddingBottom: 2 },
   savedChip: {
     alignSelf: 'flex-start',
-    maxWidth: 180,
+    maxWidth: 220,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -808,12 +814,12 @@ const styles = StyleSheet.create({
     borderRadius: radii.full,
     borderWidth: 1,
     borderColor: p.outlineVariant,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
   },
   savedChipLabel: {
     fontFamily: fonts.bold,
-    fontSize: 11.5,
+    fontSize: 12.5,
     color: p.onSurface,
   },
   devChip: {

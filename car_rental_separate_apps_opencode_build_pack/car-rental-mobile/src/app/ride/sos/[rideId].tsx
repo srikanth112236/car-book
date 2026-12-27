@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api, newIdempotencyKey } from '../../../api/client';
@@ -23,19 +23,37 @@ export default function RideSosScreen() {
   const [statusMsg, setStatusMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(
     null,
   );
+  const sosIdempRef = useRef<{ rideId: string; key: string } | null>(null);
 
   const sosMutation = useMutation({
     mutationFn: async () => {
       const permission = await Location.requestForegroundPermissionsAsync().catch(() => null);
-      const pos =
-        permission?.status === 'granted'
-          ? await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }).catch(
-              () => null,
-            )
-          : null;
+      let pos: Location.LocationObject | null = null;
+      if (permission?.status === 'granted') {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          pos = await Promise.race([
+            Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+            new Promise<null>((resolve) => {
+              timer = setTimeout(() => resolve(null), 3_000);
+            }),
+          ]);
+        } catch {
+          pos = null;
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+        if (!pos) {
+          pos = await Location.getLastKnownPositionAsync().catch(() => null);
+        }
+      }
+      const id = String(rideId ?? '');
+      if (!sosIdempRef.current || sosIdempRef.current.rideId !== id) {
+        sosIdempRef.current = { rideId: id, key: newIdempotencyKey() };
+      }
       return api<SosResponse>(`/portal/rides/${rideId}/sos`, {
         method: 'POST',
-        idempotencyKey: newIdempotencyKey(),
+        idempotencyKey: sosIdempRef.current.key,
         body: {
           ...(pos
             ? {
@@ -49,6 +67,7 @@ export default function RideSosScreen() {
       });
     },
     onSuccess: (res) => {
+      sosIdempRef.current = null;
       setStatusMsg({
         tone: 'ok',
         text: `${res?.message || 'SOS alert sent to Kwiqdo safety team.'}${
@@ -100,7 +119,12 @@ export default function RideSosScreen() {
           accessibilityRole="button"
           accessibilityLabel="Trigger Kwiqdo SOS alert"
           disabled={sosMutation.isPending}
-          onPress={() => sosMutation.mutate()}
+          onPress={() => {
+            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(
+              () => undefined,
+            );
+            sosMutation.mutate();
+          }}
           style={styles.sosBtn}
         >
           <Text style={styles.sosText}>

@@ -1,0 +1,513 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-27T07:55:48.904Z",
+  "sampleRate": 22050,
+  "channels": 1,
+  "bitDepth": 16,
+  "sounds": [
+    {
+      "id": "kwiqdo_chime",
+      "category": "chimes",
+      "bundle": "core",
+      "fileKey": "kwiqdo_chime",
+      "sizeBytes": 92654,
+      "durationMs": 650,
+      "sha256": "975320a933cad14437ebf2200f85d085afbcd2f740e15018fa9809729e2eed18"
+    },
+    {
+      "id": "kwiqdo_ride_alert",
+      "category": "urgent",
+      "bundle": "core",
+      "fileKey": "kwiqdo_ride_alert",
+      "sizeBytes": 123522,
+      "durationMs": 1400,
+      "sha256": "4119b732e19008cd3e4b8bd34d254334f671bf3f730b578ee54b939bfb3f32b6"
+    },
+    {
+      "id": "kwiqdo_arrived",
+      "category": "chimes",
+      "bundle": "core",
+      "fileKey": "kwiqdo_arrived",
+      "sizeBytes": 88244,
+      "durationMs": 900,
+      "sha256": "72a85219347a115ceaa97043a37a7e2e01f55ea50e8477b22a8dd2412d2b5d1c"
+    },
+    {
+      "id": "kwiqdo_cash_in",
+      "category": "payment",
+      "bundle": "core",
+      "fileKey": "kwiqdo_cash_in",
+      "sizeBytes": 37528,
+      "durationMs": 850,
+      "sha256": "7fe907cd175798aada8f897931729ee33c1ce8d7eeaea809532fd231b83884d0"
+    },
+    {
+      "id": "kwiqdo_urgent_sos",
+      "category": "urgent",
+      "bundle": "core",
+      "fileKey": "kwiqdo_urgent_sos",
+      "sizeBytes": 92654,
+      "durationMs": 1800,
+      "sha256": "002d96ce44a3d59c39c50bd59a1bfd8f882a00acf097ac01751ac974c82cce72"
+    },
+    {
+      "id": "core_soft_bell",
+      "category": "chimes",
+      "bundle": "core",
+      "fileKey": "core_soft_bell",
+      "sizeBytes": 24298,
+      "durationMs": 550,
+      "sha256": "bedcc85338c2a61256b673578f3147d3fcc57e729cadc20daa1b5449d01a404b"
+    },
+    {
+      "id": "core_pulse_ping",
+      "category": "modern",
+      "bundle": "core",
+      "fileKey": "core_pulse_ping",
+      "sizeBytes": 22094,
+      "durationMs": 500,
+      "sha256": "0fb75b2a4979df3d999eea603f2bcdba1af7382e72ad405a6959c5b36f2cb2cf"
+    },
+    {
+      "id": "core_coin_drop",
+      "category": "payment",
+      "bundle": "core",
+      "fileKey": "core_coin_drop",
+      "sizeBytes": 30912,
+      "durationMs": 700,
+      "sha256": "01aae13353c7030c43aa850c6f77b3f5b66bafd326c7865350c60d870369af8f"
+    },
+    {
+      "id": "core_upi_spark",
+      "category": "payment",
+      "bundle": "core",
+      "fileKey": "core_upi_spark",
+      "sizeBytes": 33118,
+      "durationMs": 750,
+      "sha256": "a683add505e94bc664a48db7e097776e216c49479c7c3e4fa3644c246a412b29"
+    },
+    {
+      "id": "core_dispatch_horn",
+      "category": "urgent",
+      "bundle": "core",
+      "fileKey": "core_dispatch_horn",
+      "sizeBytes": 52964,
+      "durationMs": 1200,
+      "sha256": "6863fee6dccbb9f7d7345052ab56b4bd31db38de94fa399716e9748a07d4659e"
+    },
+    {
+      "id": "core_gentle_wave",
+      "category": "calm",
+      "bundle": "core",
+      "fileKey": "core_gentle_wave",
+      "sizeBytes": 35324,
+      "durationMs": 800,
+      "sha256": "9695cb35f23435b3e6af95711965c4db5c5f2559c3a612adabca008e1b695a58"
+    },
+    {
+      "id": "core_radar_blip",
+      "category": "tech",
+      "bundle": "core",
+      "fileKey": "core_radar_blip",
+      "sizeBytes": 19888,
+      "durationMs": 450,
+      "sha256": "64f04cbe61cdafe5141cae208aacf51f23ee55f314398cd5c04f40c8fb143a7f"
+    },
+    {
+      "id": "core_tabla_tap",
+      "category": "indian",
+      "bundle": "core",
+      "fileKey": "core_tabla_tap",
+      "sizeBytes": 28708,
+      "durationMs": 650,
+      "sha256": "7bbf2deab316f2f4c1e1794af78288aae190c61470dfaa36a172beed1b21e48e"
+    },
+    {
+      "id": "core_bansuri_note",
+      "category": "indian",
+      "bundle": "core",
+      "fileKey": "core_bansuri_note",
+      "sizeBytes": 41938,
+      "durationMs": 950,
+      "sha256": "8fa73a68317c421aa06e4d1f100729352e39f60bed40460b8cbe950cd68bcb15"
+    },
+    {
+      "id": "core_sting_ready",
+      "category": "voice_stings",
+      "bundle": "core",
+      "fileKey": "core_sting_ready",
+      "sizeBytes": 26504,
+      "durationMs": 600,
+      "sha256": "078a2ae05b5a4cf7db25b76cb279020e615eb92ae684e81545ba67470c1bb59f"
+    },
+    {
+      "id": "core_sting_alert",
+      "category": "voice_stings",
+      "bundle": "core",
+      "fileKey": "core_sting_alert",
+      "sizeBytes": 33118,
+      "durationMs": 750,
+      "sha256": "e78bc87c28583955440723838bb54886d0bc2b4bf79110beae9c784d0f5e23ce"
+    },
+    {
+      "id": "chime_morning_dew",
+      "category": "chimes",
+      "bundle": "cdn",
+      "fileKey": "chime_morning_dew",
+      "sizeBytes": 26504,
+      "durationMs": 600,
+      "sha256": "64d75ca970d4a0c4546c3af6ce37e0d254d90c272adfcf62c1bd06d80c29f10d"
+    },
+    {
+      "id": "chime_glass_drop",
+      "category": "chimes",
+      "bundle": "cdn",
+      "fileKey": "chime_glass_drop",
+      "sizeBytes": 22976,
+      "durationMs": 520,
+      "sha256": "6d9cc2ee37bc4b514e7747c79e5c487e647036d67ca9d7e53de0f41e6fbdb4b5"
+    },
+    {
+      "id": "chime_double_tinkle",
+      "category": "chimes",
+      "bundle": "cdn",
+      "fileKey": "chime_double_tinkle",
+      "sizeBytes": 30912,
+      "durationMs": 700,
+      "sha256": "178951008e1d372b15ca0ff94312fa44d1bc76dfbbe7ffd1640815551ff27c04"
+    },
+    {
+      "id": "chime_crystal_arc",
+      "category": "chimes",
+      "bundle": "cdn",
+      "fileKey": "chime_crystal_arc",
+      "sizeBytes": 36206,
+      "durationMs": 820,
+      "sha256": "91148f1ab1cb755dc64b810d63a48d0464415941745f16943a43ea4bd3dc1832"
+    },
+    {
+      "id": "chime_bright_ding",
+      "category": "chimes",
+      "bundle": "cdn",
+      "fileKey": "chime_bright_ding",
+      "sizeBytes": 21212,
+      "durationMs": 480,
+      "sha256": "5a503126bb4de8f976b4f9257308508d0cb4cfefa6d1317ecb3a93f141741990"
+    },
+    {
+      "id": "modern_pop_step",
+      "category": "modern",
+      "bundle": "cdn",
+      "fileKey": "modern_pop_step",
+      "sizeBytes": 22094,
+      "durationMs": 500,
+      "sha256": "0fb75b2a4979df3d999eea603f2bcdba1af7382e72ad405a6959c5b36f2cb2cf"
+    },
+    {
+      "id": "modern_neo_glow",
+      "category": "modern",
+      "bundle": "cdn",
+      "fileKey": "modern_neo_glow",
+      "sizeBytes": 30032,
+      "durationMs": 680,
+      "sha256": "a0f2be84ed4c87096ff1bcf8383b150962818d0b8ab78da84eacd7132759e2ee"
+    },
+    {
+      "id": "modern_swift_snap",
+      "category": "modern",
+      "bundle": "cdn",
+      "fileKey": "modern_swift_snap",
+      "sizeBytes": 18566,
+      "durationMs": 420,
+      "sha256": "b18cb4c557121056cbb640032998a7ef96dee4a5c29e8a408786e5063efa4be0"
+    },
+    {
+      "id": "modern_marimba_hop",
+      "category": "modern",
+      "bundle": "cdn",
+      "fileKey": "modern_marimba_hop",
+      "sizeBytes": 31796,
+      "durationMs": 720,
+      "sha256": "8ef8089caa140aade03fe4aeeef5a85f46f3937006566f13b6e23cefa3b22153"
+    },
+    {
+      "id": "modern_metro_pulse",
+      "category": "modern",
+      "bundle": "cdn",
+      "fileKey": "modern_metro_pulse",
+      "sizeBytes": 34442,
+      "durationMs": 780,
+      "sha256": "ed0bc86d41f19e2e2aab71ea2a458c9987cb550c0908b0775036205c862dc54d"
+    },
+    {
+      "id": "pay_rupee_shimmer",
+      "category": "payment",
+      "bundle": "cdn",
+      "fileKey": "pay_rupee_shimmer",
+      "sizeBytes": 35324,
+      "durationMs": 800,
+      "sha256": "f4172deb1d104a0486e0fa4dc4d4ab3b18cbd7ef2044999b14cb8d032ca04055"
+    },
+    {
+      "id": "pay_vault_click",
+      "category": "payment",
+      "bundle": "cdn",
+      "fileKey": "pay_vault_click",
+      "sizeBytes": 28708,
+      "durationMs": 650,
+      "sha256": "258558301a999d8d26e54c5765cc3f523a7644defe129055be383173be11b20a"
+    },
+    {
+      "id": "pay_gold_triad",
+      "category": "payment",
+      "bundle": "cdn",
+      "fileKey": "pay_gold_triad",
+      "sizeBytes": 39734,
+      "durationMs": 900,
+      "sha256": "5c9f4db0cde5a3e0500e16d1944e4cfa8ef3aa43ab6ed9b345d113c9bb4d97a3"
+    },
+    {
+      "id": "pay_register_zing",
+      "category": "payment",
+      "bundle": "cdn",
+      "fileKey": "pay_register_zing",
+      "sizeBytes": 32678,
+      "durationMs": 740,
+      "sha256": "617a58b1f1951fcd5b5e05635ff30bc55e2e92eaa4489edba52f8e6b89424e78"
+    },
+    {
+      "id": "pay_bonus_fanfare",
+      "category": "payment",
+      "bundle": "cdn",
+      "fileKey": "pay_bonus_fanfare",
+      "sizeBytes": 48554,
+      "durationMs": 1100,
+      "sha256": "e300271d69cedc8aba86fcc78ac2809b4e534635af02bd794ce97c8aba3e167b"
+    },
+    {
+      "id": "urgent_beacon_hi",
+      "category": "urgent",
+      "bundle": "cdn",
+      "fileKey": "urgent_beacon_hi",
+      "sizeBytes": 57374,
+      "durationMs": 1300,
+      "sha256": "084cffcf47e9ec08524c1975a6622d0bfa3c0307654b99a4e23768e0755d98cb"
+    },
+    {
+      "id": "urgent_double_beep",
+      "category": "urgent",
+      "bundle": "cdn",
+      "fileKey": "urgent_double_beep",
+      "sizeBytes": 41938,
+      "durationMs": 950,
+      "sha256": "b2597aa90ae1f26e1fea2c7e8e02008b01ba3e7c503bdcb000f3c01ce94ce436"
+    },
+    {
+      "id": "urgent_road_buzz",
+      "category": "urgent",
+      "bundle": "cdn",
+      "fileKey": "urgent_road_buzz",
+      "sizeBytes": 55168,
+      "durationMs": 1250,
+      "sha256": "1fcc8bde880058da252f2971a7124a68918c08551abb4f3254f7d9d2540bfc21"
+    },
+    {
+      "id": "urgent_siren_short",
+      "category": "urgent",
+      "bundle": "cdn",
+      "fileKey": "urgent_siren_short",
+      "sizeBytes": 66194,
+      "durationMs": 1500,
+      "sha256": "b98a65e66e64c548f5a04dbcd2a3e9143a56daeba1dd798a0cb6e9a3dba02d20"
+    },
+    {
+      "id": "urgent_alarm_triad",
+      "category": "urgent",
+      "bundle": "cdn",
+      "fileKey": "urgent_alarm_triad",
+      "sizeBytes": 50758,
+      "durationMs": 1150,
+      "sha256": "b9bbf2ff0ff75cdb92e98f1318f77e51dff30a05ab6daa46a9e7d464a15ab418"
+    },
+    {
+      "id": "calm_breeze_chime",
+      "category": "calm",
+      "bundle": "cdn",
+      "fileKey": "calm_breeze_chime",
+      "sizeBytes": 39734,
+      "durationMs": 900,
+      "sha256": "80ae6536f5f760d4b41022db55a63b39582ff32b85cc842eaff37e2f03b55c89"
+    },
+    {
+      "id": "calm_mist_pad",
+      "category": "calm",
+      "bundle": "cdn",
+      "fileKey": "calm_mist_pad",
+      "sizeBytes": 46348,
+      "durationMs": 1050,
+      "sha256": "03ca5caf71eec38a322ee7a002376ef6d1b204e421d7a0ef98d0f5749f0872e7"
+    },
+    {
+      "id": "calm_harp_pluck",
+      "category": "calm",
+      "bundle": "cdn",
+      "fileKey": "calm_harp_pluck",
+      "sizeBytes": 30912,
+      "durationMs": 700,
+      "sha256": "a4c8a0865748ffa169ab32f91e374e332043330affd122943bbd9230ac39f12a"
+    },
+    {
+      "id": "calm_warm_hum",
+      "category": "calm",
+      "bundle": "cdn",
+      "fileKey": "calm_warm_hum",
+      "sizeBytes": 38852,
+      "durationMs": 880,
+      "sha256": "fe77698f022b4283550ac6559a13a071f92ce28c22d0d9a62790de5a2651b931"
+    },
+    {
+      "id": "calm_night_soft",
+      "category": "calm",
+      "bundle": "cdn",
+      "fileKey": "calm_night_soft",
+      "sizeBytes": 33560,
+      "durationMs": 760,
+      "sha256": "af8c9e84a4717072342a6bc144a42e1a724613bca5675c02d84f2320680ca59a"
+    },
+    {
+      "id": "tech_sonar_ping",
+      "category": "tech",
+      "bundle": "cdn",
+      "fileKey": "tech_sonar_ping",
+      "sizeBytes": 27386,
+      "durationMs": 620,
+      "sha256": "043a00b7b4b41b2c506862dcdb7331c795a4e33d388a25ba7d59c950cc098b51"
+    },
+    {
+      "id": "tech_cyber_tick",
+      "category": "tech",
+      "bundle": "cdn",
+      "fileKey": "tech_cyber_tick",
+      "sizeBytes": 17684,
+      "durationMs": 400,
+      "sha256": "7d3e89934672eb447a7587d4981594c3d544c07d97d51f013d20584be8f2ba24"
+    },
+    {
+      "id": "tech_circuit_up",
+      "category": "tech",
+      "bundle": "cdn",
+      "fileKey": "tech_circuit_up",
+      "sizeBytes": 30032,
+      "durationMs": 680,
+      "sha256": "2bddc060252b11d1dc8e4168a2a944c74f153bb3d8c99a4deec377700b1810df"
+    },
+    {
+      "id": "tech_telemetry_ok",
+      "category": "tech",
+      "bundle": "cdn",
+      "fileKey": "tech_telemetry_ok",
+      "sizeBytes": 23858,
+      "durationMs": 540,
+      "sha256": "4a756b1190354edeb6bf62073b65e5023da2d085d679ae0365deeea3cb40439e"
+    },
+    {
+      "id": "tech_orbit_blip",
+      "category": "tech",
+      "bundle": "cdn",
+      "fileKey": "tech_orbit_blip",
+      "sizeBytes": 25622,
+      "durationMs": 580,
+      "sha256": "20bf18920b6caac6424d47522b8b6c4087231e6a8ef9ec15086729b71cc3f0c7"
+    },
+    {
+      "id": "indian_sitar_spark",
+      "category": "indian",
+      "bundle": "cdn",
+      "fileKey": "indian_sitar_spark",
+      "sizeBytes": 40616,
+      "durationMs": 920,
+      "sha256": "786a2c467b9b27fd3d48810e57de622f0282db540fcbe1230218853af636b036"
+    },
+    {
+      "id": "indian_temple_bell",
+      "category": "indian",
+      "bundle": "cdn",
+      "fileKey": "indian_temple_bell",
+      "sizeBytes": 48554,
+      "durationMs": 1100,
+      "sha256": "68329e35d00aa7c98569e5cf556d411e61c53aa7c2ea260dc9b372459b161171"
+    },
+    {
+      "id": "indian_santoor_run",
+      "category": "indian",
+      "bundle": "cdn",
+      "fileKey": "indian_santoor_run",
+      "sizeBytes": 43262,
+      "durationMs": 980,
+      "sha256": "83d2754a537655a90138d24a14af6caf554eec22c239a87b91eb451029d440f8"
+    },
+    {
+      "id": "indian_dhol_beat",
+      "category": "indian",
+      "bundle": "cdn",
+      "fileKey": "indian_dhol_beat",
+      "sizeBytes": 37528,
+      "durationMs": 850,
+      "sha256": "f90f0519f9b5d3d91b2f2d02d8d12d6eaa9953d2cc8c8563bc78c48270cd822a"
+    },
+    {
+      "id": "indian_ghungroo",
+      "category": "indian",
+      "bundle": "cdn",
+      "fileKey": "indian_ghungroo",
+      "sizeBytes": 32678,
+      "durationMs": 740,
+      "sha256": "468e6bbc48eaa6ab181ca6d379dc8419816350b724caba0ad36e07e7ba7557ef"
+    },
+    {
+      "id": "sting_welcome_in",
+      "category": "voice_stings",
+      "bundle": "cdn",
+      "fileKey": "sting_welcome_in",
+      "sizeBytes": 31796,
+      "durationMs": 720,
+      "sha256": "645bae95475e622964529954cf7039a58ae835a3e78a7235cbe991d9d3aa50c8"
+    },
+    {
+      "id": "sting_arrived_cue",
+      "category": "voice_stings",
+      "bundle": "cdn",
+      "fileKey": "sting_arrived_cue",
+      "sizeBytes": 30032,
+      "durationMs": 680,
+      "sha256": "1842c4832b6b1d7e4a170d172220c1da8ebbd6fe259b2be82e91369f350ac0f5"
+    },
+    {
+      "id": "sting_cash_cue",
+      "category": "voice_stings",
+      "bundle": "cdn",
+      "fileKey": "sting_cash_cue",
+      "sizeBytes": 30912,
+      "durationMs": 700,
+      "sha256": "1b701abb57143f55a2d8950adab8a47f6171d78f0d9395f79c3255957e596e12"
+    },
+    {
+      "id": "sting_bonus_cue",
+      "category": "voice_stings",
+      "bundle": "cdn",
+      "fileKey": "sting_bonus_cue",
+      "sizeBytes": 37970,
+      "durationMs": 860,
+      "sha256": "bde875377f57bb5698371d5922d9bbab3b9a4c19af1b74211e2be89aa041d907"
+    },
+    {
+      "id": "sting_parcel_cue",
+      "category": "voice_stings",
+      "bundle": "cdn",
+      "fileKey": "sting_parcel_cue",
+      "sizeBytes": 29150,
+      "durationMs": 660,
+      "sha256": "bd164a18be4cd1ae8efdde46606694061c24c401a915dd71ee6b5b3d66e56119"
+    }
+  ]
+}

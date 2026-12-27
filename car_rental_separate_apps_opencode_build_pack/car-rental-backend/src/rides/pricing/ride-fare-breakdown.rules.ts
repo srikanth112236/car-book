@@ -16,12 +16,12 @@
 
 import {
   KWIQDO_INFRA_RESERVE_BPS,
-  KWIQDO_PLATFORM_FEE_PAISE,
   KWIQDO_RULES_DISCLOSURE,
   computeKwiqdoReserveSplit,
   kwiqdoCommissionSlabsForVehicle,
   kwiqdoMilestonesForVehicle,
   kwiqdoMonthlyDiscountCapPaise,
+  kwiqdoPlatformFeePaiseForVehicle,
   resolveKwiqdoPaymentChannel,
   resolveKwiqdoVehicleCategoryOrDefault,
   type KwiqdoCommissionSlab,
@@ -74,7 +74,8 @@ export function buildKwiqdoFareBreakdown(input: BuildKwiqdoFareBreakdownInput): 
   const category = resolveKwiqdoVehicleCategoryOrDefault(input?.vehicleClass);
   const passActive = input?.passActive === true;
 
-  const platformFeePaise = paise(fare.platformFeePaise ?? rateCard.platformFeePaise ?? KWIQDO_PLATFORM_FEE_PAISE) || KWIQDO_PLATFORM_FEE_PAISE;
+  const defaultPlatformFee = kwiqdoPlatformFeePaiseForVehicle(category);
+  const platformFeePaise = paise(fare.platformFeePaise ?? rateCard.platformFeePaise ?? defaultPlatformFee) || defaultPlatformFee;
   const platformFeeChargePaise = paise(
     fare.platformFeeChargePaise ?? (passActive || input?.platformFeeWaived === true ? 0 : platformFeePaise),
   );

@@ -60,8 +60,8 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Kwiqdo uses your location while you are online to share your delivery position with dispatch and customers.",
-          "locationAlwaysAndWhenInUsePermission": "Kwiqdo shares your location during an active delivery shift, including while the screen is locked, so dispatch and customers can track your delivery.",
+          "locationWhenInUsePermission": "Kwiqdo uses your location to set your pickup point, check nearby service availability, and track your rides and parcels.",
+          "locationAlwaysAndWhenInUsePermission": "Kwiqdo uses your location during an active ride or parcel booking so pickup updates and trip tracking stay accurate in the background.",
           "isAndroidBackgroundLocationEnabled": true,
           "isAndroidForegroundServiceEnabled": true,
           "isIosBackgroundLocationEnabled": true
@@ -85,7 +85,10 @@
       "expo-sharing",
       "@sentry/react-native"
     ],
-    "scheme": "wheelhouse",
+    "scheme": [
+      "kwiqdo",
+      "wheelhouse"
+    ],
     "name": "Kwiqdo",
     "extra": {
       "router": {

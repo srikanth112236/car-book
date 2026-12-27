@@ -3,11 +3,18 @@ import {
   ExecutionContext,
   ForbiddenException,
   Injectable,
+  Optional,
   UnauthorizedException,
   createParamDecorator,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { InjectConnection } from '@nestjs/mongoose';
+import type { Connection } from 'mongoose';
+import {
+  assertRiderPrincipalActive,
+  resolveJwtAccessSecret,
+} from '../../common/security/principal-status-check';
 
 export interface DeliveryRiderPrincipal {
   riderId: string;
@@ -27,6 +34,7 @@ export class RiderBearerGuard implements CanActivate {
   constructor(
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    @Optional() @InjectConnection() private readonly connection?: Connection,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -38,10 +46,7 @@ export class RiderBearerGuard implements CanActivate {
     const token = header.replace(/^Bearer\s+/i, '').trim();
     if (!token) throw new UnauthorizedException('Rider bearer token is required');
 
-    const secret =
-      this.config?.get<string>('app.jwtAccessSecret') ||
-      process.env.JWT_ACCESS_SECRET ||
-      'wheelhouse-dev-secret-change-me';
+    const secret = resolveJwtAccessSecret(this.config);
     let payload: any;
     try {
       payload = await this.jwt.verifyAsync(token, { secret });
@@ -70,6 +75,7 @@ export class RiderBearerGuard implements CanActivate {
     if (!riderId || !companyId) {
       throw new ForbiddenException('Rider token is missing riderId or companyId');
     }
+    await assertRiderPrincipalActive(this.connection, { companyId, riderId, payload });
     const principal: DeliveryRiderPrincipal = {
       riderId,
       companyId,

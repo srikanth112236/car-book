@@ -17,11 +17,13 @@ import { queryClient } from '../api/queryClient';
 import { SessionProvider, useSession } from '../auth/SessionContext';
 import { AlertOverlayHost } from '../components/AlertOverlayHost';
 import { AnimatedSplash } from '../components/AnimatedSplash';
+import { AppErrorBoundary } from '../components/AppErrorBoundary';
 import { OfflineQueueBanner } from '../components/OfflineQueueBanner';
 import { RentalActiveBar } from '../components/RentalActiveBar';
 import { FloatingToastHost } from '../components/ui/FloatingToast';
 import { GlobalStylePreviewHost } from '../components/notifications/NotificationStyleGallery';
 import { GlobalCatalogPreviewHost } from '../components/notifications/NotificationCatalogExplorer';
+import { PromoSurfaceHost } from '../components/promos/PromoSurfaceHost';
 import {
   ForegroundPushBannerHost,
   showForegroundPushBanner,
@@ -40,7 +42,7 @@ import {
   loadNotificationPreferences,
   shouldDisplayForEvent,
 } from '../lib/notificationPrefs';
-import { pushEventName, shouldDisplayPush } from '../lib/pushPolicy';
+import { pushEventName, resolveNotificationRoute, shouldDisplayPush } from '../lib/pushPolicy';
 import { rewardQueryKeysForEvent } from '../lib/rewardsSync';
 import { initSentry } from '../lib/sentry';
 import '../rider/locationTask';
@@ -75,6 +77,19 @@ Notifications.setNotificationHandler({
   },
 });
 
+const PUSH_EVENT_QUERY_KEYS: Array<[string, readonly (readonly string[])[]]> = [
+  ['ride.', [['ride-snapshot'], ['customer-active-ride'], ['customer-rides-history'], ['customer-profile-rides']]],
+  ['ride_', [['ride-snapshot'], ['customer-active-ride'], ['customer-rides-history'], ['customer-profile-rides']]],
+  ['payment', [['ride-payment'], ['ride-receipt'], ['ride-snapshot'], ['customer-active-ride']]],
+  ['split', [['ride-split'], ['ride-payment'], ['ride-snapshot']]],
+  ['chat', [['ride-chat']]],
+  ['pool', [['ride-snapshot']]],
+  ['rental', [['ride-snapshot'], ['customer-active-ride']]],
+  ['receipt', [['ride-receipt'], ['customer-rides-history']]],
+  ['booking', [['customer-rides-history'], ['customer-profile-rides']]],
+  ['promo', [['in-app-promos']]],
+];
+
 function NotificationRouter() {
   const queryClient = useQueryClient();
   useEffect(() => {
@@ -94,12 +109,25 @@ function NotificationRouter() {
           for (const key of keys) {
             void queryClient.invalidateQueries({ queryKey: key as any });
           }
-        } else if (event) {
-          void queryClient.invalidateQueries();
+          return;
+        }
+        const normalized = event.toLowerCase();
+        if (!normalized) return;
+        for (const [prefix, queryKeys] of PUSH_EVENT_QUERY_KEYS) {
+          if (normalized.startsWith(prefix)) {
+            for (const key of queryKeys) {
+              void queryClient.invalidateQueries({ queryKey: key as any });
+            }
+            return;
+          }
         }
       },
     );
-    const unsubNotifee = registerRichPushEventHandler(safeNavigate);
+    const unsubNotifee = registerRichPushEventHandler(safeNavigate, (actionId, data) => {
+      if (actionId === 'dismiss') return;
+      const route = resolveNotificationRoute('customer', data) ?? data.deepLink;
+      if (route) safeNavigate(route);
+    });
     return () => {
       unsubPush();
       unsubNotifee();
@@ -164,8 +192,9 @@ function RootNavigator() {
       <OfflineQueueBanner />
       <FloatingToastHost />
       <ForegroundPushBannerHost />
-      <GlobalStylePreviewHost />
-      <GlobalCatalogPreviewHost />
+      {__DEV__ ? <GlobalStylePreviewHost /> : null}
+      {__DEV__ ? <GlobalCatalogPreviewHost /> : null}
+      <PromoSurfaceHost />
     </>
   );
 }
@@ -176,7 +205,9 @@ export default function Layout() {
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <SessionProvider>
-            <RootNavigator />
+            <AppErrorBoundary>
+              <RootNavigator />
+            </AppErrorBoundary>
           </SessionProvider>
         </QueryClientProvider>
       </SafeAreaProvider>

@@ -368,6 +368,14 @@ export const CUSTOMER_EVENT_STYLE_MAP: Record<string, EventStyleRule> = {
     sound: SOUND.rideAlert,
     color: '#DC2626',
   },
+  'retention.nudge': {
+    style: 'big_text',
+    channelId: 'promos',
+    priority: 'default',
+    sound: SOUND.chime,
+    color: '#0F766E',
+    actions: [A_OPEN('book', 'Book Now'), A_DISMISS('Later')],
+  },
 };
 
 export const CAPTAIN_EVENT_STYLE_MAP: Record<string, EventStyleRule> = {
@@ -545,6 +553,14 @@ export const CAPTAIN_EVENT_STYLE_MAP: Record<string, EventStyleRule> = {
     sound: SOUND.rideAlert,
     color: '#D97706',
     actions: [A_OPEN('kyc', 'Fix Now')],
+  },
+  'retention.pilot_nudge': {
+    style: 'big_text',
+    channelId: 'promos',
+    priority: 'default',
+    sound: SOUND.chime,
+    color: '#0F766E',
+    actions: [A_OPEN('go_online', 'Open App'), A_DISMISS('Later')],
   },
 };
 

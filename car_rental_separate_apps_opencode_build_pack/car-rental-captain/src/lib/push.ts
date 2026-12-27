@@ -417,9 +417,6 @@ export function setupNotificationObservers(
       }
       if (!shouldDisplayForEvent(pushEventName(data))) return;
       // Android FCM payloads are data-only; read data.title/data.body first.
-      if (data.pushEngine === 'notifee_v2' || typeof data.richPayload === 'string') {
-        void renderRichNotification(data).catch(() => undefined);
-      }
       const title = String(data.title || message.notification?.title || 'Kwiqdo Pilot');
       const body = String(data.body || message.notification?.body || '');
       // App is open in foreground: show rich in-app banner only (no OS push duplicate).

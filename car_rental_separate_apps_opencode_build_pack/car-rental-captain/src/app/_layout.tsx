@@ -17,6 +17,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { queryClient } from '../api/queryClient';
 import { SessionProvider, useSession } from '../auth/SessionContext';
 import { AnimatedSplash } from '../components/AnimatedSplash';
+import { AppErrorBoundary } from '../components/AppErrorBoundary';
 import { GlobalOfferOverlay } from '../components/GlobalOfferOverlay';
 import { GlobalParcelOfferOverlay } from '../components/GlobalParcelOfferOverlay';
 import { OfflineQueueBanner } from '../components/OfflineQueueBanner';
@@ -32,6 +33,8 @@ import {
 } from '../lib/push';
 import {
   ensureRichPushChannels,
+  handleGoOnlineNotificationAction,
+  handleOfferNotificationAction,
   registerRichPushBackgroundHandler,
   registerRichPushEventHandler,
 } from '../lib/richPushRenderer';
@@ -40,7 +43,7 @@ import {
   loadNotificationPreferences,
   shouldDisplayForEvent,
 } from '../lib/notificationPrefs';
-import { pushEventName, shouldDisplayPush } from '../lib/pushPolicy';
+import { pushEventName, resolveNotificationRoute, shouldDisplayPush } from '../lib/pushPolicy';
 import { rewardQueryKeysForEvent } from '../lib/rewardsSync';
 import { speakForPushEvent } from '../lib/voiceAlerts';
 import { initSentry } from '../lib/sentry';
@@ -57,9 +60,11 @@ Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
     const content = notification.request.content;
     const data = (content.data ?? {}) as Record<string, unknown>;
+    const isLocalSound = data.localSound === true;
     const allowed =
-      shouldDisplayPush(data) &&
-      shouldDisplayForEvent(pushEventName(data));
+      isLocalSound ||
+      (shouldDisplayPush(data) &&
+        shouldDisplayForEvent(pushEventName(data)));
     if (allowed && data.localSound !== true && Boolean(pushEventName(data))) {
       showForegroundPushBanner({
         title: String(content.title ?? data.title ?? 'Kwiqdo Pilot'),
@@ -82,7 +87,8 @@ function NotificationRouter() {
   useEffect(() => {
     const safeNavigate = (route: string) => {
       try {
-        router.push(route as never);
+        const resolved = resolveNotificationRoute('captain', { deepLink: route }) ?? route;
+        router.push(resolved as never);
       } catch {
         /* navigation not ready; ignore */
       }
@@ -102,7 +108,38 @@ function NotificationRouter() {
         }
       },
     );
-    const unsubNotifee = registerRichPushEventHandler(safeNavigate);
+    const unsubNotifee = registerRichPushEventHandler(safeNavigate, (actionId, data) => {
+      const normalized = actionId.trim().toLowerCase();
+      if (normalized === 'go_online') {
+        void handleGoOnlineNotificationAction().then((result) => {
+          if (result.ok) {
+            void queryClient.invalidateQueries({ queryKey: ['captain-me'] });
+          }
+          safeNavigate('/(tabs)/home');
+        });
+        return;
+      }
+      if ((normalized === 'accept' || normalized === 'decline') && (data.offerId || data.offer_id)) {
+        void handleOfferNotificationAction(normalized, data).then((result) => {
+          if (result.ok) {
+            void queryClient.invalidateQueries({ queryKey: ['captain-offers'] });
+            if (normalized === 'accept') {
+              void queryClient.invalidateQueries({ queryKey: ['captain-active-ride'] });
+              safeNavigate(
+                result.rideId
+                  ? `/active-ride?rideId=${encodeURIComponent(result.rideId)}`
+                  : '/offer',
+              );
+            }
+          } else {
+            safeNavigate('/offer');
+          }
+        });
+        return;
+      }
+      const route = resolveNotificationRoute('captain', data) ?? data.deepLink;
+      if (route) safeNavigate(route);
+    });
     return () => {
       unsubPush();
       unsubNotifee();
@@ -197,7 +234,9 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <SessionProvider>
-            <RootNavigator />
+            <AppErrorBoundary>
+              <RootNavigator />
+            </AppErrorBoundary>
           </SessionProvider>
         </QueryClientProvider>
       </SafeAreaProvider>

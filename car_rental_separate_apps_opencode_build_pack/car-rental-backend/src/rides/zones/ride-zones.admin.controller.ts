@@ -58,4 +58,21 @@ export class RideZonesAdminController {
   updateZone(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: RideZoneUpsertDto) {
     return this.zones.updateZone(user, id, dto);
   }
+
+  @Post(':id/pincodes/bulk')
+  @UseInterceptors(RideIdempotencyInterceptor)
+  bulkUpdatePincodes(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body()
+    dto: {
+      pincodes?: string[] | string;
+      mode?: 'add' | 'remove';
+      dryRun?: boolean;
+      onConflict?: 'skip' | 'block';
+      allowEmpty?: boolean;
+    },
+  ) {
+    return this.zones.bulkUpdatePincodes(user, id, dto);
+  }
 }

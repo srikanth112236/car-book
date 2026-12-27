@@ -7,13 +7,49 @@ import { API_BASE } from '../api/client';
 
 export const CAPTAIN_LOCATION_TASK = 'wheelhouse-captain-background-location';
 const ACCESS_KEY = 'wh_captain_access_token';
+const REFRESH_KEY = 'wh_captain_refresh_token';
 const DEVICE_KEY = 'wh_captain_device_id';
+const FETCH_TIMEOUT_MS = 10_000;
 
 let localSeq = 0;
 
-function nextSeq(): number {
-  localSeq += 1;
-  return Date.now() + localSeq;
+export function nextLocationSeq(): number {
+  localSeq = Math.max(Date.now(), localSeq + 1);
+  return localSeq;
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function refreshCaptainToken(): Promise<string | null> {
+  const refreshToken = await SecureStore.getItemAsync(REFRESH_KEY).catch(() => null);
+  if (!refreshToken) return null;
+  const deviceId = await SecureStore.getItemAsync(DEVICE_KEY).catch(() => null);
+  const res = await fetchWithTimeout(`${API_BASE}/rider/auth/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken, ...(deviceId ? { deviceId } : {}) }),
+  });
+  if (!res.ok) return null;
+  const payload = (await res.json().catch(() => null)) as {
+    accessToken?: string;
+    token?: string;
+    refreshToken?: string;
+  } | null;
+  const nextAccess = payload?.accessToken || payload?.token || null;
+  if (!nextAccess) return null;
+  await Promise.all([
+    SecureStore.setItemAsync(ACCESS_KEY, nextAccess).catch(() => undefined),
+    SecureStore.setItemAsync(REFRESH_KEY, payload?.refreshToken || refreshToken).catch(() => undefined),
+  ]);
+  return nextAccess;
 }
 
 async function uploadLocationFix(location: Location.LocationObject): Promise<void> {
@@ -34,7 +70,7 @@ async function uploadLocationFix(location: Location.LocationObject): Promise<voi
     lat,
     lng,
     accuracyM,
-    seq: nextSeq(),
+    seq: nextLocationSeq(),
     ts: new Date(location.timestamp || Date.now()).toISOString(),
     mockLocationFlagged: location.mocked === true,
     platform: Platform.OS === 'ios' ? 'ios' : 'android',
@@ -45,15 +81,26 @@ async function uploadLocationFix(location: Location.LocationObject): Promise<voi
     ...(deviceId ? { deviceId } : {}),
   };
   try {
-    await fetch(`${API_BASE}/rider/location`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-        'Idempotency-Key': Crypto.randomUUID(),
-      },
-      body: JSON.stringify(body),
-    });
+    const postFix = (authToken: string) =>
+      fetchWithTimeout(`${API_BASE}/rider/location`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+          'Idempotency-Key': Crypto.randomUUID(),
+        },
+        body: JSON.stringify(body),
+      });
+    let res = await postFix(token);
+    if (res.status === 401) {
+      const freshToken = await refreshCaptainToken();
+      if (freshToken) {
+        res = await postFix(freshToken);
+      }
+    }
+    if (!res.ok && __DEV__) {
+      console.warn(`[locationTask] /rider/location failed with HTTP ${res.status}`);
+    }
   } catch {
     /* next GPS tick retries */
   }

@@ -194,14 +194,22 @@ export class RazorpayService {
         simulated: true,
       };
     }
-    const response = await fetch(
-      `${String(process.env.RAZORPAY_API_BASE || 'https://api.razorpay.com/v1').replace(/\/$/, '')}/payments/${encodeURIComponent(paymentId)}/refunds/${encodeURIComponent(refundId)}`,
-      {
-        headers: {
-          authorization: `Basic ${Buffer.from(`${this.keyId}:${this.keySecret}`).toString('base64')}`,
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    let response: Response;
+    try {
+      response = await fetch(
+        `${String(process.env.RAZORPAY_API_BASE || 'https://api.razorpay.com/v1').replace(/\/$/, '')}/payments/${encodeURIComponent(paymentId)}/refunds/${encodeURIComponent(refundId)}`,
+        {
+          headers: {
+            authorization: `Basic ${Buffer.from(`${this.keyId}:${this.keySecret}`).toString('base64')}`,
+          },
+          signal: controller.signal,
         },
-      },
-    );
+      );
+    } finally {
+      clearTimeout(timer);
+    }
     const data: any = await response.json().catch(() => null);
     if (!response.ok) {
       throw new Error(data?.error?.description || data?.message || `Razorpay refund lookup failed (${response.status})`);

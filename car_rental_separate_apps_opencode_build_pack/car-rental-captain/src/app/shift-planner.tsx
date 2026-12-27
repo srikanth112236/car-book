@@ -87,11 +87,11 @@ export default function CaptainShiftPlannerScreen() {
 
   const suggestionsQuery = useQuery({
     queryKey: ['captain-shift-suggestions'],
-    queryFn: () => api<CaptainShiftSuggestions>('/rider/rides/shift/suggestions').catch(() => null),
+    queryFn: () => api<CaptainShiftSuggestions>('/rider/rides/shift/suggestions'),
   });
   const planQuery = useQuery({
     queryKey: ['captain-shift-plan'],
-    queryFn: () => api<CaptainShiftPlan>('/rider/rides/shift/plan').catch(() => null),
+    queryFn: () => api<CaptainShiftPlan>('/rider/rides/shift/plan'),
   });
 
   const windows = windowsOverride ?? planQuery.data?.windows ?? [];

@@ -62,7 +62,7 @@ export function ProfileScreen() {
     queryKey: ['customer-profile-rides'],
     staleTime: 15_000,
     queryFn: async () => {
-      const raw = await api<any>('/portal/rides?limit=20').catch(() => []);
+      const raw = await api<any>('/portal/rides?limit=20');
       return Array.isArray(raw)
         ? raw
         : Array.isArray(raw?.rows)
@@ -75,9 +75,7 @@ export function ProfileScreen() {
 
   const rewardsQuery = useRewardsSnapshotQuery<CustomerRewardsView>(
     ['customer-rewards'],
-    () => api<CustomerRewardsView>('/portal/rewards').catch(() => ({
-      tiers: [],
-    } as CustomerRewardsView)),
+    () => api<CustomerRewardsView>('/portal/rewards'),
   );
   const rewards = rewardsQuery.data;
   const discount = rewards?.discount;

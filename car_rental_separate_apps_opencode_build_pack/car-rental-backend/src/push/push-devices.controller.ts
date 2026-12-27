@@ -7,6 +7,7 @@ import {
   ForbiddenException,
   Header,
   Injectable,
+  Optional,
   Param,
   Patch,
   Post,
@@ -17,10 +18,16 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { InjectConnection } from '@nestjs/mongoose';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
+import type { Connection } from 'mongoose';
 import { Public } from '../common/decorators/auth.decorators';
+import {
+  assertRiderPrincipalActive,
+  resolveJwtAccessSecret,
+} from '../common/security/principal-status-check';
 import { verifyRideCustomerBearerToken } from '../rides/security/ride-customer-auth';
 import {
   PushDevicesService,
@@ -38,6 +45,7 @@ export class PushDevicePrincipalGuard implements CanActivate {
   constructor(
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    @Optional() @InjectConnection() private readonly connection?: Connection,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -49,10 +57,7 @@ export class PushDevicePrincipalGuard implements CanActivate {
     const token = header.replace(/^Bearer\s+/i, '').trim();
     if (!token) throw new UnauthorizedException('Bearer token is required');
 
-    const secret =
-      this.config?.get<string>('app.jwtAccessSecret') ||
-      process.env.JWT_ACCESS_SECRET ||
-      'wheelhouse-dev-secret-change-me';
+    const secret = resolveJwtAccessSecret(this.config);
 
     let payload: any;
     try {
@@ -81,6 +86,7 @@ export class PushDevicePrincipalGuard implements CanActivate {
       if (!riderId || !companyId) {
         throw new ForbiddenException('Pilot token is missing riderId or companyId');
       }
+      await assertRiderPrincipalActive(this.connection, { companyId, riderId, payload });
       req.pushPrincipal = {
         companyId,
         principalType: 'captain',
@@ -89,7 +95,12 @@ export class PushDevicePrincipalGuard implements CanActivate {
       return true;
     }
 
-    const customer = await verifyRideCustomerBearerToken(token, this.jwt, this.config);
+    const customer = await verifyRideCustomerBearerToken(
+      token,
+      this.jwt,
+      this.config,
+      this.connection,
+    );
     req.pushPrincipal = {
       companyId: customer.companyId,
       principalType: 'customer',

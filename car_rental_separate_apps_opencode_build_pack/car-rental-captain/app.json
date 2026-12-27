@@ -2,7 +2,10 @@
   "expo": {
     "name": "Kwiqdo Pilot",
     "slug": "car-rental-captain",
-    "scheme": "wheelhouse-captain",
+    "scheme": [
+      "kwiqdo-captain",
+      "wheelhouse-captain"
+    ],
     "version": "1.0.2",
     "runtimeVersion": {
       "policy": "appVersion"

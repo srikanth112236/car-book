@@ -37,7 +37,7 @@ export default function AccountPrivacyScreen() {
 
   const deletionStatusQuery = useQuery({
     queryKey: ['privacy-deletion-status'],
-    queryFn: () => api<DeletionStatus | null>('/privacy/deletion-request/status').catch(() => null),
+    queryFn: () => api<DeletionStatus | null>('/privacy/deletion-request/status'),
   });
 
   const withdrawConsentMutation = useMutation({

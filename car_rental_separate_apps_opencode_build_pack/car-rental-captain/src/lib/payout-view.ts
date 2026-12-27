@@ -5,6 +5,8 @@
  * typed rupee input to paise and label server blockers/statuses.
  */
 
+import { formatInrPaise } from '../../../wheelhouse-shared';
+
 export type EarningsTab = 'today' | 'week' | 'month' | 'statement';
 
 export interface CaptainPayoutItem {
@@ -307,9 +309,7 @@ export function payoutSlabLabel(slab: unknown): string {
 /** Short rupee label for the configured flat instant fee ('₹0 fee' / '₹5 fee' / '₹2.50 fee'). */
 export function formatPayoutFeeLabel(feePaise: number): string {
   const n = Math.max(0, Math.trunc(Number(feePaise) || 0));
-  if (n === 0) return '₹0 fee';
-  const rupees = n % 100 === 0 ? String(n / 100) : (n / 100).toFixed(2);
-  return `₹${rupees} fee`;
+  return `${formatInrPaise(n)} fee`;
 }
 
 /** IST wall-clock (`12:00 AM IST`) for a UTC ISO instant. Empty when invalid. */

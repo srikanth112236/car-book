@@ -173,7 +173,7 @@ export function DropOffPaymentBanner({
                   primary
                     ? { backgroundColor: tone.accent, borderColor: tone.accent }
                     : { backgroundColor: '#FFFFFF', borderColor: tone.border },
-                  (busy || done) && styles.disabled,
+                  (busy || !handler || done) && styles.disabled,
                   pressed && styles.pressed,
                 ]}
               >

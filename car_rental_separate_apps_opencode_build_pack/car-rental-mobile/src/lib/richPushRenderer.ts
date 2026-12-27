@@ -8,7 +8,11 @@ import notifee, {
   type Event,
   type NotificationAndroid,
 } from '@notifee/react-native';
+import * as Crypto from 'expo-crypto';
+import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import { API_BASE } from '../api/client';
+import { captureSentryException } from './sentry';
 import type {
   PushChannelId,
   RichPushResolvedPayload,
@@ -432,11 +436,43 @@ export function registerRichPushBackgroundHandler(): void {
       await notifee.cancelNotification(notificationId).catch(() => undefined);
       return;
     }
-    if (type === EventType.ACTION_PRESS && detail.input && __DEV__) {
-      console.log('[Notifee] Background inline reply:', {
-        eventKey: detail.notification?.data?.eventKey,
-        input: detail.input,
-      });
+    if (type === EventType.ACTION_PRESS && detail.input) {
+      const data = (detail.notification?.data ?? {}) as Record<string, string>;
+      const rideId = String(data.rideId ?? '').trim();
+      const text = String(detail.input).trim();
+      if (rideId && text) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 10_000);
+        try {
+          if (!API_BASE) {
+            throw new Error('Missing EXPO_PUBLIC_API_URL in background chat reply.');
+          }
+          const token = await SecureStore.getItemAsync('wh_customer_access_token').catch(() => null);
+          if (!token) {
+            throw new Error('Missing access token for background chat reply.');
+          }
+          const res = await fetch(`${API_BASE}/portal/rides/${encodeURIComponent(rideId)}/chat`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+              'Idempotency-Key': Crypto.randomUUID(),
+            },
+            body: JSON.stringify({ text }),
+            signal: controller.signal,
+          });
+          if (!res.ok) {
+            throw new Error(`Background chat reply failed (${res.status})`);
+          }
+        } catch (err) {
+          captureSentryException(err instanceof Error ? err : new Error(String(err)), {
+            source: 'notifee_background_reply',
+            rideId,
+          });
+        } finally {
+          clearTimeout(timer);
+        }
+      }
     }
     if (
       (type === EventType.PRESS || type === EventType.ACTION_PRESS) &&

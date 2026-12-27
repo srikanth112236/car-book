@@ -1,3 +1,4 @@
+import { IsOptional, IsString } from 'class-validator';
 import { Body, Controller, Get, HttpCode, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -20,6 +21,40 @@ import { CustomerAuthService } from './customer-auth.service';
  * Email verification itself reuses POST /api/v1/auth/verify-email; customer
  * sign-in reuses POST /api/v1/auth/login with role=CUSTOMER.
  */
+class CustomerOtpCheckDto {
+  @IsOptional()
+  @IsString()
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  companyId?: string;
+}
+
+class CustomerOtpRequestDto {
+  @IsOptional()
+  @IsString()
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  companyId?: string;
+}
+
+class CustomerOtpVerifyDto {
+  @IsOptional()
+  @IsString()
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  otp?: string;
+
+  @IsOptional()
+  @IsString()
+  companyId?: string;
+}
+
 @ApiTags('delivery-customer')
 @Public()
 @Controller('portal/auth')
@@ -49,21 +84,21 @@ export class CustomerAuthController {
   @Post('otp/check')
   @HttpCode(200)
   @Throttle({ default: { limit: 30, ttl: 60000 } })
-  checkOtpPhone(@Body() body: { phone?: string; companyId?: string }) {
+  checkOtpPhone(@Body() body: CustomerOtpCheckDto) {
     return this.customerAuth.checkPhoneRegistered(body?.phone ?? '', body?.companyId);
   }
 
   @Post('otp/request')
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 60000 }, auth: { limit: 10, ttl: 60000 } })
-  requestOtp(@Body() body: { phone?: string; companyId?: string }) {
+  requestOtp(@Body() body: CustomerOtpRequestDto) {
     return this.customerAuth.requestPhoneOtp(body?.phone ?? '', body?.companyId);
   }
 
   @Post('otp/verify')
   @HttpCode(200)
   @Throttle({ default: { limit: 15, ttl: 60000 }, auth: { limit: 15, ttl: 60000 } })
-  verifyOtp(@Body() body: { phone?: string; otp?: string; companyId?: string }) {
+  verifyOtp(@Body() body: CustomerOtpVerifyDto) {
     return this.customerAuth.verifyPhoneOtp(body?.phone ?? '', body?.otp ?? '', body?.companyId);
   }
 }

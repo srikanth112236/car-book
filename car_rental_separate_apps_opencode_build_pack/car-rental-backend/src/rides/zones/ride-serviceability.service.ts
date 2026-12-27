@@ -3,11 +3,16 @@ import { DeliveryDistanceService } from '../../delivery/address/delivery-distanc
 import type { RideServiceabilityRequestDto, RideServiceabilityResponseDto } from '../contracts/ride.dto';
 import { normalizeRideQuotePoint } from '../quotes/ride-quote.rules';
 import { RideZonesService } from './ride-zones.service';
-import { RIDE_SERVICEABILITY_REASONS, isRideZoneResolutionFailure } from './ride-zone.rules';
+import {
+  RIDE_SERVICEABILITY_REASONS,
+  isRideZoneOpenAt,
+  isRideZoneResolutionFailure,
+} from './ride-zone.rules';
 
 export interface RideServiceabilityOptions {
   companyId?: string;
   env?: NodeJS.ProcessEnv;
+  now?: Date;
 }
 
 /**
@@ -57,6 +62,17 @@ export class RideServiceabilityService {
     const zone = resolved.zone;
     const zoneId = String(zone.zoneId);
     const enabledVehicleClasses = (zone.enabledVehicleClasses ?? []).map(String);
+    if (!isRideZoneOpenAt(zone.serviceHours, options.now)) {
+      return {
+        serviceable: false,
+        reasonCode: RIDE_SERVICEABILITY_REASONS.outsideServiceHours,
+        zoneId,
+        distanceSource: 'not-evaluated',
+        approximate: false,
+        currency: 'INR',
+        enabledVehicleClasses,
+      };
+    }
     const requestedClass = (dto as any)?.vehicleClass;
     if (requestedClass && !enabledVehicleClasses.includes(String(requestedClass))) {
       return {

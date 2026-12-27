@@ -1,7 +1,10 @@
 import {
+  buildPromoDedupeKey,
   computeFatigueScore,
   computeFunnelMetrics,
+  computeIgnoredBackoffDays,
   evaluateBudgetAndMuteGuard,
+  isPromoPushKilled,
 } from './budget-fatigue-guard.rules';
 import { decideWaterfallChannel } from './channel-waterfall.rules';
 import { evaluateContextualMicroTriggers } from './contextual-micro-triggers.rules';
@@ -157,5 +160,39 @@ describe('budget-fatigue-guard.rules & full R1-R7 pipeline (Phase R7)', () => {
       fallbackAlreadySent: false,
     });
     expect(wf.channel).toBe('notifee_push');
+  });
+
+  it('enforces kill switch, ignored-push backoff (4d->8d->14d), and daily dedupe key', () => {
+    expect(isPromoPushKilled({ PROMO_PUSH_ENABLED: 'false' } as any)).toBe(true);
+    expect(isPromoPushKilled({ PROMO_PUSH_ENABLED: 'true' } as any)).toBe(false);
+    expect(computeIgnoredBackoffDays(0)).toBe(0);
+    expect(computeIgnoredBackoffDays(1)).toBe(0);
+    expect(computeIgnoredBackoffDays(2)).toBe(4);
+    expect(computeIgnoredBackoffDays(3)).toBe(8);
+    expect(computeIgnoredBackoffDays(4)).toBe(14);
+    expect(computeIgnoredBackoffDays(9)).toBe(14);
+    expect(
+      buildPromoDedupeKey('customer.habit_route', 'u_42', new Date('2026-12-27T10:00:00Z')),
+    ).toBe('customer.habit_route:u_42:2026-12-27');
+
+    const prev = process.env.PROMO_PUSH_ENABLED;
+    process.env.PROMO_PUSH_ENABLED = 'false';
+    try {
+      const blocked = evaluateBudgetAndMuteGuard({
+        ignoredLast7Days: 0,
+        dismissedLast7Days: 0,
+        appNotificationsMuted: false,
+        promoChannelMuted: false,
+        requestedIncentiveRs: 25,
+        weeklyPromoSpentRs: 0,
+        weeklyBudgetCapRs: 500,
+        userLtvRs: 1000,
+      });
+      expect(blocked.action).toBe('suppress');
+      expect(blocked.reason).toBe('promo_kill_switch');
+    } finally {
+      if (prev === undefined) delete process.env.PROMO_PUSH_ENABLED;
+      else process.env.PROMO_PUSH_ENABLED = prev;
+    }
   });
 });

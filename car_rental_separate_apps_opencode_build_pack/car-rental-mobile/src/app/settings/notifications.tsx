@@ -1,7 +1,8 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as Notifications from 'expo-notifications';
-import { Bell, Moon, Settings, ShieldCheck } from 'lucide-react-native';
+import { router } from 'expo-router';
+import { Bell, ChevronRight, Moon, Settings, ShieldCheck, Volume2 } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import {
   Linking,
@@ -171,6 +172,33 @@ export default function NotificationHealthScreen() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open Sound and Voice Studio"
+          onPress={() => router.push('/settings/sound-voice' as never)}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            minHeight: 56,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            borderRadius: radii.lg,
+            backgroundColor: p.primaryContainer,
+            marginBottom: spacing.xs,
+          }}
+        >
+          <Volume2 color={p.onPrimaryContainer} size={20} strokeWidth={2.4} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: fonts.extrabold, fontSize: 14, color: p.onPrimaryContainer }}>
+              Sound & Voice Studio
+            </Text>
+            <Text style={{ fontFamily: fonts.medium, fontSize: 12, color: p.onPrimaryContainer }}>
+              56 sounds, voice callouts, and per-event alerts
+            </Text>
+          </View>
+          <ChevronRight color={p.onPrimaryContainer} size={18} strokeWidth={2.4} />
+        </Pressable>
         {prefsMsg ? (
           <View style={styles.okBox}>
             <Text style={styles.okText}>{prefsMsg}</Text>

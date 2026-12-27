@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { AppState } from 'react-native';
-import { api, DEFAULT_COMPANY_ID, getAccessToken, setAccessToken, setTokenRefreshHandler } from '../api/client';
+import { api, ApiError, DEFAULT_COMPANY_ID, getAccessToken, setAccessToken, setTokenRefreshHandler } from '../api/client';
 import { registerPushDevice, unregisterPushDevice } from '../lib/push';
 
 const ACCESS_KEY = 'wh_customer_access_token';
@@ -115,7 +115,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setAccessToken(access);
       setUser(nextUser);
       setToken(access);
-      if (access) void registerPushDevice();
+      if (access) void registerPushDevice({ requestPermission: false });
     },
     [],
   );
@@ -132,8 +132,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (!data.accessToken) return null;
       await persistSession(data.accessToken, data.refreshToken || refreshToken, data.user ?? userRef.current);
       return data.accessToken;
-    } catch {
-      await persistSession(null, null, null);
+    } catch (err) {
+      const code = err instanceof ApiError ? err.code : undefined;
+      const isInvalidSession =
+        err instanceof ApiError &&
+        (err.status === 401 ||
+          err.status === 403 ||
+          (typeof code === 'string' && /invalid.?refresh|refresh.?expired|token.?revoked/i.test(code)));
+      if (isInvalidSession) {
+        await persistSession(null, null, null);
+      }
       return null;
     }
   }, [persistSession]);

@@ -319,8 +319,8 @@ export function normalizeFareBreakdown(raw: unknown): FareBreakdownView | null {
   const capLabel =
     (typeof discountRaw.capLabel === 'string' && discountRaw.capLabel.trim() && prettyLabel(discountRaw.capLabel)) ||
     (passActive
-      ? `₹${Math.round(KWIQDO_PASS_MONTHLY_CAP_PAISE / 100)} monthly cap (Pass)`
-      : `₹${Math.round(KWIQDO_NO_PASS_MONTHLY_CAP_PAISE / 100)} monthly cap (No Pass)`);
+      ? `${formatFareAmount(KWIQDO_PASS_MONTHLY_CAP_PAISE)} monthly cap (Pass)`
+      : `${formatFareAmount(KWIQDO_NO_PASS_MONTHLY_CAP_PAISE)} monthly cap (No Pass)`);
 
   const payableRaw = firstNum(r.payableTotalPaise);
   const payableTotalPaise = nonNeg(

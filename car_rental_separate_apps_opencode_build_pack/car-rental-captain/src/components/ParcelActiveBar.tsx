@@ -41,7 +41,7 @@ export function ParcelActiveBar() {
     queryKey: ['captain-active-delivery'],
     enabled,
     refetchInterval: enabled ? 5_000 : false,
-    queryFn: () => api<ActiveParcelJob>('/rider/jobs/active').catch(() => null),
+    queryFn: () => api<ActiveParcelJob | null>('/rider/jobs/active'),
   });
 
   const jobId = job?.jobId || job?.id || '';

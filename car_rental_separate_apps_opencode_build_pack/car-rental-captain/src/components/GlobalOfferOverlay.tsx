@@ -7,10 +7,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, newIdempotencyKey } from '../api/client';
 import { useSession } from '../auth/SessionContext';
 import { enqueueOfflineAction, isOfflineFailure } from '../lib/offlineQueue';
+import { playAlert } from '../lib/alertEngine';
 import { playRideSound } from '../lib/rideSounds';
 import { speakVoiceEvent } from '../lib/voiceAlerts';
 import { fonts } from '../theme/tokens';
 import { RideOfferCard, type SharedRideOffer } from './offer/RideOfferCard';
+import {
+  claimOfferOverlay,
+  getActiveOfferOverlay,
+  releaseOfferOverlay,
+  subscribeOfferOverlay,
+} from './offer/offerModalLock';
 
 export type RideOffer = SharedRideOffer;
 
@@ -26,29 +33,49 @@ export function GlobalOfferOverlay() {
   const qc = useQueryClient();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [appActive, setAppActive] = useState(() => AppState.currentState === 'active');
+  const [overlayOwner, setOverlayOwner] = useState(() => getActiveOfferOverlay());
   const alertedIdRef = useRef<string | null>(null);
+  const acceptKeyByOfferRef = useRef<Map<string, string>>(new Map());
 
   const isAuthScreen = pathname?.startsWith('/(auth)') || pathname === '/';
   const isOfferOrActive = pathname === '/offer' || pathname === '/active-ride';
-  const enabled = Boolean(ready && rider && !isAuthScreen && !isOfferOrActive);
+  const isOnline = rider?.availabilityStatus === 'online';
+  const enabled = Boolean(ready && rider && isOnline && appActive && !isAuthScreen && !isOfferOrActive);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      setAppActive(nextState === 'active');
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => subscribeOfferOverlay(() => setOverlayOwner(getActiveOfferOverlay())), []);
 
   const { data: liveOffers = [], refetch } = useQuery({
     queryKey: ['captain-offers'],
     enabled,
     refetchInterval: enabled ? 2000 : false,
-    queryFn: () => api<SharedRideOffer[]>('/rider/rides/offers').catch(() => []),
+    queryFn: () => api<SharedRideOffer[]>('/rider/rides/offers'),
   });
 
   // Immediately check for waiting offers whenever the app returns to foreground.
   useEffect(() => {
     if (!enabled) return;
-    const sub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') void refetch();
-    });
-    return () => sub.remove();
-  }, [enabled, refetch]);
+    void refetch();
+  }, [appActive, enabled, refetch]);
 
   const offer = enabled ? (liveOffers[0] ?? null) : null;
+  const hasOffer = Boolean(offer?.offerId);
+
+  useEffect(() => {
+    if (hasOffer) {
+      claimOfferOverlay('ride');
+    } else {
+      releaseOfferOverlay('ride');
+    }
+    return () => releaseOfferOverlay('ride');
+  }, [hasOffer]);
 
   useEffect(() => {
     if (!offer?.offerId) return;
@@ -60,22 +87,16 @@ export function GlobalOfferOverlay() {
     if (!offer?.offerId || alertedIdRef.current === offer.offerId) return;
     alertedIdRef.current = offer.offerId;
     setErrorMsg(null);
-    void playRideSound('offer_received', {
-      title: 'New Ride Request',
-      body: offer.pickupAreaLabel
-        ? `Pickup: ${offer.pickupAreaLabel} — tap to respond`
-        : 'Incoming trip request — tap to respond',
+    void playAlert('new_ride_offer', {
+      amountPaise: offer.netEarningsPaise,
+      area: offer.pickupAreaLabel || offer.pickupArea,
     });
     try {
       AccessibilityInfo.announceForAccessibility('New Kwiqdo ride request');
     } catch {
       /* ignore */
     }
-    void speakVoiceEvent(
-      { kind: 'offer', netPaise: offer.netEarningsPaise },
-      { dedupeKey: `offer:${offer.offerId}` },
-    );
-  }, [offer?.netEarningsPaise, offer?.offerId, offer?.pickupAreaLabel]);
+  }, [offer?.netEarningsPaise, offer?.offerId, offer?.pickupArea, offer?.pickupAreaLabel]);
 
   const acceptMutation = useMutation({
     mutationFn: async (vars: { offer: SharedRideOffer; idempotencyKey: string }) => {
@@ -144,7 +165,12 @@ export function GlobalOfferOverlay() {
 
   const handleAccept = useCallback(
     (item: SharedRideOffer) => {
-      acceptMutation.mutate({ offer: item, idempotencyKey: newIdempotencyKey() });
+      let idempotencyKey = acceptKeyByOfferRef.current.get(item.offerId);
+      if (!idempotencyKey) {
+        idempotencyKey = newIdempotencyKey();
+        acceptKeyByOfferRef.current.set(item.offerId, idempotencyKey);
+      }
+      acceptMutation.mutate({ offer: item, idempotencyKey });
     },
     [acceptMutation],
   );
@@ -157,7 +183,7 @@ export function GlobalOfferOverlay() {
     [declineMutation],
   );
 
-  if (!offer) return null;
+  if (!offer || (overlayOwner !== null && overlayOwner !== 'ride')) return null;
 
   const remainingSec = offer.expiresAt
     ? Math.max(0, Math.floor((new Date(offer.expiresAt).getTime() - nowMs) / 1000))

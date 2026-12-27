@@ -68,7 +68,7 @@ export default function CaptainDeliveryJobScreen() {
   const jobQuery = useQuery({
     queryKey: ['captain-active-delivery'],
     refetchInterval: parcelWsLive ? 30_000 : 4_000,
-    queryFn: () => api<DeliveryJob>('/rider/jobs/active').catch(() => null),
+    queryFn: () => api<DeliveryJob | null>('/rider/jobs/active'),
   });
 
   const job = jobQuery.data;
@@ -91,21 +91,31 @@ export default function CaptainDeliveryJobScreen() {
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ['images'],
       quality: 0.6,
-      base64: false,
+      base64: true,
     });
     if (result.canceled || !result.assets?.[0]) return;
     const asset = result.assets[0];
     setPhotoUri(asset.uri);
     if (!jobId) return;
+    if (!asset.base64) {
+      setErrorMsg('Could not read captured photo data. Please try again.');
+      return;
+    }
+    const apiStage = stage === 'delivery' ? 'drop' : 'pickup';
+    const mimeType =
+      asset.mimeType === 'image/png' || asset.mimeType === 'image/webp'
+        ? asset.mimeType
+        : 'image/jpeg';
     try {
       await api(`/rider/jobs/${jobId}/proof/media`, {
         method: 'POST',
         idempotencyKey: newIdempotencyKey(),
         body: {
-          stage,
-          fileName: asset.fileName || `${stage}-proof.jpg`,
-          mimeType: asset.mimeType || 'image/jpeg',
-          localUri: asset.uri,
+          stage: apiStage,
+          kind: 'photo',
+          fileName: asset.fileName || `${apiStage}-proof.jpg`,
+          mimeType,
+          dataBase64: asset.base64,
         },
       });
       setErrorMsg(null);
@@ -189,7 +199,25 @@ export default function CaptainDeliveryJobScreen() {
           </View>
         ) : null}
 
-        {!job && !jobQuery.isLoading ? (
+        {jobQuery.isError && !jobQuery.isLoading ? (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyTitle}>Could not load parcel job</Text>
+            <Text style={styles.emptySub}>
+              {jobQuery.error instanceof Error
+                ? jobQuery.error.message
+                : 'Check your connection and try again.'}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void jobQuery.refetch()}
+              style={styles.backBtn}
+            >
+              <Text style={{ color: PARCEL_COLORS.white, fontWeight: '700' }}>Retry</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {!job && !jobQuery.isLoading && !jobQuery.isError ? (
           <View style={styles.emptyCard}>
             <Image
               source={PARCEL_ASSETS.emptyParcel}

@@ -85,4 +85,28 @@ describe('customer-smart-triggers (Phase 4)', () => {
     });
     expect(res).toEqual({ allowed: false, reason: 'quiet_hours' });
   });
+
+  it('blocks sends at 07:30 (22:00-08:00 quiet hours) and when PROMO_PUSH_ENABLED=false', () => {
+    const morningQuiet = evaluateCustomerSmartTriggers({
+      userId: 'u5',
+      now: new Date('2026-12-26T02:00:00Z'),
+      localMinutesOfDay: 7 * 60 + 30,
+      locationPermissionGranted: true,
+      nearbyPlace: { name: 'Mall', distanceKm: 0.1 },
+      daysSinceLastRide: 4,
+      eligibility: baseEligibility,
+    });
+    expect(morningQuiet).toEqual({ allowed: false, reason: 'quiet_hours' });
+
+    const killed = evaluateCustomerSmartTriggers({
+      userId: 'u6',
+      now: new Date('2026-12-26T08:00:00Z'),
+      localMinutesOfDay: 13 * 60,
+      locationPermissionGranted: false,
+      daysSinceLastRide: 3,
+      env: { PROMO_PUSH_ENABLED: 'false' } as any,
+      eligibility: baseEligibility,
+    });
+    expect(killed).toEqual({ allowed: false, reason: 'promo_kill_switch' });
+  });
 });

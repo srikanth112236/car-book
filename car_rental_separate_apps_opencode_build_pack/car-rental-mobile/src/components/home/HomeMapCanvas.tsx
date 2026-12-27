@@ -1,9 +1,8 @@
 import * as Haptics from 'expo-haptics';
-import { Image } from 'expo-image';
 import { LocateFixed } from 'lucide-react-native';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import MapView, { Marker, type Region } from 'react-native-maps';
+import MapView, { Circle, type Region } from 'react-native-maps';
 import { getMapTileUrlTemplate } from '../../services/mapsProvider';
 import { LeafletMapView, type LeafletMapRef } from '../maps/LeafletMapView';
 import Animated, {
@@ -14,8 +13,7 @@ import Animated, {
   withSpring,
   type SharedValue,
 } from 'react-native-reanimated';
-import { VEHICLE_3D_ASSETS } from '../../constants/assets3d';
-import { colors, elevation, radii, semantic, spacing } from '../../theme/tokens';
+import { colors, elevation, radii, spacing } from '../../theme/tokens';
 
 const p = colors.light;
 
@@ -25,22 +23,6 @@ export const DEFAULT_HOME_REGION: Region = {
   latitudeDelta: 0.02,
   longitudeDelta: 0.02,
 };
-
-type NearbyKind = 'bike' | 'auto' | 'cab';
-
-const NEARBY_OFFSETS: readonly {
-  id: string;
-  kind: NearbyKind;
-  dLat: number;
-  dLng: number;
-  heading: number;
-}[] = [
-  { id: 'v1', kind: 'bike', dLat: 0.0022, dLng: -0.0018, heading: 35 },
-  { id: 'v2', kind: 'auto', dLat: -0.0016, dLng: 0.0024, heading: -22 },
-  { id: 'v3', kind: 'cab', dLat: 0.0029, dLng: 0.0022, heading: 14 },
-  { id: 'v4', kind: 'bike', dLat: -0.0025, dLng: -0.0014, heading: -48 },
-  { id: 'v5', kind: 'auto', dLat: 0.0009, dLng: 0.0031, heading: 62 },
-];
 
 type HomeMapCanvasProps = {
   mapRef: React.RefObject<MapView | null>;
@@ -63,7 +45,6 @@ export const HomeMapCanvas = memo(function HomeMapCanvas({
   onRecenterGps,
   locatingGps = false,
 }: HomeMapCanvasProps) {
-  const [is3D] = useState(true);
   const isUserPanningRef = useRef(false);
   const lastCameraTargetRef = useRef<{ lat: number; lng: number } | null>(null);
   const pinLift = useSharedValue(0);
@@ -79,25 +60,22 @@ export const HomeMapCanvas = memo(function HomeMapCanvas({
   const fallbackIndex = useSharedValue(0);
   const activeIndex = sheetAnimatedIndex ?? fallbackIndex;
 
-  const animateCameraToPickup = useCallback(
-    (tilted: boolean) => {
-      lastCameraTargetRef.current = { lat: pickupLat, lng: pickupLng };
-      mapRef.current?.animateCamera(
-        {
-          center: { latitude: pickupLat, longitude: pickupLng },
-          pitch: tilted ? 52 : 0,
-          heading: tilted ? -14 : 0,
-          zoom: tilted ? 16.4 : 15.6,
-        },
-        { duration: 420 },
-      );
-    },
-    [mapRef, pickupLat, pickupLng],
-  );
+  const animateCameraToPickup = useCallback(() => {
+    lastCameraTargetRef.current = { lat: pickupLat, lng: pickupLng };
+    mapRef.current?.animateCamera(
+      {
+        center: { latitude: pickupLat, longitude: pickupLng },
+        pitch: 0,
+        heading: 0,
+        zoom: 16,
+      },
+      { duration: 420 },
+    );
+  }, [mapRef, pickupLat, pickupLng]);
 
   useEffect(() => {
-    animateCameraToPickup(is3D);
-  }, [animateCameraToPickup, is3D]);
+    animateCameraToPickup();
+  }, [animateCameraToPickup]);
 
   const handlePanDrag = useCallback(() => {
     if (isUserPanningRef.current) return;
@@ -139,26 +117,8 @@ export const HomeMapCanvas = memo(function HomeMapCanvas({
       onRecenterGps();
       return;
     }
-    animateCameraToPickup(is3D);
-  }, [animateCameraToPickup, is3D, onRecenterGps]);
-
-  const nearbyVehicles = useMemo(
-    () =>
-      NEARBY_OFFSETS.map((v) => ({
-        id: v.id,
-        kind: v.kind,
-        heading: v.heading,
-        latitude: pickupLat + v.dLat,
-        longitude: pickupLng + v.dLng,
-        source:
-          v.kind === 'bike'
-            ? VEHICLE_3D_ASSETS.BIKE
-            : v.kind === 'auto'
-              ? VEHICLE_3D_ASSETS.AUTO
-              : VEHICLE_3D_ASSETS.CAB_PRIME,
-      })),
-    [pickupLat, pickupLng],
-  );
+    animateCameraToPickup();
+  }, [animateCameraToPickup, onRecenterGps]);
 
   // Sheet-linked map parallax: subtle zoom + calm emerald dim as sheet expands
   const mapParallaxStyle = useAnimatedStyle(() => {
@@ -195,16 +155,8 @@ export const HomeMapCanvas = memo(function HomeMapCanvas({
   const tileUrl = useMemo(() => getMapTileUrlTemplate('osm-carto'), []);
   const leafletRef = useRef<LeafletMapRef | null>(null);
   const leafletMarkers = useMemo(
-    () => [
-      { id: 'pickup', lat: pickupLat, lng: pickupLng, color: '#005D42' },
-      ...nearbyVehicles.map((v) => ({
-        id: v.id,
-        lat: v.latitude,
-        lng: v.longitude,
-        color: v.kind === 'bike' ? '#047857' : v.kind === 'auto' ? '#D97706' : '#0F766E',
-      })),
-    ],
-    [nearbyVehicles, pickupLat, pickupLng],
+    () => [{ id: 'pickup', lat: pickupLat, lng: pickupLng, color: '#005D42' }],
+    [pickupLat, pickupLng],
   );
 
   useEffect(() => {
@@ -239,31 +191,21 @@ export const HomeMapCanvas = memo(function HomeMapCanvas({
           initialRegion={DEFAULT_HOME_REGION}
           mapPadding={mapPadding}
           showsBuildings
-          pitchEnabled
-          rotateEnabled
+          pitchEnabled={false}
+          rotateEnabled={false}
           showsUserLocation
           showsMyLocationButton={false}
           toolbarEnabled={false}
           onPanDrag={handlePanDrag}
           onRegionChangeComplete={handleRegionChangeComplete}
         >
-          {nearbyVehicles.map((v) => (
-            <Marker
-              key={v.id}
-              coordinate={{ latitude: v.latitude, longitude: v.longitude }}
-              tracksViewChanges={false}
-              anchor={{ x: 0.5, y: 0.5 }}
-            >
-              <View style={styles.vehBadge}>
-                <Image
-                  source={v.source}
-                  style={[styles.vehImg, { transform: [{ rotate: `${v.heading}deg` }] }]}
-                  contentFit="contain"
-                  cachePolicy="memory-disk"
-                />
-              </View>
-            </Marker>
-          ))}
+          <Circle
+            center={{ latitude: pickupLat, longitude: pickupLng }}
+            radius={140}
+            fillColor="rgba(0, 93, 66, 0.08)"
+            strokeColor="rgba(0, 93, 66, 0.24)"
+            strokeWidth={1}
+          />
         </MapView>
         )}
       </Animated.View>
@@ -317,22 +259,6 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
   },
-  vehBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: p.surfaceContainerLowest,
-    borderWidth: 1.5,
-    borderColor: semantic.brand.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 3,
-    ...elevation.floating,
-  },
-  vehImg: {
-    width: 30,
-    height: 26,
-  },
   rightStack: {
     position: 'absolute',
     right: spacing.pageMargin,
@@ -340,8 +266,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   recenterBtn: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     borderRadius: radii.full,
     backgroundColor: p.surfaceContainerLowest,
     borderWidth: 1,

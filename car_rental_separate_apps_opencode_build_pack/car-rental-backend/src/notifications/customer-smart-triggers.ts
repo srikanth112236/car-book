@@ -1,4 +1,8 @@
 import type { RichPushConfig } from '../../../wheelhouse-shared/notifications/rich-push';
+import {
+  buildPromoDedupeKey,
+  isPromoPushKilled,
+} from './budget-fatigue-guard.rules';
 import { pickSmartCopy, type SmartTopic } from './smart-copy-pool';
 import {
   evaluateSmartPushEligibility,
@@ -39,6 +43,7 @@ export interface CustomerActivitySnapshot {
     demandSpike: boolean;
   };
   recentCopyIds?: string[];
+  env?: NodeJS.ProcessEnv;
   eligibility: Omit<SmartEligibilityInput, 'now' | 'localMinutesOfDay'>;
 }
 
@@ -61,14 +66,21 @@ function haversineMinutesDiff(a: number, b: number): number {
 export function evaluateCustomerSmartTriggers(
   snap: CustomerActivitySnapshot,
 ): { allowed: true; candidates: CustomerSmartTriggerCandidate[] } | { allowed: false; reason: string } {
+  if (isPromoPushKilled(snap.env)) {
+    return { allowed: false, reason: 'promo_kill_switch' };
+  }
   const gate = evaluateSmartPushEligibility({
     ...snap.eligibility,
+    quietStart: snap.eligibility.quietStart ?? '22:00',
+    quietEnd: snap.eligibility.quietEnd ?? '08:00',
     now: snap.now,
     localMinutesOfDay: snap.localMinutesOfDay,
   });
   if (!gate.allowed) {
-    return { allowed: false, reason: gate.reason };
+    return { allowed: false, reason: 'reason' in gate ? gate.reason : 'blocked' };
   }
+
+  const dedupeFor = (topic: SmartTopic) => buildPromoDedupeKey(topic, snap.userId, snap.now);
 
   const recentIds = snap.recentCopyIds ?? [];
   const candidates: CustomerSmartTriggerCandidate[] = [];
@@ -103,7 +115,7 @@ export function evaluateCustomerSmartTriggers(
           { id: 'dismiss', title: 'Later', intent: 'dismiss' },
         ],
       },
-      meta: { smartTopic: 'customer.habit_route', copyId: copy.id, timeoutAfterMs: '2700000' },
+      meta: { smartTopic: 'customer.habit_route', copyId: copy.id, dedupeKey: dedupeFor('customer.habit_route'), timeoutAfterMs: '2700000' },
     });
   }
 
@@ -133,7 +145,7 @@ export function evaluateCustomerSmartTriggers(
         sound: 'kwiqdo_chime',
         actions: [{ id: 'book', title: 'Book Ride', intent: 'open_screen' }],
       },
-      meta: { smartTopic: 'customer.proximity_place', copyId: copy.id, timeoutAfterMs: '1800000' },
+      meta: { smartTopic: 'customer.proximity_place', copyId: copy.id, dedupeKey: dedupeFor('customer.proximity_place'), timeoutAfterMs: '1800000' },
     });
   }
 

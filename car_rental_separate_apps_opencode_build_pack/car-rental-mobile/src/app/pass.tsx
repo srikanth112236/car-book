@@ -145,14 +145,14 @@ export default function KwiqdoPassScreen() {
 
   const { data: receipts } = useQuery({
     queryKey: ['portal-pass-receipts'],
-    queryFn: () => api<PassReceipt[]>('/portal/pass/receipts').catch(() => []),
+    queryFn: () => api<PassReceipt[]>('/portal/pass/receipts'),
   });
 
   // Lifetime instant-discount savings since joining (server totals; no client math).
   const savingsHistoryQuery = useQuery({
     queryKey: ['customer-discount-history', 'lifetime'],
     queryFn: () =>
-      api<DiscountHistorySummary>('/portal/rewards/discounts/history?limit=1').catch(() => null),
+      api<DiscountHistorySummary>('/portal/rewards/discounts/history?limit=1'),
     staleTime: 60_000,
   });
   const savedSinceJoiningPaise = Number(savingsHistoryQuery.data?.appliedTotalPaise ?? 0) || 0;

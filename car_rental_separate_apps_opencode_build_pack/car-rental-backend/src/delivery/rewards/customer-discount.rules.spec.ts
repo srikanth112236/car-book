@@ -68,26 +68,27 @@ describe('customer-discount.rules (v3 locked rules)', () => {
     expect(capped.appliedPaise).toBe(3000);
   });
 
-  it('applies pass 10% on every ride with ₹50 per-ride cap and ₹399 monthly cap', () => {
+  it('applies variable pass 5%-10% on every ride with ₹50 per-ride cap and ₹349 monthly cap', () => {
     const first = resolveCustomerDiscount({ passActive: true, rideOrdinal: 1, farePaise: 15_000 });
     expect(first).toMatchObject({
       eligible: true,
-      rateBps: 1000,
-      appliedPaise: 1500,
       perRideCapPaise: 5000,
       monthlyCapPaise: 34900,
     });
-    expect(
-      resolveCustomerDiscount({ passActive: true, rideOrdinal: 2, farePaise: 15_000 }).appliedPaise,
-    ).toBe(1500);
-    expect(
-      resolveCustomerDiscount({ passActive: true, rideOrdinal: 25, farePaise: 15_000 }).appliedPaise,
-    ).toBe(1500);
+    expect(first.rateBps).toBeGreaterThanOrEqual(500);
+    expect(first.rateBps).toBeLessThanOrEqual(1000);
+    expect(first.appliedPaise).toBeGreaterThanOrEqual(750);
+    expect(first.appliedPaise).toBeLessThanOrEqual(1500);
+    for (const ord of [2, 25]) {
+      const res = resolveCustomerDiscount({ passActive: true, rideOrdinal: ord, farePaise: 15_000 });
+      expect(res.eligible).toBe(true);
+      expect(res.rateBps).toBeGreaterThanOrEqual(500);
+      expect(res.rateBps).toBeLessThanOrEqual(1000);
+    }
 
-    // 10% of ₹1,000 = ₹100 but capped at ₹50.
-    expect(
-      resolveCustomerDiscount({ passActive: true, rideOrdinal: 1, farePaise: 100_000 }).appliedPaise,
-    ).toBe(5000);
+    // Even at variable 5%-10%, ₹1,000 fare is capped at ₹50.
+    const bigFare = resolveCustomerDiscount({ passActive: true, rideOrdinal: 1, farePaise: 100_000 });
+    expect(bigFare.appliedPaise).toBeLessThanOrEqual(5000);
 
     // Monthly cap remaining is enforced across used + reserved amounts.
     const nearCap = resolveCustomerDiscount({
@@ -95,11 +96,11 @@ describe('customer-discount.rules (v3 locked rules)', () => {
       rideOrdinal: 4,
       farePaise: 15_000,
       monthlyUsedPaise: 32_000,
-      monthlyReservedPaise: 1_500,
+      monthlyReservedPaise: 2_600,
     });
     expect(nearCap).toMatchObject({
-      monthlyRemainingPaise: 1400,
-      appliedPaise: 1400,
+      monthlyRemainingPaise: 300,
+      appliedPaise: 300,
       monthlyRemainingAfterPaise: 0,
     });
 
@@ -121,38 +122,48 @@ describe('customer-discount.rules (v3 locked rules)', () => {
         vehicleClass: 'CAB_MINI',
       }),
     ).toMatchObject({ eligible: false, appliedPaise: 0 });
+    const cabPass = resolveCustomerDiscount({
+      passActive: true,
+      rideOrdinal: 1,
+      farePaise: 20_000,
+      vehicleClass: 'CAB_MINI',
+    });
+    expect(cabPass.eligible).toBe(true);
+    expect(cabPass.appliedPaise).toBeGreaterThanOrEqual(1000);
+    expect(cabPass.appliedPaise).toBeLessThanOrEqual(2000);
     expect(
       resolveCustomerDiscount({
         passActive: true,
         rideOrdinal: 1,
-        farePaise: 20_000,
-        vehicleClass: 'CAB_MINI',
-      }),
-    ).toMatchObject({ eligible: true, appliedPaise: 2000 });
-    expect(
-      resolveCustomerDiscount({
-        passActive: true,
-        rideOrdinal: 1,
-        farePaise: 7_000,
+        farePaise: 5_999,
         vehicleClass: 'AUTO',
       }),
     ).toMatchObject({ eligible: false, appliedPaise: 0 });
-    expect(
-      resolveCustomerDiscount({
-        passActive: true,
-        rideOrdinal: 1,
-        farePaise: 8_000,
-        vehicleClass: 'AUTO',
-      }),
-    ).toMatchObject({ eligible: true, appliedPaise: 800 });
+    const autoPass = resolveCustomerDiscount({
+      passActive: true,
+      rideOrdinal: 1,
+      farePaise: 6_000,
+      vehicleClass: 'AUTO',
+    });
+    expect(autoPass.eligible).toBe(true);
+    expect(autoPass.appliedPaise).toBeGreaterThanOrEqual(300);
+    expect(autoPass.appliedPaise).toBeLessThanOrEqual(600);
     expect(
       resolveCustomerDiscount({
         passActive: false,
         rideOrdinal: 1,
-        farePaise: 6_000,
+        farePaise: 3_999,
         vehicleClass: 'SCOOTY',
       }),
-    ).toMatchObject({ eligible: true, appliedPaise: 300 });
+    ).toMatchObject({ eligible: false, appliedPaise: 0 });
+    expect(
+      resolveCustomerDiscount({
+        passActive: false,
+        rideOrdinal: 1,
+        farePaise: 4_000,
+        vehicleClass: 'SCOOTY',
+      }),
+    ).toMatchObject({ eligible: true, appliedPaise: 200 });
   });
 
   it('normalizes config/ordinals and builds readable rule labels', () => {

@@ -9,8 +9,8 @@
  *  - Monthly customer discount caps (IST calendar month):
  *      no Pass = Rs 149 (14,900 paise), with Pass = Rs 349 (34,900 paise).
  *  - Vehicle categories and daily marginal commission slabs (IST day):
- *      bike: rides 1-10 @ 15%, 11-16 @ 12%, 17+ @ 10%; qualifying fare >= Rs 60
- *      auto: rides 1-7  @ 15%, 8-11  @ 12%, 12+ @ 10%; qualifying fare >= Rs 80
+ *      bike: rides 1-10 @ 15%, 11-16 @ 12%, 17+ @ 10%; qualifying fare >= Rs 40
+ *      auto: rides 1-7  @ 15%, 8-11  @ 12%, 12+ @ 10%; qualifying fare >= Rs 60
  *      cab : rides 1-4  @ 15%, 5-8   @ 12%, 9+  @ 10%; qualifying fare >= Rs 200
  *  - Reachable vehicle-specific weekly / monthly milestones (rewards v3 tuned).
  *  - Payment mix tracking: online vs cash/UPI-direct (pilot target 40/60),
@@ -72,8 +72,20 @@ export function resolveKwiqdoVehicleCategoryOrDefault(value: unknown): KwiqdoVeh
 // Platform fee and monthly customer discount caps
 // ---------------------------------------------------------------------------
 
-/** Rs 3 platform fee per ride (customer charge, additive). */
+/** Default Rs 3 platform fee per ride (customer charge, additive). */
 export const KWIQDO_PLATFORM_FEE_PAISE = 300;
+
+/** Tiered platform fee by vehicle category (Bike/Auto Rs 3, Cab Rs 6). */
+export const KWIQDO_PLATFORM_FEE_BY_VEHICLE: Record<KwiqdoVehicleCategory, number> = {
+  bike: 300, // Rs 3
+  auto: 300, // Rs 3
+  cab: 600, // Rs 6 (covers online PG cost on higher-ticket cab rides)
+};
+
+export function kwiqdoPlatformFeePaiseForVehicle(vehicle: unknown): number {
+  const category = resolveKwiqdoVehicleCategoryOrDefault(vehicle);
+  return KWIQDO_PLATFORM_FEE_BY_VEHICLE[category];
+}
 
 /** Monthly customer discount caps in paise (IST calendar month). */
 export const KWIQDO_MONTHLY_DISCOUNT_CAPS_PAISE = {
@@ -83,11 +95,30 @@ export const KWIQDO_MONTHLY_DISCOUNT_CAPS_PAISE = {
 
 export const KWIQDO_DISCOUNT_PERCENT = {
   noPassBps: 500, // 5% on rides 1, 3, 5
-  passBps: 1000, // 10% every ride
+  passMinBps: 500, // 5% minimum per Pass ride
+  passMaxBps: 1000, // 10% maximum per Pass ride
+  passBps: 700, // 7% midpoint reference (variable 5%–10% per ride)
   noPassRideOrdinals: [1, 3, 5] as const,
   noPassPerRideCapPaise: 3_000, // Rs 30
   passPerRideCapPaise: 5_000, // Rs 50
 } as const;
+
+/**
+ * Deterministic variable Pass discount rate in [500, 1000] bps (5%–10%,
+ * whole-percent steps) derived from a ride seed (e.g. rideOrdinal or quoteId).
+ * Feels random per ride while remaining idempotent and server-verifiable.
+ */
+export function resolveKwiqdoPassDiscountBps(seed: number | string): number {
+  const text = String(seed ?? '0');
+  let hash = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
+  }
+  const minPct = Math.round(KWIQDO_DISCOUNT_PERCENT.passMinBps / 100);
+  const maxPct = Math.round(KWIQDO_DISCOUNT_PERCENT.passMaxBps / 100);
+  const span = maxPct - minPct + 1;
+  return (minPct + (hash % span)) * 100;
+}
 
 export function kwiqdoMonthlyDiscountCapPaise(passActive: boolean): number {
   return passActive
@@ -113,8 +144,8 @@ export const KWIQDO_VEHICLE_CONFIG: Record<KwiqdoVehicleCategory, KwiqdoVehicleC
   bike: {
     category: 'bike',
     label: 'Bike',
-    minFarePaise: 6_000, // Rs 60
-    minFareRupees: 60,
+    minFarePaise: 4_000, // Rs 40
+    minFareRupees: 40,
     monthlyDiscountCapNoPassPaise: KWIQDO_MONTHLY_DISCOUNT_CAPS_PAISE.noPass,
     monthlyDiscountCapPassPaise: KWIQDO_MONTHLY_DISCOUNT_CAPS_PAISE.pass,
     platformFeePaise: KWIQDO_PLATFORM_FEE_PAISE,
@@ -122,8 +153,8 @@ export const KWIQDO_VEHICLE_CONFIG: Record<KwiqdoVehicleCategory, KwiqdoVehicleC
   auto: {
     category: 'auto',
     label: 'Auto',
-    minFarePaise: 8_000, // Rs 80
-    minFareRupees: 80,
+    minFarePaise: 6_000, // Rs 60
+    minFareRupees: 60,
     monthlyDiscountCapNoPassPaise: KWIQDO_MONTHLY_DISCOUNT_CAPS_PAISE.noPass,
     monthlyDiscountCapPassPaise: KWIQDO_MONTHLY_DISCOUNT_CAPS_PAISE.pass,
     platformFeePaise: KWIQDO_PLATFORM_FEE_PAISE,
@@ -135,7 +166,7 @@ export const KWIQDO_VEHICLE_CONFIG: Record<KwiqdoVehicleCategory, KwiqdoVehicleC
     minFareRupees: 200,
     monthlyDiscountCapNoPassPaise: KWIQDO_MONTHLY_DISCOUNT_CAPS_PAISE.noPass,
     monthlyDiscountCapPassPaise: KWIQDO_MONTHLY_DISCOUNT_CAPS_PAISE.pass,
-    platformFeePaise: KWIQDO_PLATFORM_FEE_PAISE,
+    platformFeePaise: KWIQDO_PLATFORM_FEE_BY_VEHICLE.cab,
   },
 };
 
@@ -372,7 +403,7 @@ export const KWIQDO_MILESTONES_BY_VEHICLE: Record<KwiqdoVehicleCategory, KwiqdoM
   bike: {
     category: 'bike',
     label: 'Bike',
-    minRideFarePaise: 6_000,
+    minRideFarePaise: 4_000,
     weeklyVolume: { minTrips: 85, rewardValuePaise: 12_000 }, // Rs 120/wk
     weeklyStreak: { days: 5, minTripsPerDay: 11, rewardValuePaise: 6_000 }, // Rs 60/wk
     weeklyQuality: { minRating: 4.8, minRatedTrips: 25, rewardValuePaise: 6_000 }, // Rs 60/wk
@@ -382,7 +413,7 @@ export const KWIQDO_MILESTONES_BY_VEHICLE: Record<KwiqdoVehicleCategory, KwiqdoM
   auto: {
     category: 'auto',
     label: 'Auto',
-    minRideFarePaise: 8_000,
+    minRideFarePaise: 6_000,
     weeklyVolume: { minTrips: 65, rewardValuePaise: 15_000 }, // Rs 150/wk
     weeklyStreak: { days: 5, minTripsPerDay: 9, rewardValuePaise: 7_500 }, // Rs 75/wk
     weeklyQuality: { minRating: 4.8, minRatedTrips: 20, rewardValuePaise: 7_500 }, // Rs 75/wk

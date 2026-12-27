@@ -6,7 +6,13 @@ import * as Crypto from 'expo-crypto';
  * Supports single-flight 401 token refresh and UUID v4 Idempotency-Key headers.
  */
 export const API_BASE =
-  process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4100/api/v1';
+  process.env.EXPO_PUBLIC_API_URL ?? (__DEV__ ? 'http://localhost:4100/api/v1' : '');
+
+function assertApiBaseConfigured(): void {
+  if (!API_BASE) {
+    throw new Error('Missing EXPO_PUBLIC_API_URL in production build.');
+  }
+}
 
 export const DEFAULT_COMPANY_ID =
   process.env.EXPO_PUBLIC_COMPANY_ID ?? 'company_default';
@@ -95,6 +101,7 @@ async function runSingleFlightRefresh(): Promise<string | null> {
 }
 
 export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
+  assertApiBaseConfigured();
   assertCaptainNamespace(path);
   const method = init.method ?? 'GET';
   const headers: Record<string, string> = {
@@ -148,6 +155,7 @@ function xhrUpload(url: string, formData: FormData, token: string | null): Promi
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', url);
+    xhr.timeout = 60_000;
     if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     xhr.onload = () => {
       resolve({
@@ -163,6 +171,7 @@ function xhrUpload(url: string, formData: FormData, token: string | null): Promi
 }
 
 export async function uploadFile<T>(path: string, formData: FormData): Promise<T> {
+  assertApiBaseConfigured();
   assertCaptainNamespace(path);
   let res = await xhrUpload(`${API_BASE}${path}`, formData, accessToken);
 

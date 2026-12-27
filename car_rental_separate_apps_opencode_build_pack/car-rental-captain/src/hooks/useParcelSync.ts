@@ -6,17 +6,18 @@ import { API_BASE, getAccessToken } from '../api/client';
 import { resolveRewardsSocketOrigin } from '../lib/rewardsSync';
 
 const PARCEL_JOB_EVENTS = [
-  'delivery.updated',
-  'delivery.status',
-  'delivery.assigned',
-  'parcel.updated',
-  'job.updated',
+  'job:state_changed',
+  'job:offer',
+  'job:offer_closed',
+  'delivery:notification',
+  'tracking:updated',
+  'rider:presence',
 ] as const;
 
 /**
  * WebSocket-first sync for Pilot active parcel job.
- * Connects to the token-bound `/rides` subject room and invalidates
- * `['captain-active-delivery']` on connect, foreground, or job events.
+ * Connects to the token-bound `/delivery` gateway (auto-joins `rider:{riderId}`)
+ * and invalidates `['captain-active-delivery']` on connect, foreground, or job events.
  */
 export function useParcelSync(enabled = true): { isLive: boolean } {
   const qc = useQueryClient();
@@ -34,7 +35,7 @@ export function useParcelSync(enabled = true): { isLive: boolean } {
       void qc.invalidateQueries({ queryKey: ['captain-active-delivery'] });
     };
 
-    const socket = io(`${resolveRewardsSocketOrigin(API_BASE)}/rides`, {
+    const socket = io(`${resolveRewardsSocketOrigin(API_BASE)}/delivery`, {
       transports: ['websocket'],
       auth: (cb: (data: Record<string, unknown>) => void) =>
         cb({ token: getAccessToken() ?? '' }),
@@ -44,7 +45,6 @@ export function useParcelSync(enabled = true): { isLive: boolean } {
     });
 
     socket.on('connect', () => {
-      socket.emit('subject:subscribe', {});
       setIsLive(true);
       invalidate();
     });

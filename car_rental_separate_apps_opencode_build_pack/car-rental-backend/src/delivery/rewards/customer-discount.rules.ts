@@ -20,6 +20,7 @@ import {
 } from './reward-v3.rules';
 import {
   kwiqdoQualifyingFareFloorPaise,
+  resolveKwiqdoPassDiscountBps,
   resolveKwiqdoVehicleCategory,
 } from '../../rides/pricing/ride-kwiqdo.rules';
 
@@ -215,8 +216,8 @@ export function resolveCustomerDiscount(input: {
   const farePaise = Math.max(0, Math.floor(Number(input?.farePaise) || 0));
   const monthlyUsedPaise = Math.max(0, Math.floor(Number(input?.monthlyUsedPaise) || 0));
   const monthlyReservedPaise = Math.max(0, Math.floor(Number(input?.monthlyReservedPaise) || 0));
-  // Tuned Kwiqdo: vehicle-specific qualifying ride floor (bike Rs 60 / auto
-  // Rs 80 / cab Rs 200) when a vehicle class is supplied; legacy rows keep the
+  // Tuned Kwiqdo: vehicle-specific qualifying ride floor (bike Rs 40 / auto
+  // Rs 60 / cab Rs 200) when a vehicle class is supplied; legacy rows keep the
   // configured default floor.
   const minTripFarePaise =
     input?.vehicleClass !== undefined &&
@@ -225,7 +226,9 @@ export function resolveCustomerDiscount(input: {
       ? kwiqdoQualifyingFareFloorPaise(input.vehicleClass)
       : Math.max(0, config.minTripFarePaise);
 
-  const rateBps = passActive ? config.passBps : config.noPassBps;
+  const rateBps = passActive
+    ? resolveKwiqdoPassDiscountBps(`${rideOrdinal}:${farePaise}`)
+    : config.noPassBps;
   const perRideCapPaise = passActive
     ? config.passPerRideCapPaise
     : config.noPassPerRideCapPaise;

@@ -79,27 +79,9 @@ export class PushDevicesService {
     const deviceId = this.validateDeviceId(input?.deviceId);
     const pushToken = this.validatePushToken(input?.pushToken, platform);
 
-    // Reassign device if previously registered to another account on the same tenant.
-    const existingOther = await this.deviceModel.findOne({
-      companyId: principal.companyId,
-      deviceId,
-      $or: [
-        { principalType: { $ne: principal.principalType } },
-        { principalId: { $ne: principal.principalId } },
-      ],
-    });
-    if (existingOther) {
-      await this.deviceModel.deleteOne({ _id: existingOther._id });
-    }
-
-    const existing = await this.deviceModel.findOne({
-      companyId: principal.companyId,
+    const fields = {
       principalType: principal.principalType,
       principalId: principal.principalId,
-      deviceId,
-    });
-
-    const fields = {
       platform,
       pushToken,
       status: 'active' as const,
@@ -118,25 +100,25 @@ export class PushDevicesService {
       revokedAt: undefined,
     };
 
-    let created = false;
-    let id = '';
-
-    if (existing) {
-      Object.assign(existing, fields);
-      await existing.save();
-      id = String(existing._id);
-    } else {
-      const doc = await this.deviceModel.create({
-        companyId: principal.companyId,
-        principalType: principal.principalType,
-        principalId: principal.principalId,
-        deviceId,
-        liveActivities: [],
-        ...fields,
-      });
-      created = true;
-      id = String(doc._id);
-    }
+    // Atomically upsert/reassign by { companyId, deviceId } to avoid a delete-then-upsert race.
+    const existing = await this.deviceModel.findOne({
+      companyId: principal.companyId,
+      deviceId,
+    });
+    const doc = await this.deviceModel.findOneAndUpdate(
+      { companyId: principal.companyId, deviceId },
+      {
+        $set: fields,
+        $setOnInsert: {
+          companyId: principal.companyId,
+          deviceId,
+          liveActivities: [],
+        },
+      },
+      { upsert: true, new: true },
+    );
+    const created = !existing;
+    const id = String(doc?._id ?? '');
 
     await this.enforceDeviceCap(principal, now);
     this.logger.log(

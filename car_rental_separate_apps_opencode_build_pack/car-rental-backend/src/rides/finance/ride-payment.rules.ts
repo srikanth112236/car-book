@@ -432,8 +432,14 @@ export function buildDevRideUpiQr(input: {
     .update(`${companyId}|${rideId}|${amountPaise}|${expiresAt.getTime()}`)
     .digest('hex');
   const qrId = `rqr_${digest.slice(0, 16)}`;
+  const isProd = String(env.NODE_ENV || '').trim().toLowerCase() === 'production';
+  const configuredVpa = String(env.MERCHANT_UPI_VPA || '').trim();
+  if (isProd && !configuredVpa) {
+    throw new ServiceUnavailableException('MERCHANT_UPI_VPA is not configured');
+  }
+  const merchantVpa = configuredVpa || 'kwiqdo@upi';
   const amount = (amountPaise / 100).toFixed(2);
-  const upiUri = `upi://pay?pa=wheelhouse.dev@upi&pn=Kwiqdo&am=${amount}&cu=INR&tr=${encodeURIComponent(rideId)}`;
+  const upiUri = `upi://pay?pa=${encodeURIComponent(merchantVpa)}&pn=Kwiqdo&am=${amount}&cu=INR&tr=${encodeURIComponent(rideId)}`;
   return {
     qrId,
     rideId,

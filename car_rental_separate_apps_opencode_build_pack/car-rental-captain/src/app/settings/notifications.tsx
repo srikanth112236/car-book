@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { ArrowLeft, Bell, Moon, Volume2 } from 'lucide-react-native';
+import { ArrowLeft, Bell, ChevronRight, Moon, Volume2 } from 'lucide-react-native';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -173,6 +173,25 @@ export default function CaptainNotificationSettingsScreen() {
             <ActivityIndicator color={p.primary} style={{ padding: 20 }} />
           </View>
         ) : null}
+
+        <SectionLabel title="Sound & Voice Studio" />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open Sound and Voice Studio"
+          onPress={() => router.push('/settings/sound-voice')}
+          style={({ pressed }) => [styles.groupCardPadded, styles.rowBetweenPlain, pressed && styles.pressed]}
+        >
+          <View style={styles.rowCopy}>
+            <View style={styles.iconTitleRow}>
+              <Volume2 color={p.primary} size={15} strokeWidth={2.3} />
+              <Text style={styles.rowTitle}>Sound &amp; Voice Studio</Text>
+            </View>
+            <Text style={styles.hint}>
+              56 alert tones, 6 voice presets, quick modes &amp; per-event overrides.
+            </Text>
+          </View>
+          <ChevronRight color={p.onSurfaceVariant} size={18} />
+        </Pressable>
 
         <SectionLabel title={t('menuNotifs')} />
         <View style={styles.groupCard}>

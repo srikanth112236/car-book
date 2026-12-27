@@ -157,7 +157,12 @@ export function rewardQueryKeysForEvent(
     if (audience === 'customer') return CUSTOMER_JOB_QUERY_KEYS;
     return CAPTAIN_JOB_QUERY_KEYS;
   }
-  if (name.startsWith('payout.')) {
+  if (
+    name.startsWith('payout.') ||
+    name.startsWith('earnings.') ||
+    name.startsWith('captain.weekly_recap') ||
+    name.startsWith('captain.daily_summary')
+  ) {
     return audience === 'customer' ? [] : CAPTAIN_PAYOUT_QUERY_KEYS;
   }
   return [];

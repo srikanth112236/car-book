@@ -19,6 +19,7 @@ import { api, newIdempotencyKey } from '../api/client';
 import { RadarScanner } from '../components/offer/RadarScanner';
 import { RideOfferCard, type SharedRideOffer } from '../components/offer/RideOfferCard';
 import { enqueueOfflineAction, isOfflineFailure } from '../lib/offlineQueue';
+import { playAlert } from '../lib/alertEngine';
 import { playRideSound } from '../lib/rideSounds';
 import { speakVoiceEvent } from '../lib/voiceAlerts';
 import { fonts, radii, spacing } from '../theme/tokens';
@@ -27,6 +28,7 @@ export default function CaptainOfferScreen() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const alertedOfferIdRef = useRef<string | null>(null);
+  const acceptKeyByOfferRef = useRef<Map<string, string>>(new Map());
 
   const beacon = useSharedValue(1);
   useEffect(() => {
@@ -43,10 +45,10 @@ export default function CaptainOfferScreen() {
     transform: [{ scale: beacon.value }],
   }));
 
-  const { data: liveOffers = [], refetch } = useQuery({
+  const { data: liveOffers = [], isError: offersError, error: offersErr, refetch } = useQuery({
     queryKey: ['captain-offers'],
     refetchInterval: 3000,
-    queryFn: () => api<SharedRideOffer[]>('/rider/rides/offers').catch(() => []),
+    queryFn: () => api<SharedRideOffer[]>('/rider/rides/offers'),
   });
 
   const frontOffer = liveOffers[0] ?? null;
@@ -105,7 +107,7 @@ export default function CaptainOfferScreen() {
         throw err;
       }
     },
-    onSuccess: (res) => {
+    onSuccess: (res, vars) => {
       if (res.queued) {
         setErrorMsg(res.message);
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
@@ -113,6 +115,9 @@ export default function CaptainOfferScreen() {
         return;
       }
       setErrorMsg(null);
+      void playAlert('offer_accepted', {
+        area: vars.offer.pickupAreaLabel || vars.offer.pickupArea,
+      });
       router.replace({ pathname: '/active-ride', params: { rideId: res.rideId || '' } });
     },
     onError: (err: Error) => {
@@ -141,10 +146,12 @@ export default function CaptainOfferScreen() {
 
   const handleAccept = useCallback(
     (offer: SharedRideOffer) => {
-      void playRideSound('accepted', {
-        body: offer.pickupAreaLabel || 'Heading to pickup location.',
-      });
-      acceptMutation.mutate({ offer, idempotencyKey: newIdempotencyKey() });
+      let idempotencyKey = acceptKeyByOfferRef.current.get(offer.offerId);
+      if (!idempotencyKey) {
+        idempotencyKey = newIdempotencyKey();
+        acceptKeyByOfferRef.current.set(offer.offerId, idempotencyKey);
+      }
+      acceptMutation.mutate({ offer, idempotencyKey });
     },
     [acceptMutation],
   );
@@ -189,8 +196,25 @@ export default function CaptainOfferScreen() {
         <View style={styles.spacer} />
       </View>
 
-      {/* Main Stage: Sonar Radar OR 3D Stacked Offer Cards */}
-      {!frontOffer ? (
+      {/* Main Stage: Error Retry OR Sonar Radar OR 3D Stacked Offer Cards */}
+      {!frontOffer && offersError ? (
+        <View style={styles.radarStage}>
+          <View style={styles.errorCard} accessibilityRole="alert">
+            <Text style={styles.errorTitle}>Could not load ride requests</Text>
+            <Text style={styles.errorSub}>
+              {offersErr instanceof Error ? offersErr.message : 'Check your connection and retry.'}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Retry loading ride offers"
+              onPress={() => void refetch()}
+              style={({ pressed }) => [styles.retryBtn, pressed && styles.pressed]}
+            >
+              <Text style={styles.retryBtnText}>Retry</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : !frontOffer ? (
         <View style={styles.radarStage}>
           <RadarScanner active onRefresh={() => void refetch()} />
         </View>
@@ -334,6 +358,43 @@ const styles = StyleSheet.create({
     color: 'rgba(167, 243, 208, 0.78)',
     fontFamily: fonts.semibold,
     fontSize: 12.5,
+  },
+  errorCard: {
+    width: '100%',
+    maxWidth: 380,
+    marginHorizontal: spacing.pageMargin,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 20,
+    gap: 10,
+    alignItems: 'center',
+  },
+  errorTitle: {
+    fontFamily: fonts.extrabold,
+    fontSize: 17,
+    color: '#071A14',
+    textAlign: 'center',
+  },
+  errorSub: {
+    fontFamily: fonts.medium,
+    fontSize: 13.5,
+    color: '#475569',
+    textAlign: 'center',
+  },
+  retryBtn: {
+    minHeight: 48,
+    minWidth: 140,
+    borderRadius: radii.full,
+    backgroundColor: '#04A353',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+    marginTop: 4,
+  },
+  retryBtnText: {
+    fontFamily: fonts.extrabold,
+    fontSize: 14.5,
+    color: '#FFFFFF',
   },
   pressed: { opacity: 0.82, transform: [{ scale: 0.96 }] },
 });

@@ -46,6 +46,7 @@ import {
   type RideVehicleClass,
 } from '../../../../wheelhouse-shared';
 import { api, DEFAULT_COMPANY_ID, newIdempotencyKey } from '../../api/client';
+import { playAlert } from '../../lib/alertEngine';
 import { formatScheduledAt } from '../../lib/scheduled-view';
 import { useI18n } from '../../lib/i18n';
 import { useSession } from '../../auth/SessionContext';
@@ -853,12 +854,17 @@ export default function RideConfirmScreen() {
   const anyLoading = quoteQueries.some((q) => q.isLoading);
   const showSkeleton = !minSkeletonDone || (anyLoading && quoteByClass.size === 0 && !firstError);
 
+  const bookIdempRef = useRef<{ sig: string; key: string } | null>(null);
   const bookMutation = useMutation({
     mutationFn: async () => {
       if (!selectedQuote?.quoteToken) throw new Error('Fare quote is still loading.');
+      const sig = `${selectedQuote.quoteToken}|${paymentMode}|${JSON.stringify(parsedStops)}|${params.scheduledAt ?? ''}`;
+      if (!bookIdempRef.current || bookIdempRef.current.sig !== sig) {
+        bookIdempRef.current = { sig, key: newIdempotencyKey() };
+      }
       return api<CreateRideResponse>('/portal/rides', {
         method: 'POST',
-        idempotencyKey: newIdempotencyKey(),
+        idempotencyKey: bookIdempRef.current.key,
         body: {
           quoteToken: selectedQuote.quoteToken,
           paymentMode,
@@ -868,6 +874,8 @@ export default function RideConfirmScreen() {
       });
     },
     onSuccess: async (res) => {
+      bookIdempRef.current = null;
+      void playAlert('ride_booked');
       if (res.pickupOtp) await saveRideOtp(res.rideId, 'pickup', res.pickupOtp);
       if (res.dropOtp) await saveRideOtp(res.rideId, 'drop', res.dropOtp);
       void queryClient.invalidateQueries({ queryKey: ['customer-last-route'] });
@@ -888,6 +896,18 @@ export default function RideConfirmScreen() {
       }
     },
     onError: (err: Error) => {
+      const code = String((err as { code?: string })?.code ?? '');
+      const isExpiredQuote =
+        code === 'QUOTE_EXPIRED' || /quote.{0,12}(expired|stale|invalid)/i.test(err.message);
+      if (isExpiredQuote) {
+        bookIdempRef.current = null;
+        refetchAllQuotes();
+        setNotice({
+          title: 'Fare quote expired',
+          message: 'We are refreshing prices — please review the updated fare and confirm again.',
+        });
+        return;
+      }
       setNotice(friendlyBookingError(err.message));
     },
   });
@@ -1288,7 +1308,7 @@ export default function RideConfirmScreen() {
                     />
                   )}
                   <Text style={[styles.modeText, active && styles.modeTextActive]}>
-                    {mode === 'online' ? t('online') : t('cash')}
+                    {mode === 'online' ? 'UPI' : t('cash')}
                   </Text>
                 </Pressable>
               );
@@ -1297,6 +1317,15 @@ export default function RideConfirmScreen() {
 
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={
+              showSkeleton
+                ? t('findingBestFares')
+                : bookMutation.isPending
+                  ? t('confirmingRide')
+                  : selectedQuote
+                    ? `Book ${selectedMeta.label} for ${formatInrPaise(quotePayablePaise(selectedQuote))}`
+                    : `Book ${selectedMeta.label}`
+            }
             disabled={showSkeleton || !selectedQuote || bookMutation.isPending}
             onPress={() => bookMutation.mutate()}
             style={({ pressed }) => [

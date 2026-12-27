@@ -422,7 +422,7 @@ export default function CustomerScheduledMultiStopScreen() {
               </View>
               <View style={styles.miniPill}>
                 <Text style={styles.miniPillText}>
-                  ₹{(waitRatePaisePerMin / 100).toFixed(waitRatePaisePerMin % 100 === 0 ? 0 : 2)}/min after
+                  {formatInrPaise(waitRatePaisePerMin)}/min after
                 </Text>
               </View>
             </View>

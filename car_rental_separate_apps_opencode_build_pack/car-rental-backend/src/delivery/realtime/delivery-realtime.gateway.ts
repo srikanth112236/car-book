@@ -16,6 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { Model } from 'mongoose';
 import { Socket } from 'socket.io';
 import { accessTokenFromCookie } from '../../auth/auth-cookies';
+import { allowedCorsOrigins, isCorsOriginAllowed } from '../../common/security/cors-origin';
 import { ServiceZone, ServiceZoneDocument } from '../admin/schemas/service-zone.schema';
 import { DeliveryAssignment, DeliveryAssignmentDocument } from '../dispatch/schemas/delivery-assignment.schema';
 import { DeliveryJob, DeliveryJobDocument } from '../jobs/schemas/delivery-job.schema';
@@ -47,15 +48,13 @@ function socketOriginAllowed(
   callback: (err: Error | null, allow?: boolean) => void,
 ) {
   if (!origin) return callback(null, true);
-  const configured = (process.env.WEB_URL ?? '')
-    .split(',')
-    .map((value) => value.trim())
-    .filter(Boolean);
-  const allowed =
-    configured.includes(origin) ||
-    /^http:\/\/localhost(:\d+)?$/.test(origin) ||
-    /^http:\/\/127\.0\.0\.1(:\d+)?$/.test(origin);
-  callback(null, allowed);
+  const isProduction = String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
+  const allowed = allowedCorsOrigins({
+    webUrl: process.env.WEB_URL || '',
+    extraOrigins: process.env.CORS_EXTRA_ORIGINS || '',
+    isProduction,
+  });
+  callback(null, isCorsOriginAllowed(origin, allowed, isProduction));
 }
 
 function plain(value: any): any {

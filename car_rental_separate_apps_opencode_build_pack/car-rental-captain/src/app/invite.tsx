@@ -16,7 +16,7 @@ import { useCaptainI18n } from '../lib/language';
 const p = colors.light;
 
 /**
- * Deep-link landing for `wheelhouse-captain://invite?code=...`.
+ * Deep-link landing for `kwiqdo-captain://invite?code=...` (legacy `wheelhouse-captain://`).
  * Signed-in captains can apply the code immediately; new captains can also
  * paste it during profile setup.
  */

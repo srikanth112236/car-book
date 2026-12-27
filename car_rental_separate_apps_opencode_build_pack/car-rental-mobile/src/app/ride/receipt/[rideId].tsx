@@ -12,7 +12,7 @@ import {
   Sparkles,
   Star,
 } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -150,6 +150,13 @@ export default function CustomerReceiptScreen() {
   const [description, setDescription] = useState('');
   const [disputeMsg, setDisputeMsg] = useState<string | null>(null);
   const [disputeErr, setDisputeErr] = useState<string | null>(null);
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
 
   const { data: receipt, isLoading, error } = useQuery({
     queryKey: ['ride-receipt', rideId],
@@ -160,7 +167,7 @@ export default function CustomerReceiptScreen() {
   useRewardsSync('customer');
   const rewardsQuery = useRewardsSnapshotQuery<CustomerRewardsView>(
     ['customer-rewards'],
-    () => api<CustomerRewardsView>('/portal/rewards').catch(() => ({ tiers: [] })),
+    () => api<CustomerRewardsView>('/portal/rewards'),
   );
   const rewards = rewardsQuery.data;
   const savedThisMonth = rewards?.discount
@@ -174,8 +181,22 @@ export default function CustomerReceiptScreen() {
 
   const shareReceipt = async () => {
     if (!receipt) return;
+    const raw = receipt as Record<string, any>;
+    const pickupText = String(raw.pickupLabel || raw.pickup?.label || raw.pickup?.address || '').trim();
+    const dropText = String(raw.dropLabel || raw.drop?.label || raw.drop?.address || '').trim();
+    const ts = receipt.paidAt || receipt.issuedAt;
+    const formattedDate =
+      ts && Number.isFinite(new Date(ts).getTime())
+        ? new Date(ts).toLocaleString('en-IN', {
+            dateStyle: 'medium',
+            timeStyle: 'short',
+          })
+        : '';
     const lines = [
       `Kwiqdo receipt ${receipt.invoiceNumber || receipt.receiptId || receipt.rideId}`,
+      ...(formattedDate ? [`Date: ${formattedDate}`] : []),
+      ...(pickupText ? [`Pickup: ${pickupText}`] : []),
+      ...(dropText ? [`Drop: ${dropText}`] : []),
       `Total after discount: ${formatInrPaise(displayTotalPaise)}`,
       ...(discountOnRide > 0
         ? [`Discount: -${formatInrPaise(discountOnRide)} (${discountLabel})`]
@@ -207,7 +228,9 @@ export default function CustomerReceiptScreen() {
       setRatingSaved(true);
       qc.setQueryData(['customer-active-ride'], null);
       void qc.invalidateQueries({ queryKey: ['customer-active-ride'] });
-      setTimeout(() => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = setTimeout(() => {
+        redirectTimerRef.current = null;
         handleGoBack();
       }, 650);
     },
@@ -217,7 +240,9 @@ export default function CustomerReceiptScreen() {
         setRatingError(null);
         qc.setQueryData(['customer-active-ride'], null);
         void qc.invalidateQueries({ queryKey: ['customer-active-ride'] });
-        setTimeout(() => {
+        if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = setTimeout(() => {
+          redirectTimerRef.current = null;
           handleGoBack();
         }, 500);
         return;

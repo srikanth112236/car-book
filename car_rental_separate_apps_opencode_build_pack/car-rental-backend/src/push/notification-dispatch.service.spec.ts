@@ -76,7 +76,7 @@ describe('NotificationDispatchService (Phase 1 unified pipeline)', () => {
       event: 'ride.booked',
       title: 'Ride booked',
       body: 'Your ride is confirmed.',
-      deepLink: 'wheelhouse://ride/ride_1',
+      deepLink: 'kwiqdo://ride/ride_1',
       notificationId: 'ntf_ride_booked_1',
       dedupeKey: 'ride:ride_1:booked',
       data: { rideId: 'ride_1' },
@@ -110,7 +110,7 @@ describe('NotificationDispatchService (Phase 1 unified pipeline)', () => {
       category: 'rides',
       title: 'Ride booked',
       body: 'Your ride is confirmed.',
-      deepLink: 'wheelhouse://ride/ride_1',
+      deepLink: 'kwiqdo://ride/ride_1',
       data: { rideId: 'ride_1' },
       read: false,
       metadata: { dedupeKey: 'ride:ride_1:booked', source: 'notification_dispatch' },
@@ -144,7 +144,7 @@ describe('NotificationDispatchService (Phase 1 unified pipeline)', () => {
           event: 'ride.booked',
           title: 'Ride booked',
           body: 'Your ride is confirmed.',
-          deepLink: 'wheelhouse://ride/ride_1',
+          deepLink: 'kwiqdo://ride/ride_1',
           data: { rideId: 'ride_1' },
           collapseKey: 'notif:comp_a:customer:ntf_ride_booked_1',
           ttlSec: 3600,
@@ -250,7 +250,7 @@ describe('NotificationDispatchService (Phase 1 unified pipeline)', () => {
       principalId: 'cust_1',
       event: 'discount.reminder',
       title: 'Your ride discount is ready',
-      deepLink: 'wheelhouse://rewards',
+      deepLink: 'kwiqdo://rewards',
       now: NOW,
     });
     expect(result).toMatchObject({
@@ -300,7 +300,7 @@ describe('NotificationDispatchService (Phase 1 unified pipeline)', () => {
       event: 'ride.driver_arrived',
       title: 'Your pilot has arrived',
       body: 'Tap to view ride details.',
-      deepLink: 'wheelhouse://ride/ride_1',
+      deepLink: 'kwiqdo://ride/ride_1',
       notificationId: 'ntf_arrived_1',
       now: QUIET_NOW,
     });
@@ -366,7 +366,7 @@ describe('NotificationDispatchService (Phase 1 unified pipeline)', () => {
       event: 'ride.booked',
       title: 'Ride booked',
       body: 'Your ride is confirmed.',
-      deepLink: 'wheelhouse://ride/ride_1',
+      deepLink: 'kwiqdo://ride/ride_1',
       notificationId: 'ntf_dedupe_1',
       dedupeKey: 'ride:ride_1:booked',
       now: NOW,
@@ -568,12 +568,12 @@ describe('NotificationDispatchService (Phase 1 unified pipeline)', () => {
     expect(h.inbox.rows.find((row) => row.notificationId === rating.notificationId)).toMatchObject({
       templateId: 'rating.requested',
       title: expect.any(String),
-      deepLink: 'wheelhouse://ride/rd_9/receipt',
+      deepLink: 'kwiqdo://ride/rd_9/receipt',
       data: { rideId: 'rd_9' },
     });
     expect(h.firebase.sendToDevice).toHaveBeenCalledWith(
       expect.objectContaining({
-        deepLink: 'wheelhouse://ride/rd_9/receipt',
+        deepLink: 'kwiqdo://ride/rd_9/receipt',
         title: expect.not.stringMatching(/[{}]/),
         body: expect.not.stringMatching(/[{}]/),
       }),
@@ -589,7 +589,7 @@ describe('NotificationDispatchService (Phase 1 unified pipeline)', () => {
     });
     expect(h.firebase.sendToDevice).toHaveBeenCalledWith(
       expect.objectContaining({
-        deepLink: 'wheelhouse://invite?code=KWQ123',
+        deepLink: 'kwiqdo://invite?code=KWQ123',
         event: 'referral.rewarded',
       }),
     );

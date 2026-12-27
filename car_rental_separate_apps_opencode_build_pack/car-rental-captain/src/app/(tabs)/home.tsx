@@ -92,7 +92,6 @@ export default function CaptainHomeScreen() {
   useFocusEffect(
     useCallback(() => {
       void qc.invalidateQueries({ queryKey: ['captain-me'] });
-      void qc.invalidateQueries({ queryKey: ['rider-me'] });
       void qc.invalidateQueries({ queryKey: ['captain-finance-summary'] });
       void qc.invalidateQueries({ queryKey: ['captain-rewards'] });
       void qc.invalidateQueries({ queryKey: [...CAPTAIN_KYC_STATUS_QUERY_KEY] });

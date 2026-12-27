@@ -52,6 +52,16 @@ function makeInMemoryDeviceModel() {
         rows.push(created);
         return wrapDoc(created);
       }),
+      findOneAndUpdate: jest.fn(async (filter: any, update: any, opts: any) => {
+        let row = rows.find((r) => matches(r, filter));
+        if (!row && opts?.upsert) {
+          row = { ...(update?.$setOnInsert || {}), ...(update?.$set || {}), _id: `pd_${seq++}` };
+          rows.push(row);
+        } else if (row && update?.$set) {
+          Object.assign(row, update.$set);
+        }
+        return row ? wrapDoc(row) : null;
+      }),
       deleteOne: jest.fn(async (filter: any) => {
         const idx = rows.findIndex((r) => matches(r, filter));
         if (idx >= 0) rows.splice(idx, 1);

@@ -65,7 +65,7 @@ describe('buildKwiqdoFareBreakdown', () => {
     });
     expect(breakdown.commission).toMatchObject({
       vehicleCategory: 'bike',
-      qualifyingFareFloorPaise: 6000,
+      qualifyingFareFloorPaise: 4000,
       slabs: [
         { fromRide: 1, toRide: 10, rateBps: 1500, ratePercent: 15 },
         { fromRide: 11, toRide: 16, rateBps: 1200, ratePercent: 12 },
@@ -156,10 +156,10 @@ describe('buildKwiqdoFareBreakdown', () => {
     expect(empty).toMatchObject({
       vehicleCategory: 'cab',
       baseFarePaise: 0,
-      platformFeePaise: 300,
-      platformFeeChargePaise: 300,
-      totalChargePaise: 300,
-      payableTotalPaise: 300,
+      platformFeePaise: 600,
+      platformFeeChargePaise: 600,
+      totalChargePaise: 600,
+      payableTotalPaise: 600,
     });
   });
 });

@@ -34,6 +34,7 @@ import {
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api, DEFAULT_COMPANY_ID, newIdempotencyKey } from '../../api/client';
+import { formatInrPaise } from '../../../../wheelhouse-shared';
 import { useSession } from '../../auth/SessionContext';
 import {
   PARCEL_COLORS,
@@ -148,7 +149,7 @@ function isValidIndianPhone(raw: string): boolean {
 
 function formatInr(amount: number): string {
   const safe = Number.isFinite(amount) ? amount : 0;
-  return `₹${safe.toFixed(safe % 1 === 0 ? 0 : 2)}`;
+  return formatInrPaise(Math.round(safe * 100));
 }
 
 export default function SendParcelScreen() {

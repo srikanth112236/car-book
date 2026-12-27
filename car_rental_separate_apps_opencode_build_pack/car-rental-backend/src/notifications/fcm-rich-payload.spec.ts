@@ -35,6 +35,10 @@ describe('buildFcmRichMessage', () => {
     expect(parsed.style).toBe('actions');
     expect(parsed.actions).toHaveLength(2);
     expect(parsed.imageUrl).toBe('https://cdn.kwiqdo.com/banner.png');
+    expect(msg.apns?.headers['apns-priority']).toBe('10');
+    expect(msg.apns?.payload.aps['mutable-content']).toBe(1);
+    expect(msg.apns?.payload.aps.category).toBe('ride_alerts');
+    expect(msg.apns?.payload.aps['interruption-level']).toBe('time-sensitive');
   });
 
   it('falls back to legacy_v1 for v1.0.0 devices without Notifee capability', () => {
@@ -50,11 +54,15 @@ describe('buildFcmRichMessage', () => {
 
     expect(msg.skipped).toBe(false);
     expect(msg.mode).toBe('legacy_v1');
-    expect(msg.notification).toEqual({
-      title: 'New Ride Request',
-      body: 'Pickup 0.8 km away',
-    });
-    expect(msg.android.notification?.imageUrl).toBe('https://cdn.kwiqdo.com/banner.png');
+    expect(msg.notification).toBeUndefined();
+    expect(msg.data.title).toBe('New Ride Request');
+    expect(msg.data.body).toBe('Pickup 0.8 km away');
+    expect(msg.data.priority).toBe('high');
+    expect(JSON.parse(msg.data.actions)).toHaveLength(2);
+    expect(msg.data.imageUrl).toBe('https://cdn.kwiqdo.com/banner.png');
+    expect(msg.apns?.headers['apns-priority']).toBe('10');
+    expect(msg.apns?.payload.aps['mutable-content']).toBe(1);
+    expect(msg.apns?.payload.aps.category).toBe('ride_alerts');
   });
 
   it('skips delivery when platform override disables notifications', () => {
@@ -86,6 +94,7 @@ describe('buildFcmRichMessage', () => {
     });
 
     expect(msg.mode).toBe('legacy_v1');
-    expect(msg.notification?.title).toBe('50% Off');
+    expect(msg.notification).toBeUndefined();
+    expect(msg.data.title).toBe('50% Off');
   });
 });

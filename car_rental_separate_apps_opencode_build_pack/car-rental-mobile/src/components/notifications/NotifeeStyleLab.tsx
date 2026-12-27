@@ -499,6 +499,7 @@ export function NotifeeStyleLab() {
   };
 
   useEffect(() => {
+    if (!__DEV__) return;
     void refreshStatus(true);
     const unsub = notifee.onForegroundEvent(({ type, detail }) => {
       if (type === EventType.PRESS) {
@@ -517,6 +518,8 @@ export function NotifeeStyleLab() {
       timersRef.current.forEach(clearTimeout);
     };
   }, []);
+
+  if (!__DEV__) return null;
 
   const requestPerm = async () => {
     const res = await notifee.requestPermission();

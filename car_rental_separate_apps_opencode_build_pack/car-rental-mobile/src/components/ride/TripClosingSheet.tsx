@@ -12,6 +12,7 @@ import {
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { saveFavouriteCaptain } from '../../api/favourites';
 import { TIP_PRESETS_PAISE, submitRideTip } from '../../api/tips';
+import { formatInrPaise } from '../../../../wheelhouse-shared';
 import { fonts, radii } from '../../theme/tokens';
 
 const POSITIVE_TAGS = ['Safe Driving', 'Clean Cab', 'Polite', 'Fast Pickup'] as const;
@@ -120,7 +121,7 @@ export function TripClosingSheet({
           <Text style={s.doneTitle}>Thank you!</Text>
           <Text style={s.doneSub}>
             {effectiveTipPaise >= 1000
-              ? `Feedback & ₹${Math.round(effectiveTipPaise / 100)} tip sent to ${firstName}.`
+              ? `Feedback & ${formatInrPaise(effectiveTipPaise)} tip sent to ${firstName}.`
               : `Your feedback for ${firstName} is saved.`}
           </Text>
         </View>
@@ -285,7 +286,7 @@ export function TripClosingSheet({
         ) : (
           <Text style={s.ctaText}>
             {effectiveTipPaise >= 1000
-              ? `Send Rating · ₹${Math.round(effectiveTipPaise / 100)} Tip`
+              ? `Send Rating · ${formatInrPaise(effectiveTipPaise)} Tip`
               : 'Send Feedback'}
           </Text>
         )}

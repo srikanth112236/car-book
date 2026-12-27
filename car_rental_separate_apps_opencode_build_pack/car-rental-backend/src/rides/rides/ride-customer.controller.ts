@@ -12,6 +12,7 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { IsIn, IsOptional, IsString } from 'class-validator';
 import { createHmac, randomBytes } from 'node:crypto';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -42,6 +43,28 @@ import { RideTrackingService } from '../trip/ride-tracking.service';
 import { RidePaymentService } from '../finance/ride-payment.service';
 import { RideTripService } from '../trip/ride-trip.service';
 import { RideDisputeService } from '../disputes/ride-dispute.service';
+
+export class RidePoolConsentDto {
+  @IsOptional()
+  @IsString()
+  requestId?: string;
+
+  @IsOptional()
+  @IsString()
+  decision?: string;
+}
+
+class RideReissueOtpDto {
+  @IsOptional()
+  @IsIn(['pickup', 'drop'])
+  stage?: 'pickup' | 'drop';
+}
+
+class RideTestUpiDto {
+  @IsOptional()
+  @IsString()
+  upiId?: string;
+}
 
 /**
  * Local Rides customer portal controller (Phase 2.3).
@@ -95,7 +118,7 @@ export class RideCustomerController {
   reissueOtp(
     @CurrentRideCustomer() customer: RideCustomerPrincipal,
     @Param('id') id: string,
-    @Body() body: { stage?: 'pickup' | 'drop' },
+    @Body() body: RideReissueOtpDto,
   ) {
     return this.createService.reissueOtp(customer, id, body?.stage);
   }
@@ -151,7 +174,7 @@ export class RideCustomerController {
   respondPoolConsent(
     @CurrentRideCustomer() customer: RideCustomerPrincipal,
     @Param('id') id: string,
-    @Body() dto: { requestId?: string; decision?: string },
+    @Body() dto: RidePoolConsentDto,
   ) {
     return this.tripService.respondPoolConsent(customer, id, dto ?? {});
   }
@@ -184,7 +207,7 @@ export class RideCustomerController {
   async payWithTestUpi(
     @CurrentRideCustomer() customer: RideCustomerPrincipal,
     @Param('id') id: string,
-    @Body() body: { upiId?: string },
+    @Body() body: RideTestUpiDto,
   ) {
     const isProd = String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
     const keyId = String(process.env.RAZORPAY_KEY_ID || '').trim();
@@ -241,16 +264,24 @@ export class RideCustomerController {
     });
 
     const signature = createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
-    const port = Number(process.env.PORT || 4100);
-    const res = await fetch(`http://127.0.0.1:${port}/webhook/rides/payment`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-razorpay-signature': signature,
-        'x-razorpay-event-id': eventId,
-      },
-      body: rawBody,
-    });
+    const port = Number(process.env.PORT || 4000);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    let res: Response;
+    try {
+      res = await fetch(`http://127.0.0.1:${port}/webhook/rides/payment`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-razorpay-signature': signature,
+          'x-razorpay-event-id': eventId,
+        },
+        body: rawBody,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
     const text = await res.text();
     return {
       ok: res.ok,

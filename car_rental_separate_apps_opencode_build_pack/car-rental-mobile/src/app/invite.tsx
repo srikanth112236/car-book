@@ -16,7 +16,7 @@ import { useI18n } from '../lib/i18n';
 const p = colors.light;
 
 /**
- * Deep-link landing for `wheelhouse://invite?code=...`.
+ * Deep-link landing for `kwiqdo://invite?code=...` (and legacy `wheelhouse://invite?code=...`).
  * Signed-in customers can apply the code immediately.
  */
 export default function CustomerInviteScreen() {

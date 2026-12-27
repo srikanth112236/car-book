@@ -22,6 +22,7 @@ import { User, UserDocument } from '../users/schemas/user.schema';
 import { Driver, DriverDocument } from '../fleet/schemas/driver.schema';
 import { Customer, CustomerDocument } from '../crm/schemas/customer.schema';
 import { RealtimeMetricsService } from '../common/metrics/realtime-metrics.service';
+import { allowedCorsOrigins, isCorsOriginAllowed } from '../common/security/cors-origin';
 
 /**
  * Socket.IO CORS follows the same explicit allow-list as the HTTP API.
@@ -32,15 +33,13 @@ function socketOriginAllowed(
   callback: (err: Error | null, allow?: boolean) => void,
 ) {
   if (!origin) return callback(null, true);
-  const configured = (process.env.WEB_URL ?? '')
-    .split(',')
-    .map((value) => value.trim())
-    .filter(Boolean);
-  const allowed =
-    configured.includes(origin) ||
-    /^http:\/\/localhost(:\d+)?$/.test(origin) ||
-    /^http:\/\/127\.0\.0\.1(:\d+)?$/.test(origin);
-  callback(null, allowed);
+  const isProduction = String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
+  const allowed = allowedCorsOrigins({
+    webUrl: process.env.WEB_URL || '',
+    extraOrigins: process.env.CORS_EXTRA_ORIGINS || '',
+    isProduction,
+  });
+  callback(null, isCorsOriginAllowed(origin, allowed, isProduction));
 }
 
 /**
@@ -258,6 +257,12 @@ export class RealtimeGateway implements OnModuleInit, OnGatewayInit, OnGatewayCo
       if (driverId) {
         await client.join(`driver:${driverId}`);
       }
+      if (isCustomer) {
+        await client.join('customers');
+        if (payload.companyId) {
+          await client.join(`customers:${payload.companyId}`);
+        }
+      }
       if (customerId) {
         await client.join(`customer:${customerId}`);
       }
@@ -327,6 +332,15 @@ export class RealtimeGateway implements OnModuleInit, OnGatewayInit, OnGatewayCo
   emitToSuperadmin(event: string, data: any) {
     try {
       this.server?.to('superadmin').emit(event, data);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  emitToCustomers(event: string, data: any, companyId?: string) {
+    try {
+      const room = companyId ? `customers:${companyId}` : 'customers';
+      this.server?.to(room).emit(event, data);
     } catch {
       /* ignore */
     }

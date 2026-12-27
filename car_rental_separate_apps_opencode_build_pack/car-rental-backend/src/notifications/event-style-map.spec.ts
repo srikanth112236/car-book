@@ -7,9 +7,9 @@ import {
 import { buildFcmRichMessage } from './fcm-rich-payload';
 
 describe('event-style-map (Phase 2)', () => {
-  it('covers all 51 customer and 35 captain catalog events', () => {
-    expect(Object.keys(CUSTOMER_EVENT_STYLE_MAP).length).toBe(51);
-    expect(Object.keys(CAPTAIN_EVENT_STYLE_MAP).length).toBe(35);
+  it('covers all 52 customer and 36 captain catalog events', () => {
+    expect(Object.keys(CUSTOMER_EVENT_STYLE_MAP).length).toBe(52);
+    expect(Object.keys(CAPTAIN_EVENT_STYLE_MAP).length).toBe(36);
   });
 
   it('produces valid notifee_v2 payloads for urgent, chat, and parcel events', () => {

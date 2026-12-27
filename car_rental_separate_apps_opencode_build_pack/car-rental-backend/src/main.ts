@@ -10,8 +10,10 @@ import { AppModule } from './app.module';
 import { accessTokenFromCookie } from './auth/auth-cookies';
 import { allowedCorsOrigins, isCorsOriginAllowed } from './common/security/cors-origin';
 import { RedisIoAdapter } from './common/realtime/redis-io.adapter';
+import { initBackendSentry } from './common/observability/sentry';
 
 async function bootstrap() {
+  initBackendSentry();
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false, bufferLogs: false });
   const config = app.get(ConfigService);
 

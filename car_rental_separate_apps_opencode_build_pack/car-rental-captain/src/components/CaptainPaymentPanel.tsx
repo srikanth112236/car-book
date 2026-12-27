@@ -24,6 +24,7 @@ import {
 } from 'react-native';
 import { formatInrPaise } from '../../../wheelhouse-shared';
 import { api, newIdempotencyKey } from '../api/client';
+import { playAlert } from '../lib/alertEngine';
 import { playRiderPaymentChime } from '../lib/paymentChime';
 import {
   type CaptainFinanceSummary,
@@ -44,8 +45,10 @@ import { UpiQrCode } from './UpiQrCode';
 type PaymentModeResponse = {
   rideId?: string;
   status?: string;
+  mode?: CaptainPaymentMode;
   paymentStatus?: string;
   paymentMode?: CaptainPaymentMode;
+  paidAt?: string;
   mandatoryPlatformPay?: boolean;
   amountPaise?: number;
   amountDuePaise?: number;
@@ -158,7 +161,18 @@ export function CaptainPaymentPanel({
   const [custRateErr, setCustRateErr] = useState<string | null>(null);
 
   const chimePlayedRef = useRef(false);
+  const mandatoryAlertedRideRef = useRef<string | null>(null);
   const autoSyncedModeRef = useRef<CaptainPaymentMode | null>(null);
+  const rateRedirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (rateRedirectTimerRef.current) {
+        clearTimeout(rateRedirectTimerRef.current);
+        rateRedirectTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const { data: summary } = useQuery({
     queryKey: ['captain-finance-summary'],
@@ -168,9 +182,13 @@ export function CaptainPaymentPanel({
   const cashBlock = evaluateCashBlock(summary, vehicleClass);
   const effectiveStatus = String(paymentState?.status ?? paymentState?.paymentStatus ?? '').toLowerCase();
   const isPaid = effectiveStatus === 'paid';
+  const isMandatoryPlatform = paymentState?.mandatoryPlatformPay === true;
   // Follow the rider's server-selected mode until the captain manually overrides it.
-  const selectedMode: CaptainPaymentMode | null =
+  // Never allow cash when the server marks this ride as mandatory platform pay.
+  const rawSelectedMode: CaptainPaymentMode | null =
     !manualOverride && riderSelectedMode && !isPaid ? riderSelectedMode : explicitMode;
+  const selectedMode: CaptainPaymentMode | null =
+    isMandatoryPlatform && rawSelectedMode === 'cash' ? 'online' : rawSelectedMode;
   const amountDue = paymentState?.amountPaise ?? paymentState?.lockedFarePaise ?? lockedFarePaise;
   const fareText = typeof amountDue === 'number' ? formatInrPaise(amountDue) : 'Locked fare';
   const qr = paymentState?.qr;
@@ -184,7 +202,7 @@ export function CaptainPaymentPanel({
     return () => clearInterval(t);
   }, [selectedMode, isPaid, qr?.expiresAt]);
 
-  // Single-shot voice chime ONLY when server confirms company_qr paid.
+  // Single-shot alert when server confirms payment paid.
   useEffect(() => {
     if (
       shouldPlayRiderPaymentChime({
@@ -194,43 +212,69 @@ export function CaptainPaymentPanel({
       })
     ) {
       chimePlayedRef.current = true;
-      void playRiderPaymentChime(typeof amountDue === 'number' ? formatInrPaise(amountDue) : undefined);
+      void playAlert('payment_received', {
+        amountPaise: typeof amountDue === 'number' ? amountDue : undefined,
+        modeLabel: modeLabel(paymentState?.paymentMode ?? selectedMode ?? 'online'),
+      });
     }
   }, [effectiveStatus, paymentState?.paymentMode, selectedMode, amountDue]);
+
+  // Single-shot warning per ride when server enforces mandatory online platform pay.
+  useEffect(() => {
+    if (!rideId || !isMandatoryPlatform || isPaid) return;
+    if (mandatoryAlertedRideRef.current === rideId) return;
+    mandatoryAlertedRideRef.current = rideId;
+    void playAlert('mandatory_online_warn');
+  }, [rideId, isMandatoryPlatform, isPaid]);
 
   useEffect(() => {
     if (isPaid) onPaid?.();
   }, [isPaid, onPaid]);
 
-  // Poll idempotent POST payment-mode replay ONLY after an order exists and is still pending.
+  // Always fetch GET payment status on mount (even if !paymentState or cash mode)
+  // so mandatoryPlatformPay is discovered immediately, then poll while unpaid.
+  const pollIntervalMs = Math.max(
+    4000,
+    clampPollIntervalMs(paymentState?.pollIntervalMs ?? paymentState?.pollAfterMs),
+  );
   useEffect(() => {
-    if (!rideId || isPaid || !selectedMode || selectedMode === 'cash') return;
-    if (selectedMode === 'company_qr' && qrExpired) return;
-    if (!paymentState) return;
-    const intervalMs = Math.max(4000, clampPollIntervalMs(paymentState?.pollIntervalMs ?? paymentState?.pollAfterMs));
+    if (!rideId || isPaid) return;
     let cancelled = false;
-    const timer = setInterval(async () => {
+    const fetchStatus = async () => {
       try {
-        const res = await api<PaymentModeResponse>(`/rider/rides/${rideId}/payment-mode`, {
-          method: 'POST',
-          idempotencyKey: newIdempotencyKey(),
-          body: { mode: selectedMode },
-        });
-        if (!cancelled) {
+        const res = await api<PaymentModeResponse>(`/rider/rides/${rideId}/payment`);
+        if (!cancelled && res) {
           setPollError(null);
-          setPaymentState((prev) => ({ ...prev, ...res, qr: res.qr ?? prev?.qr }));
+          setPaymentState((prev) => ({
+            ...prev,
+            ...res,
+            status: res.status ?? res.paymentStatus ?? prev?.status,
+            paymentStatus: res.paymentStatus ?? res.status ?? prev?.paymentStatus,
+            paymentMode: res.paymentMode ?? res.mode ?? prev?.paymentMode,
+            amountPaise: res.amountPaise ?? prev?.amountPaise,
+            qr: res.qr ?? prev?.qr,
+          }));
         }
       } catch (err: any) {
         if (!cancelled) {
           setPollError(err?.message || 'Status check delayed; retrying…');
         }
       }
-    }, intervalMs);
+    };
+    void fetchStatus();
+    if (selectedMode === 'company_qr' && qrExpired) {
+      return () => {
+        cancelled = true;
+      };
+    }
+    const timer = setInterval(() => {
+      void fetchStatus();
+    }, pollIntervalMs);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [rideId, isPaid, selectedMode, qrExpired, paymentState, paymentState?.pollIntervalMs, paymentState?.pollAfterMs]);
+  }, [rideId, isPaid, selectedMode, qrExpired, pollIntervalMs]);
 
   const selectModeMutation = useMutation({
     mutationFn: async (mode: CaptainPaymentMode) => {
@@ -297,7 +341,7 @@ export function CaptainPaymentPanel({
         method: 'POST',
         idempotencyKey: newIdempotencyKey(),
         body: { mode: 'cash' },
-      }).catch(() => {});
+      });
       return api<PaymentModeResponse>(`/rider/rides/${rideId}/cash-collected`, {
         method: 'POST',
         idempotencyKey: newIdempotencyKey(),
@@ -346,7 +390,8 @@ export function CaptainPaymentPanel({
       qc.setQueryData(['captain-active-ride'], null);
       void qc.invalidateQueries({ queryKey: ['captain-active-ride'] });
       void qc.invalidateQueries({ queryKey: ['captain-me'] });
-      setTimeout(() => {
+      if (rateRedirectTimerRef.current) clearTimeout(rateRedirectTimerRef.current);
+      rateRedirectTimerRef.current = setTimeout(() => {
         router.replace('/(tabs)/home');
       }, 650);
     },
@@ -591,10 +636,14 @@ export function CaptainPaymentPanel({
             nsfCarryOverMutation.isPending
           }
           carryOverLogged={paymentState?.nsfCarryOver?.logged === true}
-          onConfirmCashUpI={() => {
-            setActionError(null);
-            cashMutation.mutate();
-          }}
+          onConfirmCashUpI={
+            isMandatoryPlatform || cashBlock.disabled
+              ? undefined
+              : () => {
+                  setActionError(null);
+                  cashMutation.mutate();
+                }
+          }
           onRetryLink={() => {
             setActionError(null);
             handleSelectMode(selectedMode === 'company_qr' ? 'company_qr' : 'online');

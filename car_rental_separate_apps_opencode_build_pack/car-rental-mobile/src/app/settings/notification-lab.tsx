@@ -152,8 +152,11 @@ export default function NotificationLabScreen() {
   const enqueueBanner = useUiStore((s) => s.enqueueBanner);
 
   useEffect(() => {
+    if (!__DEV__) return;
     void Notifications.getPermissionsAsync().then((res) => setPermStatus(res.status));
   }, []);
+
+  if (!__DEV__) return null;
 
   const ensurePermission = async () => {
     let status = (await Notifications.getPermissionsAsync()).status;

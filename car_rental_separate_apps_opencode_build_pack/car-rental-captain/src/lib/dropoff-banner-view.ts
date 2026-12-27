@@ -13,6 +13,8 @@
  * the original payment panel.
  */
 
+import { formatInrPaise } from '../../../wheelhouse-shared';
+
 export type DropOffBannerVariant = 'green' | 'blue' | 'amber';
 export type DropOffBannerCode = 'split_70_30' | 'online_100' | 'nsf_pending';
 export type DropOffBannerActionKey =
@@ -114,11 +116,7 @@ export function resolveRideSplitView(
 
 function formatRupees(paise: number): string {
   const n = Math.max(0, Math.trunc(Number(paise) || 0));
-  const text = (n / 100).toLocaleString('en-IN', {
-    minimumFractionDigits: n % 100 === 0 ? 0 : 2,
-    maximumFractionDigits: 2,
-  });
-  return `₹${text}`;
+  return formatInrPaise(n);
 }
 
 /** Build the drop-off banner model for the current payment state, or null for legacy rides. */
@@ -176,6 +174,26 @@ export function buildDropOffBanner(
       ],
       disclosure:
         'Fare is locked. NSF never changes the fare; the online share stays pending until captured or Cash/UPI is confirmed.',
+    };
+  }
+
+  if (split.bookingPaymentMode === 'split_70_30' && split.pilotDirectPaise > 0) {
+    return {
+      variant: 'green',
+      code: 'split_70_30',
+      title: 'Split payment (70% direct / 30% online)',
+      headlineAmountPaise: split.pilotDirectPaise,
+      headline: `Collect ${formatRupees(split.pilotDirectPaise)} Cash / UPI`,
+      subline: `Customer pays ${formatRupees(split.companyCollectPaise)} (30% share) online to Kwiqdo · ${
+        confirmed ? 'Confirmed' : 'Pending online confirmation'
+      }`,
+      cashToCollectPaise: split.pilotDirectPaise,
+      onlineSharePaise: split.companyCollectPaise,
+      walletCreditPaise: split.pilotWalletCreditPaise,
+      companyShareStatus: split.companyShareStatus,
+      actions: [],
+      disclosure:
+        'Fare is locked. Collect only your direct share from the customer; the platform share settles online.',
     };
   }
 

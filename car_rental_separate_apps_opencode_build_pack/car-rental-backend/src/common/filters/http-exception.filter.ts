@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { captureBackendException } from '../observability/sentry';
 
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
@@ -27,10 +28,16 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       const res = exception.getResponse() as any;
       if (typeof res === 'string') {
         message = res;
-      } else if (res?.message) {
-        message = res.message;
-        code = res.code ?? res.error ?? HttpStatus[status] ?? code;
+        code = HttpStatus[status] ?? code;
+      } else if (res && typeof res === 'object') {
+        const statusLabel = HttpStatus[status];
+        code = res.code ?? res.error ?? statusLabel ?? code;
+        message = res.message ?? res.error ?? statusLabel ?? message;
         conflicts = res.conflicts ?? res.details ?? undefined;
+      } else {
+        const statusLabel = HttpStatus[status];
+        code = statusLabel ?? code;
+        message = statusLabel ?? message;
       }
     } else if (exception instanceof Error) {
       this.logger.error(exception.stack);
@@ -92,6 +99,15 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     this.logger.error(
       `[${request.correlationId ?? '-'}] ${request.method} ${request.url} -> ${status}`,
     );
+
+    if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+      captureBackendException(exception, {
+        status,
+        method: request.method,
+        path: request.url,
+        correlationId: request.correlationId,
+      });
+    }
 
     response.status(status).json({
       success: false,

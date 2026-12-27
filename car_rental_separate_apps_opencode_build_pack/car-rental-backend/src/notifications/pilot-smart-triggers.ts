@@ -1,4 +1,6 @@
+import { formatInrPaise } from '../../../wheelhouse-shared/utils/money';
 import type { RichPushConfig } from '../../../wheelhouse-shared/notifications/rich-push';
+import { isPromoPushKilled } from './budget-fatigue-guard.rules';
 import { pickSmartCopy, type SmartTopic } from './smart-copy-pool';
 import {
   evaluateSmartPushEligibility,
@@ -36,6 +38,7 @@ export interface PilotActivitySnapshot {
   };
   parcelPeakActive?: boolean;
   recentCopyIds?: string[];
+  env?: NodeJS.ProcessEnv;
   eligibility: Omit<SmartEligibilityInput, 'now' | 'localMinutesOfDay'>;
 }
 
@@ -108,17 +111,27 @@ export function evaluatePilotSmartTriggers(
     });
   }
 
-  // Non-urgent / engagement triggers must pass anti-spam guardrails.
+  // Non-urgent / engagement triggers must pass kill switch & anti-spam guardrails.
+  if (isPromoPushKilled(snap.env)) {
+    return candidates.length > 0
+      ? { allowed: true, candidates }
+      : { allowed: false, reason: 'promo_kill_switch' };
+  }
   const gate = evaluateSmartPushEligibility({
     ...snap.eligibility,
+    quietStart: snap.eligibility.quietStart ?? '22:30',
+    quietEnd: snap.eligibility.quietEnd ?? '06:30',
     now: snap.now,
     localMinutesOfDay: snap.localMinutesOfDay,
   });
   if (!gate.allowed) {
     return candidates.length > 0
       ? { allowed: true, candidates }
-      : { allowed: false, reason: gate.reason };
+      : { allowed: false, reason: 'reason' in gate ? gate.reason : 'blocked' };
   }
+
+  const dayKey = snap.now.toISOString().slice(0, 10);
+  const dedupeFor = (topic: SmartTopic) => `${snap.pilotId}:${topic}:${dayKey}`;
 
   // 2. Busy / Surge Zone Alert
   if (snap.busyZone && snap.busyZone.surge >= 1.2 && !snap.online) {
@@ -141,9 +154,9 @@ export function evaluatePilotSmartTriggers(
         channelId: 'promos',
         priority: 'high',
         sound: 'kwiqdo_ride_alert',
-        actions: [{ id: 'online', title: 'Go Online', intent: 'open_screen' }],
+        actions: [{ id: 'go_online', title: 'Go Online', intent: 'open_screen' }],
       },
-      meta: { smartTopic: 'pilot.zone_busy', copyId: copy.id, timeoutAfterMs: '1200000' },
+      meta: { smartTopic: 'pilot.zone_busy', copyId: copy.id, dedupeKey: dedupeFor('pilot.zone_busy'), timeoutAfterMs: '1200000' },
     });
   }
 
@@ -179,7 +192,7 @@ export function evaluatePilotSmartTriggers(
           },
           actions: [{ id: 'online', title: 'Keep Earning', intent: 'open_screen' }],
         },
-        meta: { smartTopic: 'pilot.bonus_progress', copyId: copy.id },
+        meta: { smartTopic: 'pilot.bonus_progress', copyId: copy.id, dedupeKey: dedupeFor('pilot.bonus_progress') },
       });
     }
   }
@@ -208,7 +221,7 @@ export function evaluatePilotSmartTriggers(
         sound: 'kwiqdo_arrived',
         actions: [{ id: 'open', title: 'View Parcels', intent: 'open_screen' }],
       },
-      meta: { smartTopic: 'pilot.parcel_peak', copyId: copy.id, timeoutAfterMs: '1800000' },
+      meta: { smartTopic: 'pilot.parcel_peak', copyId: copy.id, dedupeKey: dedupeFor('pilot.parcel_peak'), timeoutAfterMs: '1800000' },
     });
   }
 
@@ -241,13 +254,13 @@ export function evaluatePilotSmartTriggers(
         sound: 'kwiqdo_chime',
         inboxLines: [
           `Trips completed: ${snap.todayShift.trips}`,
-          `Total earned: ₹${snap.todayShift.earnings}`,
-          `Bonus unlocked: ₹${snap.todayShift.bonus}`,
+          `Total earned: ${formatInrPaise(Math.round(snap.todayShift.earnings * 100))}`,
+          `Bonus unlocked: ${formatInrPaise(Math.round(snap.todayShift.bonus * 100))}`,
           `Current slab: ${snap.todayShift.slabLabel}`,
         ],
         actions: [{ id: 'earnings', title: 'View Earnings', intent: 'open_screen' }],
       },
-      meta: { smartTopic: 'pilot.daily_digest', copyId: copy.id },
+      meta: { smartTopic: 'pilot.daily_digest', copyId: copy.id, dedupeKey: dedupeFor('pilot.daily_digest') },
     });
   }
 
@@ -275,11 +288,11 @@ export function evaluatePilotSmartTriggers(
         priority: 'default',
         sound: 'kwiqdo_chime',
         actions: [
-          { id: 'online', title: 'Go Online', intent: 'open_screen' },
+          { id: 'go_online', title: 'Go Online', intent: 'open_screen' },
           { id: 'dismiss', title: 'Snooze', intent: 'dismiss' },
         ],
       },
-      meta: { smartTopic: 'pilot.playful_readiness', copyId: copy.id, timeoutAfterMs: '3600000' },
+      meta: { smartTopic: 'pilot.playful_readiness', copyId: copy.id, dedupeKey: dedupeFor('pilot.playful_readiness'), timeoutAfterMs: '3600000' },
     });
   }
 

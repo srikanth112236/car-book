@@ -27,6 +27,7 @@ export class User {
   @Prop() customerId?: string;
   @Prop({ default: false }) isPlatformSuperAdmin?: boolean;
   @Prop({ default: true }) emailVerified?: boolean;
+  @Prop({ default: false }) phoneVerified?: boolean;
   @Prop() emailVerificationTokenHash?: string;
   @Prop() emailVerificationExpiresAt?: Date;
   @Prop() inviteTokenHash?: string;

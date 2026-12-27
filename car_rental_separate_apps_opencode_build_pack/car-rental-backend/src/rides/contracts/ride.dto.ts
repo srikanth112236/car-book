@@ -1131,6 +1131,7 @@ export class RidePassAutopayDto {
 }
 
 export class RidePassStatusDto {
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() enabled?: boolean;
   @ApiProperty() @IsBoolean() active: boolean;
   @ApiProperty({ enum: ['none', 'active', 'cancelled_at_period_end', 'expired'] })
   @IsString() @IsIn(['none', 'active', 'cancelled_at_period_end', 'expired']) status: string;

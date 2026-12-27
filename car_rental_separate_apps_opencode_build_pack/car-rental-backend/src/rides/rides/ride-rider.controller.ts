@@ -1,3 +1,4 @@
+import { IsBoolean, IsIn, IsNumber, IsOptional, IsString } from 'class-validator';
 import {
   Body,
   Controller,
@@ -51,6 +52,52 @@ import { RideAcceptService } from '../dispatch/ride-accept.service';
 import { RideRiderService } from '../dispatch/ride-rider.service';
 import { RideCancelService } from './ride-cancel.service';
 import { toRideAssignmentDto } from './ride-view';
+
+class RentalPreferenceDto {
+  @IsBoolean()
+  acceptsHourlyRentals: boolean;
+}
+
+class RidePoolRequestDto {
+  @IsOptional()
+  @IsString()
+  coRiderRideId?: string;
+
+  @IsOptional()
+  @IsString()
+  pickupLabel?: string;
+
+  @IsOptional()
+  @IsString()
+  dropLabel?: string;
+
+  @IsOptional()
+  @IsNumber()
+  seats?: number;
+
+  @IsOptional()
+  @IsNumber()
+  detourKm?: number;
+
+  @IsOptional()
+  @IsNumber()
+  coRiderFarePaise?: number;
+}
+
+class RentalHandoverDto {
+  @IsIn(['owner_delivers', 'customer_pickup'])
+  handoverMode: 'owner_delivers' | 'customer_pickup';
+}
+
+class RentalStartOdometerDto {
+  @IsNumber()
+  startKm: number;
+}
+
+class RentalEndOdometerDto {
+  @IsNumber()
+  endKm: number;
+}
 
 /**
  * Local Rides rider workspace controller (Phase 2.3).
@@ -168,7 +215,7 @@ export class RideRiderController {
   @UseInterceptors(RideIdempotencyInterceptor)
   setRentalPreference(
     @CurrentRideRider() rider: RideRiderPrincipal,
-    @Body() dto: { acceptsHourlyRentals: boolean },
+    @Body() dto: RentalPreferenceDto,
   ) {
     return this.tripService.setRentalPreference(rider, dto);
   }
@@ -313,15 +360,7 @@ export class RideRiderController {
   requestPool(
     @CurrentRideRider() rider: RideRiderPrincipal,
     @Param('id') id: string,
-    @Body()
-    dto: {
-      coRiderRideId?: string;
-      pickupLabel?: string;
-      dropLabel?: string;
-      seats?: number;
-      detourKm?: number;
-      coRiderFarePaise?: number;
-    },
+    @Body() dto: RidePoolRequestDto,
   ) {
     return this.tripService.requestPoolCoRider(rider, id, dto ?? {});
   }
@@ -339,7 +378,7 @@ export class RideRiderController {
   setRentalHandover(
     @CurrentRideRider() rider: RideRiderPrincipal,
     @Param('id') id: string,
-    @Body() dto: { handoverMode: 'owner_delivers' | 'customer_pickup' },
+    @Body() dto: RentalHandoverDto,
   ) {
     return this.tripService.setRentalHandover(rider, id, dto);
   }
@@ -350,7 +389,7 @@ export class RideRiderController {
   recordRentalStartOdometer(
     @CurrentRideRider() rider: RideRiderPrincipal,
     @Param('id') id: string,
-    @Body() dto: { startKm: number },
+    @Body() dto: RentalStartOdometerDto,
   ) {
     return this.tripService.recordRentalStartOdometer(rider, id, dto);
   }
@@ -361,9 +400,17 @@ export class RideRiderController {
   recordRentalEndOdometer(
     @CurrentRideRider() rider: RideRiderPrincipal,
     @Param('id') id: string,
-    @Body() dto: { endKm: number },
+    @Body() dto: RentalEndOdometerDto,
   ) {
     return this.tripService.recordRentalEndOdometer(rider, id, dto);
+  }
+
+  @Get(':id/payment')
+  getPaymentStatus(
+    @CurrentRideRider() rider: RideRiderPrincipal,
+    @Param('id') id: string,
+  ) {
+    return this.paymentService.getRiderPaymentStatus(rider, id);
   }
 
   @Post(':id/payment-mode')

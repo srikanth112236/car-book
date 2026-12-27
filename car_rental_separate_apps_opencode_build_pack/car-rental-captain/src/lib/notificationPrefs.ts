@@ -67,6 +67,7 @@ export async function saveNotificationPreferences(
     commuteReminders: boolean;
     offersAndSavings: boolean;
     milestoneAlerts: boolean;
+    earningsMotivators: boolean;
   }>,
 ): Promise<NotificationPreferences> {
   const current = await loadNotificationPreferences();
@@ -75,6 +76,7 @@ export async function saveNotificationPreferences(
     ...(patch.commuteReminders !== undefined ? { commuteReminders: patch.commuteReminders } : {}),
     ...(patch.offersAndSavings !== undefined ? { offersAndSavings: patch.offersAndSavings } : {}),
     ...(patch.milestoneAlerts !== undefined ? { milestoneAlerts: patch.milestoneAlerts } : {}),
+    ...(patch.earningsMotivators !== undefined ? { earningsMotivators: patch.earningsMotivators } : {}),
     categories: {
       ...current.categories,
       ...Object.fromEntries(

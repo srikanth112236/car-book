@@ -426,6 +426,12 @@ export class RiderDemandHeatmapCellDto {
 
 export class RideHeatmapZoneSummaryDto {
   @ApiProperty() @IsString() zoneId: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() label?: string;
+  @ApiPropertyOptional({ enum: ['low', 'medium', 'high'] })
+  @IsOptional() @IsString() @IsIn(['low', 'medium', 'high']) demandLevel?: string;
+  @ApiPropertyOptional({ type: RiderDemandHeatmapPointDto })
+  @IsOptional() @ValidateNested() @Type(() => RiderDemandHeatmapPointDto)
+  center?: RiderDemandHeatmapPointDto;
   @ApiProperty() @Type(() => Number) @IsInt() @Min(0) demandCount: number;
   @ApiProperty() @Type(() => Number) @IsInt() @Min(0) completedCount: number;
   @ApiProperty() @Type(() => Number) @IsInt() @Min(0) avgNetEarningsPaise: number;

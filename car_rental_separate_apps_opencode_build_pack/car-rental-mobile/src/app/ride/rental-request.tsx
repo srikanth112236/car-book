@@ -23,6 +23,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api, newIdempotencyKey } from '../../api/client';
+import { formatInrPaise } from '../../../../wheelhouse-shared';
 import {
   RENTAL_REQUEST_TTL_MS,
   formatCountdown,
@@ -77,7 +78,7 @@ const NOT_FOUND_STATUSES = new Set([
 
 function formatInr(paise?: number): string {
   if (typeof paise !== 'number' || !Number.isFinite(paise) || paise <= 0) return '—';
-  return `₹${Math.round(paise / 100)}`;
+  return formatInrPaise(paise);
 }
 
 export default function RentalRequestScreen() {
@@ -116,7 +117,7 @@ export default function RentalRequestScreen() {
     staleTime: 1_500,
     queryFn: async () => {
       if (!rideId) return null;
-      return api<RentalRideResponse>(`/portal/rides/${encodeURIComponent(rideId)}`).catch(() => null);
+      return api<RentalRideResponse>(`/portal/rides/${encodeURIComponent(rideId)}`);
     },
   });
 

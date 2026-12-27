@@ -44,7 +44,7 @@ describe('ride-kwiqdo.rules (tuned wheelhouse rules)', () => {
     expect(kwiqdoMonthlyDiscountCapPaise(false)).toBe(14_900);
     expect(kwiqdoMonthlyDiscountCapPaise(true)).toBe(34_900);
     for (const category of ['bike', 'auto', 'cab'] as const) {
-      expect(KWIQDO_VEHICLE_CONFIG[category].platformFeePaise).toBe(300);
+      expect(KWIQDO_VEHICLE_CONFIG[category].platformFeePaise).toBe(category === 'cab' ? 600 : 300);
       expect(KWIQDO_VEHICLE_CONFIG[category].monthlyDiscountCapNoPassPaise).toBe(14_900);
       expect(KWIQDO_VEHICLE_CONFIG[category].monthlyDiscountCapPassPaise).toBe(34_900);
     }
@@ -77,19 +77,19 @@ describe('ride-kwiqdo.rules (tuned wheelhouse rules)', () => {
     });
   });
 
-  it('enforces vehicle-specific qualifying ride fare floors (Bike Rs 60 / Auto Rs 80 / Cab Rs 200)', () => {
+  it('enforces vehicle-specific qualifying ride fare floors (Bike Rs 40 / Auto Rs 60 / Cab Rs 200)', () => {
     expect(KWIQDO_QUALIFYING_FARE_FLOOR_PAISE).toEqual({
-      bike: 6_000,
-      auto: 8_000,
+      bike: 4_000,
+      auto: 6_000,
       cab: 20_000,
     });
-    expect(kwiqdoQualifyingFareFloorPaise('BIKE_LITE')).toBe(6_000);
-    expect(kwiqdoQualifyingFareFloorPaise('AUTO')).toBe(8_000);
+    expect(kwiqdoQualifyingFareFloorPaise('BIKE_LITE')).toBe(4_000);
+    expect(kwiqdoQualifyingFareFloorPaise('AUTO')).toBe(6_000);
     expect(kwiqdoQualifyingFareFloorPaise('CAB_MINI')).toBe(20_000);
-    expect(isKwiqdoQualifyingFare('SCOOTY', 5_999)).toBe(false);
-    expect(isKwiqdoQualifyingFare('SCOOTY', 6_000)).toBe(true);
-    expect(isKwiqdoQualifyingFare('AUTO', 7_999)).toBe(false);
-    expect(isKwiqdoQualifyingFare('AUTO', 8_000)).toBe(true);
+    expect(isKwiqdoQualifyingFare('SCOOTY', 3_999)).toBe(false);
+    expect(isKwiqdoQualifyingFare('SCOOTY', 4_000)).toBe(true);
+    expect(isKwiqdoQualifyingFare('AUTO', 5_999)).toBe(false);
+    expect(isKwiqdoQualifyingFare('AUTO', 6_000)).toBe(true);
     expect(isKwiqdoQualifyingFare('CAB_MINI', 19_999)).toBe(false);
     expect(isKwiqdoQualifyingFare('CAB_MINI', 20_000)).toBe(true);
   });
@@ -149,7 +149,7 @@ describe('ride-kwiqdo.rules (tuned wheelhouse rules)', () => {
 
   it('defines reachable vehicle-specific weekly and monthly milestones', () => {
     expect(KWIQDO_MILESTONES_BY_VEHICLE.bike).toMatchObject({
-      minRideFarePaise: 6_000,
+      minRideFarePaise: 4_000,
       weeklyVolume: { minTrips: 85, rewardValuePaise: 12_000 },
       weeklyStreak: { days: 5, minTripsPerDay: 11, rewardValuePaise: 6_000 },
       weeklyQuality: { minRating: 4.8, minRatedTrips: 25, rewardValuePaise: 6_000 },
@@ -157,7 +157,7 @@ describe('ride-kwiqdo.rules (tuned wheelhouse rules)', () => {
       monthlyQuality: { minRating: 4.9, minRatedTrips: 90, rewardValuePaise: 12_000 },
     });
     expect(KWIQDO_MILESTONES_BY_VEHICLE.auto).toMatchObject({
-      minRideFarePaise: 8_000,
+      minRideFarePaise: 6_000,
       weeklyVolume: { minTrips: 65, rewardValuePaise: 15_000 },
       weeklyStreak: { days: 5, minTripsPerDay: 9, rewardValuePaise: 7_500 },
       weeklyQuality: { minRating: 4.8, minRatedTrips: 20, rewardValuePaise: 7_500 },
@@ -185,7 +185,7 @@ describe('ride-kwiqdo.rules (tuned wheelhouse rules)', () => {
       'KWIQDO_BIKE_MONTHLY_QUALITY',
     ]);
     expect(bikeRules.every((r) => r.vehicleCategory === 'bike')).toBe(true);
-    expect(bikeRules.every((r) => r.minRideFarePaise === 6_000)).toBe(true);
+    expect(bikeRules.every((r) => r.minRideFarePaise === 4_000)).toBe(true);
     expect(bikeRules[1]).toMatchObject({ minTripsPerDay: 11, threshold: 5, rewardValuePaise: 6_000 });
   });
 

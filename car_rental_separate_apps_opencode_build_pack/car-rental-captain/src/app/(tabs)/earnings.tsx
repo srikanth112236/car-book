@@ -120,7 +120,7 @@ export default function CaptainEarningsScreen() {
 
   const linkedQuery = useQuery({
     queryKey: ['captain-linked-account'],
-    queryFn: () => api<LinkedAccountStatus>('/rider/rides/linked-account').catch(() => null),
+    queryFn: () => api<LinkedAccountStatus | null>('/rider/rides/linked-account'),
   });
 
   const payoutsQuery = useQuery({

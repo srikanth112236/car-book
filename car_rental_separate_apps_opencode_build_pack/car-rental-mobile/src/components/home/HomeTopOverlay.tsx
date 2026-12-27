@@ -45,6 +45,7 @@ type HomeTopOverlayProps = {
   pickupReady: boolean;
   onPressPickup: () => void;
   activeRide: ActiveHomeRide | null;
+  isFocused?: boolean;
 };
 
 export const HomeTopOverlay = memo(function HomeTopOverlay({
@@ -52,24 +53,30 @@ export const HomeTopOverlay = memo(function HomeTopOverlay({
   pickupReady,
   onPressPickup,
   activeRide,
+  isFocused = true,
 }: HomeTopOverlayProps) {
   const inboxQuery = useQuery({
     queryKey: ['customer-inbox-unread'],
     queryFn: () => fetchInbox(1, 1),
     staleTime: 15_000,
-    refetchInterval: 60_000,
+    refetchInterval: isFocused ? 60_000 : false,
   });
   const unreadInboxCount = inboxQuery.data?.unreadCount ?? 0;
 
   const dotPulse = useSharedValue(1);
   useEffect(() => {
+    if (!isFocused) {
+      cancelAnimation(dotPulse);
+      dotPulse.value = 1;
+      return;
+    }
     dotPulse.value = withRepeat(
       withTiming(1.6, { duration: 1150, easing: Easing.out(Easing.ease) }),
       -1,
       true,
     );
     return () => cancelAnimation(dotPulse);
-  }, [dotPulse]);
+  }, [dotPulse, isFocused]);
 
   const dotPulseStyle = useAnimatedStyle(() => ({
     transform: [{ scale: dotPulse.value }],
@@ -195,20 +202,20 @@ const styles = StyleSheet.create({
   pickupTextWrap: { flex: 1 },
   pickupEyebrow: {
     fontFamily: fonts.semibold,
-    fontSize: 10.5,
+    fontSize: 12,
     color: p.onSurfaceVariant,
-    lineHeight: 13,
+    lineHeight: 15,
   },
   pickupText: {
     fontFamily: fonts.bold,
-    fontSize: 13.5,
+    fontSize: 14,
     color: p.onBackground,
-    lineHeight: 18,
+    lineHeight: 19,
   },
   pickupSkeletonWrap: { flex: 1 },
   changeText: {
     fontFamily: fonts.bold,
-    fontSize: 12,
+    fontSize: 13,
     color: p.primary,
   },
   inboxBtn: {
@@ -237,13 +244,13 @@ const styles = StyleSheet.create({
   inboxBadgeText: {
     fontFamily: fonts.extrabold,
     color: p.onPrimary,
-    fontSize: 9.5,
+    fontSize: 11,
     fontVariant: ['tabular-nums'],
   },
   activeBanner: {
     backgroundColor: p.primary,
     borderRadius: radii.full,
-    minHeight: 44,
+    minHeight: 48,
     paddingHorizontal: spacing.lg,
     flexDirection: 'row',
     alignItems: 'center',
@@ -260,7 +267,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: fonts.bold,
     color: p.onPrimary,
-    fontSize: 12.5,
+    fontSize: 13.5,
   },
   pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
 });

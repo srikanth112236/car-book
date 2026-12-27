@@ -35,7 +35,7 @@ describe('FirebasePushProvider (FCM HTTP v1, Phase 1)', () => {
       eventSeq: 3,
       title: 'Your pilot has arrived',
       body: 'Tap to view ride details.',
-      deepLink: 'wheelhouse://ride/ride_1',
+      deepLink: 'kwiqdo://ride/ride_1',
       data: { rideId: 'ride_1', nested: { a: 1 } },
       priority: 'critical',
       ttlSec: 180,
@@ -55,7 +55,7 @@ describe('FirebasePushProvider (FCM HTTP v1, Phase 1)', () => {
       type: 'ride.driver_arrived',
       title: 'Your pilot has arrived',
       body: 'Tap to view ride details.',
-      deepLink: 'wheelhouse://ride/ride_1',
+      deepLink: 'kwiqdo://ride/ride_1',
       eventSeq: '3',
       rideId: 'ride_1',
       nested: JSON.stringify({ a: 1 }),
@@ -71,7 +71,7 @@ describe('FirebasePushProvider (FCM HTTP v1, Phase 1)', () => {
       event: 'ride.en_route_pickup',
       title: 'Pilot on the way',
       body: 'Heading to your pickup point.',
-      deepLink: 'wheelhouse://ride/ride_2',
+      deepLink: 'kwiqdo://ride/ride_2',
       priority: 'high',
       ttlSec: 60,
       collapseKey: 'notif:comp_a:customer:ntf_2',
@@ -131,14 +131,14 @@ describe('FirebasePushProvider (FCM HTTP v1, Phase 1)', () => {
       notificationId: 'ntf_1',
       event: 'ride.booked',
       title: 'Ride booked',
-      deepLink: 'wheelhouse://ride/ride_1',
+      deepLink: 'kwiqdo://ride/ride_1',
     });
     expect(result).toEqual({ ok: true, messageId: 'projects/wheelhouse/messages/abc' });
     expect(sendImpl).toHaveBeenCalledTimes(1);
     const sent = (sendImpl.mock.calls[0] as any[])[0];
     expect(sent.token).toBe('fcm-token');
     expect(sent.data.type).toBe('ride.booked');
-    expect(sent.data.deepLink).toBe('wheelhouse://ride/ride_1');
+    expect(sent.data.deepLink).toBe('kwiqdo://ride/ride_1');
   });
 
   it('classifies permanent token errors as invalidToken and transient errors as retryable', async () => {

@@ -23,17 +23,20 @@ export interface NotificationPreferences {
   commuteReminders: boolean;
   offersAndSavings: boolean;
   milestoneAlerts: boolean;
+  earningsMotivators: boolean;
 }
 
 export type NotificationEngagementTopic =
   | 'commuteReminders'
   | 'offersAndSavings'
-  | 'milestoneAlerts';
+  | 'milestoneAlerts'
+  | 'earningsMotivators';
 
 export const NOTIFICATION_ENGAGEMENT_TOPICS: readonly NotificationEngagementTopic[] = [
   'commuteReminders',
   'offersAndSavings',
   'milestoneAlerts',
+  'earningsMotivators',
 ];
 
 export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
@@ -48,6 +51,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   commuteReminders: true,
   offersAndSavings: true,
   milestoneAlerts: true,
+  earningsMotivators: true,
 };
 
 export const CRITICAL_NOTIFICATION_CATEGORIES: ReadonlySet<NotificationCategory> = new Set([
@@ -68,6 +72,7 @@ export function defaultNotificationPreferences(): NotificationPreferences {
     commuteReminders: DEFAULT_NOTIFICATION_PREFERENCES.commuteReminders,
     offersAndSavings: DEFAULT_NOTIFICATION_PREFERENCES.offersAndSavings,
     milestoneAlerts: DEFAULT_NOTIFICATION_PREFERENCES.milestoneAlerts,
+    earningsMotivators: DEFAULT_NOTIFICATION_PREFERENCES.earningsMotivators,
   };
 }
 

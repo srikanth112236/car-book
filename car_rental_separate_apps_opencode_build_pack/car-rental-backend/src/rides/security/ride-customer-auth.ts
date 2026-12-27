@@ -3,11 +3,18 @@ import {
   ExecutionContext,
   ForbiddenException,
   Injectable,
+  Optional,
   UnauthorizedException,
   createParamDecorator,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { InjectConnection } from '@nestjs/mongoose';
+import type { Connection } from 'mongoose';
+import {
+  assertUserPrincipalActive,
+  resolveJwtAccessSecret,
+} from '../../common/security/principal-status-check';
 
 export interface RideCustomerPrincipal {
   customerId: string;
@@ -23,12 +30,10 @@ export async function verifyRideCustomerBearerToken(
   token: string,
   jwt: JwtService,
   config?: ConfigService,
+  connection?: Connection,
 ): Promise<RideCustomerPrincipal> {
   if (!token) throw new UnauthorizedException('Customer bearer token is required');
-  const secret =
-    config?.get<string>('app.jwtAccessSecret') ||
-    process.env.JWT_ACCESS_SECRET ||
-    'wheelhouse-dev-secret-change-me';
+  const secret = resolveJwtAccessSecret(config);
   let payload: any;
   try {
     payload = await jwt.verifyAsync(token, { secret });
@@ -73,6 +78,10 @@ export async function verifyRideCustomerBearerToken(
   if (!customerId || !companyId) {
     throw new ForbiddenException('Customer token is missing customerId or companyId');
   }
+  await assertUserPrincipalActive(connection, {
+    userId: payload?.sub ? String(payload.sub) : undefined,
+    payload,
+  });
   return {
     customerId,
     companyId,
@@ -91,12 +100,13 @@ export async function tryResolveRideCustomerFromAuthorization(
   authorization: string | undefined,
   jwt: JwtService,
   config?: ConfigService,
+  connection?: Connection,
 ): Promise<RideCustomerPrincipal | null> {
   if (typeof authorization !== 'string' || !/^Bearer\s+/i.test(authorization)) return null;
   const token = authorization.replace(/^Bearer\s+/i, '').trim();
   if (!token) return null;
   try {
-    return await verifyRideCustomerBearerToken(token, jwt, config);
+    return await verifyRideCustomerBearerToken(token, jwt, config, connection);
   } catch {
     return null;
   }
@@ -114,6 +124,7 @@ export class RideCustomerBearerGuard implements CanActivate {
   constructor(
     private readonly jwt: JwtService,
     private readonly config?: ConfigService,
+    @Optional() @InjectConnection() private readonly connection?: Connection,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -124,7 +135,12 @@ export class RideCustomerBearerGuard implements CanActivate {
     }
     const token = header.replace(/^Bearer\s+/i, '').trim();
     if (!token) throw new UnauthorizedException('Customer bearer token is required');
-    const principal = await verifyRideCustomerBearerToken(token, this.jwt, this.config);
+    const principal = await verifyRideCustomerBearerToken(
+      token,
+      this.jwt,
+      this.config,
+      this.connection,
+    );
     req.rideCustomer = principal;
     return true;
   }

@@ -240,22 +240,15 @@ export default function CaptainMilestonesScreen() {
   );
   const historyQuery = useQuery({
     queryKey: ['captain-rewards', 'history'],
-    queryFn: () =>
-      api<GrantHistoryResponse>('/rider/rewards/history?page=1&limit=20').catch(() => ({
-        items: [],
-        total: 0,
-        page: 1,
-        limit: 20,
-      })),
+    queryFn: () => api<GrantHistoryResponse>('/rider/rewards/history?page=1&limit=20'),
   });
   const incentivesQuery = useQuery({
     queryKey: ['captain-incentives'],
-    queryFn: () =>
-      api<IncentiveEntry[]>('/rider/incentives?page=1&limit=20').catch(() => []),
+    queryFn: () => api<IncentiveEntry[]>('/rider/incentives?page=1&limit=20'),
   });
   const loyaltyQuery = useQuery({
     queryKey: ['captain-loyalty'],
-    queryFn: () => api<LoyaltySnapshot>('/rider/rides/loyalty').catch(() => null),
+    queryFn: () => api<LoyaltySnapshot | null>('/rider/rides/loyalty'),
     staleTime: 15_000,
   });
   const loyalty = loyaltyQuery.data ?? null;

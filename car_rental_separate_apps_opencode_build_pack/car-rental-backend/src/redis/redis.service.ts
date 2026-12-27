@@ -3,6 +3,12 @@ import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 import { applyTenantCacheInvalidation, registerTenantCachePublisher } from '../common/security/tenant-cache';
 import { registerRoleCachePublisher, roleCache } from '../common/security/role-cache';
+import {
+  applyPrincipalCacheInvalidation,
+  PRINCIPAL_CACHE_INVALIDATE_CHANNEL,
+  registerPrincipalCacheRedisClient,
+  subscribePrincipalCacheInvalidation,
+} from '../common/security/principal-status-check';
 
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
@@ -46,6 +52,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
           applyTenantCacheInvalidation(message === '*' ? undefined : String(message));
         }
         if (channel === 'role-cache-invalidate') roleCache.clear();
+        if (channel === PRINCIPAL_CACHE_INVALIDATE_CHANNEL) applyPrincipalCacheInvalidation(message);
       });
       await this.client.connect().catch(() => null);
       if (this.client.status === 'ready' || this.client.status === 'connect') {
@@ -75,15 +82,18 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
           applyTenantCacheInvalidation(message === '*' ? undefined : String(message));
         }
         if (channel === 'role-cache-invalidate') roleCache.clear();
+        if (channel === PRINCIPAL_CACHE_INVALIDATE_CHANNEL) applyPrincipalCacheInvalidation(message);
       });
       await sub.connect().catch(() => null);
       await sub
         .subscribe('tenant-cache-invalidate', 'role-cache-invalidate')
         .catch(() => null);
+      await subscribePrincipalCacheInvalidation(sub);
       this.subClient = sub;
     } catch {
       this.logger.warn('Redis subscriber unavailable; cache invalidation running locally');
     }
+    registerPrincipalCacheRedisClient(this.client);
     registerTenantCachePublisher((companyId) => {
       void this.client?.publish('tenant-cache-invalidate', companyId ? String(companyId) : '*').catch(() => null);
     });

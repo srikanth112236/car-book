@@ -12,6 +12,7 @@ import {
 import { AppState } from 'react-native';
 import {
   api,
+  ApiError,
   DEFAULT_COMPANY_ID,
   getAccessToken,
   newIdempotencyKey,
@@ -201,9 +202,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       await persistTokens(nextAccess, nextRefresh);
       if (res.rider) setRider(res.rider);
       return nextAccess;
-    } catch {
-      await persistTokens(null, null);
-      setRider(null);
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        await persistTokens(null, null);
+        setRider(null);
+      }
       return null;
     }
   }, [persistTokens]);

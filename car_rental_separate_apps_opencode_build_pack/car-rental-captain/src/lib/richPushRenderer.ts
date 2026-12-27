@@ -8,7 +8,12 @@ import notifee, {
   type Event,
   type NotificationAndroid,
 } from '@notifee/react-native';
+import * as Crypto from 'expo-crypto';
+import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import { API_BASE, getAccessToken } from '../api/client';
+import { resolveNotificationRoute } from './pushPolicy';
+import { captureException } from './sentry';
 import type {
   PushChannelId,
   RichPushResolvedPayload,
@@ -420,6 +425,80 @@ export async function renderRichNotification(
 
 let backgroundEventRegistered = false;
 
+async function postCaptainAction(
+  targetPath: string,
+  body: Record<string, unknown>,
+  source: string,
+): Promise<{ ok: boolean; json: Record<string, unknown> | null }> {
+  if (!API_BASE) {
+    captureException(new Error('Missing EXPO_PUBLIC_API_URL in notification action'), {
+      source,
+      targetPath,
+    });
+    return { ok: false, json: null };
+  }
+  const token =
+    getAccessToken() ||
+    (await SecureStore.getItemAsync('wh_captain_access_token').catch(() => null));
+  if (!token) return { ok: false, json: null };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10_000);
+  try {
+    const res = await fetch(`${API_BASE}${targetPath}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        'Idempotency-Key': Crypto.randomUUID(),
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!res.ok) {
+      captureException(new Error(`Notification action failed (${res.status})`), {
+        source,
+        targetPath,
+        status: res.status,
+      });
+      return { ok: false, json };
+    }
+    return { ok: true, json };
+  } catch (err) {
+    captureException(err, { source, targetPath });
+    return { ok: false, json: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function handleOfferNotificationAction(
+  actionId: string,
+  data: Record<string, string>,
+): Promise<{ ok: boolean; rideId?: string }> {
+  const normalized = actionId.trim().toLowerCase();
+  const offerId = String(data.offerId || data.offer_id || '').trim();
+  if (!offerId || (normalized !== 'accept' && normalized !== 'decline')) {
+    return { ok: false };
+  }
+  const result = await postCaptainAction(
+    `/rider/rides/offers/${encodeURIComponent(offerId)}/${normalized}`,
+    {},
+    `offer_${normalized}`,
+  );
+  const rideId =
+    typeof result.json?.rideId === 'string' && result.json.rideId
+      ? result.json.rideId
+      : data.rideId || data.ride_id;
+  return { ok: result.ok, rideId };
+}
+
+export async function handleGoOnlineNotificationAction(): Promise<{ ok: boolean }> {
+  const result = await postCaptainAction('/rider/availability/online', {}, 'go_online');
+  return { ok: result.ok };
+}
+
 export function registerRichPushBackgroundHandler(): void {
   if (backgroundEventRegistered || (Platform.OS !== 'android' && Platform.OS !== 'ios')) {
     return;
@@ -428,15 +507,39 @@ export function registerRichPushBackgroundHandler(): void {
   notifee.onBackgroundEvent(async ({ type, detail }) => {
     const notificationId = detail.notification?.id;
     const actionId = detail.pressAction?.id;
+    const data = (detail.notification?.data ?? {}) as Record<string, string>;
     if (type === EventType.ACTION_PRESS && actionId === 'dismiss' && notificationId) {
       await notifee.cancelNotification(notificationId).catch(() => undefined);
       return;
     }
-    if (type === EventType.ACTION_PRESS && detail.input && __DEV__) {
-      console.log('[Notifee] Background inline reply:', {
-        eventKey: detail.notification?.data?.eventKey,
-        input: detail.input,
-      });
+    if (
+      type === EventType.ACTION_PRESS &&
+      (actionId === 'accept' || actionId === 'decline') &&
+      Boolean(data.offerId || data.offer_id)
+    ) {
+      const result = await handleOfferNotificationAction(actionId, data);
+      if (!result.ok) {
+        // Keep notification visible on failure so captain can tap to open /offer.
+        return;
+      }
+    } else if (type === EventType.ACTION_PRESS && actionId === 'go_online') {
+      const result = await handleGoOnlineNotificationAction();
+      if (!result.ok) {
+        // Keep notification visible on failure so captain can tap to open /(tabs)/home.
+        return;
+      }
+    } else if (type === EventType.ACTION_PRESS && detail.input) {
+      const text = detail.input.trim();
+      const jobId = String(data.jobId || data.job_id || '').trim();
+      const rideId = String(data.rideId || data.ride_id || '').trim();
+      const targetPath = jobId
+        ? `/rider/jobs/${encodeURIComponent(jobId)}/chat`
+        : rideId
+          ? `/rider/rides/${encodeURIComponent(rideId)}/chat`
+          : null;
+      if (text && targetPath) {
+        await postCaptainAction(targetPath, { text }, 'inline_reply');
+      }
     }
     if (
       (type === EventType.PRESS || type === EventType.ACTION_PRESS) &&
@@ -455,17 +558,19 @@ export function registerRichPushEventHandler(
   void notifee
     .getInitialNotification()
     .then((initial) => {
-      const deepLink = (initial?.notification?.data as Record<string, string> | undefined)?.deepLink;
-      if (deepLink) {
-        onNavigate(deepLink);
+      const data = (initial?.notification?.data ?? {}) as Record<string, string>;
+      const route = resolveNotificationRoute('captain', data) ?? data.deepLink;
+      if (route) {
+        onNavigate(route);
       }
     })
     .catch(() => undefined);
 
   const handle = ({ type, detail }: Event) => {
     const data = (detail.notification?.data ?? {}) as Record<string, string>;
-    if (type === EventType.PRESS && data.deepLink) {
-      onNavigate(data.deepLink);
+    const route = resolveNotificationRoute('captain', data) ?? data.deepLink;
+    if (type === EventType.PRESS && route) {
+      onNavigate(route);
     } else if (type === EventType.ACTION_PRESS && detail.pressAction?.id) {
       const actionId = detail.pressAction.id;
       if (actionId === 'dismiss' && detail.notification?.id) {
@@ -473,7 +578,7 @@ export function registerRichPushEventHandler(
         return;
       }
       if (onAction) onAction(actionId, data);
-      else if (data.deepLink) onNavigate(data.deepLink);
+      else if (route) onNavigate(route);
     }
   };
   return notifee.onForegroundEvent(handle);

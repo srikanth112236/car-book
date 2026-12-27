@@ -22,7 +22,6 @@ import Svg, { Line, Path, Rect } from 'react-native-svg';
 import { fonts, radii } from '../theme/tokens';
 
 const DURATION_MS = 3200;
-const PREVIEW_LOCK = false;
 
 const EQ_BARS = [0, 1, 2, 3, 4];
 const IGNITION_SEGMENTS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -232,7 +231,7 @@ export function LoginCockpitLoader({
 
     const start = Date.now();
     const tick = setInterval(() => {
-      const elapsed = PREVIEW_LOCK ? (Date.now() - start) % DURATION_MS : Date.now() - start;
+      const elapsed = Date.now() - start;
       const pct = Math.min(100, Math.round((elapsed / DURATION_MS) * 100));
       setPercent(pct);
       if (pct >= 72) {
@@ -244,22 +243,20 @@ export function LoginCockpitLoader({
       }
     }, 50);
 
-    const exitTimer = PREVIEW_LOCK
-      ? undefined
-      : setTimeout(() => {
-          if (exitingRef.current) return;
-          exitingRef.current = true;
-          setPercent(100);
-          setStageIdx(2);
-          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-          // Hand off directly while opaque so native stack cross-fade reveals
-          // the dashboard immediately with zero blank screen gap.
-          onDone();
-        }, DURATION_MS);
+    const exitTimer = setTimeout(() => {
+      if (exitingRef.current) return;
+      exitingRef.current = true;
+      setPercent(100);
+      setStageIdx(2);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      // Hand off directly while opaque so native stack cross-fade reveals
+      // the dashboard immediately with zero blank screen gap.
+      onDone();
+    }, DURATION_MS);
 
     return () => {
       clearInterval(tick);
-      if (exitTimer) clearTimeout(exitTimer);
+      clearTimeout(exitTimer);
       cancelAnimation(rootOpacity);
       cancelAnimation(rootScale);
       cancelAnimation(markScale);

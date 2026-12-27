@@ -120,8 +120,15 @@ export class RideZonesService {
       .find({ companyId, active: true })
       .select('zoneId pincodes polygonGeoJson bbox')
       .lean();
+    const candidatePins = new Set(candidate.pincodes ?? []);
+    const hasCandidateGeo = Boolean(candidate.polygonGeoJson || candidate.bbox);
     for (const row of rows ?? []) {
       if (exclude && (String(row._id) === String(exclude._id) || String(row.zoneId) === String(exclude.zoneId))) continue;
+      // Fast pre-filter: skip pincode-only pairs that share zero pincodes.
+      if (!hasCandidateGeo && !row.polygonGeoJson && !row.bbox) {
+        const sharesPin = (row.pincodes ?? []).some((pin: string) => candidatePins.has(pin));
+        if (!sharesPin) continue;
+      }
       const result = rideZonesOverlap(candidate, row);
       if (result.overlap) throw new BadRequestException(`Zone overlap: ${result.reason}`);
     }
@@ -336,5 +343,176 @@ export class RideZonesService {
     if (options.companyId && String(options.companyId).trim()) filter.companyId = String(options.companyId).trim();
     const rows: any[] = await this.zones.find(filter).sort({ zoneId: 1 }).limit(1).lean();
     return rows?.[0] ?? null;
+  }
+
+  /**
+   * Bulk add or remove serviceable pincodes on a zone (with dry-run preview).
+   * - Conflict policy (`onConflict`): `'skip'` (default partial commit) or `'block'`.
+   * - Valid 6-digit PINs are never dropped for missing centroids.
+   * - `remove` mode never cancels active rides; blocks leaving 0 PINs unless `allowEmpty: true`.
+   */
+  async bulkUpdatePincodes(
+    user: AuthUser,
+    id: string,
+    body: {
+      pincodes?: string[] | string;
+      mode?: 'add' | 'remove';
+      dryRun?: boolean;
+      onConflict?: 'skip' | 'block';
+      allowEmpty?: boolean;
+    },
+  ) {
+    const companyId = this.companyId(user);
+    const doc: any = await this.zones.findOne({ companyId, ...this.refQuery(id) });
+    if (!doc) throw new NotFoundException('Ride zone not found');
+
+    const mode: 'add' | 'remove' = body?.mode === 'remove' ? 'remove' : 'add';
+    const dryRun = body?.dryRun === true;
+    const onConflict: 'skip' | 'block' = body?.onConflict === 'block' ? 'block' : 'skip';
+    const allowEmpty = body?.allowEmpty === true;
+
+    const rawTokens = Array.isArray(body?.pincodes)
+      ? body.pincodes.flatMap((v) => String(v ?? '').split(/[\s,;]+/))
+      : String(body?.pincodes ?? '').split(/[\s,;]+/);
+    const uniqueTokens = [...new Set(rawTokens.map((t) => t.trim()).filter(Boolean))];
+    if (uniqueTokens.length === 0) {
+      throw new BadRequestException('pincodes must contain at least one pincode');
+    }
+
+    const validPins: string[] = [];
+    const invalid: string[] = [];
+    for (const token of uniqueTokens) {
+      if (PIN_RE.test(token)) validPins.push(token);
+      else invalid.push(token);
+    }
+
+    const existingSet = new Set<string>(Array.isArray(doc.pincodes) ? doc.pincodes.map(String) : []);
+    const added: string[] = [];
+    const removed: string[] = [];
+    const alreadyPresent: string[] = [];
+    const notPresent: string[] = [];
+    const conflicts: Array<{ pincode: string; zoneId: string; zoneName: string }> = [];
+
+    if (mode === 'add') {
+      const candidates = validPins.filter((pin) => {
+        if (existingSet.has(pin)) {
+          alreadyPresent.push(pin);
+          return false;
+        }
+        return true;
+      });
+
+      const conflictByPin = new Map<string, { zoneId: string; zoneName: string }>();
+      if (doc.active && candidates.length > 0) {
+        const otherZones: any[] = await this.zones
+          .find({ companyId, active: true })
+          .select('zoneId name pincodes')
+          .lean();
+        for (const other of otherZones ?? []) {
+          if (String(other._id) === String(doc._id) || String(other.zoneId) === String(doc.zoneId)) continue;
+          for (const pin of other.pincodes ?? []) {
+            if (candidates.includes(pin) && !conflictByPin.has(pin)) {
+              conflictByPin.set(pin, {
+                zoneId: String(other.zoneId),
+                zoneName: String(other.name || other.zoneId),
+              });
+            }
+          }
+        }
+      }
+
+      for (const pin of candidates) {
+        const hit = conflictByPin.get(pin);
+        if (hit) {
+          conflicts.push({ pincode: pin, zoneId: hit.zoneId, zoneName: hit.zoneName });
+        } else {
+          added.push(pin);
+        }
+      }
+
+      if (!dryRun && onConflict === 'block' && conflicts.length > 0) {
+        throw new BadRequestException(
+          `Zone overlap conflict on ${conflicts.length} pincode(s): ${conflicts.slice(0, 5).map((c) => `${c.pincode} (${c.zoneName})`).join(', ')}`,
+        );
+      }
+
+      if (!dryRun && added.length > 0) {
+        const nextPins = [...existingSet, ...added].sort();
+        doc.pincodes = nextPins;
+        doc.updatedBy = user.sub;
+        await doc.save();
+        await this.audit.write({
+          companyId,
+          actorId: user.sub,
+          action: 'rides.zone.pincodes_bulk_updated',
+          entity: 'rides.zone',
+          entityId: doc.zoneId,
+          after: { mode, added: added.length, conflicts: conflicts.length, invalid: invalid.length, total: nextPins.length },
+        });
+      }
+
+      return {
+        zoneId: String(doc.zoneId),
+        zoneName: String(doc.name || doc.zoneId),
+        mode,
+        dryRun,
+        onConflict,
+        added,
+        removed,
+        alreadyPresent,
+        notPresent,
+        invalid,
+        conflicts,
+        missingCentroid: [],
+        warning: null,
+        totalPincodes: dryRun ? existingSet.size + added.length : (doc.pincodes?.length ?? 0),
+      };
+    }
+
+    // mode === 'remove': blocks new bookings only; never affects active rides.
+    for (const pin of validPins) {
+      if (existingSet.has(pin)) removed.push(pin);
+      else notPresent.push(pin);
+    }
+    const removeSet = new Set(removed);
+    const nextPins = [...existingSet].filter((pin) => !removeSet.has(pin)).sort();
+    const warning = nextPins.length === 0 ? 'ZONE_EMPTY' : null;
+
+    if (!dryRun && warning === 'ZONE_EMPTY' && !allowEmpty) {
+      throw new BadRequestException(
+        'Cannot leave zone with 0 pincodes. Pass allowEmpty=true or deactivate the zone instead.',
+      );
+    }
+
+    if (!dryRun && removed.length > 0) {
+      doc.pincodes = nextPins;
+      doc.updatedBy = user.sub;
+      await doc.save();
+      await this.audit.write({
+        companyId,
+        actorId: user.sub,
+        action: 'rides.zone.pincodes_bulk_updated',
+        entity: 'rides.zone',
+        entityId: doc.zoneId,
+        after: { mode, removed: removed.length, invalid: invalid.length, total: nextPins.length },
+      });
+    }
+
+    return {
+      zoneId: String(doc.zoneId),
+      zoneName: String(doc.name || doc.zoneId),
+      mode,
+      dryRun,
+      onConflict,
+      added,
+      removed,
+      alreadyPresent,
+      notPresent,
+      invalid,
+      conflicts,
+      missingCentroid: [],
+      warning,
+      totalPincodes: nextPins.length,
+    };
   }
 }

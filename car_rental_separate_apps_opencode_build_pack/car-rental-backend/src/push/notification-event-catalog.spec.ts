@@ -174,7 +174,7 @@ describe('notification event catalog (Phase 0 contract freeze)', () => {
       critical: true,
       priority: 'critical',
       channels: { inbox: true, push: true, smsFallback: true },
-      deepLink: 'wheelhouse-captain://offer/{offerId}',
+      deepLink: 'kwiqdo-captain://offer/{offerId}',
     });
     // Chat events are not preference-category/quiet-hours mapped but never SMS.
     expect(findNotificationEventDefinition('customer', 'chat.message')).toMatchObject({

@@ -136,7 +136,8 @@ describe('local rides rate card rules (Phase 1.2)', () => {
     for (const tier of RIDE_RATE_CARD_PRESET_TIERS) {
       for (const cls of RIDE_RATE_CARD_PRESET_CLASSES) {
         const preset = RIDE_RATE_CARD_TIER_PRESETS[tier][cls];
-        expect(preset.platformFeePaise).toBe(300);
+        const expectedFee = cls.startsWith('CAB_') ? 600 : 300;
+        expect(preset.platformFeePaise).toBe(expectedFee);
         expect(preset.taxPct).toBe(0);
         expect(preset.pickupPerKmPaise).toBeGreaterThan(0);
         expect(normalizeRideRateCardPricing(preset)).toEqual(preset);

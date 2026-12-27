@@ -1,3 +1,4 @@
+import { IsNumber, IsOptional, IsString } from 'class-validator';
 import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -6,6 +7,28 @@ import { PushDevicePrincipalGuard } from '../../push/push-devices.controller';
 import type { PushDevicePrincipal } from '../../push/push-devices.service';
 import type { RideTipPaymentMode } from './schemas/ride-tip.schema';
 import { RideTipsService } from './ride-tips.service';
+
+class SubmitRideTipDto {
+  @IsOptional()
+  @IsString()
+  riderId?: string;
+
+  @IsOptional()
+  @IsNumber()
+  amountPaise?: number;
+
+  @IsOptional()
+  @IsString()
+  paymentMode?: RideTipPaymentMode;
+
+  @IsOptional()
+  @IsString()
+  idempotencyKey?: string;
+
+  @IsOptional()
+  @IsString()
+  note?: string;
+}
 
 @ApiTags('rides-tips')
 @ApiBearerAuth()
@@ -34,14 +57,7 @@ export class RideTipsController {
   submitTip(
     @Req() req: { pushPrincipal: PushDevicePrincipal },
     @Param('rideId') rideId: string,
-    @Body()
-    body: {
-      riderId?: string;
-      amountPaise?: number;
-      paymentMode?: RideTipPaymentMode;
-      idempotencyKey?: string;
-      note?: string;
-    },
+    @Body() body: SubmitRideTipDto,
   ) {
     return this.tips.submitTip(req.pushPrincipal, rideId, body ?? {});
   }

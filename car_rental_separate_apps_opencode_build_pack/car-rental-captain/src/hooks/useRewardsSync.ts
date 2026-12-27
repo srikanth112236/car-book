@@ -11,6 +11,7 @@ import {
   type RewardsSyncStatus,
 } from '../lib/rewardsSync';
 import { subscribeRewardsRealtime } from '../realtime/rewardsRealtimeClient';
+import { playAlert } from '../lib/alertEngine';
 import { speakForPushEvent } from '../lib/voiceAlerts';
 
 /**
@@ -47,7 +48,16 @@ export function useRewardsSync(
         onConnected: () => invalidate(audienceKeys),
         onHint: (hint) => {
           if (audience === 'captain') {
-            void speakForPushEvent(hint.event, hint.data ?? {});
+            if (hint.event === 'milestone.unlocked') {
+              const amountPaise = Number(
+                hint.data?.rewardValuePaise ?? hint.data?.amountPaise ?? 0,
+              );
+              void playAlert('milestone_bonus', {
+                amountPaise: Number.isFinite(amountPaise) && amountPaise > 0 ? amountPaise : undefined,
+              });
+            } else {
+              void speakForPushEvent(hint.event, hint.data ?? {});
+            }
           }
           const eventKeys = rewardQueryKeysForEvent(hint.event, audience);
           invalidate(eventKeys.length > 0 ? eventKeys : audienceKeys);

@@ -1,3 +1,4 @@
+import { IsNumber, IsOptional } from 'class-validator';
 import {
   Body,
   Controller,
@@ -29,6 +30,20 @@ import { RiderAvailabilityService } from './rider-availability.service';
  *
  * Rider-namespace Bearer JWT only; all three POSTs require Idempotency-Key.
  */
+class UpdateRadarPreferencesDto {
+  @IsOptional()
+  @IsNumber()
+  preferredPickupRadiusKm?: number;
+
+  @IsOptional()
+  @IsNumber()
+  minTripKm?: number | null;
+
+  @IsOptional()
+  @IsNumber()
+  maxTripKm?: number | null;
+}
+
 @ApiTags('delivery-rider')
 @ApiBearerAuth('riderBearer')
 @Public()
@@ -76,7 +91,7 @@ export class RiderAvailabilityController {
   @Throttle({ default: { limit: 60, ttl: 60000 } })
   async updateRadar(
     @CurrentDeliveryRider() rider: DeliveryRiderPrincipal,
-    @Body() body: { preferredPickupRadiusKm?: number; minTripKm?: number | null; maxTripKm?: number | null },
+    @Body() body: UpdateRadarPreferencesDto,
   ) {
     return this.availability.updateRadarPreferences(rider, body);
   }

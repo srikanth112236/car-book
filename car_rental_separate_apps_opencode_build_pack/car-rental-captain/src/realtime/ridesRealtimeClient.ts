@@ -26,6 +26,7 @@ export class CaptainRealtimeClient {
   private socket: Socket | null = null;
   private activeRideId: string | null = null;
   private lastAppliedSeq = 0;
+  private connectErrorCount = 0;
 
   constructor(
     private readonly baseOrigin: string,
@@ -50,13 +51,15 @@ export class CaptainRealtimeClient {
     if (!this.socket) {
       this.socket = io(`${this.baseOrigin}/rides`, {
         transports: ['websocket'],
-        auth: { token },
+        auth: (cb: (data: Record<string, unknown>) => void) =>
+          cb({ token: this.getAccessToken() ?? '' }),
         reconnection: true,
         reconnectionDelay: 1000,
         reconnectionDelayMax: 15000,
       });
 
       this.socket.on('connect', () => {
+        this.connectErrorCount = 0;
         this.callbacks.onConnectionChange?.('live');
         if (this.activeRideId) {
           this.socket?.emit('ride:subscribe', {
@@ -64,6 +67,11 @@ export class CaptainRealtimeClient {
             lastSeq: this.lastAppliedSeq,
           });
         }
+      });
+
+      this.socket.on('connect_error', () => {
+        this.connectErrorCount += 1;
+        this.callbacks.onConnectionChange?.(this.connectErrorCount >= 3 ? 'offline' : 'reconnecting');
       });
 
       this.socket.on('disconnect', () => {
@@ -75,7 +83,6 @@ export class CaptainRealtimeClient {
         if (typeof event.seq === 'number' && Number.isFinite(event.seq)) {
           if (event.seq <= this.lastAppliedSeq) return;
           if (this.lastAppliedSeq > 0 && event.seq > this.lastAppliedSeq + 1) {
-            this.lastAppliedSeq = event.seq;
             this.callbacks.onGapDetected(event.rideId || this.activeRideId || '');
             return;
           }

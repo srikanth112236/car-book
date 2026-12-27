@@ -71,18 +71,17 @@ export default function CaptainPlanScreen() {
 
   const plansQuery = useQuery({
     queryKey: ['captain-plans'],
-    queryFn: () => api<RiderPlan[]>('/rider/subscription/plans').catch(() => []),
+    queryFn: () => api<RiderPlan[]>('/rider/subscription/plans'),
   });
 
   const currentQuery = useQuery({
     queryKey: ['captain-plan-current'],
-    queryFn: () => api<CurrentSubscription | null>('/rider/subscription/current').catch(() => null),
+    queryFn: () => api<CurrentSubscription | null>('/rider/subscription/current'),
   });
 
   const invoicesQuery = useQuery({
     queryKey: ['captain-plan-invoices'],
-    queryFn: () =>
-      api<PlanInvoice[]>('/rider/subscription/invoices?page=1&limit=20').catch(() => []),
+    queryFn: () => api<PlanInvoice[]>('/rider/subscription/invoices?page=1&limit=20'),
   });
 
   const buyMutation = useMutation({

@@ -1,3 +1,4 @@
+import { IsOptional, IsString } from 'class-validator';
 import { Body, Controller, Delete, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -5,6 +6,16 @@ import { Public } from '../../common/decorators/auth.decorators';
 import { PushDevicePrincipalGuard } from '../../push/push-devices.controller';
 import type { PushDevicePrincipal } from '../../push/push-devices.service';
 import { FavouriteRidersService } from './favourite-riders.service';
+
+class SaveFavouriteRiderDto {
+  @IsOptional()
+  @IsString()
+  riderName?: string;
+
+  @IsOptional()
+  @IsString()
+  vehicleClass?: string;
+}
 
 @ApiTags('rides-favourites')
 @ApiBearerAuth()
@@ -30,7 +41,7 @@ export class FavouriteRidersController {
   save(
     @Req() req: { pushPrincipal: PushDevicePrincipal },
     @Param('riderId') riderId: string,
-    @Body() body?: { riderName?: string; vehicleClass?: string },
+    @Body() body?: SaveFavouriteRiderDto,
   ) {
     return this.favourites.saveFavourite(req.pushPrincipal, riderId, body);
   }

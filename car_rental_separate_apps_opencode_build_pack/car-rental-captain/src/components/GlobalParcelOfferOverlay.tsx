@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
+  AppState,
   Modal,
   Pressable,
   StyleSheet,
@@ -18,8 +19,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatInrPaise } from '../../../wheelhouse-shared';
 import { api, newIdempotencyKey } from '../api/client';
 import { useSession } from '../auth/SessionContext';
+import { playAlert } from '../lib/alertEngine';
 import { playRideSound } from '../lib/rideSounds';
 import { PARCEL_ASSETS } from './parcel/parcelTheme';
+import {
+  claimOfferOverlay,
+  getActiveOfferOverlay,
+  releaseOfferOverlay,
+  subscribeOfferOverlay,
+} from './offer/offerModalLock';
 import { fonts, radii } from '../theme/tokens';
 
 type ParcelOffer = {
@@ -62,25 +70,46 @@ export function GlobalParcelOfferOverlay() {
   const qc = useQueryClient();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [appActive, setAppActive] = useState(() => AppState.currentState === 'active');
+  const [overlayOwner, setOverlayOwner] = useState(() => getActiveOfferOverlay());
   const alertedIdRef = useRef<string | null>(null);
 
   const isAuthScreen = pathname?.startsWith('/(auth)') || pathname === '/';
   const isBusyScreen =
     pathname === '/offer' || pathname === '/active-ride' || pathname === '/delivery-job';
-  const enabled = Boolean(ready && rider && !isAuthScreen && !isBusyScreen);
+  const isOnline = rider?.availabilityStatus === 'online';
+  const enabled = Boolean(ready && rider && isOnline && appActive && !isAuthScreen && !isBusyScreen);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      setAppActive(nextState === 'active');
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => subscribeOfferOverlay(() => setOverlayOwner(getActiveOfferOverlay())), []);
 
   const { data: offers = [], refetch } = useQuery({
     queryKey: ['captain-parcel-offers'],
     enabled,
     refetchInterval: enabled ? 2500 : false,
     queryFn: async () => {
-      const raw = await api<unknown>('/rider/offers').catch(() => []);
+      const raw = await api<unknown>('/rider/offers');
       return normalizeOffers(raw);
     },
   });
 
   const offer = enabled ? (offers[0] ?? null) : null;
   const offerId = String(offer?.offerId || offer?.id || '');
+
+  useEffect(() => {
+    if (offerId) {
+      claimOfferOverlay('parcel');
+    } else {
+      releaseOfferOverlay('parcel');
+    }
+    return () => releaseOfferOverlay('parcel');
+  }, [offerId]);
 
   useEffect(() => {
     if (!offerId) return;
@@ -92,18 +121,15 @@ export function GlobalParcelOfferOverlay() {
     if (!offerId || alertedIdRef.current === offerId) return;
     alertedIdRef.current = offerId;
     setErrorMsg(null);
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => undefined);
-    try {
-      Vibration.vibrate([0, 300, 150, 300]);
-    } catch {
-      /* ignore */
-    }
+    void playAlert('new_parcel_offer', {
+      amountPaise: Number(offer?.netEarningsPaise ?? offer?.payoutPaise ?? 0) || undefined,
+    });
     try {
       AccessibilityInfo.announceForAccessibility('New parcel delivery request');
     } catch {
       /* ignore */
     }
-  }, [offerId]);
+  }, [offer?.netEarningsPaise, offer?.payoutPaise, offerId]);
 
   const acceptMutation = useMutation({
     mutationFn: (id: string) =>
@@ -142,7 +168,7 @@ export function GlobalParcelOfferOverlay() {
     },
   });
 
-  if (!offer || !offerId) return null;
+  if (!offer || !offerId || (overlayOwner !== null && overlayOwner !== 'parcel')) return null;
 
   const remainingSec = offer.expiresAt
     ? Math.max(0, Math.floor((new Date(offer.expiresAt).getTime() - nowMs) / 1000))

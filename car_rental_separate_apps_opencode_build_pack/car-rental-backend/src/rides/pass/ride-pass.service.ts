@@ -259,7 +259,9 @@ export class RidePassService {
       benefits: { ...snapshot.benefits },
       disclosure: snapshot.disclosure,
     };
+    const passEnabled = isRideFeatureEnabled(RIDES_FEATURE_FLAGS.pass, env);
     return {
+      enabled: passEnabled,
       active: snapshot.active,
       status: snapshot.status,
       pricePaise: effectivePricePaise,
@@ -276,7 +278,7 @@ export class RidePassService {
       autoRenew: snapshot.autoRenew,
       ...(iso(passRow?.cancelledAt) ? { cancelledAt: iso(passRow.cancelledAt) } : {}),
       ...(pendingPayment ? { pendingPayment: pendingPayment as any } : {}),
-      trial: trialView as any,
+      trial: (passEnabled ? trialView : { ...trialView, eligible: false }) as any,
       autopay: autopayView as any,
       discountMath: buildRidePassDiscountMath() as any,
       disclosures: {

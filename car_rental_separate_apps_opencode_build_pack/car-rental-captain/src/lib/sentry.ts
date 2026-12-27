@@ -55,3 +55,21 @@ export function initSentry(): void {
     /* crash reporting must never break app startup */
   }
 }
+
+export function captureException(
+  error: unknown,
+  context?: Record<string, unknown>,
+): void {
+  const dsn = String(process.env.EXPO_PUBLIC_SENTRY_DSN ?? '').trim();
+  if (!dsn) return;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const Sentry = require('@sentry/react-native') as typeof import('@sentry/react-native');
+    Sentry.captureException(
+      error,
+      context ? { extra: scrubValue(context) as Record<string, unknown> } : undefined,
+    );
+  } catch {
+    /* crash reporting must never break recovery UI */
+  }
+}

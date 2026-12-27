@@ -47,17 +47,13 @@ import { ActiveRideOtpPad } from '../components/active-ride/ActiveRideOtpPad';
 import { ActiveRideStatusBanner } from '../components/active-ride/ActiveRideStatusBanner';
 import { CALM_EMERALD_MAP_STYLE } from '../components/active-ride/activeRideTheme';
 import { buildCurvedRoute } from '../components/active-ride/routeGeometry';
-import {
-  MOCK_ACTIVE_RIDE,
-  PREVIEW_STAGES,
-  type PreviewRideStatus,
-} from '../components/active-ride/mockActiveRide';
 import { ASSETS_3D } from '../constants/assets3d';
 import { CaptainVehicleMarker } from '../components/CaptainVehicleMarker';
 import { SlideToConfirm } from '../components/SlideToConfirm';
 import { useRewardsSnapshotQuery } from '../hooks/useRewardsSnapshotQuery';
 import { useRewardsSync } from '../hooks/useRewardsSync';
 import { playRideSound } from '../lib/rideSounds';
+import { nextLocationSeq } from '../lib/locationTask';
 import { enqueueOfflineAction, isOfflineFailure } from '../lib/offlineQueue';
 import {
   commissionNextTripLabel,
@@ -83,11 +79,11 @@ function formatTimer(totalSec: number): string {
 
 function cashChangeHint(farePaise?: number): string | null {
   if (typeof farePaise !== 'number' || farePaise <= 0) return null;
-  const rupees = Math.round(farePaise / 100);
-  const note = rupees <= 100 ? 100 : rupees <= 200 ? 200 : 500;
-  const change = note - rupees;
-  if (change <= 0) return null;
-  return `Cash helper: from ₹${note} note → return ₹${change}`;
+  const safePaise = Math.round(farePaise);
+  const notePaise = safePaise <= 10_000 ? 10_000 : safePaise <= 20_000 ? 20_000 : 50_000;
+  const changePaise = notePaise - safePaise;
+  if (changePaise <= 0) return null;
+  return `Cash helper: from ${formatInrPaise(notePaise)} note → return ${formatInrPaise(changePaise)}`;
 }
 
 type CaptainActiveRide = {
@@ -168,8 +164,6 @@ export default function CaptainActiveRideScreen() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [startKmInput, setStartKmInput] = useState('');
   const [endKmInput, setEndKmInput] = useState('');
-  const [previewEnabled] = useState(false);
-  const [previewStatus, setPreviewStatus] = useState<PreviewRideStatus>('en_route_pickup');
   const mapRef = useRef<MapView | null>(null);
   const rtRef = useRef<CaptainRealtimeClient | null>(null);
   const lastSoundStatusRef = useRef<string | null>(null);
@@ -182,7 +176,6 @@ export default function CaptainActiveRideScreen() {
   });
 
   // 100% live mode: never fall back to demo/mock rides.
-  const usingPreview = false;
   const ride: CaptainActiveRide | null | undefined = serverRide;
 
   const commissionQuery = useRewardsSnapshotQuery<CaptainCommissionView & { asOf?: string }>(
@@ -228,9 +221,7 @@ export default function CaptainActiveRideScreen() {
   }, [ride?.status, qc, paramRideId]);
 
   const activeId = ride?.rideId || paramRideId || '';
-  const showPayment = usingPreview
-    ? previewStatus === 'payment_pending'
-    : paymentActive || ride?.status === 'payment_pending';
+  const showPayment = paymentActive || ride?.status === 'payment_pending';
   const currentStage = stepIndex(ride?.status);
   const isRental = ride?.rideType === 'rental';
   useEffect(() => {
@@ -336,10 +327,6 @@ export default function CaptainActiveRideScreen() {
       stage: 'arrived-pickup' | 'arrived-drop';
       idempotencyKey: string;
     }) => {
-      if (usingPreview) {
-        setPreviewStatus(vars.stage === 'arrived-pickup' ? 'arrived_pickup' : 'arrived_drop');
-        return { queued: false as const, res: { ok: true } };
-      }
       const targetPt = vars.stage === 'arrived-pickup' ? ride?.pickup : ride?.drop;
       let lat = targetPt?.lat;
       let lng = targetPt?.lng;
@@ -354,7 +341,7 @@ export default function CaptainActiveRideScreen() {
       } else {
         await api('/rider/location', {
           method: 'POST',
-          body: { lat, lng, accuracyM, seq: Math.floor(Date.now() / 1000), ts: capturedAt, platform: 'android' },
+          body: { lat, lng, accuracyM, seq: nextLocationSeq(), ts: capturedAt, platform: 'android' },
         }).catch(() => undefined);
       }
       const body = { lat, lng, accuracyM, capturedAt };
@@ -405,10 +392,6 @@ export default function CaptainActiveRideScreen() {
       idempotencyKey: string;
       otpCode?: string;
     }) => {
-      if (usingPreview) {
-        setPreviewStatus(vars.stage === 'pickup-verify' ? 'in_progress' : 'payment_pending');
-        return { queued: false as const, res: { ok: true } };
-      }
       const body = { otp: (vars.otpCode ?? otp).trim() };
       try {
         const res = await api(`/rider/rides/${activeId}/${vars.stage}`, {
@@ -584,18 +567,9 @@ export default function CaptainActiveRideScreen() {
           <View style={styles.paymentHeaderCopy}>
             <Text style={styles.paymentHeaderTitle}>{t('paymentTitle')}</Text>
             <Text style={styles.paymentHeaderSub}>
-              {usingPreview ? 'DEMO preview · Complete fare collection' : 'Complete fare collection to finish'}
+              Complete fare collection to finish
             </Text>
           </View>
-          {usingPreview ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setPreviewStatus('arrived_drop')}
-              style={({ pressed }) => [styles.demoBackPill, pressed && styles.pressed]}
-            >
-              <Text style={styles.demoBackPillText}>← Trip</Text>
-            </Pressable>
-          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Refresh payment status"
@@ -614,7 +588,7 @@ export default function CaptainActiveRideScreen() {
           <View style={styles.payHero}>
             <View style={styles.payHeroCopy}>
               <Text style={styles.payHeroKicker} maxFontSizeMultiplier={1.1}>
-                {usingPreview ? 'DEMO COLLECTION' : 'COLLECT FARE'}
+                COLLECT FARE
               </Text>
               <Text style={styles.payHeroAmount} maxFontSizeMultiplier={1.15}>
                 {typeof ride?.lockedFarePaise === 'number'
@@ -884,31 +858,6 @@ export default function CaptainActiveRideScreen() {
           <View style={styles.grabber} />
         </Pressable>
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.sheetScroll}>
-          {usingPreview ? (
-            <View style={styles.previewBar}>
-              <Text style={styles.previewLabel}>DEMO STAGES (any 4-digit OTP works)</Text>
-              <View style={styles.previewChipRow}>
-                {PREVIEW_STAGES.map((st) => {
-                  const active = previewStatus === st.id;
-                  return (
-                    <Pressable
-                      key={st.id}
-                      accessibilityRole="button"
-                      onPress={() => {
-                        setActionError(null);
-                        setPreviewStatus(st.id);
-                      }}
-                      style={[styles.previewChip, active && styles.previewChipActive]}
-                    >
-                      <Text style={[styles.previewChipText, active && styles.previewChipTextActive]}>
-                        {st.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-          ) : null}
           {/* Full trip info hidden during OTP verification for laser-focused compact card */}
           {!atPickup && !atDrop ? (
           <>
@@ -1427,9 +1376,9 @@ export default function CaptainActiveRideScreen() {
                     >
                       {!isOver
                         ? `Free wait left: ${formatTimer(FREE_WAIT_SEC - waitSeconds)} (then ₹1.50/min)`
-                        : `Extra wait: +${formatTimer(waitSeconds - FREE_WAIT_SEC)} · +₹${(
-                            Math.ceil((waitSeconds - FREE_WAIT_SEC) / 60) * 1.5
-                          ).toFixed(2)}`}
+                        : `Extra wait: +${formatTimer(waitSeconds - FREE_WAIT_SEC)} · +${formatInrPaise(
+                            Math.ceil((waitSeconds - FREE_WAIT_SEC) / 60) * 150,
+                          )}`}
                     </Text>
                     <View style={styles.waitTrack}>
                       <View

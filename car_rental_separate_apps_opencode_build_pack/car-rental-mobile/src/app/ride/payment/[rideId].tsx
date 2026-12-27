@@ -36,6 +36,7 @@ import { ASSETS_3D } from '../../../constants/assets3d';
 import { useRewardsSnapshotQuery } from '../../../hooks/useRewardsSnapshotQuery';
 import { useRewardsSync } from '../../../hooks/useRewardsSync';
 import { RidesRealtimeClient } from '../../../realtime/ridesRealtimeClient';
+import { playAlert } from '../../../lib/alertEngine';
 import {
   fareDiscountLabel,
   fareTotals,
@@ -46,6 +47,7 @@ import {
   walletSummary,
   type CustomerRewardsView,
 } from '../../../lib/savings-view';
+import { UPI_FIRST_RAZORPAY_CONFIG } from '../../../lib/splitCheckout';
 import { colors, elevation, fonts, radii } from '../../../theme/tokens';
 import { useI18n } from '../../../lib/i18n';
 
@@ -154,6 +156,7 @@ async function openRazorpayIfAvailable(order: PaymentOrderResponse): Promise<boo
       name: 'Kwiqdo',
       description: 'Ride fare payment',
       order_id: orderId,
+      config: UPI_FIRST_RAZORPAY_CONFIG,
       theme: { color: colors.light.primary },
     });
     return true;
@@ -181,10 +184,13 @@ export default function CustomerPaymentScreen() {
   const [demoOrder, setDemoOrder] = useState<PaymentOrderResponse | null>(null);
   const [testUpiId, setTestUpiId] = useState('success@razorpay');
   const rtRef = useRef<RidesRealtimeClient | null>(null);
+  const orderIdempRef = useRef<{ rideId: string; key: string } | null>(null);
+  const paidAlertedRideRef = useRef<string | null>(null);
+  const mandatoryAlertedRideRef = useRef<string | null>(null);
   useRewardsSync('customer');
   const rewardsQuery = useRewardsSnapshotQuery<CustomerRewardsView>(
     ['customer-rewards'],
-    () => api<CustomerRewardsView>('/portal/rewards').catch(() => ({ tiers: [] })),
+    () => api<CustomerRewardsView>('/portal/rewards'),
   );
   const walletView = walletSummary(rewardsQuery.data?.wallet);
   const hasWallet = Boolean(rewardsQuery.data?.wallet);
@@ -229,13 +235,19 @@ export default function CustomerPaymentScreen() {
   }, [rideId, qc]);
 
   const orderMutation = useMutation({
-    mutationFn: () =>
-      api<PaymentOrderResponse>(`/portal/rides/${rideId}/payment/order`, {
+    mutationFn: () => {
+      const id = String(rideId ?? '');
+      if (!orderIdempRef.current || orderIdempRef.current.rideId !== id) {
+        orderIdempRef.current = { rideId: id, key: newIdempotencyKey() };
+      }
+      return api<PaymentOrderResponse>(`/portal/rides/${rideId}/payment/order`, {
         method: 'POST',
-        idempotencyKey: newIdempotencyKey(),
+        idempotencyKey: orderIdempRef.current.key,
         body: {},
-      }),
+      });
+    },
     onSuccess: async (order) => {
+      orderIdempRef.current = null;
       setActionError(null);
       if (order.upiIntentUrl) {
         const supported = await Linking.canOpenURL(order.upiIntentUrl).catch(() => false);
@@ -262,11 +274,19 @@ export default function CustomerPaymentScreen() {
             if (canOpen) {
               await Linking.openURL(hostedUrl);
               setInfoMessage('Complete Razorpay test payment in browser. Status updates live.');
-            } else {
+            } else if (__DEV__) {
               setDemoOrder(order);
+            } else {
+              setActionError('Unable to open payment page. Please try another UPI option.');
             }
-          } else {
+          } else if (__DEV__) {
             setDemoOrder(order);
+          } else {
+            setActionError(
+          payment?.mandatoryPlatformPay === true
+            ? 'Checkout is unavailable in this build. Please update the app or pay via UPI QR.'
+            : 'Checkout is unavailable in this build. Please update the app or pay by cash.',
+        );
           }
         } catch (err: any) {
           setActionError(err?.message || 'Unable to launch Razorpay checkout.');
@@ -276,12 +296,20 @@ export default function CustomerPaymentScreen() {
         if (canOpen) {
           await Linking.openURL(hostedUrl);
           setInfoMessage('Complete Razorpay test payment in browser. Status updates live.');
-        } else {
+        } else if (__DEV__) {
           setDemoOrder(order);
+        } else {
+          setActionError('Unable to open payment page. Please try another UPI option.');
         }
-      } else {
+      } else if (__DEV__) {
         // Show clean Razorpay demo modal in dev/Expo Go when native checkout isn't linked.
         setDemoOrder(order);
+      } else {
+        setActionError(
+          payment?.mandatoryPlatformPay === true
+            ? 'Checkout is unavailable in this build. Please update the app or pay via UPI QR.'
+            : 'Checkout is unavailable in this build. Please update the app or pay by cash.',
+        );
       }
       void qc.invalidateQueries({ queryKey: ['ride-payment', rideId] });
     },
@@ -289,14 +317,18 @@ export default function CustomerPaymentScreen() {
   });
 
   const testUpiMutation = useMutation({
-    mutationFn: () =>
-      api<{ ok: boolean; eventType: string; upiId: string }>(
+    mutationFn: () => {
+      if (!__DEV__) {
+        throw new Error('Test UPI is disabled in production.');
+      }
+      return api<{ ok: boolean; eventType: string; upiId: string }>(
         `/portal/rides/${rideId}/payment/test-upi`,
         {
           method: 'POST',
           body: { upiId: testUpiId.trim() || 'success@razorpay' },
         },
-      ),
+      );
+    },
     onSuccess: (res) => {
       setActionError(null);
       setInfoMessage(
@@ -316,7 +348,39 @@ export default function CustomerPaymentScreen() {
   const totalPayablePaise = totals.totalPayablePaise;
   const isPaid = payment?.status === 'paid';
   const serverMode = normalizeMode(payment?.paymentMode);
-  const activeMode = viewMode ?? serverMode;
+  const isMandatoryOnline = payment?.mandatoryPlatformPay === true;
+
+  useEffect(() => {
+    const id = String(rideId ?? '');
+    if (!id || !payment) return;
+    if (isPaid && paidAlertedRideRef.current !== id) {
+      paidAlertedRideRef.current = id;
+      void playAlert('payment_received', { amountPaise: totalPayablePaise });
+    }
+  }, [isPaid, rideId, payment, totalPayablePaise]);
+
+  useEffect(() => {
+    const id = String(rideId ?? '');
+    if (!id || !payment) return;
+    if (isMandatoryOnline && !isPaid && mandatoryAlertedRideRef.current !== id) {
+      mandatoryAlertedRideRef.current = id;
+      void playAlert('mandatory_online', { amountPaise: totalPayablePaise });
+    }
+  }, [isMandatoryOnline, isPaid, rideId, payment, totalPayablePaise]);
+  const modeAvailable = (mode: PaymentMode): boolean => {
+    if (mode === 'cash' && isMandatoryOnline) return false;
+    const rows = payment?.paymentModeAvailability;
+    if (!rows || rows.length === 0) return true;
+    const row = rows.find((entry) => normalizeMode(entry.mode) === mode);
+    return row ? row.available !== false : true;
+  };
+  const rawActiveMode = viewMode ?? serverMode;
+  const activeMode: PaymentMode =
+    isMandatoryOnline && rawActiveMode === 'cash'
+      ? modeAvailable('online')
+        ? 'online'
+        : 'company_qr'
+      : rawActiveMode;
   const fareText = payment ? formatInrPaise(totalPayablePaise) : 'Pending';
   const discountLabel = fareDiscountLabel(payment);
   const paymentBreakdown = normalizeFareBreakdown(payment?.fareBreakdown);
@@ -327,14 +391,6 @@ export default function CustomerPaymentScreen() {
       paymentBreakdown.extraStopFarePaise
     : 0;
   const qrPayload = payment?.qr?.upiUri || payment?.qr?.qrPayload || '';
-  const isMandatoryOnline = payment?.mandatoryPlatformPay === true;
-  const modeAvailable = (mode: PaymentMode): boolean => {
-    if (mode === 'cash' && isMandatoryOnline) return false;
-    const rows = payment?.paymentModeAvailability;
-    if (!rows || rows.length === 0) return true;
-    const row = rows.find((entry) => normalizeMode(entry.mode) === mode);
-    return row ? row.available !== false : true;
-  };
 
   return (
     <SafeAreaView style={styles.container}>
@@ -519,7 +575,9 @@ export default function CustomerPaymentScreen() {
                       <Text style={styles.warnTitle}>Payment failed</Text>
                       <Text style={styles.warnText}>
                         {payment.failureGuidance.message ||
-                          'Retry online or pay cash / UPI QR to your captain.'}
+                          (isMandatoryOnline
+                            ? 'Retry online payment or scan the UPI QR code.'
+                            : 'Retry online or pay cash / UPI QR to your captain.')}
                       </Text>
                     </View>
                   </View>
@@ -560,6 +618,19 @@ export default function CustomerPaymentScreen() {
                       </Text>
                     </View>
                   </View>
+
+                  {isMandatoryOnline ? (
+                    <View style={styles.warnCard} accessibilityRole="text">
+                      <AlertTriangle color="#92400E" size={16} strokeWidth={2.3} />
+                      <View style={styles.warnCopy}>
+                        <Text style={styles.warnTitle}>Online payment required</Text>
+                        <Text style={styles.warnText}>
+                          Online payment is required for this ride. Please complete payment using
+                          UPI or card.
+                        </Text>
+                      </View>
+                    </View>
+                  ) : null}
 
                   <View style={styles.segmentRow}>
                     {(
@@ -708,6 +779,7 @@ export default function CustomerPaymentScreen() {
                           </Text>
                           <Pressable
                             accessibilityRole="button"
+                            accessibilityLabel="Pay ride fare now"
                             disabled={orderMutation.isPending}
                             onPress={() => orderMutation.mutate()}
                             style={({ pressed }) => [
@@ -788,7 +860,7 @@ export default function CustomerPaymentScreen() {
 
       {/* Razorpay Demo / Checkout Fallback Modal (Expo Go / Dev Mode) */}
       <Modal
-        visible={demoOrder !== null}
+        visible={__DEV__ && demoOrder !== null}
         transparent
         animationType="fade"
         onRequestClose={() => setDemoOrder(null)}

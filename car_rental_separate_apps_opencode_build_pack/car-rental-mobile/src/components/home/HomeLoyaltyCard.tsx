@@ -23,7 +23,14 @@ import { DiscountStampRow } from '../engagement/DiscountStampRow';
 const p = colors.light;
 const dateFmt = new Intl.DateTimeFormat('en-IN');
 
+function formatPeriodEnd(value?: string): string {
+  if (!value) return 'renewal';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'renewal' : dateFmt.format(date);
+}
+
 type PassResponse = {
+  enabled?: boolean;
   pricePaise?: number;
   plan?: { pricePaise?: number };
   status?: string;
@@ -71,6 +78,7 @@ export const HomeLoyaltyCard = memo(function HomeLoyaltyCard() {
       : 'a discount';
 
   const passData = passQuery.data;
+  const passFeatureEnabled = passData?.enabled !== false;
   const passPriceRaw = Number(passData?.pricePaise);
   const passPricePaise = Number.isFinite(passPriceRaw) && passPriceRaw > 0 ? passPriceRaw : 9900;
   const passPlanPriceRaw = Number(passData?.plan?.pricePaise);
@@ -92,10 +100,10 @@ export const HomeLoyaltyCard = memo(function HomeLoyaltyCard() {
         : `Kwiqdo Pass · ${formatInrPaise(passMonthlyPricePaise)}/mo`;
 
   const passSub = passIsTrial
-    ? `Until ${passTrial?.periodEnd ? dateFmt.format(new Date(passTrial.periodEnd)) : 'renewal'} · 10% off`
+    ? `Until ${formatPeriodEnd(passTrial?.periodEnd)} · 5%–10% off`
     : passActive
-      ? `Until ${passData?.periodEnd ? dateFmt.format(new Date(passData.periodEnd)) : 'renewal'} · ${passFeeRides} fee-waived rides`
-      : `10% off every ride + ${passFeeRides} fee-waived rides`;
+      ? `Until ${formatPeriodEnd(passData?.periodEnd)} · ${passFeeRides} fee-waived rides`
+      : `5%–10% off every ride + ${passFeeRides} fee-waived rides`;
 
   const handleOpenRewards = () => {
     void Haptics.selectionAsync();
@@ -107,8 +115,14 @@ export const HomeLoyaltyCard = memo(function HomeLoyaltyCard() {
     router.push('/pass');
   };
 
+  const showPassRow = passFeatureEnabled || passActive;
+
   if (rewardsQuery.isLoading && !rewards) {
     return <CardSkeleton lines={3} />;
+  }
+
+  if (!rewards && !showPassRow) {
+    return null;
   }
 
   return (
@@ -195,6 +209,7 @@ export const HomeLoyaltyCard = memo(function HomeLoyaltyCard() {
         </Pressable>
       ) : null}
 
+      {showPassRow ? (
       <Pressable
         accessibilityRole="button"
         onPress={handleOpenPass}
@@ -221,6 +236,7 @@ export const HomeLoyaltyCard = memo(function HomeLoyaltyCard() {
           strokeWidth={2.4}
         />
       </Pressable>
+      ) : null}
     </View>
   );
 });
@@ -250,34 +266,34 @@ const styles = StyleSheet.create({
   titleWrap: { flex: 1, gap: 1 },
   eyebrow: {
     fontFamily: fonts.bold,
-    fontSize: 9.5,
-    letterSpacing: 0.9,
+    fontSize: 11,
+    letterSpacing: 0.8,
     color: p.onSurfaceVariant,
   },
   heroValue: {
     fontFamily: fonts.extrabold,
-    fontSize: 15,
+    fontSize: 15.5,
     color: p.onBackground,
     fontVariant: ['tabular-nums'],
     letterSpacing: -0.2,
   },
   heroSub: {
     fontFamily: fonts.medium,
-    fontSize: 11.5,
+    fontSize: 12.5,
     color: p.onSurfaceVariant,
   },
   linkPill: {
-    minHeight: 28,
+    minHeight: 38,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 1,
-    paddingHorizontal: 9,
+    gap: 2,
+    paddingHorizontal: 11,
     borderRadius: radii.full,
     backgroundColor: semantic.brand.bg,
     borderWidth: 1,
     borderColor: semantic.brand.border,
   },
-  linkText: { fontFamily: fonts.bold, fontSize: 11, color: p.primary },
+  linkText: { fontFamily: fonts.bold, fontSize: 12, color: p.primary },
   track: {
     height: 5,
     borderRadius: radii.full,
@@ -295,7 +311,7 @@ const styles = StyleSheet.create({
   meta: {
     flex: 1,
     fontFamily: fonts.medium,
-    fontSize: 11,
+    fontSize: 12,
     color: p.onSurfaceVariant,
   },
   chip: {
@@ -303,12 +319,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.brand.border,
     borderRadius: radii.full,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
   },
   chipText: {
     fontFamily: fonts.bold,
-    fontSize: 10,
+    fontSize: 11.5,
     color: p.primary,
     fontVariant: ['tabular-nums'],
   },
@@ -341,9 +357,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   passIconBoxHighlight: { backgroundColor: p.surfaceContainerLowest },
-  passTitle: { fontFamily: fonts.bold, fontSize: 12, color: p.onSurface },
+  passTitle: { fontFamily: fonts.bold, fontSize: 13.5, color: p.onSurface },
   passTitleHighlight: { color: p.onPrimary },
-  passSub: { fontFamily: fonts.medium, fontSize: 10.5, color: p.onSurfaceVariant },
+  passSub: { fontFamily: fonts.medium, fontSize: 12, color: p.onSurfaceVariant },
   passSubHighlight: { color: p.onPrimaryContainer },
   pressed: { opacity: 0.85, transform: [{ scale: 0.985 }] },
 });

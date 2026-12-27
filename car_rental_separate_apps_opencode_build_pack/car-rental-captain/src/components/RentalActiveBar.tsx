@@ -45,7 +45,7 @@ export function RentalActiveBar() {
     queryKey: ['captain-active-rental-bar'],
     enabled,
     refetchInterval: enabled ? 10000 : false,
-    queryFn: () => api<ActiveRentalSummary>('/rider/rides/active').catch(() => null),
+    queryFn: () => api<ActiveRentalSummary | null>('/rider/rides/active'),
   });
 
   const isRentalActive = Boolean(

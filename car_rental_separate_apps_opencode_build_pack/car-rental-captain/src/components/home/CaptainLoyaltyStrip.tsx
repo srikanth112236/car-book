@@ -1,6 +1,7 @@
 import { Repeat, Star, Wallet } from 'lucide-react-native';
 import { memo, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { formatInrPaise } from '../../../../wheelhouse-shared';
 import { getCaptainFavouriteStats } from '../../api/favourites';
 import { getCaptainUpcomingRecurring } from '../../api/recurring';
 import { getCaptainTipSummary } from '../../api/tips';
@@ -46,7 +47,7 @@ export const CaptainLoyaltyStrip = memo(function CaptainLoyaltyStrip() {
 
       <View style={s.cell}>
         <Wallet color="#9FFDD3" size={14} strokeWidth={2.4} />
-        <Text style={s.value}>₹{Math.round(todayTipsPaise / 100)}</Text>
+        <Text style={s.value}>{formatInrPaise(todayTipsPaise)}</Text>
         <Text style={s.label}>Today Tips</Text>
       </View>
 

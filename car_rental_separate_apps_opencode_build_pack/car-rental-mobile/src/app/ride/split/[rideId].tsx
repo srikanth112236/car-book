@@ -142,13 +142,28 @@ export default function RideSplitScreen() {
   };
 
   const createMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const invites = drafts
         .map((draft) => ({
           phone: draft.phone.replace(/\D+/g, ''),
           sharePaise: Math.round(Number(draft.rupees) * 100),
         }))
         .filter((invite) => invite.phone.length > 0 || invite.sharePaise > 0);
+      if (invites.length === 0) {
+        throw new Error('Add at least one co-rider phone number and share amount.');
+      }
+      for (const invite of invites) {
+        if (!/^\d{10}$/.test(invite.phone)) {
+          throw new Error('Enter a valid 10-digit mobile number for each co-rider.');
+        }
+        if (!Number.isFinite(invite.sharePaise) || invite.sharePaise <= 0) {
+          throw new Error('Each co-rider share amount must be greater than ₹0.');
+        }
+      }
+      const draftTotalPaise = invites.reduce((sum, invite) => sum + invite.sharePaise, 0);
+      if (totalPayable > 0 && draftTotalPaise >= totalPayable) {
+        throw new Error('Co-rider shares must be less than the total payable fare.');
+      }
       return api<SplitPlanView>(`/portal/rides/${id}/split`, {
         method: 'POST',
         idempotencyKey: newIdempotencyKey(),

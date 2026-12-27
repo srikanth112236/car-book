@@ -4,7 +4,7 @@ import * as Crypto from 'expo-crypto';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance, AndroidNotificationVisibility } from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
-import { Platform, TurboModuleRegistry } from 'react-native';
+import { AppState, Platform, TurboModuleRegistry } from 'react-native';
 import { api } from '../api/client';
 import { submitEngagementFeedback } from './engagement';
 import {
@@ -297,14 +297,16 @@ async function syncPushToken(pushToken: string): Promise<void> {
  * every sign-in / app start: duplicate calls coalesce and failures never break
  * the session flow.
  */
-export function registerPushDevice(): Promise<void> {
+export function registerPushDevice(options?: { requestPermission?: boolean }): Promise<void> {
   if (Platform.OS !== 'android' && Platform.OS !== 'ios') return Promise.resolve();
   if (registerInFlight) return registerInFlight;
   registerInFlight = (async () => {
     try {
       let perms = await Notifications.getPermissionsAsync();
       if (perms.status !== 'granted') {
+        if (!options?.requestPermission) return;
         perms = await Notifications.requestPermissionsAsync();
+        if (perms.status !== 'granted') return;
       }
       const firebase = getFirebaseMessagingModule();
       if (!firebase) return;
@@ -448,13 +450,14 @@ export function setupNotificationObservers(
       }
       if (!shouldDisplayForEvent(pushEventName(data))) return;
       // Android FCM payloads are data-only; read data.title/data.body first.
-      if (data.pushEngine === 'notifee_v2' || typeof data.richPayload === 'string') {
-        void renderRichNotification(data).catch(() => undefined);
-      }
       const title = String(data.title || message.notification?.title || 'Kwiqdo update');
       const body = String(data.body || message.notification?.body || '');
-      // App is open in foreground: show rich in-app banner only (no OS push duplicate).
-      showForegroundPushBanner({ title, body, data });
+      if (AppState.currentState === 'active') {
+        // App is open in foreground: show rich in-app banner only (no OS push duplicate).
+        showForegroundPushBanner({ title, body, data });
+      } else if (data.pushEngine === 'notifee_v2' || typeof data.richPayload === 'string') {
+        void renderRichNotification(data).catch(() => undefined);
+      }
     });
     cleanups.push(() => messageUnsub());
   } catch {

@@ -30,8 +30,32 @@ export type BudgetGuardDecision =
       action: 'suppress';
       allowedIncentiveRs: 0;
       fatigueScore: number;
-      reason: 'high_fatigue';
+      reason: 'high_fatigue' | 'promo_kill_switch';
     };
+
+/** Global kill switch for cold/retention promo pushes (`PROMO_PUSH_ENABLED=false`). */
+export function isPromoPushKilled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return String(env?.PROMO_PUSH_ENABLED ?? 'true').trim().toLowerCase() === 'false';
+}
+
+/** Progressive backoff after consecutive ignored promo pushes: 4d -> 8d -> 14d. */
+export function computeIgnoredBackoffDays(consecutiveIgnores: number): number {
+  const count = Math.max(0, Math.trunc(Number(consecutiveIgnores) || 0));
+  if (count >= 4) return 14;
+  if (count === 3) return 8;
+  if (count === 2) return 4;
+  return 0;
+}
+
+/** Per-day dedupe key: `trigger:userId:YYYY-MM-DD`. */
+export function buildPromoDedupeKey(
+  trigger: string,
+  userId: string,
+  now: Date = new Date(),
+): string {
+  const day = now.toISOString().slice(0, 10);
+  return `${String(trigger).trim()}:${String(userId).trim()}:${day}`;
+}
 
 export interface SuperadminFunnelInput {
   eligible: number;
@@ -81,6 +105,14 @@ export function evaluateBudgetAndMuteGuard(
     }
   }
 
+  if (isPromoPushKilled()) {
+    return {
+      action: 'suppress',
+      allowedIncentiveRs: 0,
+      fatigueScore,
+      reason: 'promo_kill_switch',
+    };
+  }
   if (input.appNotificationsMuted) {
     return {
       action: 'route_in_app_inbox',

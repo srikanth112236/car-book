@@ -43,6 +43,41 @@ export interface BuiltFcmMessage {
       imageUrl?: string;
     };
   };
+  apns?: {
+    headers: Record<string, string>;
+    payload: {
+      aps: {
+        'mutable-content': 1;
+        category: string;
+        'interruption-level': 'active' | 'time-sensitive' | 'critical';
+        sound?: string;
+      };
+    };
+  };
+}
+
+function buildApnsPayload(
+  eventKey: string,
+  effective: { channelId?: string; style?: string; sound?: string },
+  androidPriority: 'HIGH' | 'NORMAL',
+): NonNullable<BuiltFcmMessage['apns']> {
+  const interruptionLevel: 'active' | 'time-sensitive' =
+    effective.style === 'fullscreen' || androidPriority === 'HIGH'
+      ? 'time-sensitive'
+      : 'active';
+  return {
+    headers: {
+      'apns-priority': androidPriority === 'HIGH' ? '10' : '5',
+    },
+    payload: {
+      aps: {
+        'mutable-content': 1,
+        category: effective.channelId || eventKey,
+        'interruption-level': interruptionLevel,
+        ...(effective.sound ? { sound: effective.sound } : { sound: 'default' }),
+      },
+    },
+  };
 }
 
 function toStringMap(
@@ -134,33 +169,34 @@ export function buildFcmRichMessage(input: BuildFcmRichPayloadInput): BuiltFcmMe
         ttl: `${ttlSeconds}s`,
         ...(effective.collapseKey ? { collapseKey: effective.collapseKey } : {}),
       },
+      apns: buildApnsPayload(input.eventKey, effective, androidPriority),
     };
   }
 
   // Legacy v1 fallback (works on v1.0.0 devices or when kill switch is off)
+  // Keep Android data-only so foreground handlers do not trigger a duplicate OS banner.
   return {
     skipped: false,
     mode: 'legacy_v1',
-    notification: {
-      title: input.title,
-      body: input.body,
-    },
     data: {
       ...meta,
       eventKey: input.eventKey,
       pushEngine: 'legacy_v1',
+      title: input.title,
+      body: input.body,
+      priority: effective.priority,
+      actions: JSON.stringify(effective.actions ?? []),
+      ...(effective.color ? { color: effective.color } : { color: DEFAULT_RICH_PUSH_COLOR }),
+      channelId: effective.channelId,
+      ...(effective.sound ? { sound: effective.sound } : {}),
+      ...(effective.imageUrl ? { imageUrl: effective.imageUrl } : {}),
       ...(input.deepLink ? { deepLink: input.deepLink } : {}),
     },
     android: {
       priority: androidPriority,
       ttl: `${ttlSeconds}s`,
       ...(effective.collapseKey ? { collapseKey: effective.collapseKey } : {}),
-      notification: {
-        color: effective.color || DEFAULT_RICH_PUSH_COLOR,
-        channelId: effective.channelId,
-        ...(effective.sound ? { sound: effective.sound } : {}),
-        ...(effective.imageUrl ? { imageUrl: effective.imageUrl } : {}),
-      },
     },
+    apns: buildApnsPayload(input.eventKey, effective, androidPriority),
   };
 }

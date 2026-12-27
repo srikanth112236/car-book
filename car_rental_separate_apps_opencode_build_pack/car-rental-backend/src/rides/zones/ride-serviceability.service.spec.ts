@@ -195,6 +195,34 @@ describe('RideServiceabilityService (Phase 1.5)', () => {
     });
   });
 
+  it('rejects requests outside configured IST serviceHours without calling routing', async () => {
+    const scheduledZone = {
+      ...ZONE,
+      serviceHours: { allDay: false, start: '06:00', end: '22:00', timezone: 'Asia/Kolkata' },
+    };
+    const closed = buildHarness({ zone: scheduledZone });
+    // 2026-12-20T20:00:00Z = 01:30 IST (closed)
+    const closedRes = await closed.service.check(REQUEST, {
+      env: {},
+      now: new Date('2026-12-20T20:00:00.000Z'),
+    });
+    expect(closedRes).toMatchObject({
+      serviceable: false,
+      reasonCode: 'OUTSIDE_SERVICE_HOURS',
+      zoneId: 'zone_a',
+      distanceSource: 'not-evaluated',
+    });
+    expect(closed.distance.route).not.toHaveBeenCalled();
+
+    const open = buildHarness({ zone: scheduledZone });
+    // 2026-12-20T05:00:00Z = 10:30 IST (open)
+    const openRes = await open.service.check(REQUEST, {
+      env: {},
+      now: new Date('2026-12-20T05:00:00.000Z'),
+    });
+    expect(openRes.serviceable).toBe(true);
+  });
+
   it('validates pickup/drop input shape', async () => {
     const { service, zones } = buildHarness();
     await expect(

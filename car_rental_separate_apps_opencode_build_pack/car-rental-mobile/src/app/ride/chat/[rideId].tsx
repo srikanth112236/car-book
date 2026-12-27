@@ -28,9 +28,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { API_BASE, api, getAccessToken, newIdempotencyKey } from '../../../api/client';
 import { ScreenHeader } from '../../../components/ScreenHeader';
 import { ASSETS_3D } from '../../../constants/assets3d';
-import { playRideSound } from '../../../lib/rideSounds';
+import { playAlert } from '../../../lib/alertEngine';
 import { RidesRealtimeClient } from '../../../realtime/ridesRealtimeClient';
-import { colors, fonts, radii } from '../../../theme/tokens';
+import { colors, fonts, radii, spacing } from '../../../theme/tokens';
 import { useI18n } from '../../../lib/i18n';
 
 type ChatMessage = {
@@ -103,13 +103,24 @@ export default function CustomerRideChatScreen() {
   const [conn, setConn] = useState<'live' | 'reconnecting' | 'offline'>('reconnecting');
   const listRef = useRef<any>(null);
   const lastMsgIdRef = useRef<string | null>(null);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const { data: messages = [] } = useQuery<ChatMessage[]>({
+  useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    };
+  }, []);
+
+  const {
+    data: messages = [],
+    isError: chatError,
+    refetch: refetchChat,
+  } = useQuery<ChatMessage[]>({
     queryKey: ['ride-chat', rideId],
     enabled: Boolean(rideId),
     refetchInterval: conn === 'live' ? 5000 : 1800,
     queryFn: async () => {
-      const raw = await api<any>(`/portal/rides/${rideId}/chat`).catch(() => ({ messages: [] }));
+      const raw = await api<any>(`/portal/rides/${rideId}/chat`);
       return Array.isArray(raw) ? raw : Array.isArray(raw?.messages) ? raw.messages : [];
     },
   });
@@ -147,13 +158,14 @@ export default function CustomerRideChatScreen() {
     const id = last.messageId || last.id || `${messages.length}-${last.text}`;
     if (lastMsgIdRef.current && lastMsgIdRef.current !== id && last.senderRole !== 'customer') {
       const isLoc = Boolean(extractMapsUrl(last.text));
-      void playRideSound('chat', {
-        title: isLoc ? 'Pilot shared live location' : 'Pilot sent a message',
-        body: isLoc ? 'Tap to open pin in Maps.' : last.text.slice(0, 80),
+      void playAlert('chat_message', {
+        text: isLoc ? 'Pilot shared live location.' : last.text.slice(0, 80),
       });
     }
     lastMsgIdRef.current = id;
-    setTimeout(() => {
+    if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = setTimeout(() => {
+      scrollTimerRef.current = null;
       listRef.current?.scrollToEnd?.({ animated: true });
     }, 60);
   }, [messages]);
@@ -238,6 +250,30 @@ export default function CustomerRideChatScreen() {
         />
 
         <View style={styles.chatArea}>
+          {chatError ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void refetchChat()}
+              style={{
+                marginHorizontal: spacing.pageMargin,
+                marginTop: spacing.xs,
+                paddingVertical: spacing.xs,
+                paddingHorizontal: spacing.sm,
+                borderRadius: radii.md,
+                backgroundColor: p.errorContainer,
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <Text style={{ fontFamily: fonts.medium, fontSize: 12.5, color: p.onErrorContainer }}>
+                Couldn&apos;t refresh messages.
+              </Text>
+              <Text style={{ fontFamily: fonts.bold, fontSize: 12.5, color: p.onErrorContainer }}>
+                Retry
+              </Text>
+            </Pressable>
+          ) : null}
           <View pointerEvents="none" style={styles.watermarkLayer}>
             {[0, 1, 2, 3, 4, 5].map((row) => (
               <View key={row} style={styles.watermarkRow}>

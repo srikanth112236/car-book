@@ -48,6 +48,7 @@ import {
   type RentalTimer,
 } from '../../lib/rental';
 import { playRideSound } from '../../lib/rideSounds';
+import { playAlert } from '../../lib/alertEngine';
 import {
   buildScheduledStopsView,
   formatScheduledAt,
@@ -297,7 +298,7 @@ export default function ActiveRideScreen() {
       api(`/portal/rides/${rideId}/pool/consent`, {
         method: 'POST',
         idempotencyKey: newIdempotencyKey(),
-        body: JSON.stringify({ requestId: ride?.poolConsent?.requestId, decision }),
+        body: { requestId: ride?.poolConsent?.requestId, decision },
       }),
     onSuccess: (_data, decision) => {
       void qc.invalidateQueries({ queryKey: ['ride-snapshot', rideId] });
@@ -323,7 +324,7 @@ export default function ActiveRideScreen() {
     enabled: Boolean(rideId),
     refetchInterval: 4000,
     queryFn: async () => {
-      const raw = await api<any>(`/portal/rides/${rideId}/chat`).catch(() => ({ messages: [] }));
+      const raw = await api<any>(`/portal/rides/${rideId}/chat`);
       return Array.isArray(raw) ? raw : Array.isArray(raw?.messages) ? raw.messages : [];
     },
   });
@@ -343,13 +344,16 @@ export default function ActiveRideScreen() {
       lastSoundStatusRef.current = ride.status;
       if (prev !== null) {
         if (ride.status === 'driver_assigned') {
-          void playRideSound('accepted', { body: 'Pilot accepted your ride.' });
+          void playAlert('pilot_assigned', { pilotName: ride?.driver?.name });
         } else if (ride.status === 'arrived_pickup') {
-          void playRideSound('arrived_pickup', { body: 'Share your start OTP to begin.' });
+          void playAlert('pilot_arrived', {
+            pilotName: ride?.driver?.name,
+            otp: pickupOtp ?? undefined,
+          });
         } else if (ride.status === 'in_progress') {
-          void playRideSound('in_progress', { body: 'Have a safe ride!' });
+          void playAlert('trip_started');
         } else if (ride.status === 'arrived_drop') {
-          void playRideSound('arrived_drop', { body: 'Share drop OTP to complete.' });
+          void playAlert('trip_dropped');
         } else if (ride.status === 'payment_pending') {
           void playRideSound('payment_paid', { title: 'Complete Payment', body: 'Proceed to pay exact locked fare.' });
         } else if (ride.status === 'completed') {

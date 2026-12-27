@@ -247,13 +247,13 @@ function BreakdownBody({
         </View>
         <Text style={styles.note}>
           {bd.discount.passActive
-            ? 'Pass active · 10% off every ride (up to ₹50/ride, ₹349/month cap).'
-            : 'No Pass · 5% off rides 1, 3 & 5 (up to ₹30/ride, ₹149/month cap).'}
+            ? 'Pass active · 5%–10% off every ride (up to ₹50/ride, ₹349/month cap).'
+            : '5% off rides 1, 3 & 5 (up to ₹30/ride, ₹149/month cap).'}
         </Text>
         <Text style={styles.noteSoft}>{fareBreakdownDiscountCopy(bd)}</Text>
       </BreakdownSection>
 
-      <BreakdownSection title="₹3 PLATFORM FEE">
+      <BreakdownSection title="PLATFORM FEE">
         <BreakdownRow
           label="Platform fee per ride"
           value={formatFareAmount(bd.platformFee.feePaise || 300)}
@@ -266,7 +266,9 @@ function BreakdownBody({
           sub={bd.platformFee.waived ? 'Waived (active Pass)' : 'Included in total fare'}
         />
         <Text style={styles.note}>
-          Platform fee is ₹3 per ride for non-Pass rides and ₹0 (waived) for active Kwiqdo Pass holders.
+          {bd.platformFee.waived
+            ? 'Platform fee is waived on this ride.'
+            : `Platform fee is ${formatFareAmount(bd.platformFee.feePaise || 300)} per ride.`}
         </Text>
       </BreakdownSection>
     </>

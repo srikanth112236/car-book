@@ -1,4 +1,5 @@
 import { evaluatePilotSmartTriggers } from './pilot-smart-triggers';
+import { evaluatePilotRetentionLoops } from './pilot-retention-loops.rules';
 
 describe('pilot-smart-triggers (Phase 5)', () => {
   const baseEligibility = {
@@ -70,6 +71,68 @@ describe('pilot-smart-triggers (Phase 5)', () => {
     if (res.allowed) {
       expect(res.candidates[0].topic).toBe('pilot.daily_digest');
       expect(res.candidates[0].pushConfig.style).toBe('inbox');
+      expect(res.candidates[0].meta.dedupeKey).toBe('p3:pilot.daily_digest:2026-12-26');
+      expect(res.candidates[0].pushConfig.inboxLines?.[1]).toContain('₹1,620');
+    }
+  });
+
+  it('enforces kill switch, 22:30-06:30 quiet hours, active-ride skip, and go_online action', () => {
+    const killed = evaluatePilotSmartTriggers({
+      pilotId: 'p4',
+      now: new Date('2026-12-26T09:30:00Z'),
+      localMinutesOfDay: 15 * 60,
+      online: false,
+      busyZone: { zone: 'Gachibowli', surge: 1.5 },
+      env: { PROMO_PUSH_ENABLED: 'false' } as any,
+      eligibility: baseEligibility,
+    });
+    expect(killed).toEqual({ allowed: false, reason: 'promo_kill_switch' });
+
+    const quiet = evaluatePilotSmartTriggers({
+      pilotId: 'p5',
+      now: new Date('2026-12-26T00:30:00Z'),
+      localMinutesOfDay: 6 * 60, // 06:00 is inside 22:30-06:30
+      online: false,
+      busyZone: { zone: 'Gachibowli', surge: 1.5 },
+      eligibility: baseEligibility,
+    });
+    expect(quiet).toEqual({ allowed: false, reason: 'quiet_hours' });
+
+    const activeSkip = evaluatePilotRetentionLoops({
+      pilotId: 'p6',
+      online: true,
+      inActiveRide: true,
+      localMinutesOfDay: 15 * 60,
+      dailyTargetPaise: 100_000,
+      earnedTodayPaise: 75_000,
+    });
+    expect(activeSkip).toEqual([]);
+
+    const goal = evaluatePilotRetentionLoops({
+      pilotId: 'p7',
+      online: false,
+      inActiveRide: false,
+      localMinutesOfDay: 15 * 60,
+      now: new Date('2026-12-26T09:30:00Z'),
+      dailyTargetPaise: 100_000,
+      earnedTodayPaise: 75_000,
+    });
+    expect(goal).toHaveLength(1);
+    expect(goal[0].dedupeKey).toBe('p7:dynamic_earnings_goal:2026-12-26');
+    expect(goal[0].title).toContain('₹250');
+
+    const zone = evaluatePilotSmartTriggers({
+      pilotId: 'p8',
+      now: new Date('2026-12-26T09:30:00Z'),
+      localMinutesOfDay: 15 * 60,
+      online: false,
+      busyZone: { zone: 'Madhapur', surge: 1.4 },
+      eligibility: baseEligibility,
+    });
+    expect(zone.allowed).toBe(true);
+    if (zone.allowed) {
+      expect(zone.candidates[0].pushConfig.actions?.[0].id).toBe('go_online');
+      expect(zone.candidates[0].meta.dedupeKey).toBe('p8:pilot.zone_busy:2026-12-26');
     }
   });
 });

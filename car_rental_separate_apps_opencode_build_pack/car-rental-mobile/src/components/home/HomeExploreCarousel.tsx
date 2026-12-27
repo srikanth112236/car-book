@@ -149,13 +149,13 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontFamily: fonts.extrabold,
-    fontSize: 13.5,
+    fontSize: 15,
     color: p.onBackground,
-    letterSpacing: -0.1,
+    letterSpacing: -0.15,
   },
   sectionHint: {
     fontFamily: fonts.semibold,
-    fontSize: 11,
+    fontSize: 12,
     color: p.onSurfaceVariant,
   },
   carousel: { gap: spacing.sm, paddingRight: spacing.lg },
@@ -186,12 +186,12 @@ const styles = StyleSheet.create({
   },
   cardTitle: {
     fontFamily: fonts.bold,
-    fontSize: 12.5,
+    fontSize: 13.5,
     color: p.onBackground,
   },
   cardMeta: {
     fontFamily: fonts.medium,
-    fontSize: 10.5,
+    fontSize: 12,
     color: p.onSurfaceVariant,
   },
   pressed: { opacity: 0.85, transform: [{ scale: 0.97 }] },

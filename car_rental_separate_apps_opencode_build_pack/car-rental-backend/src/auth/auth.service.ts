@@ -19,6 +19,10 @@ import { WorkspaceMembership, WorkspaceMembershipDocument } from './schemas/work
 import { RedisService } from '../redis/redis.service';
 import { generateRecoveryCodes, generateTotpSecret, otpauthUrl, verifyTotp } from './mfa.util';
 import { normalizeRole, isPlatformAccount, PLATFORM_ROLES } from '../common/auth/roles';
+import {
+  invalidatePrincipalCache,
+  registerPrincipalCacheRedisClient,
+} from '../common/security/principal-status-check';
 
 @Injectable()
 export class AuthService {
@@ -435,7 +439,7 @@ export class AuthService {
       throw new UnauthorizedException(reason);
     };
 
-    if (!user) return fail('Account not found. Please register first, then sign in.');
+    if (!user) return fail('Invalid email or password');
     if (user.status !== 'active') {
       return fail('Account is not active. Contact your administrator.');
     }
@@ -638,19 +642,32 @@ export class AuthService {
     if (!user || user.status !== 'active') throw new UnauthorizedException('User inactive');
     if ((payload.tv ?? 0) !== (user.tokenVersion ?? 0))
       throw new UnauthorizedException('Token revoked');
+    // Rotation: atomically verify and consume the presented refresh token
+    // BEFORE issuing new tokens so replayed or revoked tokens fail closed.
+    const client = this.redis.getClient();
+    const refreshKey = `refresh:${user._id}:${crypto.createHash('sha256').update(String(refreshToken)).digest('hex')}`;
+    if (client) {
+      let consumed: string | null = null;
+      if (typeof (client as any).getdel === 'function') {
+        consumed = await (client as any).getdel(refreshKey);
+      } else {
+        consumed = await client.get(refreshKey);
+        if (consumed) {
+          const deleted = await client.del(refreshKey);
+          if (!deleted) consumed = null;
+        }
+      }
+      if (!consumed) {
+        await this.evictUserPrincipalCache(String(user._id));
+        throw new UnauthorizedException('Refresh token revoked or already used');
+      }
+    }
     const workspaces = await this.workspacesFor(user);
     const active = workspaces.find((w) => String(w.companyId) === String(payload.companyId)) || workspaces[0];
     if (!active) throw new UnauthorizedException('No active workspace');
     const permissions = await this.permissionsFor(user, active.roleIds);
     await this.resolvePrincipalLinks(user);
     const tokens = await this.tokens(user, permissions, active);
-    // Rotation: the presented refresh token is single-use.
-    const client = this.redis.getClient();
-    if (client) {
-      await client.del(
-        `refresh:${user._id}:${crypto.createHash('sha256').update(String(refreshToken)).digest('hex')}`,
-      ).catch(() => null);
-    }
     return { ...tokens, permissions, workspaces, activeCompanyId: active.companyId };
   }
 
@@ -689,6 +706,12 @@ export class AuthService {
     return { user: safe, permissions, workspaces, activeCompanyId: active.companyId, ...tokens };
   }
 
+  private async evictUserPrincipalCache(userId: string) {
+    const client = this.redis?.getClient?.();
+    if (client) registerPrincipalCacheRedisClient(client);
+    await invalidatePrincipalCache('user', userId);
+  }
+
   async logout(userId: string, refreshToken?: string, allDevices = false) {
     if (refreshToken) {
       const client = this.redis.getClient();
@@ -700,6 +723,7 @@ export class AuthService {
     }
     if (allDevices) {
       await this.users.updateOne({ _id: userId }, { $inc: { tokenVersion: 1 } });
+      await this.evictUserPrincipalCache(String(userId));
     }
     return { success: true };
   }
@@ -715,6 +739,7 @@ export class AuthService {
     user.passwordHash = await bcrypt.hash(next, 10);
     user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await user.save();
+    await this.evictUserPrincipalCache(String(user._id));
     return { success: true };
   }
 
@@ -729,16 +754,20 @@ export class AuthService {
     const user = matches.find((m) => m.email === normalized) || matches[0];
     if (user) {
       const token = crypto.randomBytes(32).toString('hex');
+      const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+      const isProd = (process.env.NODE_ENV || '').toLowerCase() === 'production';
       const client = this.redis.getClient();
       if (client) {
-        await client.set(`reset:${token}`, String(user._id), 'EX', 15 * 60);
-      } else {
-        this.resetTokens.set(token, {
+        await client.set(`reset:${tokenHash}`, String(user._id), 'EX', 15 * 60);
+      } else if (!isProd) {
+        this.resetTokens.set(tokenHash, {
           userId: String(user._id),
           expires: Date.now() + 15 * 60 * 1000,
         });
+      } else {
+        this.logger.error('Redis unavailable in production; cannot persist password reset token');
       }
-      if ((process.env.NODE_ENV || '').toLowerCase() !== 'production') {
+      if (!isProd) {
         await this.users.db.collection('dev_email_outbox').updateOne(
           { email: normalized, purpose: 'password_reset' },
           {
@@ -829,15 +858,25 @@ export class AuthService {
       throw new BadRequestException('New password must be at least 8 characters');
     }
     let userId: string | null = null;
+    const tokenHash = crypto.createHash('sha256').update(String(token || '')).digest('hex');
+    const isProd = (process.env.NODE_ENV || '').toLowerCase() === 'production';
     const client = this.redis.getClient();
     if (client) {
-      userId = await client.get(`reset:${token}`);
-      if (userId) await client.del(`reset:${token}`);
-    } else {
-      const entry = this.resetTokens.get(token);
+      const resetKey = `reset:${tokenHash}`;
+      if (typeof (client as any).getdel === 'function') {
+        userId = await (client as any).getdel(resetKey);
+      } else {
+        userId = await client.get(resetKey);
+        if (userId) {
+          const deleted = await client.del(resetKey);
+          if (!deleted) userId = null;
+        }
+      }
+    } else if (!isProd) {
+      const entry = this.resetTokens.get(tokenHash);
       if (entry && entry.expires >= Date.now()) {
         userId = entry.userId;
-        this.resetTokens.delete(token);
+        this.resetTokens.delete(tokenHash);
       }
     }
     if (!userId) throw new UnauthorizedException('Invalid or expired reset token');
@@ -846,6 +885,7 @@ export class AuthService {
     user.passwordHash = await bcrypt.hash(newPassword, 10);
     user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await user.save();
+    await this.evictUserPrincipalCache(String(user._id));
     return { success: true };
   }
 
@@ -865,6 +905,7 @@ export class AuthService {
     user.passwordChangedAt = new Date();
     user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await user.save();
+    await this.evictUserPrincipalCache(String(user._id));
     // Phase 5 harden: never store plaintext initialTempPassword — unset it if the schema has it.
     await this.users.updateOne(
       { _id: userId },
